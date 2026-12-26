@@ -13,9 +13,11 @@
  * initializer is `Object.<member>` of the library's own `Object` (type
  * annotation and casts allowed), a destructuring of that `Object`, or an
  * earlier such constant; and any import or re-export of it, as a
- * default export too. A constant
- * inside a function, a block or a namespace is not: code that never runs
- * may hold one today without harm, and stays as it is.
+ * default export too. A constant inside a function, a block or a namespace
+ * is not, and none that a JavaScript module declares: JavaScript that holds
+ * one builds, and stops by name only where the constant's line is reached.
+ * Recognizing it would let a call that never runs (the program exits first)
+ * count as a freeze in the whole-program scans, and refuse the build.
  *
  * `MEMBERS` holds the statics whose recognition is only through
  * `objectStaticMember`. The others (`assign`, `defineProperty`, `create`,
@@ -23,6 +25,7 @@
  * (fn-box-facts.ts, child-options, narrowing/library-uses.ts, …), and stay
  * refused. Another library object (`Math`) joins with its own row. */
 import * as ts from "../ts7/adapter.js";
+import { isJsSourceFile } from "../program.js";
 
 type IsStdlibFile = (sf: ts.SourceFile) => boolean;
 
@@ -80,7 +83,7 @@ function patternMembers(pattern: ts.ObjectBindingPattern, owner: string): { name
   return out.length > 0 ? out : null;
 }
 
-/** Scans the top-level constants of the modules that run. */
+/** Scans the top-level constants of the TypeScript modules that run. */
 export function buildStaticAliasIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[]): StaticAliasIndex {
   const bySymbol = new Map<ts.Symbol, StaticAlias>();
   const decls = new Set<ts.VariableDeclaration>();
@@ -97,7 +100,7 @@ export function buildStaticAliasIndex(checker: ts.TypeChecker, isStdlib: IsStdli
   /** Constants initialized by a bare name: perhaps another constant's. */
   const second: { decl: ts.VariableDeclaration; name: ts.Identifier; from: ts.Identifier }[] = [];
   for (const sf of files) {
-    if (sf.isDeclarationFile) continue;
+    if (sf.isDeclarationFile || isJsSourceFile(sf)) continue;
     for (const st of sf.statements) {
       if (!ts.isVariableStatement(st) || (st.declarationList.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) continue;
       if ((st.modifiers ?? []).some((m) => m.kind === ts.SyntaxKind.DeclareKeyword)) continue;
@@ -142,11 +145,12 @@ export function buildStaticAliasIndex(checker: ts.TypeChecker, isStdlib: IsStdli
 
 /** The member a call of an `Object` static calls: `Object.<member>(…)`,
  * where `isObject` says what counts as naming `Object` there, or a call
- * through a constant. Null for any other call, optional ones included. */
+ * through a constant. Null for any other call. `Object.<member>?.(…)` and
+ * `Object?.<member>(…)` count (a caller that must not take them asks first);
+ * an optional call through a constant does not, it is refused. */
 export function objectStaticMember(index: StaticAliasIndex, call: ts.CallExpression, isObject: (receiver: ts.Expression) => boolean): string | null {
-  if (call.questionDotToken !== undefined) return null;
   const callee = call.expression;
-  if (ts.isPropertyAccessExpression(callee)) return callee.questionDotToken === undefined && isObject(callee.expression) ? callee.name.text : null;
-  const alias = index.ofCallee(callee);
+  if (ts.isPropertyAccessExpression(callee)) return isObject(callee.expression) ? callee.name.text : null;
+  const alias = call.questionDotToken === undefined ? index.ofCallee(callee) : null;
   return alias?.owner === "Object" ? alias.member : null;
 }

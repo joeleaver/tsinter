@@ -1,10 +1,14 @@
 /* GH #1103: a constant naming an `Object` static (`const seal =
  * Object.preventExtensions`) is that static wherever it is called. One row
  * per kind of place that recognizes `Object.<member>(…)`
- * (types/static-alias.ts), the ways a constant is bound and reached, and the
- * uses that stay refused. Rows marked "control" also pass without it. */
+ * (types/static-alias.ts), the ways a constant is bound and reached, the uses
+ * that stay refused, and the constants of JavaScript modules, which are left
+ * alone. Rows marked "control" also pass without it. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
+
+/** A TypeScript module of such constants. */
+const STATICS = { "statics.ts": "export const fr = Object.freeze;\nexport const { seal } = Object;\n" };
 
 const ROWS: Row[] = [
   // How the constant is bound and called.
@@ -117,38 +121,62 @@ function make(x: number): P { const p = { x } as P; Object.setPrototypeOf(p, pro
 console.log(make(4).get());` },
   { id: "over-globalthis", src: `const isF = Object.isFrozen; console.log(isF(globalThis));`, refuses: /SC1090/, refusesText: /Object\.isFrozen over globalThis/ },
   { id: "over-error", src: `const keys = Object.keys; console.log(keys(Error).length);`, refuses: /SC1090/, refusesText: /Object\.keys over the Error constructor/ },
-  { id: "js-dynamic-literal", entry: "main.js", src: `const seal = Object.seal;
+  { id: "literal-slot-array", src: `const pe: <T>(o: T) => T = Object.preventExtensions;
+const c: (number | string)[] = pe([1, 2]); c[0] = "x"; console.log(c, Object.isExtensible(c));` },
+  { id: "dual-member", src: `interface Cv { readonly at: number; readonly dt: number }
+const fr: <T>(o: T) => T = Object.freeze; let k = 1;
+const c: Cv = fr({ at: 1, get dt() { return k; } }); k = 5; console.log(c.dt, Object.isFrozen(c));` },
+  // A TypeScript constant called in a JavaScript module.
+  { id: "js-dynamic-literal", entry: "main.js", src: `import { seal } from "./statics.ts";
 const o = { a: 1 }; seal(o);
 try { o.b = 2; } catch (e) { console.log(String(e)); }
-o.a = 3; console.log(o, Object.getOwnPropertyDescriptor(o, "a").configurable);` },
-  { id: "js-literal-getter", entry: "main.js", src: `const fr = Object.freeze;
-const o = fr({ a: 1, get b() { return 2; } });
-try { o.a = 3; } catch (e) { console.log(String(e)); }
-console.log(o.a, o.b, o);` },
-  { id: "js-frozen-list", src: `import { L, same } from "./lib.js"; console.log(same(L), L.length, L[0]);`,
-    files: { "lib.js": `const fr = Object.freeze;\nexport const L = fr([1, 2]);\nexport const same = (x) => x === L;\n`,
-      "lib.d.ts": "export declare const L: readonly number[];\nexport declare const same: (x: unknown) => boolean;\n", "package.json": '{"type":"module"}' } },
+o.a = 3; console.log(o, Object.getOwnPropertyDescriptor(o, "a").configurable);`, files: STATICS },
   { id: "js-frozen-global", src: `import { NEVER, same } from "./lib.js";
 console.log(same(NEVER), NEVER.status);`,
-    files: { "lib.js": `const fr = Object.freeze;\nexport const NEVER = fr({ status: "aborted" });\nexport const same = (x) => x === NEVER;\n`,
+    files: { ...STATICS, "lib.js": `import { fr } from "./statics.ts";\nexport const NEVER = fr({ status: "aborted" });\nexport const same = (x) => x === NEVER;\n`,
       "lib.d.ts": "export declare const NEVER: { status: string };\nexport declare const same: (x: unknown) => boolean;\n", "package.json": '{"type":"module"}' } },
-  { id: "js-declared", src: `import { seal, check } from "./lib.js";
-const o = { n: 1 }; seal(o); console.log(Object.isSealed(o), check());`,
-    files: { "lib.js": `export const seal = Object.seal;\nexport const check = () => { const o = { a: 1 }; seal(o); return Object.isSealed(o); };\n`,
-      "lib.d.ts": "export declare const seal: <T>(o: T) => T;\nexport declare const check: () => boolean;\n", "package.json": '{"type":"module"}' } },
-  { id: "keys-any", src: `const keys = Object.keys; const a: any = JSON.parse('{"x":1,"y":2}');
-const ks: string[] = keys(a); ks.push("z"); console.log(ks.join());` },
-  // JavaScript code that holds such a constant and never runs changes nothing.
-  { id: "js-unreached control", entry: "main.js", src: `const o = { a: 1, f() { return this.a; } }; const p = { k: 2 };
-function never() { const fr = Object.freeze; fr(o); fr(p); return fr; }
-p.k = 5; o.a = 6; console.log(o.f(), JSON.stringify(p), p, typeof never);` },
-  { id: "js-after-exit control", entry: "main.js", src: `class K { static n = 1; }
+  { id: "js-literal-getter", entry: "main.js", src: `import { fr } from "./statics.ts";
+const o = fr({ a: 1, get b() { return 2; } });
+try { o.a = 3; } catch (e) { console.log(String(e)); }
+console.log(o.a, o.b, o);`, files: STATICS },
+  { id: "js-frozen-list", src: `import { L, same } from "./lib.js"; console.log(same(L), L.length, L[0]);`,
+    files: { ...STATICS, "lib.js": `import { fr } from "./statics.ts";\nexport const L = fr([1, 2]);\nexport const same = (x) => x === L;\n`,
+      "lib.d.ts": "export declare const L: readonly number[];\nexport declare const same: (x: unknown) => boolean;\n", "package.json": '{"type":"module"}' } },
+  { id: "js-class", entry: "main.js", src: `import { fr } from "./statics.ts";
+class K { static n = 1; }
+fr(K); console.log(Object.isFrozen(K), K.n);`, files: STATICS },
+  { id: "js-reexport", entry: "main.js", src: `import { again } from "./mid.js"; const o = { a: 1 }; again(o); console.log(Object.isFrozen(o), o.a);`,
+    files: { ...STATICS, "mid.js": `export { fr as again } from "./statics.ts";\n` } },
+  // A JavaScript module's own constant stays as it is without all this: the
+  // program builds, and stops by name where the constant's line is reached.
+  { id: "js-exit-first control", entry: "main.js", src: `const xs = [{ id: 1, s: "a" }, { id: 2, s: "b" }]; const by = new Map(xs.map((x) => [x.id, x]));
+console.log(xs, by.get(2).s, xs.findIndex((x) => x.s === "b"));
+if (xs.length === 2) process.exit(0);
+const freeze = Object.freeze; const D = freeze({ xs, by }); for (const x of xs) freeze(x); freeze(xs); console.log(D);` },
+  { id: "js-exit-first-dynamic control", entry: "main.js", src: `const xs = [{ id: 1, s: "a" }]; console.log(xs.map((x) => x.s).join());
+if (process.argv.length < 9) process.exit(0);
+const freeze = Object.freeze; for (const x of xs) freeze(x); const show = (v) => { console.log(v); }; show(xs); show(freeze({ xs }));` },
+  { id: "js-exit-first-class control", entry: "main.js", src: `class K { static n = 1; }
 const o = { a: 1 }; K.n = 2; o.a = 3; console.log(K.n, o);
 process.exit(0);
 const fr = Object.freeze; fr(K); fr(o); console.log(fr);` },
-  { id: "js-class", entry: "main.js", src: `class K { static n = 1; }
-const fr = Object.freeze; console.log("a"); fr(K);`, fence: { text: /on the class 'K' through a constant of a JavaScript module/, stdout: "a\n" } },
-  { id: "js-value", entry: "main.js", src: `const fr = Object.freeze; console.log("a"); console.log(fr.name, fr);`, fence: { text: /unsupported/, stdout: "a\n" } },
+  { id: "js-unreached control", entry: "main.js", src: `const o = { a: 1, f() { return this.a; } }; const p = { k: 2 };
+function never() { const fr = Object.freeze; fr(o); fr(p); return fr; }
+p.k = 5; o.a = 6; console.log(o.f(), JSON.stringify(p), p, typeof never);` },
+  { id: "js-optional-call control", entry: "main.js", src: `const o = { a: 1 }; function never() { Object.freeze?.(o); }
+console.log(o.hasOwnProperty("a"), o.toString(), typeof never); o.f = function () { return this.a; }; console.log(o.f());` },
+  { id: "js-reached control", entry: "main.js", src: `console.log("a"); const fr = Object.freeze; const o = { a: 1 }; fr(o); console.log(o);`,
+    fence: { text: /the generic method/, stdout: "a\n" } },
+  { id: "js-reached-destructured control", entry: "main.js", src: `console.log("a"); const { freeze } = Object; const o = { a: 1 }; freeze(o); console.log(o);`,
+    fence: { text: /destructuring the member 'freeze' of the builtin global 'Object'/, stdout: "a\n" } },
+  { id: "js-own-constant-of-ts", entry: "main.js", src: `import { fr } from "./statics.ts"; console.log("a"); const mine = fr; mine({ a: 1 }); console.log("b");`,
+    files: STATICS, fence: { text: /as a value through 'fr'/, stdout: "a\n" } },
+  { id: "js-constant-in-ts control", src: `import { seal } from "./lib.js";
+console.log("a"); const mine = seal; const o = { n: 1 }; mine(o); console.log(o.n);`,
+    files: { "lib.js": `export const seal = Object.seal;\n`, "lib.d.ts": "export declare const seal: <T>(o: T) => T;\n", "package.json": '{"type":"module"}' },
+    refuses: /SC2005/, refusesText: /values of type '<T>\(o: T\) => T'/ },
+  { id: "keys-any", src: `const keys = Object.keys; const a: any = JSON.parse('{"x":1,"y":2}');
+const ks: string[] = keys(a); ks.push("z"); console.log(ks.join());` },
   // Any use but a call, and the calls the static has no lowering for.
   ...([
     ["passed", `const f = Object.isFrozen; console.log([{ n: 1 }].map(f).join());`, /as a value through 'f'/],

@@ -68,12 +68,9 @@ function pureStd(L: Lowerer, sym: ts.Symbol | undefined): boolean {
       ts.isClassDeclaration(d) || ts.isMethodDeclaration(d)));
 }
 
-/** `<obj>.<member>(...)` where `<obj>` IS the standard-library global, or
- * a call through a constant that names it (types/static-alias.ts). */
+/** `<obj>.<member>(...)` where `<obj>` IS the standard-library global. */
 export function isStdCall(L: Lowerer, e: ts.CallExpression, obj: string, member: string): boolean {
   const c = e.expression;
-  const alias = e.questionDotToken === undefined ? L.staticAliases.ofCallee(c) : null;
-  if (alias !== null) return alias.owner === obj && alias.member === member;
   return ts.isPropertyAccessExpression(c) && L.stdlibGlobalMember(c, obj) === member &&
     pureStd(L, L.checker.getSymbolAtLocation(c.name));
 }
