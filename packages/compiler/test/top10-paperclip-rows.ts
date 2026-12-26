@@ -42,6 +42,8 @@ export interface Row {
    * statically (a package with shipped declarations types the program by
    * them, SEMANTICS.md S133). */
   npmStatic?: readonly string[] | "auto";
+  /** runCrash's build takes --dynamic. */
+  dynamic?: true;
   /** Environment changes for the run (Node's and the compiled program's
    * alike): a string sets the variable, undefined removes it. */
   env?: Record<string, string | undefined>;
@@ -197,7 +199,7 @@ export async function checkDiffers(scratch: string, row: Row, backend: "wasm" | 
 export async function runCrash(scratch: string, row: Row, backend: "wasm" | "wasm-native"): Promise<{ node: Out; got: Out }> {
   const entry = write(scratch, row, `${backend}-crash`);
   const dir = join(entry, "..");
-  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
+  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, dynamic: row.dynamic });
   if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
   const got: Out = backend === "wasm"
     ? await runWasmToTrap(res.binaryPath!, hostEnvOf(row)).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 }))

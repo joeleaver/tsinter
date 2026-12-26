@@ -3,7 +3,7 @@
  * callbacks meanwhile, before 'error' and 'close' (onwriteError, errorBuffer),
  * and hands none of them to `_write`; a write on a destroyed stream has a tick
  * of its own. tsinter doesn't do all of this yet: the rows of EQUAL equal Node,
- * those of WRONG hold what is printed instead (GH #1051 left it as it was). */
+ * those of WRONG hold what is printed instead (GH #1102; GH #1051 left it as it was). */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -129,7 +129,7 @@ const WRONG: Record<string, string> = {
 const given = (row: Row): Row => {
   const stdout = WRONG[row.id];
   if (stdout === undefined) return row;
-  return { ...row, gap: { issue: "the order of a failed write's callbacks", stdout, ...(row.exit === 1 ? { raises: /from the callback/ } : { exit: row.exit }) } };
+  return { ...row, gap: { issue: "GH #1102, the order of a failed write's callbacks", stdout, ...(row.exit === 1 ? { raises: /from the callback/ } : { exit: row.exit }) } };
 };
 const list: Row[] = [];
 for (const [when, write] of Object.entries(WRITES)) {

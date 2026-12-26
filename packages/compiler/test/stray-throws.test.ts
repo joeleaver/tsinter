@@ -100,7 +100,8 @@ process.exit(0);` }, lane), 60_000);
 process.on("exit", (c) => { console.log("exit", c); });
 process.exit(0);` }, lane), 60_000);
   // The report ends the program instead, before any listener, and also where
-  // the settings ask for no report.
+  // the settings ask for no report. Built as the rows above are: --dynamic, and
+  // without @types/node, whose `new Readable` has no lowering.
   test.each(LANES.flatMap((lane) => [
     { lane, id: "at the end", then: "" },
     { lane, id: "before a timer", then: `setTimeout(() => { console.log("timer"); }, 1);` },
@@ -108,7 +109,7 @@ process.exit(0);` }, lane), 60_000);
     { lane, id: "with warnings off", then: `process.on("warning", () => { console.log("listener"); });`, env: { NODE_NO_WARNINGS: "1" } },
   ]))("a bad code nobody catches ends the program $id ($lane)", async ({ lane, id, then, env }) => {
     const src = `${WARN}${then}\nconsole.log("start");\nr.pause();\n`;
-    const { node, got } = await runCrash(dir, { id: `warning-ends-${id.replaceAll(" ", "-")}`, files: { "main.ts": src }, env }, lane);
+    const { node, got } = await runCrash(dir, { id: `warning-ends-${id.replaceAll(" ", "-")}`, files: { "main.ts": src }, env, dynamic: true, nodeTypes: false, noTsconfig: true }, lane);
     for (const out of [node, got]) expect({ stdout: out.stdout, exitCode: out.exitCode }).toEqual({ stdout: "start\n", exitCode: 1 });
   }, 60_000);
   test.each([...ranOn, ...HOOKS])("no shared check in the module: $id", async (row) => {

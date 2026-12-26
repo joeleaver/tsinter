@@ -66,10 +66,10 @@ describe("what Node keeps for a later event", () => {
     hookThrows("final-throws-zero", `new Writable({ write(c, e, cb) { cb(); }, final() { throw 0; } })`, "s.end()", STRAY),
     // An Error thrown after the callback was called destroys the stream again.
     hookThrows("destroy-throws-after-calling-back", `new Readable({ read() {}, destroy(e, cb) { cb(e); throw new Error("too late"); } })`, "s.destroy()",
-      { issue: "'close' comes twice", stdout: "returned\nend\nclose\nclose\n" }),
+      { issue: "GH #1102, 'close' comes twice", stdout: "returned\nend\nclose\nclose\n" }),
     // In Node the callback of a write on a destroyed stream has a tick of its
     // own; here it runs inside write().
-    { id: "write-on-a-destroyed-stream", gap: { issue: "the order of a failed write's callbacks", stdout: "cb one\ncb two\nafter\nerror bad\nclose\n" }, src: `import { Writable } from "node:stream";
+    { id: "write-on-a-destroyed-stream", gap: { issue: "GH #1102, the order of a failed write's callbacks", stdout: "cb one\ncb two\nafter\nerror bad\nclose\n" }, src: `import { Writable } from "node:stream";
 let fail: ((e?: Error | null) => void) | null = null;
 const w = new Writable({ write(c, e, cb) { fail = cb; } });
 w.on("error", (e: Error) => { console.log("error", e.message); });
