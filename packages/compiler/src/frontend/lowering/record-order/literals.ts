@@ -27,6 +27,7 @@ import {
 } from "./ir.js";
 import { dispatch } from "./key-walk.js";
 import { testable, undefTest, orderedShape, orderFields, fastPresent, lift } from "./shape.js";
+import { orderDecided, sameDecision } from "./any-order.js";
 import { addKey, materializeHelper } from "./writes.js";
 
 /** The order an object literal's own keys take when the literal spells
@@ -50,6 +51,7 @@ function spelledOrder(fields: Field[], names: string[]): number[] {
 export function orderNoteLiteral(L: Lowerer, lit: IrExpr, shapeId: string, names: string[], maybeUndef: string[], loc: SrcLoc): IrExpr {
   const shape = orderedShape(L, shapeId);
   if (shape === null) return lit;
+  orderDecided(lit);
   const fields = orderFields(shape);
   const order = spelledOrder(fields, names);
   const fastOrder = fields.map((_, i) => i).filter((i) => order.includes(i));
@@ -109,7 +111,7 @@ export function orderNoteLiteral(L: Lowerer, lit: IrExpr, shapeId: string, names
 /** A record literal without the spreads' key snapshots (copies.ts
  * spreadSnapshotEntry: pure reads), for one that stores no order. */
 export function withoutSnapshots<T extends IrExpr>(e: T): T {
-  return e.kind === "recordLit" ? { ...e, fields: e.fields.filter((f) => !f.name.startsWith("%ordsnap.")) } : e;
+  return e.kind === "recordLit" ? sameDecision(e, { ...e, fields: e.fields.filter((f) => !f.name.startsWith("%ordsnap.")) }) : e;
 }
 
 /** The record literal inside an order note (`%ord.<n>(lit, …)`, of a
@@ -165,6 +167,7 @@ export type SpreadPart = { name: string; when?: IrExpr } | { spread: IrExpr; sha
 export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts: SpreadPart[], loc: SrcLoc, fastSkip = false, risky: string[] = []): IrExpr {
   const shape = orderedShape(L, shapeId);
   if (shape === null) return lit;
+  orderDecided(lit);
   const fields = orderFields(shape);
   const n = fields.length;
   const recT: IrType = { kind: "record", shapeId };

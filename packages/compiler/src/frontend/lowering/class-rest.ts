@@ -15,6 +15,7 @@ import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
+import { orderDecided } from "./record-order/any-order.js";
 
 /** A rest's source, kept beside its record literal (`Lowerer.classRests`). */
 export interface ClassRest {
@@ -116,7 +117,7 @@ export function classInstanceRestValue(L: Lowerer, blame: ts.Node,
     return { name, value: L.coerceInto(blame, read, restShape.fields.find((rf) => rf.name === name)!.type) };
   });
   const own = remaining.map((f) => f.name);
-  const lit = (fields: { name: string; value: IrExpr }[]): RestLit => ({ kind: "recordLit", fields, type: restT, loc });
+  const lit = (fields: { name: string; value: IrExpr }[]): RestLit => orderDecided({ kind: "recordLit", fields, type: restT, loc });
   const rest = lit(fieldsOf(info, srcRef, own));
   L.classRestNoted = true;
   L.classRests.set(rest, {

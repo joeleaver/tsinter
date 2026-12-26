@@ -47,7 +47,7 @@ export { isCjsJsFile, isJsSourceFile } from "./program/module-forms.js";
 export { type CycleEdge, makeCycleAdmission } from "./program/cycle-admission.js";
 export { orderedImportsOf, npmStaticDepSf7 } from "./program/import-targets.js";
 export { clearImportEdgeMemo } from "./program/import-edge-memo.js";
-export { checkPreflight, checkPreflightTs7 } from "./program/preflight.js";
+export { checkPreflight, checkPreflightTs7, mayHaveWrittenTypes, preflightWrittenTypes } from "./program/preflight.js";
 export {
   isModuleExportsAccess,
   cjsExportAssignmentOf,

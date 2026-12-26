@@ -17,11 +17,21 @@ import type { CompileResult } from "./options.js";
  * variable checked for initialization makes its function one that may throw,
  * and a test for a pending exception after a call of that one can raise what
  * is raised a step later without it (GH #1051). `without` is the only module
- * the build could end in (keep-default.ts onlyModule), so where the emitter
- * refuses it there is no program whose answer could change. */
+ * this build could end in (keep-default.ts onlyModule), so where the emitter
+ * refuses it there is no program whose answer could change. The build with the
+ * variables typed by their writes (written-types-build.ts) comes only after
+ * this one is refused, the kept defaults too. */
 export function emittedAlike(without: IrModule, kept: IrModule, library: boolean): boolean {
   const before = emissionChoices(without, library);
   return before === null || before === emissionChoices(kept, library);
+}
+
+/** The same for the build with the variables typed by their writes. A module
+ * the emitter refuses is no measure there: that build answers only for what
+ * was compared. */
+export function emittedTheSame(without: IrModule, kept: IrModule, library: boolean): boolean {
+  const before = emissionChoices(without, library);
+  return before !== null && before === emissionChoices(kept, library);
 }
 
 /** What one build may add to the plain lowering, and what it added. */

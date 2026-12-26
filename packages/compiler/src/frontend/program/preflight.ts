@@ -20,6 +20,7 @@ import { makeCheckerErrors } from "./checker-errors.js";
 import { registerWorkspaceImports } from "./workspace-registration.js";
 import { runTscGate, refuseTypeShapingSites } from "./tsc-gate.js";
 import { collectModuleEdges } from "./module-edges.js";
+import { hasWrittenTypes } from "./written-types.js";
 import { evaluationOrder, resolutionCrash } from "./evaluation-order.js";
 
 /** tsc diagnostics (syntax + types), the supported-import fence, and the
@@ -67,15 +68,37 @@ interface Preflight {
  * first is refused with SC0006: its error may come from noImplicitAny being
  * off, not from the package. The second is held to the same rule, so an
  * error the declaration order makes still refuses. Only refused builds get
- * there: every other program lowers from the first one, since arrays and
- * variables without a type compile differently from the second, and some
- * that build today would not. */
+ * there, these and the ones refused later (preflightWrittenTypes): every
+ * other program lowers from the first one, since arrays and variables without
+ * a type compile differently from the second, and some that build today would
+ * not. */
 function preflight7(load: LoadResult): Preflight {
   const first = preflightOnce(load);
   const typedByWrites = load.packageChecks?.typedByWrites;
   if (typedByWrites === undefined || !first.diags.some((d) => d.code === "SC0006")) return first;
-  Object.assign(load, typedByWrites());
+  takeTypedByWrites(load, typedByWrites);
   return preflightOnce(load);
+}
+
+function takeTypedByWrites(load: LoadResult, typedByWrites: () => Partial<LoadResult>): void {
+  Object.assign(load, typedByWrites());
+  load.packageChecks!.typedByWrites = undefined;
+}
+
+/** Can a load that passed preflight be lowered from the other program too,
+ * and does that one type some variable differently? */
+export function mayHaveWrittenTypes(load: LoadResult): boolean {
+  return load.packageChecks?.typedByWrites !== undefined && hasWrittenTypes(load.program);
+}
+
+/** Preflight again, with the lowering program that has noImplicitAny on in
+ * the load. It is for a build refused without it, so any error that program
+ * alone has refuses. */
+export function preflightWrittenTypes(load: LoadResult): ScrDiagnostic[] {
+  const pkg = load.packageChecks!;
+  takeTypedByWrites(load, pkg.typedByWrites!);
+  pkg.strict = true;
+  return checkPreflight(load);
 }
 
 function preflightOnce(load: LoadResult): Preflight {

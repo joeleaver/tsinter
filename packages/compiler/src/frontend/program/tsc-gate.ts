@@ -74,12 +74,14 @@ export function runTscGate(load: LoadResult, checkerErrors: CheckerErrors, diags
   // Once files were checked again in their own tsconfig's declaration order,
   // so does every such error but a missing name, in any file: the lowering
   // program loads the declarations in the entry's order, and what that
-  // changes may show at another place than the first check's error did.
+  // changes may show at another place than the first check's error did. And
+  // so it is for a build refused before (packageChecks.strict): it has nothing
+  // that compiled to keep.
   const shapingSites: ts.Diagnostic[] = [];
   const pkg = load.packageChecks;
   if (pkg !== undefined) {
     const own = new Set<string>();
-    let checkedAgain = false;
+    let checkedAgain = pkg.strict === true;
     for (const w of pkg.worlds()) {
       const world = worldErrors(w, pkg.configOf, errorsOf);
       checkedAgain ||= world.checkedAgain;

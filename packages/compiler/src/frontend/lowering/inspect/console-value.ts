@@ -150,8 +150,7 @@ export function lowerConsoleInspectArg(
       `${surface} of a void call result (call it as its own statement, then ${surface}(undefined))`,
     );
   }
-  const walk = { recursive: false };
-  const reason = inspectSupport(L, t, new Set(), walk);
+  const reason = inspectSupport(L, t);
   if (reason !== null) {
     L.unsupported("SC1090", node, `${surface} of '${L.fmt(t)}' values (${reason})`);
   }

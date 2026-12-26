@@ -49,8 +49,7 @@ export function formatSArg(L: Lowerer, node: ts.Expression, value: IrExpr, depth
   // VERBATIM (typeof arg === 'string' in Node's formatter — inspect's
   // quoting never applies at the top level), every other arm inspects.
   if (t.kind === "union") {
-    const walk = { recursive: false };
-    const reason = inspectSupport(L, t, new Set(), walk);
+    const reason = inspectSupport(L, t);
     if (reason !== null) L.noLowering(`util.format %s of '${L.fmt(t)}' values`, node, reason);
     return formatValueExpr(L, t, value, depth, loc);
   }
@@ -70,8 +69,7 @@ export function formatSArg(L: Lowerer, node: ts.Expression, value: IrExpr, depth
   if (t.kind === "bytes") {
     L.noLowering(`util.format %s of typed-array values`, node, "pass util.inspect(buf) explicitly");
   }
-  const walk = { recursive: false };
-  const reason = inspectSupport(L, t, new Set(), walk);
+  const reason = inspectSupport(L, t);
   if (reason !== null) L.noLowering(`util.format %s of '${L.fmt(t)}' values`, node, reason);
   return inspectExpr(L, t, value, num(0, loc), num(depth, loc), loc);
 }
@@ -98,8 +96,7 @@ function formatOArg(L: Lowerer, node: ts.Expression, value: IrExpr, depth: numbe
     // below cannot see a dyn value's arrays.
     return { kind: "libCall", fn: "insp.dynHidden", args: [value, num(depth, loc)], type: STRING, loc };
   }
-  const walk = { recursive: false };
-  const reason = inspectSupport(L, value.type, new Set(), walk);
+  const reason = inspectSupport(L, value.type);
   if (reason !== null) L.noLowering(`util.format %${depth === 4 ? "o" : "O"} of '${L.fmt(value.type)}' values`, node, reason);
   if (depth === 4 && typeTreeHasArray(L, value.type, new Set())) {
     L.noLowering(

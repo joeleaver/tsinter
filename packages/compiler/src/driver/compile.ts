@@ -16,6 +16,7 @@ import { backendRefusalDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
 import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, hasAdded, noteAdded } from "./kept-defaults-build.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
+import { buildWrittenTypes, type WrittenTypesBuild } from "./written-types-build.js";
 import { backendOptionRefusal } from "./backend-option.js";
 
 /** The whole pipeline: load → preflight → lower → validate → emit (the
@@ -32,12 +33,13 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
   // N4 (native): an unset backend is wasm-native, the native build; a
   // library build is the WasmGC library mode's, which emits for `wasm`.
   const opts: CompileOptions = { ...options, backend: options.backend ?? (options.library !== undefined ? "wasm" : "wasm-native") };
-  if (opts.library !== undefined) return compileWasmLibrary(entryPath, opts, opts.library);
-  return buildProgram((added) => compileExecutable(entryPath, opts, added));
+  if (opts.library !== undefined) return buildWrittenTypes(entryPath, opts, (types, to) => compileWasmLibrary(entryPath, to, opts.library!, types));
+  return buildWrittenTypes(entryPath, opts, (types, to) => buildProgram((added) => compileExecutable(entryPath, to, added, types)));
 }
 
-async function compileExecutable(entryPath: string, opts: CompileOptions, added: AddedLowerings): Promise<CompileResult> {
-  const fe = frontendOrGate(entryPath, opts.npmStatic);
+/** One executable build, without compile()'s second one (exported for tests). */
+export async function compileExecutable(entryPath: string, opts: CompileOptions, added: AddedLowerings, types: WrittenTypesBuild): Promise<CompileResult> {
+  const fe = frontendOrGate(entryPath, opts.npmStatic, types);
   if (!("preflight" in fe)) return { ok: false, diagnostics: [fe], sourceTexts: new Map() };
   let lowered: LowerResult;
   let sourceTexts: Map<string, string>;

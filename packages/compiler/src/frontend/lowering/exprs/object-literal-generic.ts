@@ -192,7 +192,7 @@ export function withGenericMembers(L: Lowerer, expr: ts.ObjectLiteralExpression,
     const name = staticName(L, p);
     if (name !== null && !order.includes(name)) order.push(name);
   }
-  const shapeId = L.shapes.intern(fields, false, undefined, esOwnKeyOrder(order));
+  const shapeId = L.shapes.internProgram(fields, undefined, esOwnKeyOrder(order));
   const held = L.genericShapes.get(shapeId) ?? new Set();
   for (const name of dynamic.keys()) held.add(name);
   L.genericShapes.set(shapeId, held);

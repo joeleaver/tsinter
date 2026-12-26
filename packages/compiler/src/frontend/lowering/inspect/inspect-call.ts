@@ -12,7 +12,7 @@ import { inspectSupport } from "./support.js";
 
 /** The parsed options literal: the resolved depth (numeric; Infinity for
  * `null`), with every non-default knob fenced by name. */
-function parseInspectOptions(L: Lowerer, node: ts.Expression | undefined, recursive: boolean): number {
+function parseInspectOptions(L: Lowerer, node: ts.Expression | undefined): number {
   if (!node || (ts.isIdentifier(node) && node.text === "undefined")) return 2;
   if (!ts.isObjectLiteralExpression(node)) {
     L.noLowering(
@@ -40,7 +40,6 @@ function parseInspectOptions(L: Lowerer, node: ts.Expression | undefined, recurs
         // Unbounded depth is safe over recursive types too: the circular
         // machinery ([Circular *N]) cuts every cycle, so the walk is
         // bounded by the (finite) object graph — exactly Node.
-        void recursive;
         depth = Infinity;
       } else if (!(ts.isIdentifier(value) && value.text === "undefined")) {
         const n = numeric();
@@ -135,11 +134,11 @@ export function lowerInspectCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLo
   // their baked forms; other function-typed values fence below.
   const direct = directCallableInspect(L, valueNode, loc);
   if (direct) {
-    parseInspectOptions(L, expr.arguments[1], false);
+    parseInspectOptions(L, expr.arguments[1]);
     return direct;
   }
   if (ts.isArrowFunction(valueNode) || ts.isFunctionExpression(valueNode)) {
-    parseInspectOptions(L, expr.arguments[1], false);
+    parseInspectOptions(L, expr.arguments[1]);
     const word = fnKindWord(valueNode);
     return str(valueNode.kind === ts.SyntaxKind.FunctionExpression && (valueNode as ts.FunctionExpression).name ? `[${word}: ${(valueNode as ts.FunctionExpression).name!.text}]` : `[${word} (anonymous)]`, loc);
   }
@@ -159,15 +158,14 @@ export function lowerInspectCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLo
         "Buffer's <Buffer ..> form is the lowered typed-array rendering; other typed arrays fence",
       );
     }
-    const bufDepth = parseInspectOptions(L, expr.arguments[1], false);
+    const bufDepth = parseInspectOptions(L, expr.arguments[1]);
     void bufDepth; // Buffers render fully at any depth (custom inspect)
     return inspectExpr(L, value.type, value, num(0, loc), num(2, loc), loc);
   }
-  const walk = { recursive: false };
-  const reason = inspectSupport(L, value.type, new Set(), walk);
+  const reason = inspectSupport(L, value.type);
   if (reason !== null) {
     L.noLowering(`util.inspect of '${L.fmt(value.type)}' values`, valueNode, reason);
   }
-  const depth = parseInspectOptions(L, expr.arguments[1], walk.recursive);
+  const depth = parseInspectOptions(L, expr.arguments[1]);
   return inspectExpr(L, value.type, value, num(0, loc), num(depth, loc), loc);
 }

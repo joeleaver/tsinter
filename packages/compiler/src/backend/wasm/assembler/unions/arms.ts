@@ -38,6 +38,16 @@ export const unionsArmsPart = {
     return def;
   },
 
+  /** The arms in the order a dynamic value checked into the union tries them,
+   * or null (refusal recorded) where none is right (IrUnionDef.tryArms). */
+  armTries(def: IrUnionDef, loc: SrcLoc | undefined): number[] | null {
+    if (def.armsByChance === true) {
+      this.refuse(`dynCheck:union:armsByChance:${def.id}`, loc);
+      return null;
+    }
+    return def.tryArms ?? def.arms.map((_, i) => i);
+  },
+
   /** The payload subtype for one (union, arm) — null (refusal recorded)
    * when the ARM's representation is out of tier. */
   unionArmStruct(unionId: string, tag: number, loc: SrcLoc | undefined): number | null {
@@ -240,6 +250,7 @@ declare module "../../emitter.js" {
     emitArmBox: (typeof unionsArmsPart)["emitArmBox"];
     emitSlotBox: (typeof unionsArmsPart)["emitSlotBox"];
     unionDef: (typeof unionsArmsPart)["unionDef"];
+    armTries: (typeof unionsArmsPart)["armTries"];
     unionArmStruct: (typeof unionsArmsPart)["unionArmStruct"];
     unionArmReps: (typeof unionsArmsPart)["unionArmReps"];
     unionTruthyHelper: (typeof unionsArmsPart)["unionTruthyHelper"];
