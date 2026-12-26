@@ -24,6 +24,7 @@ import { noteSpreadRead } from "../record-order/live.js";
 import { orderedShape } from "../record-order/shape.js";
 import { noteUndecided } from "../record-order/undecided.js";
 import { afterArgs, evaluateArgsFirst } from "../exprs/operands.js";
+import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { addedKeyWalk } from "../rest-keys.js";
 import { WidthLift } from "../width-lift.js";
@@ -482,7 +483,8 @@ import { WidthLift } from "../width-lift.js";
       ],
       loc,
     );
-    let acc = bound.values[0]!;
+    // A missing target throws here, before any source is read.
+    let acc = undefToObjectGuard(L, bound.values[0]!, loc);
     for (let i = 0; i < plans.length; i++) {
       acc = { kind: "call", callee: helperFor(plans[i]!), args: [acc, bound.values[i + 1]!], type: targetIr, loc };
     }
