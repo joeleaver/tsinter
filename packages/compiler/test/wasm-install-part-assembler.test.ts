@@ -183,6 +183,7 @@ import { stmtSeamsPart } from "../src/backend/wasm/assembler/stmt/seams.js";
 import { stmtDispatchPart } from "../src/backend/wasm/assembler/stmt/dispatch.js";
 import { moduleRunPart } from "../src/backend/wasm/assembler/module/run.js";
 import { errorsExceptionsPart } from "../src/backend/wasm/assembler/errors/exceptions.js";
+import { errorsRuntimeCallsPart } from "../src/backend/wasm/assembler/errors/runtime-calls.js";
 import { stringsValuesPart } from "../src/backend/wasm/assembler/strings/values.js";
 import { closuresTypesPart } from "../src/backend/wasm/assembler/closures/types.js";
 import { islandEngineLinkPart } from "../src/backend/wasm/assembler/island/engine-link.js";
@@ -381,6 +382,7 @@ describe("the Assembler's parts", () => {
     ["stmtDispatchPart", stmtDispatchPart],
     ["moduleRunPart", moduleRunPart],
     ["errorsExceptionsPart", errorsExceptionsPart],
+    ["errorsRuntimeCallsPart", errorsRuntimeCallsPart],
     ["stringsValuesPart", stringsValuesPart],
     ["closuresTypesPart", closuresTypesPart],
     ["islandEngineLinkPart", islandEngineLinkPart],

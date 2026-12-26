@@ -1,7 +1,9 @@
 /* Reachability prescans of node:fs and node:child_process: the fsCall
- * keys, the spawnSync may-throw view, the cpCall keys, event modules and
+ * keys, the may-throw view, the cpCall keys, event modules and
  * piped child output. */
-import { moduleUsesBigint } from "../../../../ir/nodes.js";
+import { moduleUsesBigint, type IrLibFn } from "../../../../ir/nodes.js";
+import { RUNTIME_THROWS } from "../../../shared/runtime-throws.js";
+import { THROWS_COPIED } from "../../../shared/runtime-throws/entry.js";
 import { asIrModule, type WModule } from "../../smb/wir.js";
 import { libCallWhere } from "./core.js";
 import { netModuleReachable, isTlsKey } from "./net.js";
@@ -113,61 +115,16 @@ export function fsCallReachable(mod: WModule): boolean {
   );
 }
 
-/** INC-28 U1: the module the may-throw analysis reads. On this tier the
- * three spawnSync keys THROW (Node's own argument validation —
- * ERR_INVALID_ARG_VALUE, ERR_OUT_OF_RANGE, ERR_UNKNOWN_SIGNAL — before the
- * child runs), where the native lanes never do (board #209 owns their
- * cells), so the shared may-throw list (ir/nodes.ts MAY_THROW_LIB_FNS)
- * deliberately does not carry them. Without a pending check after every
- * call that can reach one, a caller would never see the throw. So when the
- * module contains one of the three, the analysis runs over a COPY in which
- * exactly those libCall names read as cp.execSync (already on the list);
- * the copy is used for nothing else and never emitted. A module with none
- * of them gets the ORIGINAL object back — its analysis, and its bytes, are
- * exactly what they were. INC-28 U2 adds the asynchronous keys that throw
- * here and not on the native lanes: spawn and spawn with options (the same
- * argument validation, and the synchronously thrown spawn failures), and
- * kill with a number (Node's ERR_UNKNOWN_SIGNAL for a number naming no
- * signal; child.kill with a name is already on the shared list). */
-export function spawnSyncMayThrowView(mod: WModule): WModule {
-  // INC-29 U1: node:net's synchronous throws on this tier — listen's
-  // ERR_SERVER_ALREADY_LISTEN and port check, connect's host and port
-  // checks, and server.address().port before a listen (null.port).
-  // Board #233: parseGetTime's S069 fence throws on this tier only (the
-  // native lanes answer a value), so a caller must check after the call;
-  // without it the fence was swallowed inside a function and an uncaught
-  // one at top level exited 0 with no output.
-  // Board #235: encodeURI / encodeURIComponent throw URIError on a lone
-  // surrogate on this tier (UTF-16 strings); the native lanes' UTF-8
-  // strings cannot hold one, so the shared list says they never throw.
-  const keys = new Set([
-    "date.parseGetTime",
-    "str.encodeUri",
-    "str.encodeUriComponent",
-    "cp.spawnSync", "cp.spawnSyncOpts", "cp.spawnSyncStdioStr", "cp.spawn", "cp.spawnOpts", "cp.spawnOptsRt", "child.killNum",
-    "net.listen", "net.listenCb", "net.listenOpts", "net.listenOptsCb", "net.connect", "net.connectCb", "net.serverPort",
-    // node:querystring: escape and stringify throw URIError
-    // [ERR_INVALID_URI] for a string ending in a surrogate (encodeStr);
-    // the native lanes never throw there (board #232).
-    "qs.escape", "qs.stringify",
-    // Unit H: Atomics.wait's index check throws Node's RangeError on this
-    // tier; the native lanes trap on an out-of-range index instead.
-    "atomics.wait",
-    // Unit G2: an interface's 'close' listeners run inside close(), and a
-    // throw from one reaches close()'s caller.
-    "rl.close",
-    // GH #91: `k in obj` with a runtime key throws here (Node's TypeError
-    // on a primitive receiver, the named refusals); the native lanes'
-    // scr_dyn_has_key never throws.
-    "dyn.hasKey",
-    // Unit U: the packed argument list's own check (a slot's undefined).
-    "path.hostJoin", "path.hostResolve",
-    // GH #86 review: Node's ERR_INVALID_ARG_TYPE at a builtin's parameter.
-    "dyn.argStr",
-    // GH #86 review: a runtime options record's invalid highWaterMark or
-    // unknown readable encoding throws Node's TypeError on this tier.
-    "readable.initDyn", "writable.initDyn",
-  ]);
+/** The module as the may-throw analysis reads it. Three kinds of node throw
+ * that have no case of their own there, and read as a throwing runtime call
+ * (cp.execSync) in a COPY, used for nothing else and never emitted:
+ * - a concatenation, past V8's string length limit (Strings unit S2), and
+ *   `repeat` (GH #93): Node's RangeErrors;
+ * - `in` over a dynamic value, in a module that boxes net handles (the
+ *   handle fence, INC-29 U1) or holds a BigInt (V8's TypeError).
+ * A module with nothing to read otherwise gets the ORIGINAL object back.
+ * `copied` is what THROWS_NET (shared/runtime-throws/entry.ts) asks. */
+export function mayThrowView(mod: WModule): { mod: WModule; copied: boolean } {
   let found = false;
   const scan = (node: unknown): void => {
     if (found) return;
@@ -177,12 +134,10 @@ export function spawnSyncMayThrowView(mod: WModule): WModule {
     }
     if (node !== null && typeof node === "object") {
       const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && keys.has(rec["fn"])) {
-        found = true;
-        return;
-      }
-      // GH #93: repeat's RangeErrors are catchable on this tier.
-      if (rec["kind"] === "strIntrinsic" && rec["method"] === "repeat") {
+      if (
+        (rec["kind"] === "libCall" && RUNTIME_THROWS[rec["fn"] as IrLibFn] === THROWS_COPIED) ||
+        (rec["kind"] === "strIntrinsic" && rec["method"] === "repeat")
+      ) {
         found = true;
         return;
       }
@@ -192,29 +147,13 @@ export function spawnSyncMayThrowView(mod: WModule): WModule {
   scan(mod.functions);
   // INC-29 U4: the socketless TLS keys (createSecureContext, the CA store) throw too.
   const netKeys = netModuleReachable(mod) || libCallWhere(mod, isTlsKey);
-  // Strings unit S2: a concatenation past V8's string length limit throws
-  // Node's RangeError on this tier (the native lanes abort), so each one
-  // reads as a throwing call.
-  const concats = hasStrConcat(mod);
-  // a BigInt module: `in` over a dynamic BigInt throws V8's TypeError
   const bigKeys = moduleUsesBigint(asIrModule(mod));
-  if (!found && !netKeys && !concats && !bigKeys) return mod;
+  if (!found && !netKeys && !hasStrConcat(mod) && !bigKeys) return { mod, copied: false };
   const copy = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(copy);
     if (node !== null && typeof node === "object") {
       const out: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(node as Record<string, unknown>)) out[k] = copy(v);
-      if (out["kind"] === "libCall" && typeof out["fn"] === "string" && keys.has(out["fn"])) out["fn"] = "cp.execSync";
-      // INC-29 U2: every node:http key can throw here (Node's validation
-      // ladders, the named fences), so each reads as a throwing call.
-      if (out["kind"] === "libCall" && typeof out["fn"] === "string" && out["fn"].startsWith("http.")) out["fn"] = "cp.execSync";
-      // INC-29 U4: every node:tls / node:https / CA-store / node:dgram key
-      // can throw here (Node's ladders, the host's material errors, the
-      // named fences).
-      if (out["kind"] === "libCall" && typeof out["fn"] === "string" && (isTlsKey(out["fn"]) || out["fn"].startsWith("dgram."))) out["fn"] = "cp.execSync";
-      // INC-29 U1 (review): in a module that boxes net handles, `in` on a
-      // checked-dynamic value can throw (the handle fence), so it reads as
-      // a throwing call here.
       if (out["kind"] === "strConcat") {
         return { kind: "libCall", fn: "cp.execSync", args: [out["left"], out["right"]], type: out["type"], loc: out["loc"] };
       }
@@ -228,7 +167,7 @@ export function spawnSyncMayThrowView(mod: WModule): WModule {
     }
     return node;
   };
-  return { ...mod, functions: copy(mod.functions) as WModule["functions"] };
+  return { mod: { ...mod, functions: copy(mod.functions) as WModule["functions"] }, copied: true };
 }
 
 /** Does any reachable function call one of the five child_process keys

@@ -118,6 +118,8 @@ export const walkFunctionPart = {
       closedTuples: null,
     };
 
+    this.fn.code.tracksCalls = true;
+
     // Library mode: the call-depth counter (SEMANTICS.md S142) — one up at
     // entry (past max_depth: the uncatchable RangeError stop), one down
     // before every return and at the fall-through end.
