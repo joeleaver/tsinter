@@ -142,6 +142,7 @@ const STOPS: Row[] = [
   stops("class-field", `${CALL}class Box { go: () => void = () => {}; }\nconst box = new Box();\nconst done = new Promise<void>((resolve) => { box.go = resolve; });\ncall(box.go);`),
   stops("constructor", `${CALL}class Box { constructor(readonly go: () => void) {} }\nconst boxes: Box[] = [];\nconst done = new Promise<void>((resolve) => { boxes.push(new Box(resolve)); });\ncall(boxes[0]!.go);`),
   { id: "listener", src: `${EVENTS}${program(`const done = new Promise<void>((resolve) => { em.once("x", resolve); });\nem.emit("x", 5);`)}`, fence: { text: LOST, stdout: "team\n" } },
+  { id: "listener-later", src: `${EVENTS}${program(`let go: () => void = () => {};\nconst done = new Promise<void>((resolve) => { go = resolve; });\nem.once("x", go);\nem.emit("x", 5);`)}`, fence: { text: LOST, stdout: "team\n" } },
   stops("returned", `${CALL}let get: () => () => void = () => () => {};\nconst done = new Promise<void>((resolve) => { get = () => resolve; });\ncall(get());`),
   stops("getter", `${CALL}interface Getter { readonly go: () => void }\nconst gs: Getter[] = [];\nconst done = new Promise<void>((resolve) => { gs.push({ get go() { return resolve; } }); });\ncall(gs[0]!.go);`),
   stops("named", `${CALL}const ex = (resolve: () => void): void => { call(resolve); };\nconst done = new Promise<void>(ex);`),
