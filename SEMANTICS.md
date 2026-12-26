@@ -16330,6 +16330,14 @@ one Node does not throw away itself:
   there, declared by name or bound to a `const`; a real promise's `then` takes
   any.
 
+For one question the check goes from a type to the types inside it up to
+5,000 deep, through up to 50,000 types and in up to ten million steps. Past
+that it gives up, and the program is refused with the type and the place,
+whether a value would be lost or not (**U1**). A generic type that refers to
+itself with ever larger type arguments (`interface Grow<T> { next?: Grow<T[]>
+}`, or a method `zip<U>(o: List<U>): List<[T, U]>`) gets there, a class with
+`map<Y>(f: (x: X) => Y): Box<Y>` does not.
+
 In such a program three cases show only when it runs, and end it by name
 (S122, SC1090). Node goes on there, also where nothing reads the value:
 
@@ -16381,6 +16389,7 @@ builds are not looked at, nor those that build through shared tuples alone
 program needs a closed slot and shared tuples, the check above holds.
 
 **Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`,
+`packages/compiler/test/wasm-void-budget.test.ts`,
 `packages/compiler/test/wasm-closed-slot-checks.test.ts`,
 `packages/compiler/test/wasm-void-twins.test.ts`,
 `packages/compiler/test/wasm-lowering-choice.test.ts`.
