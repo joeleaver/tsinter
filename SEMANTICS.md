@@ -16322,3 +16322,51 @@ console.log(m.x);                        // Node: 1    tsinter: undefined
 
 **Tested by:** `packages/compiler/test/wasm-gh968-missing-members.test.ts`,
 which pins tsinter's answers with Node's beside them.
+
+## S174 — process.emitWarning: the warning settings that are not read, and a code or detail given beside an Error *(wasm and wasm-native)*
+
+`NODE_NO_WARNINGS=1`, and `--no-warnings`, `--no-deprecation` and
+`--disable-warning` in `NODE_OPTIONS`, switch the report of a warning off as
+in Node. The settings that change it otherwise are not read (GH #1082):
+
+| Setting | Node | tsinter |
+|---|---|---|
+| `NODE_REDIRECT_WARNINGS=<file>`, or `--redirect-warnings` in `NODE_OPTIONS` | the report goes to the file, and to stderr only if that can't be opened | stderr, no file |
+| `--trace-warnings`, `--trace-deprecation` | the stack trace in place of the hint | the usual report |
+| `--throw-deprecation` | a deprecation is thrown and ends the program with exit code 1 | reported, exit code 0 |
+
+`--diagnostic-dir` alone redirects nothing in Node either, and
+`--pending-deprecation` changes nothing for a program's own warnings.
+
+Node ignores a code or detail given beside an Error. Here each is written onto
+the Error, over its own one, as an assignment would, whatever its kind: an
+option that is `undefined` too, and a code for which the call then throws. So
+the program sees it there, and the report shows it:
+
+```ts
+process.emitWarning(new Error("m"), "T", "C");
+// Node:     (node:1) Error: m
+// tsinter:  (node:1) [C] Error: m
+const e: any = new Error("m");
+e.code = "OWN";
+process.emitWarning(e, "T", "D");
+// Node:     (node:1) [OWN] Error: m, and e.code stays "OWN"
+// tsinter:  (node:1) [D] Error: m, and e.code is "D"
+```
+
+The argument stands in for a value that Node shows and tsinter doesn't see or
+reads wrongly: one inherited from `Object.prototype`, through
+`e.__proto__ = …` or from a getter of its class, or a copy of such a one.
+Nothing is written when the type is an explicit `undefined`, or an option that
+is there and no string.
+
+In the same way a `detail` that is no string is written onto the warning made
+from a text, where Node drops it. A `'warning'` listener sees it; the report is
+the same.
+
+The report of an Error with a `toString` of its own shows name and message;
+Node calls it.
+
+**Tested by:** `packages/compiler/test/emit-warning-options.test.ts` (the
+settings that are read, and a redirected report) and
+`packages/compiler/test/emit-warning-report.test.ts` (the Errors).

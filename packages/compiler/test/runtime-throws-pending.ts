@@ -5,7 +5,7 @@
 export const NOT_YET_CHECKED = {
   "#1051": {
     faults: [
-      "insp.error", "process.emitWarning", "stream.pipeline", "stream.pipelineDyn", "sp.pipeline", "readable.push",
+      "insp.error", "stream.pipeline", "stream.pipelineDyn", "sp.pipeline", "readable.push",
       "readable.pushStr", "readable.pushNull", "readable.pushU", "readable.unshift", "readable.unshiftStr",
       "readable.read", "readable.pause", "readable.pushStrEnc", "readable.nextChunkDyn", "readable.pipe",
       "readable.unpipe", "writable.write", "writable.writeStr", "writable.end", "stream.destroy",

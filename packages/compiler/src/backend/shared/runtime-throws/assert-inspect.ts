@@ -1,7 +1,7 @@
 /* The runtime calls of IrLibFnAssertInspect (ir/nodes/lib-fn/assert-inspect.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnAssertInspect } from "../../../ir/nodes/lib-fn/assert-inspect.js";
-import { THROWS, THROWS_COPIED, cannot, fault, faultNotInNode, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, THROWS_COPIED, cannot, faultNotInNode, unsure, type RuntimeThrow } from "./entry.js";
 
 const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
 
@@ -105,7 +105,7 @@ export const ASSERT_INSPECT_THROWS = {
   "dc.chanRunStores": THROWS,
   "process.onWarning": cannot("only stores the listener for later warnings"),
   "process.offWarning": cannot("removes the listener found by comparing stored references"),
-  "process.emitWarning": fault("callers don't know", "a bad argument's TypeError, or a throwing name getter: raised and unwound here, but the caller of the function does not check"),
+  "process.emitWarning": THROWS,
   "process.onUnhandledRejection": THROWS,
   "process.offUnhandledRejection": cannot("removes the listener found by comparing stored references"),
   "process.onRejectionHandled": THROWS,

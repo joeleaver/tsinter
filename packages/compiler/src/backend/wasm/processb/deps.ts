@@ -56,6 +56,8 @@ export interface ProcessDeps {
   stringVecSet: () => number;
   stringVecPushOne: () => number;
   stringVecSplice: () => number;
+  /** `%w.concat(str, str) -> str`. */
+  concat: () => number;
   /** The (closure-struct, function-type) pair for a wasm-level closure
    * signature — assembler/closures/types.ts's own `closPairFor`, threaded through so this
    * file never needs its own closure-type bookkeeping. */
