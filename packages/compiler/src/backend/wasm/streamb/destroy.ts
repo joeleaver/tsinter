@@ -76,33 +76,33 @@ export const sbDestroyPart = {
       c.localGet(ST);
       c.structGet(this.stateT(), RS_DESTROY_THUNK);
       c.callRef(this.destroyThunkSig());
+      // GATE FIX (pending-check audit, destroy-side — d13c-sync-throw-
+      // destroy.cjs, measured BEFORE wiring). Node's real internal
+      // `_destroy` (internal/streams/destroy.js) wraps `stream._destroy()`
+      // in a try/catch whose catch arm calls the exact same `onDestroy(err)`
+      // its own completion-callback argument reaches on a normal call —
+      // measured: the resulting 'error' event fires ASYNCHRONOUSLY (a later
+      // tick, same as an ordinary destroy error), and an unhandled instance
+      // crashes via the standard "Unhandled 'error' event" path, not an
+      // immediate synchronous trap — the SAME deferred shape as final's own
+      // fix just above, genuinely NOT symmetric with doWriteCore's
+      // immediate-crash shape (Node does not wrap `_write` at all). A thunk
+      // that throws INSTEAD OF calling its own completion callback needs
+      // the identical landing: extract the pending Error-shaped exception
+      // and hand it to `destroyErrDefaultCore`, the exact function the
+      // done-closure's own landing already calls (this function's own
+      // header comment on that function, above).
+      this.deps.tryCatchAsError(c);
+      c.localSet(NEWERR);
+      c.localGet(NEWERR);
+      c.refIsNull();
+      c.i32Eqz();
+      c.ifVoid();
+      c.localGet(ROOT);
+      c.localGet(NEWERR);
+      c.call(this.destroyErrDefaultCore());
+      c.end();
     });
-    // GATE FIX (pending-check audit, destroy-side — d13c-sync-throw-
-    // destroy.cjs, measured BEFORE wiring). Node's real internal
-    // `_destroy` (internal/streams/destroy.js) wraps `stream._destroy()`
-    // in a try/catch whose catch arm calls the exact same `onDestroy(err)`
-    // its own completion-callback argument reaches on a normal call —
-    // measured: the resulting 'error' event fires ASYNCHRONOUSLY (a later
-    // tick, same as an ordinary destroy error), and an unhandled instance
-    // crashes via the standard "Unhandled 'error' event" path, not an
-    // immediate synchronous trap — the SAME deferred shape as final's own
-    // fix just above, genuinely NOT symmetric with doWriteCore's
-    // immediate-crash shape (Node does not wrap `_write` at all). A thunk
-    // that throws INSTEAD OF calling its own completion callback needs
-    // the identical landing: extract the pending Error-shaped exception
-    // and hand it to `destroyErrDefaultCore`, the exact function the
-    // done-closure's own landing already calls (this function's own
-    // header comment on that function, above).
-    this.deps.tryCatchAsError(c);
-    c.localSet(NEWERR);
-    c.localGet(NEWERR);
-    c.refIsNull();
-    c.i32Eqz();
-    c.ifVoid();
-    c.localGet(ROOT);
-    c.localGet(NEWERR);
-    c.call(this.destroyErrDefaultCore());
-    c.end();
     c.end();
     this.mb.setBody(idx, [this.stateRef(), this.deps.errRef()], c.bytes());
   },

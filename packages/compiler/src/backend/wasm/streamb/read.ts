@@ -193,22 +193,22 @@ export const sbReadPart = {
         c.localGet(ST);
         c.structGet(this.stateT(), RS_READ_THUNK);
         c.callRef(this.readThunkSig());
+        // try { this._read(hwm) } catch (err) { errorOrDestroy(this, err) }
+        // — D2's fix. `tryCatchAsError` catches ONLY an Error-shaped OBJ
+        // throw (this tier's `RS_ERROR` slot has no other shape to hold);
+        // anything else stays pending and propagates as before (named, not
+        // silently dropped — D2 pins pb/f7's shape, a genuine `new Error`).
+        this.deps.tryCatchAsError(c);
+        c.localSet(ERR);
+        c.localGet(ERR);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(ROOT);
+        c.localGet(ERR);
+        c.call(this.destroyErrCore());
+        c.end();
       });
-      // try { this._read(hwm) } catch (err) { errorOrDestroy(this, err) }
-      // — D2's fix. `tryCatchAsError` catches ONLY an Error-shaped OBJ
-      // throw (this tier's `RS_ERROR` slot has no other shape to hold);
-      // anything else stays pending and propagates as before (named, not
-      // silently dropped — D2 pins pb/f7's shape, a genuine `new Error`).
-      this.deps.tryCatchAsError(c);
-      c.localSet(ERR);
-      c.localGet(ERR);
-      c.refIsNull();
-      c.i32Eqz();
-      c.ifVoid();
-      c.localGet(ROOT);
-      c.localGet(ERR);
-      c.call(this.destroyErrCore());
-      c.end();
       c.localGet(ST);
       c.i32Const(0);
       c.structSet(this.stateT(), RS_SYNC);

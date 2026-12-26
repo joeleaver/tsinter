@@ -448,33 +448,33 @@ export const sbAfterWritePart = {
           c.localGet(ST);
           c.structGet(this.stateT(), WS_FINAL_THUNK);
           c.callRef(this.finalThunkSig());
+          // GATE FIX (pending-check audit, final-side — d13b-sync-throw-
+          // final.cjs, measured BEFORE wiring, per the sibling rule: do not
+          // assume write's shape). Node's real `callFinal` DOES wrap
+          // `stream._final()` in a try/catch, whose catch arm calls the
+          // exact same `onFinish(err)` its own completion-callback argument
+          // reaches on a normal call — measured: the resulting 'error'
+          // event fires ASYNCHRONOUSLY (well after a 'sync' marker
+          // statement already ran), the same deferred shape the callback
+          // path already produces via `finalDoneCore`'s own `destroyErrCore`
+          // call. So a thunk that throws INSTEAD OF calling its own
+          // completion callback needs the IDENTICAL landing, not an
+          // immediate crash (contrast doWriteCore just above — genuinely
+          // different, not symmetric): extract the pending Error-shaped
+          // exception (`tryCatchAsError`, D2's own established idiom, reused
+          // verbatim) and hand it to `finalDoneCore`, exactly as if the
+          // callback itself had been invoked with it.
+          this.deps.tryCatchAsError(c);
+          c.localSet(ERR);
+          c.localGet(ERR);
+          c.refIsNull();
+          c.i32Eqz();
+          c.ifVoid();
+          c.localGet(ROOT);
+          c.localGet(ERR);
+          c.call(this.finalDoneCore());
+          c.end();
         });
-        // GATE FIX (pending-check audit, final-side — d13b-sync-throw-
-        // final.cjs, measured BEFORE wiring, per the sibling rule: do not
-        // assume write's shape). Node's real `callFinal` DOES wrap
-        // `stream._final()` in a try/catch, whose catch arm calls the
-        // exact same `onFinish(err)` its own completion-callback argument
-        // reaches on a normal call — measured: the resulting 'error'
-        // event fires ASYNCHRONOUSLY (well after a 'sync' marker
-        // statement already ran), the same deferred shape the callback
-        // path already produces via `finalDoneCore`'s own `destroyErrCore`
-        // call. So a thunk that throws INSTEAD OF calling its own
-        // completion callback needs the IDENTICAL landing, not an
-        // immediate crash (contrast doWriteCore just above — genuinely
-        // different, not symmetric): extract the pending Error-shaped
-        // exception (`tryCatchAsError`, D2's own established idiom, reused
-        // verbatim) and hand it to `finalDoneCore`, exactly as if the
-        // callback itself had been invoked with it.
-        this.deps.tryCatchAsError(c);
-        c.localSet(ERR);
-        c.localGet(ERR);
-        c.refIsNull();
-        c.i32Eqz();
-        c.ifVoid();
-        c.localGet(ROOT);
-        c.localGet(ERR);
-        c.call(this.finalDoneCore());
-        c.end();
         c.end();
         this.mb.setBody(idx, [this.stateRef(), this.deps.errRef()], c.bytes());
       },
