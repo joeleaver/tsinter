@@ -1,0 +1,163 @@
+/* GH #1106: the types of a program's own `declare module "x" { … }` blocks,
+ * where the program makes every value itself (frontend/types/own-modules.ts),
+ * and which programs are lowered with them from the start
+ * (frontend/lowering/own-module-types.ts). `fixed` rows were refused with
+ * SC2011 before; `kept` rows are controls: the same before and after. */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, expect, test } from "vitest";
+import { lowerWithOwnModules } from "../src/frontend/lowering/own-module-types.js";
+import { loadProgram } from "../src/frontend/program.js";
+import { checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { check } from "./two-lane-rows.js";
+
+const scratch = scratchDir("gh1106");
+
+const GEO = `declare module "@x/geo" {
+  export interface Pt { x: number; y: number }
+  export type Fn = (p: Pt) => number;
+  export type Vec = readonly [x: number, y: number];
+  export enum Side { Left, Right }
+  export class Box { constructor(n: number); n: number; get(): number }
+  export const none: {};
+  export const vec: { add(a: Vec, b: Vec): Vec; readonly zero: Vec };
+  export function mk(x: number, y: number): Pt;
+}
+`;
+const REF = `/// <reference path="./geo.d.ts" />\n`;
+const TYPES = `import type { Pt, Fn, Vec, Box } from "@x/geo";\n`;
+const POINT = `const p: Pt = { x: 1, y: 2 };\nconsole.log(p.x + p.y);\n`;
+const VEC = `{ zero: [0, 0], add: (a, b) => [a[0] + b[0], a[1] + b[1]] }`;
+
+const row = (id: string, main: string, files: Record<string, string> = {}): Row => ({ id, nodeTypes: false, files: { "geo.d.ts": GEO, "main.ts": REF + main, ...files } });
+
+const LIBRARY: Record<string, string> = {
+  "geo.d.ts": GEO + `declare module "@x/more" { export interface Named { name: string } }\n`,
+  "geo.ts": REF + `import type * as M from "@x/geo";
+import type { Named } from "@x/more";
+type Vec = M.Vec;
+export const vec: typeof M.vec = ${VEC};
+export const mk: typeof M.mk = (x, y) => ({ x, y });
+export const len = (v: Vec): number => Math.sqrt(v[0] * v[0] + v[1] * v[1]);
+export const named: Named = { name: "n" };
+`,
+};
+
+const FIXED: Row[] = [
+  row("OM-01 a function and an object type, from a module of the program", `import { mk, norm } from "./geo.ts";\nconsole.log(norm(mk(3, 4)));\n`, {
+    "geo.ts": REF + `import type { Pt, mk as Mk } from "@x/geo";\nexport const mk: typeof Mk = (x, y) => ({ x, y });\nexport function norm(p: Pt): number {\n  return p.x * p.x + p.y * p.y;\n}\n`,
+  }),
+  row("OM-02 a library's constants, typed by the block through a namespace", `import { vec, mk, len, named } from "./geo.ts";
+const s = vec.add([1, 2], [2, 2]);
+console.log(len(s), JSON.stringify(s), JSON.stringify(vec), mk(5, 6).y, named.name);
+`, LIBRARY),
+  row("OM-03 records, functions, tuples and a class type fed by a class of the program", TYPES + `const p: Pt = { x: 1, y: 2 };
+const f: Fn = (q) => q.x + q.y;
+const v: Vec = [3, 4];
+class Mine { n: number; constructor(n: number) { this.n = n; } get(): number { return this.n * 2; } }
+function use(b: Box): number { return b.get() + b.n; }
+function first<T>(xs: T[]): T { return xs[0]!; }
+const m = new Map<string, Pt>([["a", p]]);
+console.log(f(p), v[0] + v[1], use(new Mine(4)), first<Pt>([p]).y, m.get("a")!.x, JSON.stringify([p, v]));
+`),
+  row("OM-04 reached through a global interface of another declaration file", `/// <reference path="./g.d.ts" />\nconst h: Holder = { at: { x: 1, y: 2 }, all: [] };\nh.all.push(h.at);\nconsole.log(h.all[0]!.y, JSON.stringify(h));\n`, {
+    "g.d.ts": `interface Holder { at: import("@x/geo").Pt; all: import("@x/geo").Pt[] }\n`,
+  }),
+  row("OM-05 an import with `type` on each name asks for no module", `import { type Pt } from "@x/geo";\n` + POINT),
+  row("OM-06 blocks for one module in two of the program's files", `/// <reference path="./types/more.d.ts" />\n` + TYPES + `const p: Pt = { x: 1, y: 2, z: 3 };\nconsole.log(p.x + p.z!, JSON.stringify(p));\n`, {
+    "types/more.d.ts": `declare module "@x/geo" { export interface Pt { z?: number } }\n`,
+  }),
+];
+
+/* Each keeps develop's refusal: a value of the module could come from
+ * elsewhere, or the name is not the program's to give. */
+const REFUSED: Row[] = [
+  row("OM-20 an import without `type`", `import { Pt } from "@x/geo";\n` + POINT),
+  row("OM-21 a value import", `import { mk } from "@x/geo";\n` + TYPES + POINT + `console.log(typeof mk);\n`),
+  row("OM-22 a side-effect import", `import "@x/geo";\n` + TYPES + POINT),
+  row("OM-23 import()", TYPES + POINT + `export const later = async () => typeof (await import("@x/geo")).mk;\n`),
+  row("OM-24 a re-export", `import { mk } from "./r.ts";\n` + TYPES + POINT + `console.log(typeof mk);\n`, { "r.ts": `export * from "@x/geo";\n` }),
+  { id: "OM-25 a pattern", nodeTypes: false, files: { "css.d.ts": `declare module "*.css" { export interface Pt { x: number; y: number } }\n`, "main.ts": `/// <reference path="./css.d.ts" />\nimport type { Pt } from "a.css";\n` + POINT } },
+  { id: "OM-26 a Node module's name", nodeTypes: false, files: { "c.d.ts": `declare module "cluster" { export interface Pt { x: number; y: number } }\n`, "main.ts": `/// <reference path="./c.d.ts" />\nimport type { Pt } from "cluster";\n` + POINT } },
+  row("OM-27 an installed package of that name", TYPES + POINT, {
+    "node_modules/@x/geo/package.json": `{"name":"@x/geo","main":"i.js"}`,
+    "node_modules/@x/geo/i.js": `exports.mk = (x, y) => ({ x, y });`,
+  }),
+  row("OM-28 the program's own package name", TYPES + POINT, { "package.json": `{"name":"@x/geo","type":"module","exports":"./main.ts"}` }),
+  row("OM-29 a declaration file beside JavaScript", TYPES + POINT, { "geo.js": "export {};" }),
+  row("OM-30 a block that augments a module", `/// <reference path="./aug.d.ts" />\n` + TYPES + POINT, { "aug.d.ts": `export {};\ndeclare module "@x/geo" { interface Pt { z?: number } }\n` }),
+];
+
+/* Built before too, and next to the form that is decided from the source. */
+const KEPT: Row[] = [
+  row("OM-40 a constant of such a type that nothing reads", `import type * as M from "@x/geo";\nconst vec: typeof M.vec = ${VEC};\nconsole.log("a");\n`),
+  row("OM-41 the empty object type", `import type * as M from "@x/geo";\nexport const none: typeof M.none = {};\nconsole.log(JSON.stringify(none));\n`),
+  row("OM-42 a module only its types are imported from", `import type { Q } from "./t.ts";\nconst q: Q = { a: 1 };\nconsole.log(q.a);\n`, {
+    "t.ts": REF + `import type * as M from "@x/geo";\nexport const vec: typeof M.vec = ${VEC};\nexport interface Q { a: number }\n`,
+  }),
+  row("OM-43 a function nothing calls", TYPES + `function f(p: Pt): number { return p.x; }\nconsole.log("a");\n`),
+  // With such a type its own, the write would stop the program.
+  row("OM-45 an ambient global of such a type, written through globalThis", `/// <reference path="./g.d.ts" />
+(globalThis as any).gp = { x: 1, w: 5 };
+console.log(gp.x, JSON.stringify(gp));
+`, { "g.d.ts": `declare var gp: import("@x/geo").Pt;\n` }),
+];
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  describe(`the types of the program's own declare module blocks (${backend})`, () => {
+    for (const r of FIXED) test(`fixed: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
+    for (const r of REFUSED) test(`refused: ${r.id}`, () => checkRefuses(scratch, r, "SC2011", undefined, backend), 120_000);
+    for (const r of KEPT) test(`kept: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
+    test("kept: OM-44 with --dynamic the types are the engine's", () => check({ id: "OM-44", files: { "geo.d.ts": GEO }, src: REF + TYPES + POINT, dynamic: true }, backend), 120_000);
+  });
+}
+
+/* Which lowerings a program gets, by whether the types are the program's in
+ * each: `lower` answers a refusal where they are not, having asked for one. */
+function lowerings(id: string, files: Record<string, string>, throws = false): string[] {
+  const dir = join(scratch, id);
+  for (const [name, text] of Object.entries({ "tsconfig.json": `{"compilerOptions":{"strict":true}}`, ...files })) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
+  const load = loadProgram(join(dir, "main.ts"));
+  const seen: string[] = [];
+  try {
+    lowerWithOwnModules(load.program, load.moduleOrder, () => files["j.js"] === undefined, (modules) => {
+      seen.push(modules.on ? "with" : "without");
+      if (modules.on && throws) throw new Error("stop");
+      modules.found = true;
+      return { module: modules.on ? {} : null };
+    });
+  } finally {
+    load.dispose();
+  }
+  return seen;
+}
+
+describe("which programs are lowered with those types from the start", () => {
+  const main = (src: string): Record<string, string> => ({ "geo.d.ts": GEO, "main.ts": REF + `import type * as M from "@x/geo";\n` + src });
+  const V = `export const vec: typeof M.vec = `;
+  test("a library's constant typed by its block: one lowering", () => {
+    expect(lowerings("ow-1", { ...LIBRARY, "main.ts": `import { vec } from "./geo.ts";\nconsole.log(vec.zero[0]);\n` })).toEqual(["with"]);
+    expect(lowerings("ow-2", main(`${V}${VEC};\n`))).toEqual(["with"]);
+  });
+  test("where that lowering throws, the refusal without them stands", () => {
+    expect(lowerings("ow-3", main(`${V}${VEC};\n`), true)).toEqual(["with", "without"]);
+  });
+  const REFUSED_FIRST: Record<string, Record<string, string>> = {
+    "not exported": main(`const vec: typeof M.vec = ${VEC};\nconsole.log(vec.zero);\n`),
+    "declared only": main(`export declare const vec: typeof M.vec;\n`),
+    "not a constant": main(`export let vec: typeof M.vec = ${VEC};\n`),
+    "the empty type": main(`export const none: typeof M.none = {};\n`),
+    "a spread": main(`const a: any = {};\n${V}{ ...a };\n`),
+    "a cast": main(`${V}{} as typeof M.vec;\n`),
+    "in a function": main(`export function f(): void { const vec: typeof M.vec = ${VEC}; console.log(vec.zero); }\n`),
+    "a module only its types are imported from": { ...LIBRARY, "main.ts": `import type { Vec } from "./t.ts";\nconst v: Vec = 1;\nconsole.log(v);\n`, "t.ts": REF + `import type * as M from "@x/geo";\n${V}${VEC};\nexport type Vec = number;\n` },
+    "the module asked for": main(`${V}${VEC};\nexport const later = () => import("@x/geo");\n`),
+    "JavaScript in the program": { ...main(`import { j } from "./j.js";\n${V}${VEC};\nconsole.log(j);\n`), "j.js": "export const j = 1;\n" },
+  };
+  for (const [i, [what, files]] of Object.entries(REFUSED_FIRST).entries()) {
+    test(`refused first: ${what}`, () => expect(lowerings(`ow-r${i}`, files)).toEqual(["without", "with"]));
+  }
+});

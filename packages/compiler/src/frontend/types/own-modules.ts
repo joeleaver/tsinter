@@ -19,14 +19,12 @@
  * covers it. A specifier computed at run time names no code either (second
  * point), so Node rejects such a request too.
  *
- * A program that builds without this rule keeps that build: code over a type
- * with no static form can still build, and may do something else once the
- * type has one. So the program is lowered without it first, and again with it
- * only if it was refused and asked about such a type (`found`). With the
- * embedded engine (--dynamic) those types are the engine's, as before. */
+ * Whether a lowering takes those types as the program's is decided per
+ * program (lowering/own-module-types.ts). With the embedded engine
+ * (--dynamic) they are the engine's, as before. */
 import { builtinModules } from "node:module";
 import * as ts from "../ts7/adapter.js";
-import { libHost, lowerAgain } from "../lib-host.js";
+import { libHost } from "../lib-host.js";
 import { probeNodeImportRefusal } from "../npm.js";
 import { forEachRuntimeRequest } from "../program/module-forms.js";
 import { resolveProjectImport } from "../resolve.js";
@@ -63,20 +61,26 @@ export class OwnModules {
   /** Are the types of the block for module `name` the program's, in this
    * lowering? `ownsFile`: is this declaration file the program's? */
   holds(name: string, ownsFile: (sf: ts.SourceFile) => boolean): boolean {
+    const own = this.implemented(name, ownsFile);
+    if (own) this.found = true;
+    return own && this.on;
+  }
+
+  /** Is module `name` the program's own (the header)? */
+  implemented(name: string, ownsFile: (sf: ts.SourceFile) => boolean): boolean {
     let own = this.answers.get(name);
     if (own === undefined) {
       own = this.isOwn(name, ownsFile);
       this.answers.set(name, own);
     }
-    if (own) this.found = true;
-    return own && this.on;
+    return own;
   }
 
   private isOwn(name: string, ownsFile: (sf: ts.SourceFile) => boolean): boolean {
     if (name.includes("*") || isRelativeSpecifier(name) || /^(?:node|tsinter):/.test(name)) return false;
     if (NODE_MODULES.has(name) || canonicalBuiltinModule(name) !== null) return false;
     if (libHost()?.profile?.imports.has(name) === true) return false;
-    const files = this.program.getSourceFiles().filter((sf) => sf.isDeclarationFile && declaresModule(sf, name));
+    const files = this.program.getSourceFiles().filter((sf) => sf.isDeclarationFile && blocksOf(sf, name).length > 0);
     if (!files.every((sf) => ownsFile(sf) && !ts.isExternalModule(sf))) return false;
     return !this.requests().has(name) && !files.some((sf) => leadsToCode(sf.fileName, name));
   }
@@ -94,21 +98,6 @@ export class OwnModules {
   }
 }
 
-const declaresModule = (sf: ts.SourceFile, name: string): boolean =>
-  sf.statements.some((s) => ts.isModuleDeclaration(s) && ts.isStringLiteral(s.name) && s.name.text === name);
-
-/** The program lowered as if there were no such modules, or, where that is
- * refused, with their types the program's (the header). */
-export function lowerWithOwnModules<R extends { module: unknown }>(program: ts.Program, lower: (ownModules: OwnModules) => R): R {
-  const noted = new OwnModules(program, false);
-  const without = lower(noted);
-  if (without.module !== null || !noted.found) return without;
-  return lowerAgain(() => {
-    try {
-      return lower(noted.turnedOn());
-    } catch {
-      // The refusal it already has is this program's answer.
-      return null;
-    }
-  }) ?? without;
-}
+/** The `declare module "name"` declarations of `sf`. */
+export const blocksOf = (sf: ts.SourceFile, name: string): ts.ModuleDeclaration[] =>
+  sf.statements.filter((s): s is ts.ModuleDeclaration => ts.isModuleDeclaration(s) && ts.isStringLiteral(s.name) && s.name.text === name);

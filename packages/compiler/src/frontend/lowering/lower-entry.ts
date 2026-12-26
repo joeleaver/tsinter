@@ -25,7 +25,8 @@ import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { chooseLowering } from "./lowering-choice.js";
 import { chooseKeepingDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
-import { lowerWithOwnModules, type OwnModules } from "../types/own-modules.js";
+import type { OwnModules } from "../types/own-modules.js";
+import { lowerWithOwnModules } from "./own-module-types.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
@@ -86,7 +87,7 @@ export function lowerToIr(
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
-  return lowerWithOwnModules(program, (ownModules) =>
+  return lowerWithOwnModules(program, moduleOrder, () => options.dynamic !== true && !hasJs(program, moduleOrder, options), (ownModules) =>
     chooseKeepingDefaults(options, (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower),
       (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ownModules })));
 }
