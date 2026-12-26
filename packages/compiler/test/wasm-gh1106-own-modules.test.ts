@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { lowerWithOwnModules } from "../src/frontend/lowering/own-module-types.js";
 import { loadProgram } from "../src/frontend/program.js";
+import { withSourceWorld } from "../src/frontend/world/source-world.js";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 import { check } from "./two-lane-rows.js";
 
@@ -49,7 +50,7 @@ const FIXED: Row[] = [
   }),
   row("OM-02 a library's constants, typed by the block through a namespace", `import { vec, mk, len, named } from "./geo.ts";
 const s = vec.add([1, 2], [2, 2]);
-console.log(len(s), JSON.stringify(s), JSON.stringify(vec), mk(5, 6).y, named.name);
+console.log(len(s), JSON.stringify(s), JSON.stringify(vec.zero), mk(5, 6).y, named.name);
 `, LIBRARY),
   row("OM-03 records, functions, tuples and a class type fed by a class of the program", TYPES + `const p: Pt = { x: 1, y: 2 };
 const f: Fn = (q) => q.x + q.y;
@@ -68,11 +69,19 @@ console.log(f(p), v[0] + v[1], use(new Mine(4)), first<Pt>([p]).y, m.get("a")!.x
     "types/more.d.ts": `declare module "@x/geo" { export interface Pt { z?: number } }\n`,
   }),
   row("OM-07 an enum of the block as a type", `import type { Side } from "@x/geo";\ninterface Turn { side: Side; by: number }\nconst t: Turn = { side: 1, by: 2 };\nconst s: Side = t.side;\nconsole.log(s + t.by, JSON.stringify(t));\n`),
+  row("OM-08 a dynamic value whose member is of another type", TYPES + `const a: any = { x: "q", y: 2 };\nconst p: Pt = a;\nconsole.log(p.x, p.y);\n`),
 ];
 
-/* Builds now, and stops by name where a value has not the declared shape,
- * as with any other type of the program. */
-const STOPS = row("OM-10 a dynamic value of another shape", TYPES + `const a: any = { x: "q", y: 2 };\nconsole.log("before");\nconst p: Pt = a;\nconsole.log(p.x);\n`);
+/* Builds now, and stops by name where a dynamic value has not the declared
+ * type, as with any other type of the program. */
+const STOPS = row("OM-10 null for a function of the block's type", `import type * as M from "@x/geo";
+console.log("before");
+export const vec: typeof M.vec = { zero: [0, 0], add: JSON.parse("null") as any };
+console.log(vec.zero[0]);
+`);
+
+/* Refused before any lowering: the program would load the module. */
+const REEXPORT = row("OM-24 a re-export", `import { mk } from "./r.ts";\n` + TYPES + POINT + `console.log(typeof mk);\n`, { "r.ts": `export * from "@x/geo";\n` });
 
 /* Each keeps develop's refusal: a value of the module could come from
  * elsewhere, or the name is not the program's to give. */
@@ -81,7 +90,6 @@ const REFUSED: Row[] = [
   row("OM-21 a value import", `import { mk } from "@x/geo";\n` + TYPES + POINT + `console.log(typeof mk);\n`),
   row("OM-22 a side-effect import", `import "@x/geo";\n` + TYPES + POINT),
   row("OM-23 import()", TYPES + POINT + `export const later = async () => typeof (await import("@x/geo")).mk;\n`),
-  row("OM-24 a re-export", `import { mk } from "./r.ts";\n` + TYPES + POINT + `console.log(typeof mk);\n`, { "r.ts": `export * from "@x/geo";\n` }),
   // Node's type stripping leaves an import (re-export) without names.
   row("OM-31 an import with `type` on each name", `import { type Pt } from "@x/geo";\n` + POINT),
   row("OM-32 a re-export with `type` on each name", TYPES + POINT + `export { type Pt } from "@x/geo";\n`),
@@ -118,7 +126,8 @@ console.log(gp.x, JSON.stringify(gp));
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`the types of the program's own declare module blocks (${backend})`, () => {
     for (const r of FIXED) test(`fixed: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
-    test(`fixed: ${STOPS.id}`, () => checkFenced(scratch, STOPS, backend, "before\n", "Cannot store"), 120_000);
+    test(`fixed: ${STOPS.id}`, () => checkFenced(scratch, STOPS, backend, "before\n", "expected function at $, got null"), 120_000);
+    test(`refused: ${REEXPORT.id}`, () => checkRefuses(scratch, REEXPORT, "SC1010", undefined, backend), 120_000);
     for (const r of REFUSED) test(`refused: ${r.id}`, () => checkRefuses(scratch, r, "SC2011", undefined, backend), 120_000);
     for (const r of KEPT) test(`kept: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
     test("kept: OM-44 with --dynamic the types are the engine's", () => check({ id: "OM-44", files: { "geo.d.ts": GEO }, src: REF + TYPES + POINT, dynamic: true }, backend), 120_000);
@@ -133,19 +142,21 @@ function lowerings(id: string, files: Record<string, string>, throws = false): s
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), text);
   }
-  const load = loadProgram(join(dir, "main.ts"));
-  const seen: string[] = [];
-  try {
-    lowerWithOwnModules(load.program, load.moduleOrder, () => files["j.js"] === undefined, (modules) => {
-      seen.push(modules.on ? "with" : "without");
-      if (modules.on && throws) throw new Error("stop");
-      modules.found = true;
-      return { module: modules.on ? {} : null };
-    });
-  } finally {
-    load.dispose();
-  }
-  return seen;
+  return withSourceWorld(() => {
+    const load = loadProgram(join(dir, "main.ts"));
+    const seen: string[] = [];
+    try {
+      lowerWithOwnModules(load.program, load.moduleOrder, () => files["j.js"] === undefined, (modules) => {
+        seen.push(modules.on ? "with" : "without");
+        if (modules.on && throws) throw new Error("stop");
+        modules.found = true;
+        return { module: modules.on ? {} : null };
+      });
+    } finally {
+      load.dispose();
+    }
+    return seen;
+  });
 }
 
 describe("which programs are lowered with those types from the start", () => {
