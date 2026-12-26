@@ -40,8 +40,9 @@
  *                 is configurable); isFrozen = lv == 3 (it is writable). */
 import * as ts from "../ts7/adapter.js";
 import { BOOL, F64, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
-import { locOf } from "../program.js";
+import { isJsSourceFile, locOf } from "../program.js";
 import type { ClassInfo } from "./classes/class-info.js";
+import { objectStaticMember } from "../types/static-alias.js";
 import { evaluatedOnce } from "./fn-box-facts.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -110,6 +111,15 @@ function exactClassNodeOf(L: Lowerer, id: ts.Identifier): ClassNode | null {
   return initDecl !== undefined && ts.isClassDeclaration(initDecl) ? initDecl : null;
 }
 
+/** A call through a constant of a JavaScript module (static-alias.ts). Such
+ * a call over a class is refused where it lowers (classOperand), and left
+ * out of the scan: the module's code may never run (the program exits
+ * first), and a class it alone freezes must keep its writes. */
+function jsAliasCall(L: Lowerer, call: ts.CallExpression): boolean {
+  const alias = L.staticAliases.ofCallee(call.expression);
+  return alias !== null && isJsSourceFile(alias.decl.getSourceFile());
+}
+
 /** The program's class mutators and queries, scanned once per build, and
  * only when some lowering asks (a program that never touches a class's
  * integrity pays nothing). */
@@ -123,11 +133,12 @@ function factsOf(L: Lowerer): ClassIntegrityFacts {
     map.set(node, sides);
   };
   const visit = (n: ts.Node): void => {
-    if (!ts.isCallExpression(n) || n.arguments.length === 0 || !ts.isPropertyAccessExpression(n.expression)) return;
-    const member = n.expression.name.text;
+    if (!ts.isCallExpression(n) || n.arguments.length === 0) return;
+    if (ts.isPropertyAccessExpression(n.expression) && MUTATORS[n.expression.name.text] === undefined && !QUERIES.has(n.expression.name.text)) return;
+    const member = objectStaticMember(L.staticAliases, n, (e) => L.isStdlibGlobal(e, "Object"));
+    if (member === null || jsAliasCall(L, n)) return;
     const mutator = MUTATORS[member];
     if (mutator === undefined && !QUERIES.has(member)) return;
-    if (!L.isStdlibGlobal(n.expression.expression, "Object")) return;
     const operand = operandOf(n.arguments[0]!);
     const node = operand === null ? null : exactClassNodeOf(L, operand.target);
     if (operand === null || node === null) return;
@@ -195,13 +206,16 @@ function within(node: ts.Node, ancestor: ts.Node): boolean {
   return false;
 }
 
-/** The exact class an operand names, with its side, or null. */
-function classOperand(L: Lowerer, arg: ts.Expression): { info: ClassInfo; decl: ClassNode; side: Side; target: ts.Identifier } | null {
+/** The exact class the operand of `call` names, with its side, or null. */
+function classOperand(L: Lowerer, call: ts.CallExpression, arg: ts.Expression): { info: ClassInfo; decl: ClassNode; side: Side; target: ts.Identifier } | null {
   const operand = operandOf(arg);
   if (operand === null) return null;
   const info = L.exactClassOfReceiver(operand.target);
   const decl = info?.decl ?? null;
   if (info === null || decl === null || info.def.runtime === true) return null;
+  if (jsAliasCall(L, call)) {
+    L.unsupported("SC1090", call, `${call.expression.getText()}(…) on the class '${info.def.jsName ?? info.def.name}' through a constant of a JavaScript module (call the Object static itself)`);
+  }
   return { info, decl, side: operand.side, target: operand.target };
 }
 
@@ -227,10 +241,10 @@ function mutatorRaise(L: Lowerer, call: ts.CallExpression, member: string, op: N
 function objectCallArg(L: Lowerer, expr: ts.Expression): { call: ts.CallExpression; member: string; arg: ts.Expression } | null {
   let e = expr;
   while (ts.isParenthesizedExpression(e)) e = e.expression;
-  if (!ts.isCallExpression(e) || e.questionDotToken || !ts.isPropertyAccessExpression(e.expression) || e.expression.questionDotToken) return null;
+  if (!ts.isCallExpression(e)) return null;
   if (e.arguments.length !== 1 || ts.isSpreadElement(e.arguments[0]!)) return null;
-  if (!L.isStdlibGlobal(e.expression.expression, "Object")) return null;
-  return { call: e, member: e.expression.name.text, arg: e.arguments[0]! };
+  const member = objectStaticMember(L.staticAliases, e, (r) => L.isStdlibGlobal(r, "Object"));
+  return member === null ? null : { call: e, member, arg: e.arguments[0]! };
 }
 
 /** An expression statement that is a mutator of an exact class or its
@@ -241,7 +255,7 @@ function objectCallArg(L: Lowerer, expr: ts.Expression): { call: ts.CallExpressi
 export function lowerClassIntegrityStatement(L: Lowerer, expr: ts.Expression): IrStmt | null {
   const c = objectCallArg(L, expr);
   if (c === null || MUTATORS[c.member] === undefined) return null;
-  const op = classOperand(L, c.arg);
+  const op = classOperand(L, c.call, c.arg);
   if (op === null) return null;
   return { kind: "block", body: mutatorRaise(L, c.call, c.member, op), loc: locOf(expr) };
 }
@@ -250,7 +264,7 @@ export function lowerClassIntegrityStatement(L: Lowerer, expr: ts.Expression): I
  * or its prototype, or null when it is neither (the caller's fences
  * answer). */
 export function lowerClassIntegrity(L: Lowerer, call: ts.CallExpression, member: string, arg: ts.Expression): IrExpr | null {
-  const op = classOperand(L, arg);
+  const op = classOperand(L, call, arg);
   if (op === null) return null;
   const { info, decl, side } = op;
   const loc = locOf(call);

@@ -193,7 +193,7 @@ export function collectTypedBindingGlobal(
   }
   const handleT =
     L.dynamic && ts.isIdentifier(decl.name) && nameNode === decl.name
-      ? ((specT !== null ? JSVAL : dynArmGlobalDecl(L, decl) || jsFrozenGlobal(sf, decl) ? (isJsSourceFile(sf) ? DYN : JSVAL) : null) ??
+      ? ((specT !== null ? JSVAL : dynArmGlobalDecl(L, decl) || jsFrozenGlobal(L, sf, decl) ? (isJsSourceFile(sf) ? DYN : JSVAL) : null) ??
         importCallHandleType(decl.initializer) ??
         // An unchecked-overload call result stores the handle,
         // exactly the local rule (uncheckedOverloadHandleCall).

@@ -132,6 +132,10 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
           "require() with bindings outside the module's top level (move it to the top of the file)",
         );
       }
+      // `const seal = Object.preventExtensions`, `const { freeze } = Object`:
+      // no storage, no code (calls/static-alias.ts; collectGlobals skipped
+      // the globals by the same test).
+      if (L.staticAliases.isAliasDecl(decl)) return [];
       // `const { NGHTTP2_CANCEL } = http2.constants` — a destructure over
       // the baked constants table: alias plumbing, no storage (uses read
       // their literals via builtinConstantBindingOf; collectGlobals skipped
@@ -177,7 +181,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
       return b !== undefined ? [{ b, global: sym !== undefined ? L.globalsBySymbol.get(sym) : undefined }] : [];
     });
     if (flagged.length === 0) return out;
-    if (ts.isIdentifier(decl.name)) return [...out, ...flagged.map(({ b }) => tdz.flagSet(b, locOf(decl)))];
+    if (ts.isIdentifier(decl.name) || L.staticAliases.isAliasDecl(decl)) return [...out, ...flagged.map(({ b }) => tdz.flagSet(b, locOf(decl)))];
     const result = [...out];
     for (const { b, global } of flagged) {
       const at = global === undefined ? -1 : result.findIndex((st) => st.kind === "assign" && st.localId === global.id);
