@@ -37,8 +37,10 @@ export type IrExprCall =
    * the calls the program writes (one with an argument the function's type
    * has no place for is refused) and on the lowering's own where that holds.
    * Without it an argument may have been left out, as `forEach` leaves one
-   * out for a function without parameters. Read by the void check alone
-   * (frontend/lowering/void-loss/). */
+   * out for a function without parameters. Read only in a module with
+   * IrModule.checksVoid: there an unmarked call of a `Promise<void>`'s
+   * `resolve` ends the program (SEMANTICS.md S172), so forgetting the mark
+   * is loud, and setting it wrongly is a silent wrong answer. */
   | { kind: "callValue"; callee: IrExpr; args: IrExpr[]; complete?: true; type: IrType; keepThis?: true; loc: SrcLoc }
   /** The currently-executing closure, as a value (+1). Valid only inside a
    * lifted function. Exists so a named nested function can recurse on itself

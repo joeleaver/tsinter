@@ -8124,7 +8124,7 @@ did. The `resolve` of a `Promise<void>` takes no argument here, and is called th
 thenable it settles its promise as Node does, waiting for it, and rejects with Node's TypeError when
 given its own promise. Given any other value it fulfils with undefined where Node fulfils with the
 value, which only code reading the promise through `any` can see: a known bug (#767), not a chosen
-difference; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
+difference (a program built through closed slots stops by name there, S172); a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
 `wasm-thenable-stops.test.ts` and `wasm-void-places.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
@@ -16313,31 +16313,10 @@ one Node does not throw away itself:
   void in some use (written, inferred or by default).
 - **L7:** a promise of a value used as a `Promise<void>`.
 - **G3:** a type predicate to void, undefined or never.
-- **G4, G5:** a `Promise<void>`'s `resolve`, or a function with a void
-  parameter, where it is called with an argument
-  (`emitter.once("x", resolve)`, or `[5].forEach(resolve)` behind a type
-  that hides the parameter).
+- **G5:** a function with a void parameter, where it is called with an
+  argument (`[5].forEach(f)` behind a type that hides the parameter).
 - **G7, G8:** a constructor's returned value, and any other returned value
   whose type says there is none.
-
-`resolve` has the type `() => void`. While the program's `new Promise<void>`
-functions only call theirs, or put it into a field of an object literal that
-is only read to be called, no other function of that type is suspected
-(`void-loss/resolvers.ts`). Where a `resolve` goes anywhere else (an argument,
-a variable, an array, a tuple opened as an array, a class field, a computed
-key, dynamic code), where an awaited thenable makes the promise, or with
-`Promise.withResolvers`, every function of its type that goes into dynamic
-code is refused as if it were one.
-
-The function a thenable's `then` gets for a promise of nothing is followed
-through the compiled program too (`void-loss/reactions.ts`), since a cast to
-`never`, an overload or a loop's variable can hide a call from the source's
-types. It may be called without an argument, and be kept in variables,
-fields, lists, maps and closures. A function that may be one is refused where
-it gets a type with a parameter, or goes to `forEach`, `sort`, a timer,
-`new Promise`, a library function or dynamic code. This refuses more than
-goes wrong: where such a place gets a function of the same type from a
-parameter or a list, the check cannot tell the two apart.
 
 In such a program three cases show only when it runs, and end it by name
 (S122, SC1090). Node goes on there, also where nothing reads the value:
@@ -16345,10 +16324,23 @@ In such a program three cases show only when it runs, and end it by name
 - a dynamic function called through a `=> void` type (L5), unless it returns
   undefined;
 - a dynamic value returned from a void function (L6), unless it is undefined;
-- a `resolve` out of a list, a map or a class field that `forEach`, a promise's
-  `then` or the like calls with an argument (G4), also with undefined:
-  `[5].forEach(list[0])`. Where the check sees that it is a `resolve`, the
-  program is refused instead.
+- a call of a `Promise<void>`'s `resolve` that may lose an argument, also one
+  of undefined: `[5].forEach(resolve)`, `emitter.once("x", resolve)`,
+  `new Promise<number>(resolve)`.
+
+The compiled `resolve` has no parameter, so it cannot see what it is given,
+and it does not trust its callers. It settles its promise only where the call
+says that JavaScript passes nothing or undefined
+(`backend/wasm/assembler/promise/void-resolve.ts`): `resolve()` and
+`resolve(undefined)` in the program, also through a variable, a field, a list
+or `any`; an event without a payload; a timer, `queueMicrotask` and `process.nextTick` without further
+arguments; and a promise of nothing that settles. A call with a typed promise
+or thenable of nothing makes the promise follow it. Every other call ends the
+program, whoever makes it, also where nothing would be lost:
+`server.listen(0, resolve)`, `[undefined].forEach(resolve)`,
+`Promise.try(resolve)`, or a promise typed `any` given to it. A promise that is
+already resolved ignores the call, as in Node. The function a thenable's
+`then` gets for a promise of nothing is such a `resolve` too.
 
 **Outside this:** a host function declared `void` (library mode) whose host
 returns something. The import has no result, so nothing arrives, and no

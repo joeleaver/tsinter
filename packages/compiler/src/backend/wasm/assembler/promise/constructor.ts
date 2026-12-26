@@ -17,15 +17,18 @@ import type { PartMethods } from "../../../../partial-class/install-part.js";
 export const promiseConstructorPart = {
   /** A settler's environment: a subtype of the `(v) => void` closure
    * struct for payload representation `val` holding the promise it
-   * settles — one per (state, representation), interned by name. */
-  settlerEnvFor(val: ValType | null, state: 1 | 2): { key: string; env: number; pair: { clos: number; fn: number } } {
+   * settles — one per (state, representation), interned by name. `apart`:
+   * a struct type of its own, which `voidResolve` does not take for a
+   * `resolve` (void-resolve.ts). */
+  settlerEnvFor(val: ValType | null, state: 1 | 2, apart = false): { key: string; env: number; pair: { clos: number; fn: number } } {
     const pair = this.closPairFor(val === null ? [] : [val], []);
-    const key = `${state}:${valKey({ kind: "ref", nullable: true, typeIndex: pair.fn })}`;
+    const key = `${state}:${valKey({ kind: "ref", nullable: true, typeIndex: pair.fn })}${apart ? ":apart" : ""}`;
     const env = this.mb.subStructType(
       `settlerEnv:${key}`,
       [
         { storage: { kind: "ref", nullable: false, typeIndex: pair.fn }, mutable: false },
         { storage: this.proms.promRef(), mutable: false },
+        ...(apart ? [{ storage: I32, mutable: false }] : []),
       ],
       pair.clos,
     );
@@ -41,7 +44,7 @@ export const promiseConstructorPart = {
     if (param !== null && val === null) return null;
     // `new Promise((r) => r(x))` with a dyn `x`: settle's prologue adopts.
     if (state === 1 && param !== null && (param.kind === "jsval" || param.kind === "dyn")) this.needSettleAdopt();
-    const { key: shape, env, pair } = this.settlerEnvFor(val, state);
+    const { key: shape, env, pair } = this.settlerEnvFor(val, state, this.liftsApart(param, state, lifts));
     // Types of one representation share a settler, but not one that asks
     // its value for a `then` (promise/settle-check.ts).
     const check = state === 1 && param !== null ? this.settleCheckOf(param, loc) : null;
@@ -56,6 +59,7 @@ export const promiseConstructorPart = {
       c.refCast(env);
       c.structGet(env, 1);
     };
+    if (state === 1 && param === null && this.mod.checksVoid === true) this.emitVouchedOnly(c, pushPromise, lifts);
     if (lifts) {
       pushPromise();
       c.structGet(this.proms.promT, PROM_STATE);
@@ -167,13 +171,15 @@ export const promiseConstructorPart = {
   },
 
   /** The settler CLOSURE value: ref.func + the promise, in its env. */
-  pushSettler(fnIndex: number, param: IrType | null, state: 1 | 2, promLocal: number): void {
+  pushSettler(fnIndex: number, param: IrType | null, state: 1 | 2, promLocal: number, lifts = false): void {
     const code = this.fn.code;
     const val = param === null ? null : this.mapTypeSoft(param);
-    const { env } = this.settlerEnvFor(val, state);
+    const apart = this.liftsApart(param, state, lifts);
+    const { env } = this.settlerEnvFor(val, state, apart);
     this.mb.declareFuncRef(fnIndex);
     code.refFunc(fnIndex);
     code.localGet(promLocal);
+    if (apart) code.i32Const(0);
     code.structNew(env);
   },
 
@@ -233,7 +239,7 @@ export const promiseConstructorPart = {
     this.walkExpr(executor);
     code.localSet(ec);
     code.localGet(ec); // arg0: the executor closure itself
-    for (const s of settlers) this.pushSettler(s.fn, s.param, s.state, pr);
+    for (const s of settlers) this.pushSettler(s.fn, s.param, s.state, pr, lifts);
     code.localGet(ec);
     code.structGet(closPair.clos, 0);
     code.callRef(closPair.fn);

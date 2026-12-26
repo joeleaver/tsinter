@@ -115,6 +115,7 @@ import { checkAfterArgs, undefFnParamGuard } from "../exprs/undef-guards.js";
               kind: "callValue",
               callee: { kind: "varRef", localId: "f.0", type: fromT, loc },
               args: [{ kind: "dynFrom", value: { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }, type: DYN, loc }],
+              complete: true,
               type: VOID,
               loc,
             },

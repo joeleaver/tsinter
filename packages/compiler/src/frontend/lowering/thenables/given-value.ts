@@ -101,7 +101,7 @@ function withoutValue(L: Lowerer, fn: HelperFn, slot: ThenableSlot, own: Thenabl
         { kind: "varDecl", localId: cb.id, init: f, loc },
         callThen(inner.ref(then), own, wrapArm(L, inner.closure([inner.ref(cb)], reaction, (job, value) => [
           ...(value === undefined ? [] : [{ kind: "exprStmt", expr: value, resolves: true, loc } as const]),
-          { kind: "return", value: { kind: "callValue", callee: job.ref(cb), args: [], type: reaction.ret, loc }, loc },
+          { kind: "return", value: { kind: "callValue", callee: job.ref(cb), args: [], ...(value === undefined ? { complete: true as const } : {}), type: reaction.ret, loc }, loc },
         ]), own.done), failed!),
       ];
     }),

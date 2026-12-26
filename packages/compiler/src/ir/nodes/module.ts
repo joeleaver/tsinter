@@ -66,8 +66,11 @@ export interface IrModule {
   dynamicGiven?: string;
   /** SEMANTICS.md S172: the void check (frontend/lowering/void-loss) passed
    * this module, on the ground that a dynamic function called through a
-   * `=> void` type gives undefined. That call ends the program by name where
-   * it gives anything else, as an exprStmt marked `checked` does. */
+   * `=> void` type gives undefined, and that a `Promise<void>`'s `resolve`
+   * gets nothing. Such a call ends the program by name where the function
+   * gives anything else, as an exprStmt marked `checked` does; so does every
+   * call of such a `resolve` but a callValue marked `complete` that passes
+   * nothing or undefined. */
   checksVoid?: true;
   /** The helper that calls a `() => void` dynamic code passed an argument,
    * which a promise's `resolve` settles it with (thenables/dropped-
@@ -254,11 +257,6 @@ export interface IrFunction {
    * thenables/helper-fn.ts). Its `loc` is the code it was first needed for,
    * which can be all of a function of the program: it is not that function. */
   synthesized?: true;
-  /** The reaction a thenable's `then` gets for a promise of nothing
-   * (thenables/settle.ts). It has no parameter. JavaScript's own is the
-   * promise's `resolve`, so a value this one is called with is lost: the
-   * void check follows it (void-loss/reactions.ts, SEMANTICS.md S172, G5). */
-  losesValue?: true;
   /** The function is the one a closed slot holds (the func type's `sole`,
    * types.ts): a closure over it has that type, and no other closure has. */
   sole?: string;
