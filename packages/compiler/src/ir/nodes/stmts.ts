@@ -4,6 +4,13 @@ import type { SrcLoc } from "./types.js";
 
 /* ── statements ────────────────────────────────────────────────────────── */
 
+/** The nodes, here and in expr.ts, that ask a record (their `obj`) for its
+ * own-key order. Each is one that the proof "the record is there"
+ * (record-order/held.ts) knows: the emitter gives the order's slot to no other
+ * node (OrderSlot, backend assembler/state.ts), so name one only with its case
+ * there. */
+export type OrderAsk = "recordOrder" | "recordOrderSet";
+
 export type IrStmt =
   /** First initialization of a local at its source position. `init: null`
    * means "declared, uninitialized" (`let x: number;`) — the local must be

@@ -7,6 +7,8 @@ import { lateFields } from "./record-order/undecided.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
 import { noteLiteralExits } from "./record-order/exits.js";
 import { grownOrderShapes } from "./record-order/live.js";
+import { dropMarks } from "./record-order/makers.js";
+import { LateRounds, type LatePass } from "./record-order/late-rounds.js";
 import { matchRowsNoted } from "./regex/match-crossing.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -251,6 +253,9 @@ function lowerSetUp(
   // The shapes found to need each record's own key order (GH #633), kept
   // across the arm rounds: a choice of layout, right for every round.
   let orderLive: ReadonlySet<string> = new Set();
+  // Whether a pass was lowered with fields whose `?` comes late (GH #1066):
+  // it may have grown orderLive.
+  let lateOptional = false;
   // S162 item 8 (events/dyn-family.ts): the emitter families every later
   // pass keeps static, grown by passes whose dynamic mode refused them
   // where the family rule could not know it would (it only grows, so the
@@ -275,14 +280,21 @@ function lowerSetUp(
     let restKeys: RestKeys | null = null;
     let restBase: ArmPass | null = null;
     let restRounds = 0;
+    // The fields whose `?` came after code that took them for keys of every
+    // record (GH #1066). Each arm round finds its own, from a pass without
+    // them: a pass that has them is always compared with that one.
+    const late = new LateRounds();
+    let beforeLate: LatePass | null = null;
     for (;;) {
-      const l = new Lowerer(program, entry, moduleOrder, dynamic, {
+      let l = new Lowerer(program, entry, moduleOrder, dynamic, {
         reachable,
         classUnionChecks,
         extrasLive,
         matchRows,
         keyedLive,
         orderLive,
+        optionalLive: late.live,
+        lateOptional,
         restKeys,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
@@ -301,7 +313,7 @@ function lowerSetUp(
         testedInterfaces,
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
-      const r = l.run();
+      let r = l.run();
       // A family dynamic only through unproven event names whose dynamic
       // mode refused a use the family rule could not judge before lowering
       // (events/dyn-family.ts): lower again with it static. Whether the
@@ -370,6 +382,16 @@ function lowerSetUp(
         orderLive = grown;
         continue;
       }
+      // A field that got its `?` after code had taken it for a key of every
+      // record (record-order/late-rounds.ts): lower again with it known.
+      const settled = late.next({ emit: l, result: r }, beforeLate);
+      if (settled === "again") {
+        if (!late.instead) beforeLate = { emit: l, result: r };
+        lateOptional = true;
+        continue;
+      }
+      beforeLate = null;
+      ({ emit: l, result: r } = settled);
       // A pass that took either arm must also validate: an IR mismatch it
       // made falls back like a refusal.
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
@@ -399,6 +421,7 @@ function lowerSetUp(
   // Only a program with such a use is compared with another lowering of it.
   const result = settings.ambientUnions.used ? { ...outcome.result, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : outcome.result;
   settings.closedSlots.late = lateFields(emit)[0] ?? null;
+  if (result.module !== null) dropMarks(result.module);
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
@@ -413,6 +436,8 @@ function lowerSetUp(
     matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,
     orderLive: emit.orderLive,
+    optionalLive: emit.optionalLive,
+    lateOptional: emit.lateOptional,
     sharedDynamic,
     dynArmSites,
     noSpec,

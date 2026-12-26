@@ -8447,8 +8447,7 @@ widened-literal, index-signature and checked-conversion cells with Node's answer
 cells pinned with Node's output beside them).
 
 **Amendment (GH #132 and GH #143): a plain declared record keeps its own keys, so (a) closes on the wasm and
-wasm-native lanes, and (b) where the compiler reads the type with the `?` before the code that builds, writes
-or lists the record (see "What stays").** A record whose shape has an optional field (no index signature, no tuple)
+wasm-native lanes, and (b) and (c) in part (GH #1066; see "What stays").** A record whose shape has an optional field (no index signature, no tuple)
 carries an own-key ORDER once a write or a literal would part it from the rules above
 (`frontend/lowering/record-order/`, S041's GH #132 amendment): an explicit `undefined` stored into an
 optional field — written, spelled in an object literal (decided at run time, so `{ a: 1, w: arr[5] }`
@@ -8464,15 +8463,41 @@ to that crossing (a class instance or a record with accessors does not cross the
 with SC1090).
 
 **What stays, precisely (wasm and wasm-native):**
-- (b) stays, silently, where the type with the `?` is first compiled later than that code (GH #1066):
+- (b) is closed only in part where the type with the `?` is first compiled later than that code (GH #1066):
   `{ first: X | undefined }` and `{ first?: X }` are one shape, and the `?` joins it when the second type is
-  first compiled. A record that a function builds with `first: undefined` stores no order if the program's
-  first `{ first?: X }` is the type of a local inside a later loop or function, and `first` is then no key
-  (Node: a key). The same holds for a spread, a write, a rest object and a copy. A lowering with closed slots
-  is not used then (S173);
-- (c) unchanged, for literals AND writes: a field required in its own type but undefined-armed, of a shape
-  a checked conversion builds, becomes optional only after the program was lowered, so neither the literal
-  `{ a: undefined, b: 2 }` nor the write `z.a = undefined` gives it a key (`[ 'b' ]`, Node `[ 'a', 'b' ]`);
+  first compiled. Whatever makes, writes or lists records notes the fields it took for keys of every record
+  (`frontend/lowering/record-order/undecided.ts`); if one is optional when the lowering is over, the program is
+  lowered again with that field optional from the start (`record-order/late-rounds.ts`), so a record that a
+  function builds with `first: undefined` has the key, as in Node, wherever the first `{ first?: X }` stands. A
+  further lowering is used only where it can take nothing from the program: not if it would refuse the program or
+  stop it by name at a new place, and only if a flow analysis of the finished module (`record-order/held.ts`)
+  proves that each record asked for its key order is there, and that the program throws and calls at the same
+  places in the same order as before. A record can be missing at run time (S119: `m[id]!`, `xs[i]!`). Where the
+  proof fails, the program is compiled as without it and **the key is still lost**, where Node keeps it. That
+  happens in ordinary forms, mostly where a record goes through code the analysis does not follow: into `any`,
+  through `structuredClone`, `JSON.parse` or `Object.freeze`, `for (const k in d)` over a parameter, a write
+  through a class field (`this.d.lock = undefined`), a captured variable that changes, some object rests. The
+  rows `STAYS` of `wasm-late-optional.test.ts` hold seven programs to this answer.
+  An object rest that comes first in a nested pattern (`const { s: { ...r } } = w`) throws Node's TypeError
+  where the record is missing, before it copies keys. Should the proof be wrong, asking a missing record for its
+  key order stops by name (`IrModule.lateOptional`).
+  Records with accessors, and tuples, keep no key order and take no further lowering;
+- **records the runtime makes store no keys (GH #1066):** the results of `Promise.allSettled` and of a generator's
+  `next`, `return` and `throw`, and the records of the standard library and of Node's modules. Nor does the rest
+  of a class instance (`const { z, ...o } = new C()`). While their field is not optional it always shows, as in
+  Node. Two things follow:
+  - a `?` that comes late is not made known early for a shape such a record may have, so the program stays as it
+    was: `value: undefined` of a settled promise shows, and a record of the same shape that the program builds
+    itself may lose the key as above. What counts as such a maker is anything not proven to store its keys
+    (`record-order/makers.ts`);
+  - where the program reads a type with the `?` for that shape first (`{ status: 'fulfilled'; value?: string }`
+    above an `allSettled` whose promise gives undefined), the key `value` is lost from the runtime's record
+    (`{ status: 'fulfilled' }`, Node `{ status: 'fulfilled', value: undefined }`);
+- (c) is closed only where the same proof holds, for literals AND writes: a field required in its own type but
+  undefined-armed, of a shape a checked conversion builds, becomes optional only after the program was lowered.
+  Known in the next lowering, it has a key for the literal `{ a: undefined, b: 2 }` and the write
+  `z.a = undefined`; where that lowering is dropped, as for the row in `wasm-silent-batch.test.ts`, it has none
+  (`[ 'b' ]`, Node `[ 'a', 'b' ]`);
 - (d) closes for printing these records (Joe, 2026-11-10): every explicit undefined the program writes,
   spells or copies (a spread, a rest object, a width copy — a source field holding undefined, required or
   not, that lands in an optional field) gives the record an order, so printing on the fast path uses the
@@ -16405,15 +16430,13 @@ other:
 **A `?` that comes late.** `{ first: X | undefined }` and `{ first?: X }` are
 one shape, which gets the `?` when the second type is first compiled, often
 the call's own result type. Code compiled before that took `first` for a key
-of every record, and a record holding `undefined` there would lose it: a known
-gap in programs without a generic member (S091 (b), GH #1066). With a closed
-slot the program is refused instead: whatever makes, writes or lists records
-notes the fields it took that way (`frontend/lowering/record-order/undecided.ts`),
-and if one is optional in the end, the result is not used. The hint says "the
-key 'first' of a record could be lost or out of place". This refuses more than
-goes wrong: a variable counts as possibly undefined, and so does a record that
-nothing lists. Naming the type with the `?` above the literal, as the type of a
-value, lets such a program compile.
+of every record, and a record holding `undefined` there would lose it. The
+program is lowered again with the field optional from the start, as any program
+is, where that is proven safe (S091 (b), GH #1066). If a field is still late
+after that, the result with the closed slot is not used and the program is
+refused; the hint says "the key 'first' of a record could be lost or out of
+place". Naming the type with the `?` above the literal, as the type of a value,
+lets such a program compile.
 
 `choice(name): Field { return { kind, name }; }` shows that `names` is not
 there. Refused are, among others: a function that gives an `any` where the call

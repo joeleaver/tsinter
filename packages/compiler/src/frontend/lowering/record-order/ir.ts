@@ -34,6 +34,12 @@ export const bin = (op: "<" | ">" | ">=" | "!==" | "===" | "+" | "-", left: IrEx
 
 export const ifThen = (cond: IrExpr, then: IrStmt[], loc: SrcLoc, else_: IrStmt[] | null = null): IrStmt => ({ kind: "if", cond, then, else_, loc });
 
+/** `body`, run only where the record `o` (a pure read) is there. A slot
+ * typed as a record can hold undefined (`m[id]` of a missing key, `xs[i]!`,
+ * SEMANTICS.md S119): it has no order slot to read and, as a source of a
+ * spread or of Object.assign, no keys to give. */
+export const whenHeld = (o: IrExpr, body: IrStmt[], loc: SrcLoc): IrStmt => ifThen(not(isUndef(o, loc), loc), body, loc);
+
 export const arrLen = (a: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "arrIntrinsic", method: "length", receiver: a, args: [], type: F64, loc });
 
 export const push = (a: IrExpr, v: IrExpr, loc: SrcLoc): IrStmt => ({ kind: "exprStmt", expr: { kind: "arrIntrinsic", method: "push", receiver: a, args: [v], type: F64, loc }, loc });

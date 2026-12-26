@@ -223,8 +223,10 @@ export interface IrRecordShape {
    * lanes (lowering/record-order/shape.ts orderedShape; the wasm emitter's
    * recordOrderSlot), so a literal answers its spelling. GH #633: also a
    * shape some spread literal builds in another order than declaredOrder
-   * (lowering/record-order/live.ts). Metadata like declaredOrder: set at
-   * first intern only, never later. */
+   * (lowering/record-order/live.ts). GH #1066: also a shape with a field an
+   * earlier pass learned late to be optional (types/known-optional.ts), so
+   * that a checked conversion stores the keys it finds. Metadata like
+   * declaredOrder: set at first intern only, never later. */
   literalKeys?: true;
 }
 

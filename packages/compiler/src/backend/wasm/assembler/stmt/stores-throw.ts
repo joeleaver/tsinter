@@ -82,7 +82,7 @@ export const stmtStoresThrowPart = {
         }
         this.walkExpr(s.obj);
         this.walkExpr(s.value);
-        code.structSet(info.struct, info.order + (s.hi === true ? 1 : 0));
+        code.structSet(info.struct, info.order.of(s.kind, s.hi === true));
         return;
       }
 

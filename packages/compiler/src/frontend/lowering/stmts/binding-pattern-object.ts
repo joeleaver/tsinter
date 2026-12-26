@@ -11,6 +11,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { STR_METHODS } from "../surfaces/methods.js";
 import { applyBindingDefault, objectRestValue } from "./binding-defaults.js";
 import { patternBindingType, patternKeyNameOf } from "./destructure-common.js";
+import { nestedRestCheck } from "./destructure-nullish.js";
 
 /** One OBJECT pattern level: the arm for the source's IR type. Each arm
  * emits a declaration (or global assignment) per bound name into `out`,
@@ -388,6 +389,7 @@ function lowerRecordMembers(
     // enumerable values copied at destructure time), the checker's own
     // rest type naming exactly which fields remain.
     if (el.dotDotDotToken) {
+      if (el === pattern.elements[0]) nestedRestCheck(pattern, srcRef(), out);
       L.bindPatternTarget(el.name, objectRestValue(L, el, srcRef, srcType, shape), isLet, out);
       continue;
     }

@@ -200,30 +200,33 @@ export {};`, ...refused },
 ];
 
 /** A `?` that the shape gets only after the code that makes or walks its
- * records was compiled: Node keeps the key (`k,first`) and its place. */
+ * records was compiled: the program is lowered again with it known (GH #1066,
+ * wasm-late-optional.test.ts), so the key keeps its place, as in Node. */
 const OWN = "{ k: number; first: Item | undefined }";
 const late = { ...refused, refusesHint: /at main\.ts:\d+ the key 'first' of a record could be lost or out of place/ };
 const LATE: Row[] = [
-  store("late-loop", PAGE, FIRST, EACH, late),
-  store("late-loop-find", PAGE, "m(t: string) { return { k: 1, first: [it].find((i) => i.id === t) }; }", EACH, late),
-  store("late-loop-local", PAGE, "m(t: string) { const f = [it].find((i) => i.id === t); return { k: 1, first: f }; }", EACH, late),
-  store("late-loop-count", PAGE, FIRST, `for (let i = 0; i < 2; i++) { const r = s.m<Item>("z"); ${KEYS} }`, late),
-  store("late-loop-only-z", PAGE, FIRST, `for (const k of ["z"]) { const r = s.m<Item>(k); ${KEYS} }`, late),
-  store("late-callback", PAGE, FIRST, `console.log(["x", "z"].map((k) => { const r = s.m<Item>(k); return Object.keys(r).join(); }).join(" "));`, late),
-  store("late-loop-print", PAGE, FIRST, `for (const k of ["x", "z"]) { const r = s.m<Item>(k); console.log(r); }`, late),
+  store("late-loop", PAGE, FIRST, EACH),
+  store("late-loop-find", PAGE, "m(t: string) { return { k: 1, first: [it].find((i) => i.id === t) }; }", EACH),
+  store("late-loop-local", PAGE, "m(t: string) { const f = [it].find((i) => i.id === t); return { k: 1, first: f }; }", EACH),
+  store("late-loop-count", PAGE, FIRST, `for (let i = 0; i < 2; i++) { const r = s.m<Item>("z"); ${KEYS} }`),
+  store("late-loop-only-z", PAGE, FIRST, `for (const k of ["z"]) { const r = s.m<Item>(k); ${KEYS} }`),
+  store("late-callback", PAGE, FIRST, `console.log(["x", "z"].map((k) => { const r = s.m<Item>(k); return Object.keys(r).join(); }).join(" "));`),
+  store("late-loop-print", PAGE, FIRST, `for (const k of ["x", "z"]) { const r = s.m<Item>(k); console.log(r); }`),
+  // (`in` of a record that may be missing is not followed: record-order/held.ts)
   store("late-loop-in", PAGE, FIRST, `for (const k of ["x", "z"]) { const r = s.m<Item>(k); console.log("first" in r); }`, late),
   // The other ways to make a record or to change its keys.
-  store("late-write", PAGE, `m(t: string) { const o: ${OWN} = { k: 1, first: it }; if (t === "z") o.first = undefined; return o; }`, EACH, late),
-  store("late-delete", PAGE, `m(t: string) { const o: { first: Item | undefined; k: number } = { first: it, k: 1 }; delete o.first; o.first = it; return o; }`, EACH, late),
-  store("late-rest", PAGE, `m(t: string) { const w = { z: 1, k: 1, first: t === "x" ? it : undefined }; const { z, ...o } = w; return o; }`, EACH, late),
+  store("late-write", PAGE, `m(t: string) { const o: ${OWN} = { k: 1, first: it }; if (t === "z") o.first = undefined; return o; }`, EACH),
+  store("late-delete", PAGE, `m(t: string) { const o: { first: Item | undefined; k: number } = { first: it, k: 1 }; delete o.first; o.first = it; return o; }`, EACH),
+  store("late-rest", PAGE, `m(t: string) { const w = { z: 1, k: 1, first: t === "x" ? it : undefined }; const { z, ...o } = w; return o; }`, EACH),
+  // (A rest of an instance does not store its keys: record-order/makers.ts.)
   store("late-class-rest", PAGE, "m(t: string) { const { z, ...o } = new C(t); return o; }", `class C { z = 1; k = 1; first: Item | undefined; constructor(t: string) { this.first = t === "x" ? it : undefined; } }\n${EACH}`, late),
-  store("late-assign", PAGE, `m(t: string) { const o: ${OWN} = { k: 1, first: it }; const u: { first: Item | undefined } = { first: undefined }; Object.assign(o, u); return o; }`, EACH, late),
+  store("late-assign", PAGE, `m(t: string) { const o: ${OWN} = { k: 1, first: it }; const u: { first: Item | undefined } = { first: undefined }; Object.assign(o, u); return o; }`, EACH),
   // Keys in another order than the shape's.
-  store("late-order", PAGE, `m(t: string): ${OWN} { return { first: { id: "q" }, k: 1 }; }`, EACH, late),
+  store("late-order", PAGE, `m(t: string): ${OWN} { return { first: { id: "q" }, k: 1 }; }`, EACH),
   // Code that walks the keys, compiled before the `?`.
   store("late-reader", PAGE, `m(t: string) { return { k: 1, first: { id: "q" } }; }`, `function show(x: ${OWN}) { return Object.keys(x).join(); }
 console.log(show({ k: 1, first: { id: "q" } }));
-for (const k of ["x"]) { const r = s.m<Item>(k); const e: typeof r = { k: 2, first: undefined }; console.log(Object.keys(e).join()); }`, late),
+for (const k of ["x"]) { const r = s.m<Item>(k); const e: typeof r = { k: 2, first: undefined }; console.log(Object.keys(e).join()); }`),
   store("late-reader-in", PAGE, `m(t: string) { return { k: 1, first: { id: "q" } }; }`, `function show(x: ${OWN}, k: string) { console.log("first" in x, Object.hasOwn(x, k), Object.entries(x).length); }
 show({ k: 1, first: { id: "q" } }, "first");
 for (const q of ["first", "k"]) { const r = s.m<Item>(q); const e: typeof r = { k: 2, first: undefined }; console.log("first" in e, Object.hasOwn(e, q), Object.entries(e).length); }`, late),

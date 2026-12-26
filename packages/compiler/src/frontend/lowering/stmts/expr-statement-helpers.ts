@@ -6,6 +6,7 @@ import type { Lowerer } from "../lowerer.js";
 import { orderNoteDelete } from "../record-order/writes.js";
 import { orderedShape } from "../record-order/shape.js";
 import { noteUndecided } from "../record-order/undecided.js";
+import { storesKeys } from "../record-order/makers.js";
 import { BOOL, DYN, F64, IrExpr, IrJsOp, IrStmt, IrType, JSVAL, STRING, SrcLoc, isUnitType, shapeHasAccessorSlots } from "../../../ir/nodes.js";
 import { lowerObjModelDelete } from "../objmodel/operators.js";
 import { isJsSourceFile, locOf } from "../../program.js";
@@ -100,6 +101,7 @@ import { mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../exprs/unde
         if (absent) {
           const write: IrStmt = { kind: "recordSet", obj, shapeId: obj.type.shapeId, field: field.name, value: absent, delete: true, loc };
           noteUndecided(L, obj.type.shapeId, field.name, loc);
+          storesKeys(write, obj.type.shapeId);
           // GH #132: a record keeping its own order drops the key from it.
           if (orderedShape(L, obj.type.shapeId) === null) return write;
           const t = L.declareHiddenLocal("%del", obj.type);

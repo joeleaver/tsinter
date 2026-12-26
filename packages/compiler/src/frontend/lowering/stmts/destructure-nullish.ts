@@ -35,6 +35,16 @@ export function undefDestrCheck(read: IrExpr, msg: string | null, loc: SrcLoc): 
   };
 }
 
+/** The same for a pattern inside another that begins with its rest
+ * (`{ s: { ...r } }`): no member read before the rest throws. V8's text names
+ * neither the key nor the source here, only the default a missing one took. */
+export function nestedRestCheck(pattern: ts.ObjectBindingPattern, read: IrExpr, out: IrStmt[]): void {
+  const parent = pattern.parent;
+  if (!ts.isBindingElement(parent) || !mayHoldSlotUndef(read)) return;
+  const dflt = parent.initializer === undefined ? null : renderDestrSource(parent.initializer);
+  out.push(undefDestrCheck(read, dflt === null ? "Cannot read properties of undefined" : `Cannot destructure '${dflt}' as it is undefined.`, locOf(pattern)));
+}
+
 /** undefDestrCheck in expression position (a destructuring assignment is
  * an expression): an interned helper over the source. */
 export function undefDestrGuard(L: Lowerer, init: IrExpr, msg: string | null, loc: SrcLoc): IrExpr {
