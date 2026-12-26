@@ -160,3 +160,28 @@ export function erasedTypeOnlyReexport(stmt: ts.ExportDeclaration): boolean {
     stmt.exportClause.elements.every((e) => e.isTypeOnly)
   );
 }
+
+/** Every module request of `sf` that Node makes when the code runs, by its
+ * literal specifier: imports, re-exports, `import x = require("…")`,
+ * `import("…")` and `require("…")` at any depth, the type-only ones left out. */
+export function forEachRuntimeRequest(sf: ts.SourceFile, visit: (spec: ts.StringLiteralLike) => void): void {
+  const add = (spec: ts.Node | undefined): void => {
+    if (spec !== undefined && ts.isStringLiteralLike(spec)) visit(spec);
+  };
+  ts.walkPreorder(sf, (n) => {
+    if (ts.isImportDeclaration(n)) {
+      if (!erasedTypeOnlyImport(n)) add(n.moduleSpecifier);
+      return "skip";
+    }
+    if (ts.isExportDeclaration(n)) {
+      if (!n.isTypeOnly && !erasedTypeOnlyReexport(n)) add(n.moduleSpecifier);
+      return "skip";
+    }
+    if (ts.isImportEqualsDeclaration(n)) {
+      if (!n.isTypeOnly && ts.isExternalModuleReference(n.moduleReference)) add(n.moduleReference.expression);
+      return "skip";
+    }
+    if (ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || requireSpecOf7(n) !== null)) add(n.arguments[0]);
+    return undefined;
+  });
+}

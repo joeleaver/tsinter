@@ -270,6 +270,7 @@ export class Lowerer extends LowererTypeState {
       mixinIntersectionInstance: (widened) => withMapperHook(() => mixinIntersectionInstanceType(this, widened)),
       isStdlibFile: this.isStdlibFile,
       isNpmFile: this.isNpmFile,
+      ...(mode.ownModules !== undefined ? { ownModules: mode.ownModules } : {}),
       dynamic: this.dynamic,
       engine: this.engine,
       sharedDynamic: this.sharedDynamic,
