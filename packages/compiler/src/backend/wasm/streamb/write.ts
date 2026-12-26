@@ -311,18 +311,16 @@ export const sbWritePart = {
         c.structSet(this.stateT(), WS_SYNC);
         // call_ref wants [args..., funcref] — the closure ITSELF (arg0),
         // `this`, chunk, encoding, wreq, THEN the funcref last.
-        this.unlessThrown(c, () => {
-          c.localGet(ST);
-          c.structGet(this.stateT(), WS_WRITE_CLOS);
-          c.localGet(ROOT);
-          c.localGet(HEAD);
-          c.structGet(this.wReqT(), WREQ_BYTES);
-          this.deps.lit(c, "buffer");
-          c.localGet(HEAD);
-          c.localGet(ST);
-          c.structGet(this.stateT(), WS_WRITE_THUNK);
-          c.callRef(this.writeThunkSig());
-        });
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_WRITE_CLOS);
+        c.localGet(ROOT);
+        c.localGet(HEAD);
+        c.structGet(this.wReqT(), WREQ_BYTES);
+        this.deps.lit(c, "buffer");
+        c.localGet(HEAD);
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_WRITE_THUNK);
+        c.callRef(this.writeThunkSig());
         // GATE FIX (pending-check audit, write-side — d13-sync-throw-
         // write.cjs): Node's real `doWrite` (internal/streams/writable.js)
         // wraps NEITHER `_write` NOR `_writev` in a try/catch — a

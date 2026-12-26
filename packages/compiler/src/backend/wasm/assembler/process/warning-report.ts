@@ -69,6 +69,45 @@ export const processWarningReportPart = {
     c.end();
   },
 
+  /** `%w.proc.refusedCodeCasts(warning)`. In a module without the shared
+   * checks emitWarning can't raise the TypeError for a code in the options
+   * that is no string: nothing would notice it before some later call. Before
+   * there were checks, it was the report that ended such a program, whatever
+   * the warning settings: it took code, name and message for strings. These
+   * are its casts. A program that has made the code a string since goes on. */
+  refusedCodeCasts(): number {
+    if (this.refusedCodeCastsFunc !== null) return this.refusedCodeCastsFunc;
+    const dynRefT = this.dyn.dynRef();
+    const idx = this.mb.declareFunc(this.mb.funcType([dynRefT], []), "%w.proc.refusedCodeCasts");
+    this.refusedCodeCastsFunc = idx;
+    const c = new Code();
+    const V = 1;
+    const cast = (): void => {
+      c.localGet(V);
+      c.structGet(this.dyn.dynT(), DYN_REF);
+      emitFlatCast(c, this.strType);
+      c.drop();
+    };
+    for (const key of ["code", "name", "message"]) {
+      this.dyn.objPayload(c, (x) => x.localGet(0));
+      this.pushStrLitInto(c, key);
+      c.call(this.dyn.objGet());
+      c.localSet(V);
+      if (key !== "code") {
+        cast();
+        continue;
+      }
+      c.localGet(V);
+      c.refIsNull();
+      c.i32Eqz();
+      c.ifVoid();
+      cast();
+      c.end();
+    }
+    this.mb.setBody(idx, [dynRefT], c.bytes());
+    return idx;
+  },
+
   /** `%w.proc.defaultWarningReport(warning)`: writes Node's report to
    * stderr, `(node:PID) [CODE] Name: message`, a string `detail` on its own
    * line and once the hint, unless the settings say not to
@@ -265,6 +304,7 @@ declare module "../../emitter.js" {
     warnMemberInto: (typeof processWarningReportPart)["warnMemberInto"];
     warnIsDeprecation: (typeof processWarningReportPart)["warnIsDeprecation"];
     warnIsStr: (typeof processWarningReportPart)["warnIsStr"];
+    refusedCodeCasts: (typeof processWarningReportPart)["refusedCodeCasts"];
     defaultWarningReportHelper: (typeof processWarningReportPart)["defaultWarningReportHelper"];
   }
 }

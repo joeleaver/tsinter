@@ -51,6 +51,8 @@ export const buildersHostPart = {
       enqueueRaw: () => this.nextTick.enqueueRaw(),
       rawFnType: () => this.nextTick.rawFnType(),
       defaultReportHelper: () => this.defaultWarningReportHelper(),
+      checked: this.checksCalls,
+      refusedCodeCasts: () => this.refusedCodeCasts(),
       toInt32: () => this.toInt32Helper(),
       ensureCapacity: (c, need) => this.emitEnsureCapacity(c, need),
       stageCursor: () => this.cursorGlobal,

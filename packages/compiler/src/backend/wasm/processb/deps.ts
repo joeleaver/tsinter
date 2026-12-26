@@ -34,6 +34,11 @@ export interface ProcessDeps {
    * called from `dispatchWarnings`'s own raw-marker body AFTER listener
    * dispatch, per L5's ordering. */
   defaultReportHelper: () => number;
+  /** Is every runtime call of the module checked (Assembler.checksCalls)? */
+  checked: boolean;
+  /** Unchecked: `%w.proc.refusedCodeCasts(dyn) -> void`, run before the
+   * report of a warning whose code Node refuses. */
+  refusedCodeCasts: () => number;
   /** `%w.toInt32(f64)->i32` — NOT used for argc/pair-count (see readHostStr
    * and the snapshot loaders' own comments on why a trapping truncation is
    * the right defensive choice there instead). Kept for callers that need
