@@ -10403,6 +10403,10 @@ that is refused, as by the first build:
 One answer of a record's keys can still follow from the binding's type, as it
 does from an annotated one: whether an explicit undefined is a key, where the
 binding's type is the first to spell the field with `?` (S091).
+And a program that builds only this way has the wrong answers the same code has
+with the type annotated: a shape with an accessor and one recorded order shows
+that order (S041), and a `??` default S164 does not try to keep (`?? [7]` behind
+a cast to a tuple) is lost (GH #1026).
 
 The files of that build replace what was there all at once, after it has
 succeeded. If one cannot be replaced (a folder has its name, it is a source

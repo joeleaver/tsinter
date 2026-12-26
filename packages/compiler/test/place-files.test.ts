@@ -11,8 +11,8 @@ import { compile } from "../src/index.js";
 import type { CompileOptions } from "../src/driver/options.js";
 import { scratchDir } from "./top10-paperclip-rows.js";
 
-/** Renames that may still succeed, and whether links can be made. */
-const disk = vi.hoisted(() => ({ renames: Infinity, links: true }));
+/** Renames that may still succeed. */
+const disk = vi.hoisted(() => ({ renames: Infinity }));
 vi.mock("node:fs/promises", async (original) => {
   const own = await original<typeof Fs>();
   return {
@@ -21,13 +21,9 @@ vi.mock("node:fs/promises", async (original) => {
       if (disk.renames-- === 0) throw new Error("a test's");
       return own.rename(from, to);
     },
-    link: async (from: string, to: string) => {
-      if (!disk.links) throw new Error("no links");
-      return own.link(from, to);
-    },
   };
 });
-beforeEach(() => Object.assign(disk, { renames: Infinity, links: true }));
+beforeEach(() => Object.assign(disk, { renames: Infinity }));
 
 const scratch = scratchDir("place-files");
 /** A folder with these files, and one `new` of the files to place. */
@@ -65,23 +61,28 @@ describe("two files for one place", () => {
     symlinkSync("real", join(dir, "way"));
     symlinkSync("main", join(dir, "real/name"));
     await placed(dir, [["a", "real/main"], ["b", "way/main"], ["c", "way/name"]]);
-    expect(under(dir)).toEqual({ ...NEW, "real/main": "C" });
+    expect(under(dir)).toEqual({ ...NEW, "real/main": "C", "way/main": "C" });
     expect(lstatSync(join(dir, "real/name")).isSymbolicLink()).toBe(true);
   });
-  test.each([true, false])("and if a rename fails what was there is there again (links: %s)", async (links) => {
+  test("and if a rename fails what was there is there again", async () => {
     const to: [string, string][] = [["a", "main"], ["b", "other"], ["c", "main"]];
     let failures = 0;
     for (let ok = 0; ; ok++) {
-      const dir = folder(`twice-fails-${links}-${ok}`, { ...NEW, main: "old", other: "old too" });
+      const dir = folder(`twice-fails-${ok}`, { ...NEW, main: "old", other: "old too" });
       const before = under(dir);
-      Object.assign(disk, { links, renames: ok });
+      disk.renames = ok;
       const end = await placed(dir, to).then(() => "placed", () => "refused");
       disk.renames = Infinity;
       if (end === "placed") break;
       failures++;
       expect(under(dir), `after ${ok} renames`).toEqual(before);
     }
-    expect(failures).toBe(links ? 2 : 4);
+    expect(failures).toBe(2);
+  });
+  test("builds at the same time do not take each other's files for the user's", async () => {
+    const dir = folder("at-once", { ...NEW, main: "old", other: "old" });
+    await Promise.all(Array.from({ length: 12 }, () => placed(dir, [["a", "main"], ["b", "other"]])));
+    expect(under(dir)).toEqual({ ...NEW, main: "A", other: "B" });
   });
 });
 
@@ -150,7 +151,7 @@ describe("an output named like a file it is made from", () => {
     for (const name of ["main.ts", "lib/l.ts"]) {
       const dir = folder(`own-${name.replace("/", "-")}`, program(""));
       const text = readFileSync(join(dir, name), "utf8");
-      const said = await build(dir, name, "wasm");
+      const said = await build(dir, name, "wasm-native");
       expect(said).toContain("reading 'layers' from a value of type 'never'");
       expect(said).toMatch(/nothing was written: .* is a source file of the program \(written-types:place\)/);
       expect(readFileSync(join(dir, name), "utf8")).toBe(text);

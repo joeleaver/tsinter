@@ -1,7 +1,7 @@
 /* Puts the files of a finished build where the build was asked to write them,
  * all of them or none. Whatever stops it, every file that was there before is
  * there afterwards, as it was. */
-import { chmod, copyFile, link, lstat, mkdir, readlink, realpath, rename, rm, stat } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, readlink, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
 /** One file: where it is, and the path asked for. */
@@ -42,7 +42,7 @@ async function inTheWay(at: string, sources: ReadonlySet<string>): Promise<strin
  *
  * What cannot be replaced is found first. Then every file is copied beside the
  * place it is for, where a full disk or a closed folder shows. Only then each
- * takes its place by a rename, what was there kept under another name until
+ * takes its place by a rename, a copy of what was there kept beside it until
  * the last has (an executable that is running cannot be written over, but it
  * can be replaced). If one fails, the ones before are taken back. */
 export async function placeFiles(files: readonly Placement[], sources: Iterable<string> = []): Promise<void> {
@@ -72,18 +72,19 @@ export async function placeFiles(files: readonly Placement[], sources: Iterable<
     }
     for (const step of steps) {
       if ((await lstat(step.at).catch(() => null)) !== null) {
-        // A second name for it, so that its own is never without a file; a
-        // file system without links moves it.
-        await link(step.at, step.old).catch(() => rename(step.at, step.old));
+        // A copy: moved away, the name would be without a file for a moment,
+        // and a second name (a hard link) would look to another build at the
+        // same time, or after this one was killed, like one of the user's.
         step.kept = true;
+        await copyFile(step.at, step.old);
       }
       await rename(step.fresh, step.at);
       step.placed = true;
     }
   } catch (e) {
     for (const step of [...steps].reverse()) {
-      if (step.kept) await rename(step.old, step.at).then(() => rm(step.old, { force: true })).catch(() => {});
-      else if (step.placed) await rm(step.at, { force: true }).catch(() => {});
+      if (step.placed) await (step.kept ? rename(step.old, step.at) : rm(step.at, { force: true })).catch(() => {});
+      else if (step.kept) await rm(step.old, { force: true }).catch(() => {});
       await rm(step.fresh, { force: true }).catch(() => {});
     }
     throw new PlacementError(e instanceof Error ? e.message : String(e));

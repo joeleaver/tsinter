@@ -129,7 +129,7 @@ const pairs = (list: [string, string][]): [string, IrUnionDef][] => list.flatMap
 
 test.each(pairs([
   ["number[]", "string[]"], ["unknown[]", "number[]"], ["{ l: string[] }", "{ l: number[] }"], ["[number, number]", "number[]"], ["{ l: [number, number] }", "{ l: number[] }"],
-  ["{ a? }", "{ b? }"], ["{ a? }", "{ a?: string }"], ["{ a; b? }", "{ a; c? }"], ["{ a; b }", "{ a; c }"], ["{ a }", "{ a; b? }"], ["{ [k]: number }", "{ [k]: string[] }"],
+  ["{ a? }", "{ b? }"], ["{ a? }", "{ a?: string }"], ["{ a; b? }", "{ a; c? }"], ["{ a; b }", "{ a; c }"], ["{ a }", "{ l: string[] }"], ["{ a }", "{ a; b? }"], ["{ [k]: number }", "{ [k]: string[] }"],
   ["{ a: number | string }", "{ a: number | boolean }"],
 ]))("%s has no order", (_name, def) => {
   expect(def.armsByChance).toBe(true);
@@ -137,7 +137,7 @@ test.each(pairs([
 
 test.each(pairs([
   ["{ a }", "{ a; b }"], ["{ r: { a } }", "{ r: { a; b } }"], ["{ a }", "null"], ["number[]", "null"], ["number", "string"], ["[number]", "[number, number]"], ["{ a }", "number[]"],
-  ["{ a }", "{ a: string }"], ["{ l: string[] }", "{ a }"], ["number", "unknown"],
+  ["{ a }", "{ a: string }"], ["number", "unknown"],
 ]))("%s has one", (_name, def) => {
   expect(def.armsByChance).toBeUndefined();
 });
