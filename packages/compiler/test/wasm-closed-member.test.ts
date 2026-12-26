@@ -4,7 +4,8 @@
  * compiles. In a REFUSES row the id names what refuses the program: where it
  * is a rule of its own (the copies, `read-as-another`, `result-lost`), the
  * program would build without it, and hand the function another object or
- * lose a value. */
+ * lose a value. `copy-spread`, `spread-argument` and `this` are refused by
+ * another check too: they hold the answer, not one rule. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
