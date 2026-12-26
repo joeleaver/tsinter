@@ -84,7 +84,7 @@ export const EMITTER_STREAM_THROWS = {
   "readable.pushDyn": THROWS,
   "readable.unshift": THROWS, // a 'data' listener runs inside the call
   "readable.unshiftStr": THROWS, // a 'data' listener runs inside the call
-  "readable.read": THROWS, // a 'data' listener runs inside the call; what the read callback throws waits for the 'error' tick (streamb/held-throw.ts)
+  "readable.read": THROWS, // a 'data' listener runs inside the call; what the read callback throws: thrown-consumers.ts
   "readable.pause": THROWS, // a 'pause' listener runs inside the call
   "readable.resume": THROWS, // it sets flags and schedules a tick
   "readable.setEncoding": THROWS, // it decodes the buffered bytes into a new array, whose length check can raise a RangeError
@@ -104,9 +104,9 @@ export const EMITTER_STREAM_THROWS = {
   "writable.end": THROWS, // the write callback, or a listener, runs inside the call; what the final callback throws waits for the 'error' tick
   "writable.cork": cannot("adds one to the cork count in the stream's state"),
   "writable.uncork": THROWS, // a throw in the write callback is reported as uncaught at once
-  "stream.destroy": THROWS, // a listener that runs inside the call; what the destroy callback throws waits for the 'error' tick (streamb/held-throw.ts)
-  "stream.destroyAborted": THROWS, // a listener that runs inside the call; what the destroy callback throws waits for the 'error' tick (streamb/held-throw.ts)
-  "stream.destroyErr": THROWS, // a listener that runs inside the call; what the destroy callback throws waits for the 'error' tick (streamb/held-throw.ts)
+  "stream.destroy": THROWS, // a listener that runs inside the call; what the destroy callback throws: thrown-consumers.ts
+  "stream.destroyAborted": THROWS, // a listener that runs inside the call; what the destroy callback throws: thrown-consumers.ts
+  "stream.destroyErr": THROWS, // a listener that runs inside the call; what the destroy callback throws: thrown-consumers.ts
   "stream.prop": cannot("answers from the fields and buffered bytes of the stream's state"),
   "stream.errored": cannot("reads the error field of the stream's state"),
   "stream.setRead": cannot("only stores the read callback in the stream's state"),
