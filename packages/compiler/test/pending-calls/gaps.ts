@@ -1,9 +1,10 @@
 /* GH #1051: the known gaps: what a kind of node leaves untested on some path,
  * by where the exception comes from. `raises` holds the function that raises,
  * with the one that calls it, and before a colon the node that calls into the
- * runtime, when that stands in another function of the program. A gap that is
- * not here fails pending-calls.test.ts, and so does one that is here and no
- * more in the modules: the list gets shorter.
+ * runtime, when that stands in another function of the program. Where a view's
+ * accessor raises (dyn.viewCall*), the function that the node calls stands
+ * before a colon too. A gap that is not here fails pending-calls.test.ts, and
+ * so does one that is here and no more in the modules: the list gets shorter.
  *
  * A gap that only a call "through a reference" shows may be none: the analysis
  * takes every function of the type. */
@@ -31,15 +32,6 @@ const GAPS: readonly Gaps[] = [
   },
   {
     kinds: [
-      "bytesNew",
-    ],
-    raises: [
-      "bytes.new:u8",
-    ],
-    then: "its node ends", afterSwitch: true,
-  },
-  {
-    kinds: [
       "call",
     ],
     raises: [
@@ -52,22 +44,20 @@ const GAPS: readonly Gaps[] = [
   },
   {
     kinds: [
-      "caughtToDyn", "dynFrom",
+      "caughtToDyn",
     ],
     raises: [
-      "dyn.fromError > %errv.get", "dyn.fromError > %errv.keys", "dyn.viewCall0 > (through a reference)",
-      "dyn.viewCall1 > (through a reference)",
+      "dyn.fromError > %errv.get", "dyn.fromError > %errv.keys",
+      "dyn.fromError: dyn.viewCall0 > (through a reference)", "dyn.fromError: dyn.viewCall1 > (through a reference)",
     ],
     then: "its node ends", afterSwitch: true,
   },
   {
     kinds: [
-      "console.receiver", "dyn.keySet", "dynInvoke", "insp.dynS", "jsOp callFn", "jsOp callMethod", "jsOp div",
-      "jsOp ge", "jsOp getIdx", "jsOp gt", "jsOp le", "jsOp lt", "jsOp mod", "jsOp mul", "jsOp pow", "jsOp setIdx",
-      "jsOp sub", "process.emitWarning",
+      "console.receiver",
     ],
     raises: [
-      "dyn.viewCall0 > (through a reference)", "dyn.viewCall1 > (through a reference)",
+      "dyn.objOf: dyn.viewCall0 > (through a reference)", "dyn.objOf: dyn.viewCall1 > (through a reference)",
     ],
     then: "another call that can raise", afterSwitch: true,
   },
@@ -76,18 +66,27 @@ const GAPS: readonly Gaps[] = [
       "dyn.arrAt", "jsOp callFn",
     ],
     raises: [
-      "dyn.viewCall0 > (through a reference)", "dyn.viewCall1 > (through a reference)",
+      "dyn.arrOf: dyn.viewCall0 > (through a reference)", "dyn.arrOf: dyn.viewCall1 > (through a reference)",
     ],
     then: "another node begins", afterSwitch: true,
   },
   {
     kinds: [
-      "dynHasKey",
+      "dyn.keySet",
     ],
     raises: [
-      "dyn.bytesProtoHas > dyn.hasKey", "dyn.bytesProtoHas > dyn.om.getProto", "dyn.fnHas > dyn.hasOwn",
-      "dyn.hasKey > dyn.hasOwn", "dyn.hasOwn", "dyn.hasOwn > dyn.hasOwn", "dyn.inheritsStatic > dyn.hasOwn",
-      "dyn.viewCall0 > (through a reference)", "dyn.viewCall1 > (through a reference)",
+      "dyn.toError: dyn.viewCall0 > (through a reference)", "dyn.toError: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "another call that can raise", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "dynFrom",
+    ],
+    raises: [
+      "dyn.from:object:%Error: dyn.viewCall0 > (through a reference)",
+      "dyn.from:object:%Error: dyn.viewCall1 > (through a reference)", "dyn.fromError > %errv.get",
+      "dyn.fromError > %errv.keys",
     ],
     then: "its node ends", afterSwitch: true,
   },
@@ -96,18 +95,48 @@ const GAPS: readonly Gaps[] = [
       "dynHasKey",
     ],
     raises: [
-      "dyn.fnHas > dyn.hasOwn", "dyn.hasOwn > dyn.hasOwn", "dyn.viewCall0 > (through a reference)",
-      "dyn.viewCall1 > (through a reference)",
+      "dyn.chainGet: dyn.viewCall0 > (through a reference)", "dyn.chainGet: dyn.viewCall1 > (through a reference)",
+      "dyn.fnHas > dyn.hasOwn", "dyn.fnHas: dyn.viewCall0 > (through a reference)",
+      "dyn.fnHas: dyn.viewCall1 > (through a reference)", "dyn.hasOwn > dyn.hasOwn",
+      "dyn.objOf: dyn.viewCall0 > (through a reference)", "dyn.objOf: dyn.viewCall1 > (through a reference)",
+      "dyn.viewCall1: dyn.viewCall1 > (through a reference)",
     ],
     then: "another call that can raise", afterSwitch: true,
   },
   {
     kinds: [
-      "dynTest", "jsExit", "jsFits", "jsOp ge", "jsOp getIdx", "jsOp gt", "jsOp le", "jsOp lt", "jsOp mul",
-      "jsOp setIdx", "jsOp sub",
+      "dynHasKey",
     ],
     raises: [
-      "dyn.viewCall0 > (through a reference)", "dyn.viewCall1 > (through a reference)",
+      "dyn.bytesProtoHas > dyn.hasKey", "dyn.bytesProtoHas > dyn.om.getProto",
+      "dyn.bytesProtoHas: dyn.viewCall0 > (through a reference)",
+      "dyn.bytesProtoHas: dyn.viewCall1 > (through a reference)",
+      "dyn.chainGet: dyn.viewCall0 > (through a reference)", "dyn.chainGet: dyn.viewCall1 > (through a reference)",
+      "dyn.fnHas > dyn.hasOwn", "dyn.fnHas: dyn.viewCall0 > (through a reference)",
+      "dyn.fnHas: dyn.viewCall1 > (through a reference)", "dyn.hasKey > dyn.hasOwn", "dyn.hasOwn",
+      "dyn.hasOwn > dyn.hasOwn", "dyn.hasOwn: dyn.viewCall0 > (through a reference)",
+      "dyn.hasOwn: dyn.viewCall1 > (through a reference)", "dyn.inheritsStatic > dyn.hasOwn",
+      "dyn.objOf: dyn.viewCall0 > (through a reference)", "dyn.objOf: dyn.viewCall1 > (through a reference)",
+      "dyn.viewCall1: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "dynInvoke", "jsOp callMethod",
+    ],
+    raises: [
+      "dyn.icCallProbe:proto: dyn.viewCall0 > (through a reference)",
+      "dyn.icCallProbe:proto: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "another call that can raise", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "dynTest",
+    ],
+    raises: [
+      "dyn.isError: dyn.viewCall0 > (through a reference)", "dyn.isError: dyn.viewCall1 > (through a reference)",
     ],
     then: "its node ends", afterSwitch: true,
   },
@@ -116,8 +145,11 @@ const GAPS: readonly Gaps[] = [
       "fieldSet",
     ],
     raises: [
-      "dyn.errFieldSync > %errv.get", "dyn.fromError > %errv.get", "dyn.fromError > %errv.keys",
-      "dyn.viewCall0 > (through a reference)", "dyn.viewCall1 > (through a reference)",
+      "dyn.errFieldSync > %errv.get", "dyn.errFieldSync: dyn.viewCall0 > (through a reference)",
+      "dyn.errFieldSync: dyn.viewCall1 > (through a reference)",
+      "dyn.errNameOwned: dyn.viewCall0 > (through a reference)",
+      "dyn.errNameOwned: dyn.viewCall1 > (through a reference)", "dyn.fromError > %errv.get",
+      "dyn.fromError > %errv.keys",
     ],
     then: "its node ends", afterSwitch: true,
   },
@@ -150,10 +182,30 @@ const GAPS: readonly Gaps[] = [
   },
   {
     kinds: [
-      "jsonStringify",
+      "insp.dynS",
     ],
     raises: [
-      "json.write:bigint",
+      "dyn.fmtSUser: dyn.viewCall0 > (through a reference)", "dyn.fmtSUser: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "another call that can raise", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsExit",
+    ],
+    raises: [
+      "dyn.arrOf: dyn.viewCall0 > (through a reference)", "dyn.arrOf: dyn.viewCall1 > (through a reference)",
+      "dyn.viewLen: dyn.viewCall0 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsFits",
+    ],
+    raises: [
+      "dyn.fits:Erecord:r*: dyn.viewCall0 > (through a reference)",
+      "dyn.fits:Erecord:r*: dyn.viewCall1 > (through a reference)",
     ],
     then: "its node ends", afterSwitch: true,
   },
@@ -162,8 +214,8 @@ const GAPS: readonly Gaps[] = [
       "jsOp add",
     ],
     raises: [
-      "dyn.errLiveMember > %errv.get", "dyn.viewCall0 > (through a reference)",
-      "dyn.viewCall1 > (through a reference)",
+      "dyn.errLiveMember > %errv.get", "jsToNumber: dyn.viewCall0 > (through a reference)",
+      "jsToNumber: dyn.viewCall1 > (through a reference)",
     ],
     then: "another call that can raise", afterSwitch: true,
   },
@@ -172,8 +224,99 @@ const GAPS: readonly Gaps[] = [
       "jsOp add",
     ],
     raises: [
-      "dyn.errLiveMember > %errv.get", "dyn.viewCall0 > (through a reference)",
-      "dyn.viewCall1 > (through a reference)",
+      "dyn.errLiveMember > %errv.get", "jsToNumber: dyn.viewCall0 > (through a reference)",
+      "jsToNumber: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsOp callFn", "jsOp getIdx", "jsOp setIdx",
+    ],
+    raises: [
+      "dyn.arrOf: dyn.viewCall0 > (through a reference)", "dyn.arrOf: dyn.viewCall1 > (through a reference)",
+      "dyn.toStr: dyn.viewCall0 > (through a reference)", "dyn.toStr: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "another call that can raise", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsOp div", "jsOp mod", "jsOp mul", "jsOp pow", "jsOp sub",
+    ],
+    raises: [
+      "jsToNumber: dyn.viewCall0 > (through a reference)", "jsToNumber: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "another call that can raise", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsOp ge",
+    ],
+    raises: [
+      "big.dynCmp:ge: dyn.viewCall0 > (through a reference)", "big.dynCmp:ge: dyn.viewCall1 > (through a reference)",
+      "dyn.toStr: dyn.viewCall0 > (through a reference)", "dyn.toStr: dyn.viewCall1 > (through a reference)",
+      "jsToNumber: dyn.viewCall0 > (through a reference)", "jsToNumber: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsOp ge", "jsOp gt", "jsOp le", "jsOp lt",
+    ],
+    raises: [
+      "dyn.toStr: dyn.viewCall0 > (through a reference)", "dyn.toStr: dyn.viewCall1 > (through a reference)",
+      "jsToNumber: dyn.viewCall0 > (through a reference)", "jsToNumber: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "another call that can raise", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsOp getIdx", "jsOp setIdx",
+    ],
+    raises: [
+      "dyn.arrOf: dyn.viewCall0 > (through a reference)", "dyn.arrOf: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsOp gt",
+    ],
+    raises: [
+      "big.dynCmp:gt: dyn.viewCall0 > (through a reference)", "big.dynCmp:gt: dyn.viewCall1 > (through a reference)",
+      "dyn.toStr: dyn.viewCall0 > (through a reference)", "dyn.toStr: dyn.viewCall1 > (through a reference)",
+      "jsToNumber: dyn.viewCall0 > (through a reference)", "jsToNumber: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsOp le",
+    ],
+    raises: [
+      "big.dynCmp:le: dyn.viewCall0 > (through a reference)", "big.dynCmp:le: dyn.viewCall1 > (through a reference)",
+      "dyn.toStr: dyn.viewCall0 > (through a reference)", "dyn.toStr: dyn.viewCall1 > (through a reference)",
+      "jsToNumber: dyn.viewCall0 > (through a reference)", "jsToNumber: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsOp lt",
+    ],
+    raises: [
+      "big.dynCmp:lt: dyn.viewCall0 > (through a reference)", "big.dynCmp:lt: dyn.viewCall1 > (through a reference)",
+      "dyn.toStr: dyn.viewCall0 > (through a reference)", "dyn.toStr: dyn.viewCall1 > (through a reference)",
+      "jsToNumber: dyn.viewCall0 > (through a reference)", "jsToNumber: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsOp mul", "jsOp sub",
+    ],
+    raises: [
+      "jsToNumber: dyn.viewCall0 > (through a reference)", "jsToNumber: dyn.viewCall1 > (through a reference)",
     ],
     then: "its node ends", afterSwitch: true,
   },
@@ -182,7 +325,17 @@ const GAPS: readonly Gaps[] = [
       "jsOp neg",
     ],
     raises: [
-      "big.dyn:neg", "dyn.viewCall0 > (through a reference)", "dyn.viewCall1 > (through a reference)",
+      "big.dyn:neg", "jsToNumber: dyn.viewCall0 > (through a reference)",
+      "jsToNumber: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: true,
+  },
+  {
+    kinds: [
+      "jsonStringify",
+    ],
+    raises: [
+      "json.write:bigint",
     ],
     then: "its node ends", afterSwitch: true,
   },
@@ -200,11 +353,23 @@ const GAPS: readonly Gaps[] = [
   },
   {
     kinds: [
+      "process.emitWarning",
+    ],
+    raises: [
+      "dyn.arrOf: dyn.viewCall0 > (through a reference)", "dyn.arrOf: dyn.viewCall1 > (through a reference)",
+      "dyn.isError: dyn.viewCall0 > (through a reference)", "dyn.isError: dyn.viewCall1 > (through a reference)",
+      "dyn.objOf: dyn.viewCall0 > (through a reference)", "dyn.objOf: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "another call that can raise", afterSwitch: true,
+  },
+  {
+    kinds: [
       "typedIntegrity",
     ],
     raises: [
-      "dyn.om.integrity > dyn.om.typedIntegrity", "dyn.viewCall0 > (through a reference)",
-      "dyn.viewCall1 > (through a reference)", "dyn.viewCall2 > (through a reference)",
+      "dyn.om.integrity > dyn.om.typedIntegrity", "dyn.om.integrity: dyn.viewCall0 > (through a reference)",
+      "dyn.om.integrity: dyn.viewCall1 > (through a reference)",
+      "dyn.om.integrity: dyn.viewCall2 > (through a reference)",
     ],
     then: "its node ends", afterSwitch: true,
   },
@@ -240,10 +405,11 @@ const GAPS: readonly Gaps[] = [
   },
   {
     kinds: [
-      "console.swapped", "dyn.arrLen", "dyn.errInstanceof", "error.newDom", "error.toString", "process.emitWarning",
+      "console.swapped",
     ],
     raises: [
-      "dyn.viewCall0 > (through a reference)", "dyn.viewCall1 > (through a reference)",
+      "console.swapped: dyn.viewCall0 > (through a reference)",
+      "console.swapped: dyn.viewCall1 > (through a reference)",
     ],
     then: "its node ends", afterSwitch: false,
   },
@@ -252,8 +418,26 @@ const GAPS: readonly Gaps[] = [
       "dyn.arrAt",
     ],
     raises: [
-      "dyn.viewCall0 > (through a reference)", "dyn.viewCall1 > (through a reference)",
-      "dyn.viewCall2 > (through a reference)",
+      "dyn.forOfAt: dyn.viewCall0 > (through a reference)", "dyn.forOfAt: dyn.viewCall1 > (through a reference)",
+      "dyn.forOfAt: dyn.viewCall2 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: false,
+  },
+  {
+    kinds: [
+      "dyn.arrLen",
+    ],
+    raises: [
+      "dyn.arrOf: dyn.viewCall0 > (through a reference)", "dyn.arrOf: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: false,
+  },
+  {
+    kinds: [
+      "dyn.errInstanceof",
+    ],
+    raises: [
+      "dyn.toError: dyn.viewCall0 > (through a reference)", "dyn.toError: dyn.viewCall1 > (through a reference)",
     ],
     then: "its node ends", afterSwitch: false,
   },
@@ -269,11 +453,41 @@ const GAPS: readonly Gaps[] = [
   },
   {
     kinds: [
+      "error.newDom",
+    ],
+    raises: [
+      "domex.new: dyn.viewCall0 > (through a reference)", "domex.new: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: false,
+  },
+  {
+    kinds: [
+      "error.toString",
+    ],
+    raises: [
+      "err.toStrLive:typed: dyn.viewCall0 > (through a reference)",
+      "err.toStrLive:typed: dyn.viewCall1 > (through a reference)",
+    ],
+    then: "its node ends", afterSwitch: false,
+  },
+  {
+    kinds: [
       "insp.error",
     ],
     raises: [
       "dyn.call > (through a reference)", "dyn.call > json.toFixed", "dyn.call > json.toPrecision",
       "dyn.callGetter > dyn.call", "insp.dynError > dyn.objWalk",
+    ],
+    then: "its node ends", afterSwitch: false,
+  },
+  {
+    kinds: [
+      "process.emitWarning",
+    ],
+    raises: [
+      "dyn.arrOf: dyn.viewCall0 > (through a reference)", "dyn.arrOf: dyn.viewCall1 > (through a reference)",
+      "dyn.isError: dyn.viewCall0 > (through a reference)", "dyn.isError: dyn.viewCall1 > (through a reference)",
+      "dyn.objOf: dyn.viewCall0 > (through a reference)", "dyn.objOf: dyn.viewCall1 > (through a reference)",
     ],
     then: "its node ends", afterSwitch: false,
   },

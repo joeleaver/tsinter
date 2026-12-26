@@ -72,6 +72,8 @@ export type Lost =
   | "another node begins"
   /** The function is left, or a jump taken, though nobody tested. */
   | "a jump"
+  /** The program is stopped by a trap instead of the exception. */
+  | "a trap"
   /** The same node makes another call that can raise. (Whether the first
    * one's exception gets out is still open.) */
   | "another call that can raise";
@@ -174,7 +176,7 @@ export function walk(ops: readonly Op[], entry: number, effect: (op: Op & { k: "
         }
         break;
       case "return": if (cur !== null) exits |= leave(cur, null).bits; cur = null; break;
-      case "unreachable": cur = null; break;
+      case "unreachable": if (cur !== null) giveUp(cur, "a trap", () => true); cur = null; break;
       case "set":
         if (cur !== null) cur = set(cur, op, at);
         break;

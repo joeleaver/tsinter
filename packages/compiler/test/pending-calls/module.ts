@@ -5,7 +5,9 @@
  * finds stands in the code that is certain to be called. `any` takes it as any
  * function of that type whose reference the live code takes: what it finds
  * beyond `direct` may be a function that never gets there, and the analysis
- * can't tell. The host's functions are taken as leaving the cell alone. */
+ * can't tell. The host's functions are taken as leaving the cell alone, and
+ * its `exit` as never coming back. */
+import { IMPORT_EXIT } from "../../src/backend/wasm/abi.js";
 import { decodeModule } from "../../src/backend/wasm-decode.js";
 import { readBody, refsIn, type Body, type Op } from "./ops.js";
 import { KEEPS, NONE, PENDING, walk, type Effect } from "./walk.js";
@@ -39,6 +41,8 @@ export interface ModuleFacts {
    * pending comes from, each with the function that calls it: the narrowest
    * name for what an unchecked call can lose. */
   sources(reading: Reading, op: Op): Set<string>;
+  /** The runtime's function that the op calls by its name, if it does. */
+  called(op: Op): string | null;
   /** Those of `harmless` that a live call fitted, with the sources that the
    * calls really have. */
   used: Map<Harmless, Set<string>>;
@@ -103,17 +107,19 @@ export function readModule(bytes: Uint8Array, kindG: number, roots: readonly num
 
   const readings = { direct: effects("direct"), any: effects("any") };
   const raisers = { direct: new Map<number, Raises>(), any: new Map<number, Raises>() };
+  const sourcesOf = { direct: new Map<number, Set<string>>(), any: new Map<number, Set<string>>() };
   return {
     bodies,
     nameOf,
     get used() { return new Map([...callsOf].map(([h, funcs]) => [h, new Set([...funcs].flatMap((f) => [...sourcesFrom("any", f)]))])); },
     sources: (reading, op) => (op.k === "call" ? sourcesFrom(reading, op.func) : op.k === "callRef" ? sourcesOfType(reading, op.type) : new Set(["its own code"])),
+    called: (op) => (op.k === "call" && !program.has(op.func) ? lasting(op.func) : null),
     effect: (reading, op) => readings[reading](op),
     way: (reading, op) => (op.k === "call" ? wayFrom(reading, op.func) : op.k === "callRef" ? ANY_FUNCTION : "the call's own code"),
   };
 
   function effects(reading: Reading): (op: Op & { k: "call" | "callRef" }) => Effect {
-    const known: Effect[] = m.funcTypes.map((_, f) => (f < imports ? KEEPS : { none: 0, pending: 0 }));
+    const known: Effect[] = m.funcTypes.map((_, f) => (f < imports && m.imports[f]!.name !== IMPORT_EXIT ? KEEPS : { none: 0, pending: 0 }));
     const byType = new Map<number, Effect>();
     const effectOf = (op: Op & { k: "call" | "callRef" }): Effect =>
       marked.has(op) ? KEEPS : op.k === "call" ? known[op.func]! : reading === "direct" ? KEEPS : byType.get(op.type) ?? { none: 0, pending: 0 };
@@ -175,13 +181,16 @@ export function readModule(bytes: Uint8Array, kindG: number, roots: readonly num
   function lasting(f: number): string {
     const name = nameOf(f);
     if (program.has(f) && !name.startsWith("%errv.")) return PROGRAM;
-    return name.replace(/^%w\./, "").replace(/\.\d+$/, ".*").replace(/(\.emit\.[a-z]+)\d+$/, "$1*");
+    return name.replace(/^%w\./, "").replace(/\.\d+$/, ".*").replace(/:r\d+/g, ":r*").replace(/(\.emit\.[a-z]+)\d+$/, "$1*");
   }
 
   /** What a call by reference made by the program itself reaches is looked
    * into; one that the runtime makes is a source of its own. */
   function sourcesFrom(reading: Reading, func: number): Set<string> {
+    const known = sourcesOf[reading].get(func);
+    if (known !== undefined) return known;
     const found = new Set<string>();
+    sourcesOf[reading].set(func, found);
     const seen = new Set<string>();
     /** `where`: the node of the program that calls into the runtime here. */
     const visit = (by: number | null, f: number, where: string): void => {

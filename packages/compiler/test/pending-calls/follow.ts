@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compile } from "../../src/index.js";
+import { proveChecks, type Checks } from "./checks.js";
 import { HARMLESS } from "./known.js";
 import { readModule, type Harmless, type Reading } from "./module.js";
 import { nodeName, recordNodes, type LeaveOut, type Written, type WrittenFunction } from "./nodes.js";
@@ -28,7 +29,13 @@ export const usedHarmless = new Map<Harmless, Set<string>>();
 
 export interface Program { name: string; file: string; dynamic: boolean }
 
-export async function followProgram(p: Program, leaveOut?: LeaveOut): Promise<Findings> {
+/** Many functions run the accessors of a view (dyn.viewCall*), so a node may
+ * well make a checked call and an unchecked one that both end there: the
+ * function that the node itself calls tells them apart. */
+const sourceOf = (called: string | null, from: string): string =>
+  called !== null && from.startsWith("dyn.viewCall") ? `${called}: ${from}` : from;
+
+export async function followProgram(p: Program, leaveOut?: LeaveOut, checks?: Checks): Promise<Findings> {
   const outDir = mkdtempSync(join(tmpdir(), "tsinter-follow-"));
   try {
     const written = await recordNodes(async () => {
@@ -37,14 +44,14 @@ export async function followProgram(p: Program, leaveOut?: LeaveOut): Promise<Fi
     }, leaveOut);
     if (written.length === 0) throw new Error(`${p.name}: no module was written while it was compiled`);
     const all: Findings = new Map();
-    for (const w of written) addTo(all, followModule(w));
+    for (const w of written) addTo(all, followModule(w, checks));
     return all;
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }
 }
 
-export function followModule({ bytes, kindG, functions }: Written): Findings {
+export function followModule({ bytes, kindG, functions }: Written, checks?: Checks): Findings {
   const found: Findings = new Map();
   const seenOf = (n: Parameters<typeof nodeName>[0]): Seen => {
     const name = nodeName(n);
@@ -73,28 +80,37 @@ export function followModule({ bytes, kindG, functions }: Written): Findings {
     });
     return { raising, at: (op) => owner(f, nodes.get(op) ?? -1) || "own code" };
   });
-  for (const f of functions) {
-    const body = m.bodies[f.func]!;
-    const marks = marksIn(f, body);
+  /** Tells of each exception in `f` that nothing tests for. */
+  const follow = (f: WrittenFunction, body: Body, marks: NodeMark[], raises: (reading: Reading, op: Op, node: number) => void, gap: (reading: Reading, op: Op, node: number, what: string) => void): void => {
     for (const reading of ["direct", "any"] as Reading[]) {
-      const key = reading === "direct" ? "yes" : "maybe";
-      const way = (op: number): string => `${f.name}: ${m.way(reading, body.ops[op]!)}`;
       const out = new Set<number>();
       const lost: [op: number, node: number, why: string][] = [];
       walk(body.ops, NONE, (op) => m.effect(reading, op), {
         marks,
-        raises: (op, node) => { out.add(op); const s = seenOf(f.nodes[node]!); if (s.raises.yes === undefined) s.raises[key] ??= way(op); },
+        raises: (op, node) => { out.add(op); raises(reading, body.ops[op]!, node); },
         unchecked: (op, node, why) => lost.push([op, node, why]),
       });
       // One that the node catches after all (a promise's rejection) loses nothing.
-      for (const [op, node, why] of lost) if (out.has(op)) {
-        const { gaps } = seenOf(f.nodes[node]!);
-        for (const from of m.sources(reading, body.ops[op]!)) {
-          const gap = `${from}; then ${why}`;
-          if (!gaps.has(gap)) gaps.set(gap, way(op));
-        }
-      }
+      for (const [op, node, why] of lost) if (out.has(op))
+        for (const from of m.sources(reading, body.ops[op]!)) gap(reading, body.ops[op]!, node, `${sourceOf(m.called(body.ops[op]!), from)}; then ${why}`);
     }
+  };
+  for (const f of functions) {
+    const body = m.bodies[f.func]!;
+    const marks = marksIn(f, body);
+    const way = (reading: Reading, op: Op): string => `${f.name}: ${m.way(reading, op)}`;
+    follow(f, body, marks, (reading, op, node) => {
+      const s = seenOf(f.nodes[node]!);
+      if (s.raises.yes === undefined) s.raises[reading === "direct" ? "yes" : "maybe"] ??= way(reading, op);
+    }, (reading, op, node, gap) => {
+      const { gaps } = seenOf(f.nodes[node]!);
+      if (!gaps.has(gap)) gaps.set(gap, way(reading, op));
+    });
+    if (checks !== undefined) proveChecks(checks, f, body, (without) => {
+      const gaps = new Set<string>();
+      follow(f, without, marks, () => {}, (_reading, _op, node, gap) => gaps.add(`${nodeName(f.nodes[node]!)}: ${gap}`));
+      return gaps;
+    });
   }
   for (const [h, sources] of m.used) usedHarmless.set(h, new Set([...usedHarmless.get(h) ?? [], ...sources]));
   return found;

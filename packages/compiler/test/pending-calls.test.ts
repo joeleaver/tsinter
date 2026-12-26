@@ -5,15 +5,18 @@
  *     in which these programs make it;
  *   - after a call that can raise, every path tests for the exception before
  *     the next node of the program or the next call that can raise, but for
- *     the known gaps (gaps.ts), each by kind and by what raises.
+ *     the known gaps (gaps.ts), each by kind and by what raises;
+ *   - each place in the compiler that writes a check is needed by one of these
+ *     programs, so that its loss is reported, but for those of unproven.ts.
  *
  * What it can't see: a call no program here makes, or whose raise none shows
- * (unreached.ts); which function a call by reference reaches (every one of its
- * type is taken); that a raise lies on a path never taken (known.ts, by
- * reading); a second raise in a function that is already known to raise there;
- * a gap in the runtime's own functions, or in what the compiler writes outside
- * any node (a function's front); the imports, the host's and in library mode
- * the program's own, taken to raise nothing.
+ * (unreached.ts); a place that writes a check in no program here, or that loses
+ * it for only some of the forms it writes it for; which function a call by
+ * reference reaches (every one of its type is taken); that a raise lies on a
+ * path never taken (known.ts, by reading); a second raise in a function that is
+ * already known to raise there; a gap in the runtime's own functions, or in what
+ * the compiler writes outside any node (a function's front); the imports, the
+ * host's and in library mode the program's own, taken to raise nothing.
  *
  * The wasm lane only: wasm-native translates the same module. */
 import { rmSync } from "node:fs";
@@ -22,6 +25,7 @@ import { RUNTIME_THROWS, SHARED_CHECKS } from "../src/backend/shared/runtime-thr
 import { cannot } from "../src/backend/shared/runtime-throws/entry.js";
 import { Code } from "../src/backend/wasm/code.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
+import { newChecks, notHeld, type Checks } from "./pending-calls/checks.js";
 import { addTo, followProgram, usedHarmless, type Findings, type Program } from "./pending-calls/follow.js";
 import { KNOWN_GAPS, KNOWN_GAPS_SHARED } from "./pending-calls/gaps.js";
 import { against, beyondHarmless, judge } from "./pending-calls/judge.js";
@@ -30,26 +34,29 @@ import type { LeaveOut } from "./pending-calls/nodes.js";
 import { CELL, readBody } from "./pending-calls/ops.js";
 import { GAP_PROGRAMS, ownProgram, PROGRAMS, scratch } from "./pending-calls/programs.js";
 import { NEVER_SEEN_RAISING, UNREACHED } from "./pending-calls/unreached.js";
+import { UNPROVEN_CHECKS } from "./pending-calls/unproven.js";
 import { KEEPS, NONE, PENDING, walk, type NodeMark } from "./pending-calls/walk.js";
 
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 afterEach(() => { SHARED_CHECKS.on = false; });
 
-async function follow(programs: readonly Program[], leaveOut?: LeaveOut): Promise<Findings> {
+async function follow(programs: readonly Program[], leaveOut?: LeaveOut, checks?: Checks): Promise<Findings> {
   const all: Findings = new Map();
-  for (const p of programs) addTo(all, await followProgram(p, leaveOut), p.name);
+  for (const p of programs) addTo(all, await followProgram(p, leaveOut, checks), p.name);
   return all;
 }
 
 describe("the programs' modules", () => {
   test("the table is right, and only the known gaps are open", async () => {
-    const v = judge(await follow(PROGRAMS), RUNTIME_THROWS);
+    const checks = newChecks(KNOWN_GAPS);
+    const v = judge(await follow(PROGRAMS, undefined, checks), RUNTIME_THROWS);
     expect.soft(v.wrong).toEqual([]);
     expect.soft(v.undecided).toEqual([]);
     expect.soft(against(v.gaps, KNOWN_GAPS)).toEqual([]);
     expect.soft(v.unreached).toEqual(UNREACHED);
     expect.soft(v.neverSeenRaising).toEqual(NEVER_SEEN_RAISING);
     expect.soft(beyondHarmless(usedHarmless, HARMLESS)).toEqual({ hidden: [], idle: [] });
+    expect.soft(notHeld(checks)).toEqual(UNPROVEN_CHECKS);
   }, 600_000);
 
   test("a call that no program makes is not declared unable to throw", () => {
@@ -114,14 +121,35 @@ try { all(); } catch { console.log("caught"); }`;
   test("the checks of one kind of node left out, of each kind in turn", async () => {
     const p = ownProgram(scratch, "kinds", KINDS);
     const written = new Set<string>();
-    const whole = await newGaps([p], (node) => { if (node !== null) written.add(node); return false; });
-    expect(whole.gaps).toEqual([]);
+    const checks = newChecks(KNOWN_GAPS);
+    const whole = judge(await follow([p], (node) => { if (node !== null) written.add(node); return false; }, checks), RUNTIME_THROWS);
+    expect([...whole.gaps.keys()].filter((g) => !KNOWN_GAPS.has(g))).toEqual([]);
+    // What is worked out for the places agrees with what really happens below.
+    expect(notHeld(checks)).toEqual([]);
     expect([...written]).toEqual(expect.arrayContaining(["call", "new", "callValue", "virtualCall", "json.parse", "jsOp lt", "jsOp sub"]));
     for (const kind of written) {
       const { gaps } = await newGaps([p], (node) => node === kind);
       expect.soft(gaps.filter((g) => g.startsWith(`${kind}: `)), kind).not.toEqual([]);
     }
   }, 60_000);
+
+  /** The places of a program's checks that nothing holds. */
+  async function placesNotHeld(name: string, src: string, known: ReadonlySet<string> = KNOWN_GAPS): Promise<string[]> {
+    const checks = newChecks(known);
+    await follow([ownProgram(scratch, name, src)], undefined, checks);
+    return notHeld(checks);
+  }
+  test("a check whose loss nothing would report is named", async () => {
+    // Its call can't raise.
+    expect(await placesNotHeld("to-fixed", `const n = Number("2.5");
+console.log(n.toFixed());`)).toEqual(["assembler/expr/libcall/math-string.ts: num.toFixed0"]);
+    // Its call can raise, but the gap is one that is known.
+    const bytes = `const n = Number("-1");
+try { console.log(new Uint8Array(n).length); } catch { console.log("caught"); }`;
+    const place = "assembler/expr/bytes.ts: bytesNew";
+    expect(await placesNotHeld("bytes", bytes)).not.toContain(place);
+    expect(await placesNotHeld("bytes-known", bytes, new Set(["bytesNew: bytes.new:u8; then its node ends"]))).toContain(place);
+  });
 
   test("all checks left out: every kind that can raise and had one is reported", async () => {
     const written = new Set<string>();
@@ -213,6 +241,10 @@ describe("the walk", () => {
     }).unchecked;
     expect(loop(true)).toEqual([]);
     expect(loop(false)).toEqual(["another call that can raise"]);
+  });
+  test("a trap where the check should be", () => {
+    expect(said((c) => { c.call(2); c.unreachable(); })).toMatchObject({ raises: true, unchecked: ["a trap"] });
+    expect(said((c) => { c.call(2); check(c); c.unreachable(); })).toMatchObject({ raises: true, unchecked: [] });
   });
   test("a call that always raises needs only the unwinding", () => {
     expect(said((c) => { c.call(2); c.return_(); })).toEqual({ exits: PENDING, raises: true, unchecked: [] });

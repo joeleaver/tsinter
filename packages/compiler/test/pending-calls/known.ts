@@ -16,6 +16,7 @@ const WRITTEN = [
 ];
 
 export const HARMLESS: readonly Harmless[] = [
+  { from: "bytesNew of nothing", to: "%w.bytes.new:*", raises: ["bytes.new:u8"], why: "it passes the length 0, which is never refused" },
   { from: "%w.json.toFixed0", to: "%w.json.toFixed", raises: ["json.toFixed"], why: "it passes 0 digits, inside the range that toFixed checks" },
   {
     from: "%w.om.builtin:*", to: "%w.dyn.om.defineOn",

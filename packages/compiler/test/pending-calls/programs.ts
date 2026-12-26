@@ -94,6 +94,19 @@ try { console.log("ran on", o.v); } catch { console.log("caught"); }
 for (const x of l) { try { x.m(); } catch { console.log("caught"); } }`,
 };
 const OWN_CALLS: Record<string, string> = {
+  "stringify-a-cycle": `interface N { v: number; next: N | null }
+const n: N = { v: 1, next: null };
+n.next = n;
+function go(): string { return JSON.stringify(n); }
+try { console.log("ran on", go().length); } catch (e) { console.log("caught", (e as Error).name); }`,
+  "sort-throwing-comparator": `const a = [3, 1, 2];
+function go(): void { a.sort((x, y) => { if (x > 0) throw new Error("cmp"); return x - y; }); }
+try { go(); console.log("ran on"); } catch (e) { console.log("caught", (e as Error).message); }`,
+  "error-listener-throws": `import { EventEmitter } from "node:events";
+const m = new EventEmitter();
+m.on("error", () => { throw new Error("from the listener"); });
+function go(): boolean { return m.emit("error", new Error("given")); }
+try { console.log("ran on", go()); } catch (e) { console.log("caught", (e as Error).message); }`,
   "destroy-throws-when-iteration-stops": `import { Readable } from "node:stream";
 async function main(): Promise<void> {
   const r = new Readable({ read() { this.push("x"); }, destroy() { throw "plain"; } });
