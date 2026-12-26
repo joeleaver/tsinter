@@ -264,8 +264,8 @@ export const libcallBufferPart = {
       return true;
     }
     if (e.fn === "buffer.concat") {
-      // No check yet (runtime-throws.ts, #1051): concatLenHelper's length
-      // check, which this defers to, fails only for a total above 2^53 - 1.
+      // concatLenHelper's length check, which this defers to, fails only for
+      // a total above 2^53 - 1; the shared check stands after it.
       this.walkExpr(e.args[0]!); // list
       code.call(this.bytesB.concatHelper());
       return true;

@@ -16371,17 +16371,16 @@ Node calls it.
 settings that are read, and a redirected report) and
 `packages/compiler/test/emit-warning-report.test.ts` (the Errors).
 
-## S175 — A value that is no Error, thrown by a stream's hook, where the program could read it as an Error: it ends the function that called the hook *(wasm and wasm-native)*
+## S175 — A value that is no Error, thrown by a stream's hook: it is raised in the function that called the hook *(wasm and wasm-native)*
 
 Node destroys the stream with whatever `_read`, `_final` or `_destroy` threw,
 and gives it to the `'error'` listeners. A stream's error and a listener's
 parameter hold an Error only (S051 has the same limit for a completion
 callback's argument), so a string typed as one could only be misread. Such a
-value therefore stays out of the streams of a program in which something could
-read it. The function that called the hook runs on to its end, or to its next
-check for an error, and the value is raised there: as an uncaught exception,
-unless a caller of that function catches it. A `try` written directly around
-the call may miss it:
+value therefore never reaches the stream. The function that called the hook
+runs on to its end, or to its next check for an error, and the value is raised
+there: as an uncaught exception, unless a caller of that function catches it. A
+`try` written directly around the call may miss it:
 
 ```ts
 const r = new Readable({ read() { throw "plain"; } });
@@ -16392,33 +16391,26 @@ console.log("end");
 // tsinter:  end, Uncaught plain; exit 1
 ```
 
-Running on needs the runtime calls unchecked, so in such a program the shared
-checks (`errors/runtime-calls.ts`) are off for every call: any error a runtime
-call raises is only noticed where a check is written by hand.
+An Error thrown there goes to the listeners as in Node.
 
-The whole program counts, whichever stream the reader belongs to. It is such a
-program if it gives a stream functions of its own, has a `throw` (or a
-generator's `.throw()`) of something that is typed neither as an Error class nor
-as `undefined` or `null` (Node takes those for no error, and so does tsinter),
-and has a reader. A reader is
-- an `'error'` listener that does anything with its parameter but throw it on,
-  that throws it on inside a `try`, is `async`, or is not a function written or
-  named at the call. A dynamic listener (`(e: any) => …`), for whatever event,
-  is one too;
-- a `destroy` hook or the callback of a `write` or `end` that uses its error;
-- `finished`, `pipeline`, their promise forms, `stream/consumers`, `for await`
-  over a stream, and `errored`;
-- a stream made from dynamic options.
+Running on needs the runtime calls unchecked. So in a program that could throw
+such a value the shared checks (`errors/runtime-calls.ts`) are off for every
+call: an error that a runtime call raises is only noticed where a check is
+written by hand, and code after the call may still run.
 
-In every other program the value goes where Node's goes: the listeners run, a
-listener that throws it on ends the program with it, and without a listener it
-is reported as uncaught once the running code is done (in the call itself, if
-`_read` threw and the stream has `autoDestroy: false`). An Error that is thrown
-always does.
+```ts
+const ws = new WeakSet<object>(); const bad: any = 1;
+try { ws.add(bad); console.log("ran on"); } catch { console.log("caught"); }
+// Node:     caught
+// tsinter:  caught; in a program with the stream above: ran on
+```
 
-Node wraps a value that nobody listens for in an Error with the code
-`ERR_UNHANDLED_ERROR`. Here a `catch`, or the report of the uncaught exception,
-gets the value itself.
+The whole program counts, whichever stream and whoever catches the value. It is
+such a program if it makes a stream, or gives one a function of its own, and
+- has a `throw`, or a generator's `.throw()`, of something that isn't typed as
+  an Error class (`undefined`, `null` and the `e: unknown` of a `catch` are
+  such things), or
+- runs code in the island engine (`--dynamic`).
 
-**Tested by:** `packages/compiler/test/stream-thrown-values.test.ts`. Tracked
-in GH #1094.
+**Tested by:** `packages/compiler/test/stray-throws.test.ts`. Tracked in GH
+#1094.

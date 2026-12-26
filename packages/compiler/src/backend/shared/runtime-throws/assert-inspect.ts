@@ -1,10 +1,9 @@
 /* The runtime calls of IrLibFnAssertInspect (ir/nodes/lib-fn/assert-inspect.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnAssertInspect } from "../../../ir/nodes/lib-fn/assert-inspect.js";
-import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
+import { THROWS, THROWS_COPIED, cannot, fault, unsure, type RuntimeThrow } from "./entry.js";
 
-/** Declared throwing because nobody has read it: no program of the corpus uses it. */
-const UNREAD = THROWS;
+const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
 
 export const ASSERT_INSPECT_THROWS = {
   // the assert surface: a failure throws the catchable AssertionError
@@ -44,7 +43,7 @@ export const ASSERT_INSPECT_THROWS = {
   "insp.str": cannot("quotes a string that is already unboxed"),
   "insp.regex": cannot("joins the stored source and flags of a typed regular expression"),
   "insp.buffer": cannot("writes the bytes of a typed buffer as hex text"),
-  "insp.error": THROWS, // a value of a dyn property is shown as insp.dyn shows it; an own getter is a named stop, not a raise
+  "insp.error": fault("callers don't know", "an own getter that throws is run while an error is printed; Node prints [Getter] and runs none"),
   // a dynamic tree can hold a promise, whose rendering is refused by a catchable Error
   // (SEMANTICS.md S030); an own inspect or getter runs
   "insp.dyn": THROWS,
@@ -68,7 +67,7 @@ export const ASSERT_INSPECT_THROWS = {
   "rl.question": THROWS,
   // Unit G2: an interface's 'close' listeners run inside close(), and a throw from one reaches
   // close()'s caller.
-  "rl.close": THROWS,
+  "rl.close": THROWS_COPIED,
   "rl.onClose": cannot("only stores the callback for the close event"),
   "tp.setTimeout": cannot("makes a pending promise and arms a timer that fulfils it"),
   "tp.setImmediate": cannot("makes a pending promise and queues an immediate that fulfils it"),
@@ -76,7 +75,7 @@ export const ASSERT_INSPECT_THROWS = {
   "dc.subscribe": THROWS,
   "dc.unsubscribe": THROWS,
   "dc.hasSubscribers": cannot("looks up a channel by name and reads its active flag"),
-  "dc.publish": THROWS, // a subscriber's throw is raised again on a later tick
+  "dc.publish": unsure("callers know", "a subscriber's throw is raised again on a later tick, as far as read"),
   "dc.chanSubscribe": THROWS,
   "dc.chanUnsubscribe": THROWS,
   "dc.chanHasSubscribers": cannot("reads the active flag of the channel record"),
@@ -106,7 +105,7 @@ export const ASSERT_INSPECT_THROWS = {
   "dc.chanRunStores": THROWS,
   "process.onWarning": cannot("only stores the listener for later warnings"),
   "process.offWarning": cannot("removes the listener found by comparing stored references"),
-  "process.emitWarning": THROWS,
+  "process.emitWarning": fault("callers don't know", "a bad argument's TypeError, or a throwing name getter: raised and unwound here, but the caller of the function does not check"),
   "process.onUnhandledRejection": THROWS,
   "process.offUnhandledRejection": cannot("removes the listener found by comparing stored references"),
   "process.onRejectionHandled": THROWS,

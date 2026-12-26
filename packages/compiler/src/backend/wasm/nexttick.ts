@@ -304,6 +304,31 @@ export class NextTickBuilder {
     });
   }
 
+  /** %w.nexttick.enqueueRawFirst(fn) — a raw marker that runs before every
+   * entry now waiting (streamb/held-throw.ts). */
+  enqueueRawFirst(): number {
+    return this.cached("enqueueRawFirst", () => {
+      const rawRef: ValType = { kind: "ref", nullable: true, typeIndex: this.rawFnType() };
+      const idx = this.mb.declareFunc(this.mb.funcType([rawRef], []), "%w.nexttick.enqueueRawFirst");
+      const q = this.q();
+      const c = new Code();
+      const FN = 0;
+      this.nullClos(c);
+      c.localGet(FN);
+      c.globalGet(q.head);
+      c.structNew(this.ntT);
+      c.globalSet(q.head);
+      c.globalGet(q.tail);
+      c.refIsNull();
+      c.ifVoid();
+      c.globalGet(q.head);
+      c.globalSet(q.tail);
+      c.end();
+      this.mb.setBody(idx, [], c.bytes());
+      return idx;
+    });
+  }
+
   /** %w.nexttick.drain() — run the queue to exhaustion (a tick enqueuing
    * another tick is swept up by this SAME loop, exactly like Node's own
    * `while (tock = queue.shift())`). Dispatch: CB non-null calls through

@@ -1,10 +1,9 @@
 /* The runtime calls of IrLibFnDateBytes (ir/nodes/lib-fn/date-bytes.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnDateBytes } from "../../../ir/nodes/lib-fn/date-bytes.js";
-import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
+import { THROWS, THROWS_COPIED, cannot, unsure, type RuntimeThrow } from "./entry.js";
 
-/** Declared throwing because nobody has read it: no program of the corpus uses it. */
-const UNREAD = THROWS;
+const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
 
 export const DATE_BYTES_THROWS = {
   "number.isFinite": cannot("only tests a number that is already unboxed"),
@@ -14,7 +13,7 @@ export const DATE_BYTES_THROWS = {
   "date.now": cannot("reads the host clock and rounds the number down"),
   "date.toISOString": THROWS,
   // S069's fence (board #233)
-  "date.parseGetTime": THROWS,
+  "date.parseGetTime": THROWS_COPIED,
   "date.tzOffsetMin": UNREAD,
   // new ArrayBuffer(n): Node's RangeError for an invalid length.
   "ab.new": THROWS,

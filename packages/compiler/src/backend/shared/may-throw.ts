@@ -3,7 +3,7 @@
 import type { IrArrIntrinsicMethod, IrBytesIntrinsicMethod, IrLibFn, IrModule } from "../../ir/nodes.js";
 import { mayBeSlotUndef } from "../wasm/assembler/ir-facts.js";
 import type { WExpr } from "../wasm/smb/wir.js";
-import { libFnThrows, nodeThrows } from "./runtime-throws.js";
+import { libFnThrows, nodeThrows, SHARED_CHECKS, type CallsRead } from "./runtime-throws.js";
 import { MAY_THROW_ARR_METHODS, MAY_THROW_BYTES_METHODS, moduleHasDynValues, moduleHasJsvalValues } from "../../ir/nodes.js";
 
 const NUMBER_SEARCHES: ReadonlySet<string> = new Set(["indexOfNum", "lastIndexOfNum", "includesNum"]);
@@ -63,8 +63,9 @@ export function presentLocals(fn: { body: unknown; locals: readonly { id: string
  * Fixpoint over the call graph; runtime traps (array OOB etc.) are aborts,
  * not exceptions, so most intrinsics never contribute. The module evaluator's
  * internal await and throwing library calls are the exceptions: both can
- * surface a catchable rejection/error and seed the fixpoint like a `throw`. */
-export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: boolean } {
+ * surface a catchable rejection/error and seed the fixpoint like a `throw`.
+ * `how`: what libFnThrows asks. */
+export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false, checked: SHARED_CHECKS.on }): { fns: Set<string>; indirect: boolean } {
   interface Facts {
     throws: boolean;
     callees: string[];
@@ -217,14 +218,15 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
           break;
         }
         case "jsonStringify": {
-          // A BigInt root always throws, and composite roots can: dyn (a runtime handle inside the
+          // A BigInt root always throws (GH #967; known to the callers only
+          // with the shared checks), and composite roots can: dyn (a runtime handle inside the
           // dyn), and record/array/union roots whose types are recursive
           // (the circular-structure TypeError). Kind-level conservatism —
           // the emitters place the pending check only for cycle-capable
           // types, and a never-taken caller-side check costs one flag
           // read.
           const vt = (rec["value"] as { type?: { kind?: string } }).type?.kind;
-          if (vt === "dyn" || vt === "record" || vt === "array" || vt === "union" || vt === "bigint") f.throws = true;
+          if (vt === "dyn" || vt === "record" || vt === "array" || vt === "union" || (vt === "bigint" && how.checked)) f.throws = true;
           break;
         }
         case "toString": {
@@ -249,11 +251,11 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
         case "libCall":
           // Throwing runtime calls (fs.*, json.parse) count exactly like a
           // `throw` statement (the table in runtime-throws.ts).
-          if (libFnThrows(rec["fn"] as IrLibFn)) f.throws = true;
+          if (libFnThrows(rec["fn"] as IrLibFn, how)) f.throws = true;
           break;
         case "mapIntrinsic":
         case "setIntrinsic":
-          if (nodeThrows(rec as { kind: string })) f.throws = true;
+          if (how.checked && nodeThrows(rec as { kind: string })) f.throws = true;
           break;
         case "bytesNew": {
           // The size form (`new Uint8Array(n)`) throws Node's "Invalid

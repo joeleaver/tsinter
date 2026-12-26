@@ -4,9 +4,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import ts from "typescript5";
-import { describe, expect, test } from "vitest";
-import { libFnThrows, nodeThrows, RUNTIME_THROWS } from "../src/backend/shared/runtime-throws.js";
+import { afterEach, describe, expect, test } from "vitest";
+import { libFnThrows, nodeThrows, RUNTIME_THROWS, SHARED_CHECKS } from "../src/backend/shared/runtime-throws.js";
 import type { IrLibFn } from "../src/ir/nodes.js";
+import { COPIES, COUNTED_IN_A_COPY, NOT_COUNTED } from "./runtime-throws-unchecked.js";
+import { THROWS_COPIED } from "../src/backend/shared/runtime-throws/entry.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 const SRC = join(import.meta.dirname, "../src");
@@ -66,7 +68,7 @@ describe("the table", () => {
   test("a name that is no runtime call is an error that says so", () => {
     for (const name of ["buffer.alloc", "toString"]) {
       const bug = `emitter bug: the runtime call "${name}" is not in the table`;
-      expect(() => libFnThrows(name as IrLibFn)).toThrow(bug);
+      expect(() => libFnThrows(name as IrLibFn, { copied: false, checked: true })).toThrow(bug);
       expect(() => nodeThrows({ kind: "libCall", fn: name } as { kind: string })).toThrow(bug);
     }
   });
@@ -75,6 +77,17 @@ describe("the table", () => {
     for (const [fn, entry] of Object.entries(RUNTIME_THROWS)) {
       if (typeof entry === "object" && "cannot" in entry) expect(entry.cannot.trim().split(/\s+/).length, fn).toBeGreaterThan(3);
     }
+  });
+
+  // Counted there, a call would have its callers check, and end a function
+  // that runs on in Node, with a value left pending by a stream's hook.
+  test("without the shared checks, callers learn of the calls they always did", () => {
+    const throwing = (Object.keys(RUNTIME_THROWS) as IrLibFn[]).filter((fn) => nodeThrows({ kind: "libCall", fn } as { kind: string }));
+    const unknown = (copied: boolean): string[] => throwing.filter((fn) => !libFnThrows(fn, { copied, checked: false })).sort();
+    expect(unknown(true)).toEqual(NOT_COUNTED);
+    expect(unknown(false)).toEqual([...NOT_COUNTED, ...COUNTED_IN_A_COPY].sort());
+    expect(Object.entries(RUNTIME_THROWS).filter(([, e]) => e === THROWS_COPIED).map(([fn]) => fn).sort()).toEqual(COPIES);
+    for (const copied of [false, true]) expect(throwing.filter((fn) => !libFnThrows(fn, { copied, checked: true }))).toEqual([]);
   });
 });
 
@@ -89,8 +102,13 @@ try { go(); } catch (e) { console.log("caught", (e as Error).message); }
 try { JSON.parse("1"); } catch { console.log("too late"); }` });
 
   test.each(["wasm", "wasm-native"] as const)("stands after the call, and callers know (%s)", async (lane) => {
-    expect(libFnThrows("readable.pause")).toBe(true);
     await check(row("shared-check"), lane);
+  }, 60_000);
+
+  afterEach(() => { SHARED_CHECKS.on = true; });
+  test("switched off, the function runs on as before", async () => {
+    SHARED_CHECKS.on = false;
+    await check({ ...row("shared-check-off"), gap: { issue: "none: only a test turns the checks off", stdout: "ran on\ntoo late\n" } }, "wasm");
   }, 60_000);
 
   test("a node that cannot throw gets none", () => {

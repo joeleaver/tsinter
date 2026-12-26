@@ -166,10 +166,11 @@ export const inspErrorsPart = {
       c.i32Const(2); // Object.entries mode
       c.call(dyn.objWalk());
       c.localSet(ENTS);
-      if (dyn.accessorsLive) {
+      if (dyn.accessorsLive && this.deps.checked) {
         // A getter that throws ends the walk with its error pending. Node
         // runs none and prints `[Getter]`: an own property this renderer
-        // can't write, as below, and no error of the program's.
+        // can't write, as below, and no error of the program's, which the
+        // check after this call would raise.
         c.localGet(ENTS);
         c.refIsNull();
         c.ifVoid();

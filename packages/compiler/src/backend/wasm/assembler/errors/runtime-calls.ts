@@ -6,31 +6,28 @@
  * check before the next thing of the program runs: before an operand that it
  * evaluates after the call, and at its end.
  *
- * So while a user function runs, an exception is pending only between a
+ * A module whose stream hooks may throw a value that is no Error gets none of
+ * them (stray-throws.ts): it has the checks written by hand alone.
+ *
+ * So while a user function of any other module runs, an exception is pending only between a
  * runtime call and the check directly after it, and a check can only raise the
  * exception of the call just made. An emitter may still write its own check
  * with emitPendingCheck(), where the code after it must not run.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { nodeThrows, SHARED_CHECKS } from "../../../shared/runtime-throws.js";
+import { nodeThrows } from "../../../shared/runtime-throws.js";
 import type { WExpr, WStmt } from "../../smb/wir.js";
 import type { Code } from "../../code.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const errorsRuntimeCallsPart = {
-  /** Is every runtime call of this module checked? Not where a thrown value
-   * must stay pending (thrown-consumers.ts). */
-  sharedChecks(): boolean {
-    return SHARED_CHECKS.on && this.thrownToStreams !== "pending";
-  },
-
   walkExprValue(e: WExpr): void {
     const code = this.fn.code;
     this.checkOpenCalls(code);
     const { nodeFrom, nodeThrows: outerThrows } = code;
     code.nodeFrom = code.openCalls.length;
-    code.nodeThrows = this.sharedChecks() && nodeThrows(e);
+    code.nodeThrows = this.checksCalls && nodeThrows(e);
     this.walkExprNode(e);
     this.closeNode(code, nodeFrom, outerThrows);
   },
@@ -40,7 +37,7 @@ export const errorsRuntimeCallsPart = {
     this.checkOpenCalls(code);
     const { nodeFrom, nodeThrows: outerThrows } = code;
     code.nodeFrom = code.openCalls.length;
-    code.nodeThrows = this.sharedChecks() && nodeThrows(s);
+    code.nodeThrows = this.checksCalls && nodeThrows(s);
     this.walkStmtNode(s);
     this.closeNode(code, nodeFrom, outerThrows);
   },
@@ -70,7 +67,6 @@ export const errorsRuntimeCallsPart = {
 
 declare module "../../emitter.js" {
   interface Assembler {
-    sharedChecks: (typeof errorsRuntimeCallsPart)["sharedChecks"];
     walkExprValue: (typeof errorsRuntimeCallsPart)["walkExprValue"];
     walkStmt: (typeof errorsRuntimeCallsPart)["walkStmt"];
     closeNode: (typeof errorsRuntimeCallsPart)["closeNode"];

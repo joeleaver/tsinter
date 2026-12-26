@@ -1,0 +1,88 @@
+/* GH #1051, SEMANTICS.md S175: a program whose stream hooks may throw a value
+ * that is no Error is built without the shared checks (stray-throws.ts), so
+ * that the function which ran the hook goes on, as in Node. Such a module is
+ * the one that was built before those checks existed: switched off for every
+ * module, they leave the same bytes. (What the analysis counts then is held by
+ * runtime-throws.test.ts.) */
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, describe, expect, test } from "vitest";
+import { SHARED_CHECKS } from "../src/backend/shared/runtime-throws.js";
+import { compile } from "../src/index.js";
+import { check, type Row } from "./two-lane-rows.js";
+
+const LANES = ["wasm", "wasm-native"] as const;
+const dir = mkdtempSync(join(tmpdir(), "tsinter-strays-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => { SHARED_CHECKS.on = true; });
+
+const IMPORT = `import { Readable, Writable } from "node:stream";\n`;
+const READ = `${IMPORT}const s = new Readable({ read() { throw "plain"; } });\ns.on("error", () => {});\n`;
+/** A runtime call that only the shared check covers, in a branch not taken. */
+const UNUSED: Record<string, string> = {
+  "nothing": "",
+  "emitWarning": `if (on) process.emitWarning("m");`,
+  "pause": "if (on) other.pause();",
+  "setEncoding": `if (on) other.setEncoding("utf8");`,
+  "concat": "if (on) Buffer.concat([]);",
+  "weak-set": "if (on) ws.add(key);",
+  "weak-map": "if (on) wm.set(key, 1);",
+  "bigint-as-json": `if (on) console.log("%j", 1n);`,
+};
+const ranOn = Object.entries(UNUSED).map(([id, unused]): Row => ({ id, src: `${READ}const other = new Readable({ read() {} });
+const ws = new WeakSet<object>(), wm = new WeakMap<object, number>(); const key: any = JSON.parse("{}");
+function f(on: boolean): void { ${unused} console.log("f"); }
+function go(): void { s.read(); f(false); console.log("after"); }
+try { go(); } catch { }
+console.log("end");` }));
+
+/** `_destroy` and `_final`, and what makes the value. */
+const HOOKS: Row[] = [
+  { id: "destroy", src: `${IMPORT}const s = new Readable({ read() {}, destroy() { throw "text"; } });
+s.on("error", () => {}); function go(): void { s.destroy(); console.log("after"); } try { go(); } catch {}` },
+  { id: "final", src: `${IMPORT}const s = new Writable({ write(c, e, cb) { cb(); }, final() { throw 42; } });
+s.on("error", () => {}); function go(): void { s.end(); console.log("after"); } try { go(); } catch {}` },
+  { id: "thrown-elsewhere", src: `${IMPORT}function bad(): never { throw { code: 1 }; }
+const s = new Readable({ read() { bad(); } });
+s.on("error", () => {}); function go(): void { s.read(); console.log("after"); } try { go(); } catch {}` },
+  { id: "into-a-generator", src: `${IMPORT}function* g(): Generator<number, void, void> { yield 1; }
+const s = new Readable({ read() { const it = g(); it.next(); it.throw("plain"); } });
+s.on("error", () => {}); function go(): void { s.read(); console.log("after"); } try { go(); } catch {}` },
+  { id: "caught-and-thrown-on", src: `${IMPORT}const s = new Readable({ read() { try { JSON.parse("{"); } catch (e) { throw e; } } });
+s.on("error", () => {}); function go(): void { s.read(); console.log("after"); } try { go(); } catch {}` },
+];
+
+const bytes = async (row: Row, on: boolean): Promise<string> => {
+  SHARED_CHECKS.on = on;
+  const file = join(dir, "main.ts");
+  writeFileSync(file, row.src + "\n");
+  const outPath = join(dir, "p.wasm");
+  const built = await compile(file, { outPath, outDir: dir, backend: "wasm" });
+  if (!built.ok) throw new Error(built.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | "));
+  return createHash("sha256").update(readFileSync(outPath)).digest("hex");
+};
+
+describe("a hook throws a value that is no Error", () => {
+  describe.each(LANES)("the function that ran it goes on (%s)", (lane) => {
+    test.each([...ranOn, ...HOOKS])("$id", (row) => check(row, lane), 60_000);
+  });
+  test.each(LANES)("its other calls go unchecked too (%s)", (lane) => check({ id: "weak-set-unchecked", src: `${IMPORT}const ws = new WeakSet<object>(); const bad: any = JSON.parse("1");
+try { ws.add(bad); console.log("ran on"); } catch { console.log("caught"); }
+if (process.argv.length > 9) new Readable({ read() { throw "plain"; } });`,
+    gap: { issue: "SEMANTICS.md S175", stdout: "ran on\n", raises: /Invalid value used in weak set/ } }, lane), 60_000);
+  test.each([...ranOn, ...HOOKS])("no shared check in the module: $id", async (row) => {
+    expect(await bytes(row, true)).toBe(await bytes(row, false));
+  }, 60_000);
+});
+
+describe("the shared checks stay", () => {
+  test.each<Row>([
+    { id: "every throw is an Error", src: `${IMPORT}class Mine extends TypeError {}
+const s = new Readable({ read() { throw new Mine("m"); } }); s.on("error", () => {}); s.on("data", () => {}); s.pause();` },
+    { id: "no stream", src: `const ws = new WeakSet<object>(); const key: any = JSON.parse("{}"); ws.add(key); try { throw "plain"; } catch {}` },
+  ])("$id", async (row) => {
+    expect(await bytes(row, true)).not.toBe(await bytes(row, false));
+  }, 60_000);
+});
