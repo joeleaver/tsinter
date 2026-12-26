@@ -3,8 +3,8 @@
  * alike (driver/ambient-union-build.ts)?
  *
  * Every yes-or-no field and every host function's index it sets is a gate,
- * and is compared, except `checksCalls`. Anything else it sets is named here with the reason it is
- * not. A new field that is neither a boolean nor a host function does not
+ * and is compared, except `checksCalls`. Anything else it sets is named here
+ * with the reason it is not. A new field that is neither a boolean nor a host function does not
  * compile until it is in NOT_GATES; one that initAssembler, or a method it
  * calls, changes beside ASSEMBLER_INIT_FIELDS fails wasm-init-gates.test.ts
  * until it is in SET_BESIDE, SET_WITH_ENGINE or SET_WITH_LIBRARY. */
