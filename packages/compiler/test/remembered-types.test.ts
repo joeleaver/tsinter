@@ -10,7 +10,7 @@ import { compile } from "../src/index.js";
 import { ambientDtsPath, fallbackDtsPath } from "../src/frontend/program.js";
 import { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import { mapType, MapTypeBudgetError } from "../src/frontend/types/map-type.js";
-import { forgetRememberedTypes } from "../src/frontend/types/remembered-types.js";
+import { contextReadCount, forgetRememberedTypes } from "../src/frontend/types/remembered-types.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
 import * as ad from "../src/frontend/ts7/adapter.js";
 import { options7 } from "./ts7/harness.js";
@@ -179,6 +179,23 @@ test("`this` and T in a generic class follow the instantiation being lowered", (
   expect(under(F64)).toEqual(ofNumber);
 });
 
+test("what the generic and mixin hooks answer is reported as read from the context", () => {
+  const { l, main, alias } = load(`${COUNTER}type Num = Counter<number>; type Both = Num & { extra: number };\n`);
+  l.lowerProgram();
+  const cls = main.statements.find(ad.isClassDeclaration)!;
+  const T = l.checker.getTypeAtLocation(cls.typeParameters![0]!.name);
+  const reported = (ask: () => unknown): boolean => {
+    const reads = contextReadCount();
+    ask();
+    return contextReadCount() > reads;
+  };
+  const { resolveTypeParam, resolveTypeParamTs, genericClassInstance, mixinIntersectionInstance } = l.typeCtx;
+  expect(reported(() => resolveTypeParam!(T))).toBe(true);
+  expect(reported(() => resolveTypeParamTs!(T))).toBe(true);
+  expect(reported(() => genericClassInstance!(cls, alias("Num")))).toBe(true);
+  expect(reported(() => mixinIntersectionInstance!(alias("Both")))).toBe(true);
+});
+
 test("a mixin's class follows the instantiation being lowered, first asked about outside one", () => {
   const { l, main } = load(`type Ctor = new (...args: any[]) => {};
 function Tagged<B extends Ctor>(Base: B) { return class Tag extends Base { tag = 1; me() { return this; } }; }
@@ -224,7 +241,65 @@ export {};
     return l.typeCtx.soleClass!.mixedShapes.get(mapped.shapeId)!.name;
   };
   const [a, b] = [alias("TA"), alias("TB")];
-  expect([named(a), named(a), named(b), named(a), named(b), named(b)]).toEqual(["A", "A", "B", "A", "B", "B"]);
+  // The last question is the one a table that kept both would answer wrong:
+  // by then each has been walked since the first B emptied it.
+  const order = [a, a, b, a, b, b, a];
+  expect(order.map(named)).toEqual(["A", "A", "B", "A", "B", "B", "A"]);
+});
+
+/** Interfaces A and B with one record, each with two classes. */
+const TWO_MIXED = `interface A { x: number; f(): number }
+interface B { x: number; f(): number }
+class C1 implements A { x = 1; f(): number { return 1; } }
+class C2 implements A { x = 2; f(): number { return 2; } }
+class D1 implements B { x = 1; f(): number { return 1; } }
+class D2 implements B { x = 2; f(): number { return 2; } }
+`;
+
+/** Which class meets which interface in the refusals of TWO_MIXED and
+ * `rest`. */
+async function refusals(rest: string): Promise<string[]> {
+  set(CHECK, undefined);
+  const dir = mkdtempSync(join(tmpdir(), "remembered-refusal-"));
+  dirs.push(dir);
+  const entry = join(dir, "main.ts");
+  writeFileSync(entry, TWO_MIXED + rest);
+  const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" });
+  if (res.ok) throw new Error("the program builds");
+  return res.diagnostics.flatMap((d) => /^class \w+ where interface '\w+' is expected/.exec(d.message)?.[0] ?? []);
+}
+
+plainTest("two mixed interfaces asked about in turn: assignments are refused by the last one's name", async () => {
+  const said = await refusals(`let a: A = { x: 0, f() { return 0; } }; let b: B = { x: 0, f() { return 0; } };
+const a1: A = a; const b1: B = b; const a2: A = a; const b2: B = b;
+function takeA(q: A): number { return q.x; }
+console.log(takeA(a2), b2.x, a1.x, b1.x);
+a = new C1();
+b = new D1();
+console.log(takeA(new C2()));
+b = new D2();
+export {};
+`);
+  expect(said).toEqual([
+    "class C1 where interface 'B' is expected",
+    "class D1 where interface 'B' is expected",
+    "class D2 where interface 'A' is expected",
+  ]);
+});
+
+plainTest("two mixed interfaces asked about in turn: array elements are refused by the last one's name", async () => {
+  const said = await refusals(`const as: A[] = [new C1(), new C2()];
+const bs: B[] = [new D1(), new D2()];
+function pa(a: A): void { console.log(a); }
+function pb(b: B): void { console.log(b); }
+pa(as[0]!); pb(bs[0]!); pa(as[1]!);
+const a1: A = as[0]!; console.log(a1 instanceof C1); const b1: B = bs[0]!; console.log(b1 instanceof D1, a1 instanceof C2);
+export {};
+`);
+  expect(said).toEqual([
+    "class C1 where interface 'A' is expected",
+    "class D1 where interface 'B' is expected",
+  ]);
 });
 
 test("forgotten answers are walked again", () => {

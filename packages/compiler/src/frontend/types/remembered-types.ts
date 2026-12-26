@@ -31,7 +31,16 @@
  * state read around the context. The checking mode does: with
  * TSINTER_CHECK_REMEMBERED_TYPES=1 every remembered answer is mapped again
  * and a difference throws, naming the type, as does an answer someone wrote
- * to. The census of ci-pr.yml runs so; the landing run does not. */
+ * to. The census of ci-pr.yml runs so; the landing run does not.
+ *
+ * ADDING A SIDE EFFECT TO THE MAPPER (a note, a list, a last-one-wins
+ * entry)? A remembered answer skips it, and THE CHECKING MODE DOES NOT SEE
+ * THAT: mapping again repeats the effect and hides the loss. So it needs its
+ * own report (noteContextRead where the answer must not be kept, as
+ * noteMixedShape in sole-class.ts does) and its own row in
+ * test/remembered-types.test.ts. The checking mode compares the answer and
+ * how many shapes and unions there are; a registered shape changed in place
+ * (ShapeRegistry.mergeOptional) it does not see either. */
 import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";

@@ -135,6 +135,13 @@ function describeRecordStack(ctx: TypeMapperCtx): string {
   return shown.length === 0 ? "no record type" : shown.join(" > ");
 }
 
+/** The IR type of `type`, or null where nothing maps it.
+ *
+ * A top-level answer is remembered for the rest of the pass, and a
+ * remembered one runs none of the mapper. Anything the mapper or its helpers
+ * do besides answering (register, note, mark) is then skipped, and the
+ * checking mode cannot see that: a new side effect needs its own report and
+ * its own row (types/remembered-types.ts). */
 export function mapType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   // Inside another type's mapping: never remembered (remembered-types.ts).
   if (mapTypeDepth !== 0) return mapTypeStep(type, ctx);
