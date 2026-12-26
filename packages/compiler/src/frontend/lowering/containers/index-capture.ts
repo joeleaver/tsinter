@@ -18,6 +18,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { orderFromKeys, ownKeysHelper } from "../record-order/own-keys.js";
+import { whenHeld } from "../record-order/ir.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { noteSpreadRead } from "../record-order/live.js";
 import { orderedShape } from "../record-order/shape.js";
@@ -443,7 +444,8 @@ import { WidthLift } from "../width-lift.js";
           },
         );
       }
-      body.push({ kind: "return", value: tRef, loc });
+      // (a missing source gives no keys)
+      const copy = whenHeld(sRef, body, loc);
       L.liftedFns.push({
         name,
         params: [
@@ -463,7 +465,7 @@ import { WidthLift } from "../width-lift.js";
               ]
             : []),
         ],
-        body,
+        body: [copy, { kind: "return", value: tRef, loc }],
         loc,
       });
       return name;
