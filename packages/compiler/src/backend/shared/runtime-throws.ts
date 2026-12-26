@@ -1,0 +1,79 @@
+/* Which runtime calls can leave an exception pending (GH #1051): the one
+ * answer that the may-throw analysis (may-throw.ts) and the emitter's shared
+ * check (wasm/assembler/errors/runtime-calls.ts) both read. Every call
+ * (IrLibFn) has an entry: `throws`, why it cannot, or "throws, not yet
+ * checked". A call without one, or with two, does not compile.
+ *
+ * A new call that can throw is a THROWS, with an emitPendingCheck() where it
+ * is emitted. When in doubt it throws: a needless check costs a few bytes, a
+ * missing one lets the program run on and raises the exception somewhere else. */
+import type { IrLibFn } from "../../ir/nodes.js";
+import { joined, THROWS, THROWS_COPIED, THROWS_NET } from "./runtime-throws/entry.js";
+import { ASSERT_INSPECT_THROWS } from "./runtime-throws/assert-inspect.js";
+import { BIGINT_THROWS } from "./runtime-throws/bigint.js";
+import { BUFFER_PROCESS_THROWS } from "./runtime-throws/buffer-process.js";
+import { DATE_BYTES_THROWS } from "./runtime-throws/date-bytes.js";
+import { EMITTER_STREAM_THROWS } from "./runtime-throws/emitter-stream.js";
+import { ERROR_OBJECT_THROWS } from "./runtime-throws/error-object.js";
+import { FILE_CHILD_THROWS } from "./runtime-throws/file-child.js";
+import { FS_PATH_OS_THROWS } from "./runtime-throws/fs-path-os.js";
+import { FS_SYNC_CP_THROWS } from "./runtime-throws/fs-sync-cp.js";
+import { ISLAND_DYN_THROWS } from "./runtime-throws/island-dyn.js";
+import { MATH_NUM_STR_THROWS } from "./runtime-throws/math-num-str.js";
+import { NET_HTTP_THROWS } from "./runtime-throws/net-http.js";
+import { TIMERS_STDIN_THROWS } from "./runtime-throws/timers-stdin.js";
+import { TLS_HTTP2_THROWS } from "./runtime-throws/tls-http2.js";
+import { URL_SYMBOL_THROWS } from "./runtime-throws/url-symbol.js";
+
+export const RUNTIME_THROWS = joined<IrLibFn>()([
+  ASSERT_INSPECT_THROWS,
+  BIGINT_THROWS,
+  BUFFER_PROCESS_THROWS,
+  DATE_BYTES_THROWS,
+  EMITTER_STREAM_THROWS,
+  ERROR_OBJECT_THROWS,
+  FILE_CHILD_THROWS,
+  FS_PATH_OS_THROWS,
+  FS_SYNC_CP_THROWS,
+  ISLAND_DYN_THROWS,
+  MATH_NUM_STR_THROWS,
+  NET_HTTP_THROWS,
+  TIMERS_STDIN_THROWS,
+  TLS_HTTP2_THROWS,
+  URL_SYMBOL_THROWS,
+]);
+
+/** Are the checks written in the one shared place (runtime-calls.ts)? Off
+ * until every family can be switched on together (#1051): one call left
+ * unchecked, and a check added after another call raises its exception there.
+ * Only a test sets it. */
+export const SHARED_CHECKS: { on: boolean } = { on: false };
+
+/** Do the callers of a function that makes this call have to check? `copied`:
+ * see THROWS_NET. */
+export function libFnThrows(fn: IrLibFn, copied: boolean): boolean {
+  const entry = RUNTIME_THROWS[fn];
+  if (entry === THROWS || entry === THROWS_COPIED) return true;
+  if (entry === THROWS_NET) return copied || SHARED_CHECKS.on;
+  return "notYetChecked" in entry && (entry.callersKnow || SHARED_CHECKS.on);
+}
+
+/** Can the runtime call that this node makes itself, not one of its operands,
+ * leave an exception pending? */
+export function nodeThrows(node: { kind: string }): boolean {
+  switch (node.kind) {
+    case "libCall":
+      return !("cannot" in Object(RUNTIME_THROWS[(node as unknown as { fn: IrLibFn }).fn]));
+    case "mapIntrinsic":
+    case "setIntrinsic": {
+      // A weak collection refuses a key that is no object, which only a key
+      // of a dynamic type can be. Not on the analysis's list either (#1051).
+      const n = node as unknown as { method: string; receiver: { type: { kind: string; weak?: true; key?: { kind: string }; elem?: { kind: string } } } };
+      const t = n.receiver.type;
+      const key = (t.kind === "map" ? t.key : t.elem)?.kind;
+      return t.weak === true && (n.method === "set" || n.method === "add") && (key === "dyn" || key === "jsval");
+    }
+    default:
+      return false;
+  }
+}

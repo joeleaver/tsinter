@@ -3,7 +3,8 @@
 import type { IrArrIntrinsicMethod, IrBytesIntrinsicMethod, IrLibFn, IrModule } from "../../ir/nodes.js";
 import { mayBeSlotUndef } from "../wasm/assembler/ir-facts.js";
 import type { WExpr } from "../wasm/smb/wir.js";
-import { MAY_THROW_ARR_METHODS, MAY_THROW_BYTES_METHODS, MAY_THROW_LIB_FNS, moduleHasDynValues, moduleHasJsvalValues } from "../../ir/nodes.js";
+import { libFnThrows, nodeThrows, SHARED_CHECKS } from "./runtime-throws.js";
+import { MAY_THROW_ARR_METHODS, MAY_THROW_BYTES_METHODS, moduleHasDynValues, moduleHasJsvalValues } from "../../ir/nodes.js";
 
 const NUMBER_SEARCHES: ReadonlySet<string> = new Set(["indexOfNum", "lastIndexOfNum", "includesNum"]);
 
@@ -63,8 +64,9 @@ export function presentLocals(fn: { body: unknown; locals: readonly { id: string
  * not exceptions, so most intrinsics never contribute. The module evaluator's
  * internal await and throwing library calls are the exceptions: both can
  * surface a catchable rejection/error and seed the fixpoint like a `throw`.
+ * `copied`: what libFnThrows asks (the wasm backend's mayThrowView).
  * `callees`: the functions each one calls by name, in the order written. */
-export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: boolean; callees: ReadonlyMap<string, readonly string[]> } {
+export function computeMayThrow(mod: IrModule, copied = false): { fns: Set<string>; indirect: boolean; callees: ReadonlyMap<string, readonly string[]> } {
   interface Facts {
     throws: boolean;
     callees: string[];
@@ -252,9 +254,13 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
           f.throws = true;
           break;
         case "libCall":
-          // The may-throw seed hook: throwing library calls (fs.*,
-          // json.parse) count exactly like a `throw` statement.
-          if (MAY_THROW_LIB_FNS.has(rec["fn"] as IrLibFn)) f.throws = true;
+          // Throwing runtime calls (fs.*, json.parse) count exactly like a
+          // `throw` statement (the table in runtime-throws.ts).
+          if (libFnThrows(rec["fn"] as IrLibFn, copied)) f.throws = true;
+          break;
+        case "mapIntrinsic":
+        case "setIntrinsic":
+          if (SHARED_CHECKS.on && nodeThrows(rec as { kind: string })) f.throws = true;
           break;
         case "bytesNew": {
           // The size form (`new Uint8Array(n)`) throws Node's "Invalid

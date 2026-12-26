@@ -122,10 +122,13 @@ export const errorsExceptionsPart = {
     const { name, throwsOnlyAs } = this.fn.fn;
     if (throwsOnlyAs !== undefined && !this.mayThrow.has(name)) return;
     this.pendingChecks.set(name, (this.pendingChecks.get(name) ?? 0) + 1);
-    this.fn.code.globalGet(this.exc().kindG);
+    const code = this.fn.code;
+    code.globalGet(this.exc().kindG);
     this.openIf();
     this.emitUnwind();
     this.close();
+    // Checked: the node's calls so far are no longer open (runtime-calls.ts).
+    if (code.openCalls.length > code.nodeFrom) code.openCalls.length = code.nodeFrom;
   },
 
   caughtRef(): ValType {

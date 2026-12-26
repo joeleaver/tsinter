@@ -282,7 +282,8 @@ export type IrBytesIntrinsicMethod =
   | "dvSetFloat64";
 
 /** The bytesIntrinsic methods that can raise a catchable error — backends'
- * may-throw analyses seed on these exactly like MAY_THROW_LIB_FNS. */
+ * may-throw analyses seed on these exactly like a throwing
+ * runtime call (backend/shared/runtime-throws.ts). */
 export const MAY_THROW_BYTES_METHODS: ReadonlySet<IrBytesIntrinsicMethod> = new Set([
   "with",
   "setFrom",
