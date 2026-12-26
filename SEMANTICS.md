@@ -16515,6 +16515,9 @@ overloads. A call reads the result as its overload's type, which must be the
 function's result type or one arm of it, else the program is refused. A value
 of another arm ends the program by name at the call (S122, SC1090), and no
 `catch` sees it; Node goes on. An `undefined` is passed on, as in Node.
+"Another arm" goes by the type, not by the fields: for an overload that says
+`P { a }`, a value of the arm `Q { a, b }` ends the program too, though it has
+every field of `P`.
 
 Read as a value, such a member is that function (`api.blueprint === f`). Read
 as a function of another type it is refused. So are, as before: a second
