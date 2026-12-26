@@ -292,7 +292,7 @@ export const sbWriteCompletionPart = {
       () => this.mb.declareFunc(this.mb.funcType([this.deps.rootRef(), this.deps.errRef(), this.deps.bytesRef(), I32], []), "%w.ws.writeDoneLanding"),
       (idx) => {
         const c = new Code();
-        const ROOT = 0, ERR = 1, DATA = 2, ISXFORM = 3, ST = 4, CBCLOS = 5, NEEDTICK = 6;
+        const ROOT = 0, ERR = 1, DATA = 2, ISXFORM = 3, ST = 4, CBCLOS = 5, NEEDTICK = 6, SYNC = 7;
         c.localGet(ROOT);
         c.call(this.stateEnsure());
         c.localSet(ST);
@@ -306,6 +306,10 @@ export const sbWriteCompletionPart = {
         c.i32Const(1);
         c.structSet(this.stateT(), WS_ERRORED);
         c.end();
+        // Read before a round below hands out more writes and changes it.
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_SYNC);
+        c.localSet(SYNC);
         // FIX ROUND CONTINUATION (P2-1, probe08): the push half of a
         // transform's completion is NEVER deferred — Node's own
         // `_transform` callback pushes to the readable side (and flows
@@ -372,8 +376,7 @@ export const sbWriteCompletionPart = {
         c.i32Or();
         c.localSet(NEEDTICK);
         c.end();
-        c.localGet(ST);
-        c.structGet(this.stateT(), WS_SYNC);
+        c.localGet(SYNC);
         c.localGet(NEEDTICK);
         c.i32And();
         c.ifVoid();
@@ -389,7 +392,7 @@ export const sbWriteCompletionPart = {
         c.end();
         this.mb.setBody(
           idx,
-          [this.stateRef(), { kind: "ref", nullable: true, typeIndex: this.deps.voidClos().clos }, I32],
+          [this.stateRef(), { kind: "ref", nullable: true, typeIndex: this.deps.voidClos().clos }, I32, I32],
           c.bytes(),
         );
       },

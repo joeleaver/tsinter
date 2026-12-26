@@ -385,7 +385,7 @@ export const sbWritableOpsPart = {
         c.f64Eq();
         c.ifVoid();
         c.localGet(ROOT);
-        c.call(this.doWriteCore());
+        c.call(this.clearBufferCore());
         c.end();
         c.end();
         this.mb.setBody(idx, [this.stateRef()], c.bytes());

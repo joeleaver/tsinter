@@ -409,8 +409,8 @@ export const RS_SIDES = 57; // i32: FIN_SIDE_R/W/RW
 export const FIN_HEAD = 58; // ref $w.rs.finEntry, nullable
 /** A write has failed (Node's kErrored for the writable side): set the moment
  * its callback reports the error, never reset. Until the stream is destroyed
- * for it, write() answers false and its request waits in WS_HEAD, reaching no
- * `_write`; afterWriteCore then answers all that wait, in one round.
+ * for it, write() answers false and its request waits in WS_HEAD;
+ * afterWriteCore then answers all that wait, in one round.
  * RS_ERROR is set only by the destroy: its readers (checkWaiterCore's
  * consumer settle among them) rely on that. */
 export const WS_ERRORED = 59; // i32 bool
@@ -440,4 +440,8 @@ export const RS_ERROR_ABORT_SILENT = 60; // i32 bool, transient
 /** The destroy is over: `_destroy` called back, or threw. Node ignores what
  * comes after that. */
 export const RS_DESTROY_DONE = 61; // i32 bool
-export const WS_FIELD_COUNT = 62;
+/** clearBufferCore is handing out the waiting writes (Node's
+ * kBufferProcessing): a write answered inside its call doesn't start another
+ * round. */
+export const WS_PROCESSING = 62; // i32 bool
+export const WS_FIELD_COUNT = 63;

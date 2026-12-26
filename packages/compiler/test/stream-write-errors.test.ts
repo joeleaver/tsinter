@@ -35,6 +35,9 @@ w.write("b", () => { console.log("b"); w.write("b2", () => { console.log("b2"); 
   "end": `w.write("a", () => { console.log("a"); w.write("late", say("late")); }); w.write("b", say("b")); w.end(); console.log(w.writableEnded);`,
   "end-callback": `w.write("a", say("a")); w.end("b", () => {});`,
   "cork": `w.cork(); w.write("a", say("a")); w.write("b", say("b")); w.write("c", say("c")); console.log("corked"); w.uncork(); console.log("uncorked");`,
+  "uncork-after-the-failure": `w.write("a", say("a")); w.write("b", say("b")); w.cork(); w.write("c", say("c")); w.uncork(); w.write("d", say("d")); console.log("end", w.writableLength);`,
+  "cork-and-a-later-write": `w.cork(); w.write("a", say("a")); w.write("b", say("b")); w.write("c", say("c")); w.uncork(); setTimeout(() => { w.write("later", say("later")); }, 0);`,
+  "waiting-without-callbacks": `w.write("a", say("a")); w.write("b"); w.write("c"); w.write("d", say("d")); w.end();`,
   "destroy-in-the-callback": `w.write("a", () => { console.log("a"); w.destroy(new Error("mine")); }); w.write("b", say("b"));`,
   "destroy-after": `w.write("a", say("a")); w.destroy(new Error("mine"));`,
   "write-after-destroy": `w.on("close", () => { w.write("late", say("late")); console.log("wrote late"); }); w.write("a", say("a"));`,
@@ -44,6 +47,23 @@ next(0);`,
   "throw-in-the-callback": `w.write("a", () => { console.log("a"); throw new Error("from the callback"); }); w.write("b", say("b"));`,
 };
 
+/** A `_write` that goes on after its callback, and makes writes itself. */
+const OWN: Row[] = [["sync", `cb(s === "b" ? ${FAIL} : null);`], ["async", `if (s === "a") setTimeout(cb, 1); else cb(s === "b" ? ${FAIL} : null);`]].map(([when, answer]) => ({
+  id: `goes-on-after-the-callback-${when}`,
+  src: `import { Writable } from "node:stream";
+const say = (s: string) => (): void => { console.log(s); };
+const w = new Writable({ write(c, e, cb) {
+  const s: string = c.toString();
+  console.log("_write", s);
+  ${answer}
+  console.log("after", s);
+  if (s === "a") w.write("own", say("own"));
+} });
+w.on("error", (e: Error) => { console.log("error", e.message); });
+w.on("close", () => { console.log("close"); });
+w.cork(); for (const s of ["a", "b", "c", "d"]) w.write(s, say(s)); w.uncork();
+console.log("end");`,
+}));
 
 const EXITS: Record<string, number> = { "exit-in-the-listener": 2, "throw-in-the-callback": 1 };
 
@@ -52,5 +72,5 @@ for (const [when, write] of Object.entries(WRITES))
   for (const [use, body] of Object.entries(USES)) list.push({ id: `${use}-${when}`, src: stream(write) + body, exit: EXITS[use] });
 
 describe("the callbacks of writes on a stream whose write fails", () => {
-  rows(list);
+  rows([...list, ...OWN]);
 });

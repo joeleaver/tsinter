@@ -109,6 +109,7 @@ export const sbTickPart = {
       c.i32Const(0); // ws_errored
       c.i32Const(0); // rs_error_abort_silent — STAGE D P4: reset false at construction; destroyAbortedCore sets it, opError clears it (RS_ERROR_ABORT_SILENT's own header)
       c.i32Const(0); // rs_destroy_done
+      c.i32Const(0); // ws_processing
       c.structNew(this.stateT());
       c.localSet(N);
       c.localGet(R);

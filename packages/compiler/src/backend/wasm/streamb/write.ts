@@ -18,6 +18,7 @@ import {
   WS_WRITE_CLOS,
   WS_WRITE_THUNK,
   WS_ERRORED,
+  WS_PROCESSING,
 } from "./state.js";
 import { WREQ_BYTES, WREQ_NEXT, OP_FIRE_DISCARDED, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
@@ -68,10 +69,36 @@ export const sbWritePart = {
     });
   },
 
+  /** `(state, wreq) -> void` — puts a write-request node at the queue's head. */
+  wsPrepend(): number {
+    return this.cached("wsPrepend", () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.stateRef(), this.wReqRef()], []), "%w.ws.prepend");
+      const c = new Code();
+      const ST = 0, N = 1;
+      c.localGet(N);
+      c.localGet(ST);
+      c.structGet(this.stateT(), WS_HEAD);
+      c.structSet(this.wReqT(), WREQ_NEXT);
+      c.localGet(ST);
+      c.localGet(N);
+      c.structSet(this.stateT(), WS_HEAD);
+      c.localGet(ST);
+      c.structGet(this.stateT(), WS_TAIL);
+      c.refIsNull();
+      c.ifVoid();
+      c.localGet(ST);
+      c.localGet(N);
+      c.structSet(this.stateT(), WS_TAIL);
+      c.end();
+      this.mb.setBody(idx, [], c.bytes());
+      return idx;
+    });
+  },
+
   /** `(root, chunk, cbClos: voidClos|null) -> bool` — `write()`'s core
    * (Node's real `writeOrBuffer`): always enqueues (the queue IS the
-   * in-flight slot too), bumps `length`, kicks `doWriteCore` (a no-op if
-   * already writing/corked), and returns `length < hwm` READ AFTER that
+   * in-flight slot too), bumps `length`, calls `doWriteCore` unless the
+   * write has to wait, and returns `length < hwm` READ AFTER that
    * kick — if the kick completed SYNCHRONOUSLY (the user's `_write`
    * calls its callback inline, as every one of this stage's claims
    * does), `afterWriteCore` has already run and decremented `length`
@@ -172,9 +199,6 @@ export const sbWritePart = {
         c.structNew(this.wReqT());
         c.localSet(N);
         c.localGet(ST);
-        c.localGet(N);
-        c.call(this.wsAppend());
-        c.localGet(ST);
         c.localGet(ST);
         c.structGet(this.stateT(), WS_LENGTH);
         c.localGet(CHUNK);
@@ -182,8 +206,31 @@ export const sbWritePart = {
         c.f64ConvertI32S();
         c.f64Add();
         c.structSet(this.stateT(), WS_LENGTH);
+        // Node's writeOrBuffer: a write waits while another is in flight,
+        // after a failed one, and on a corked stream; else it goes straight
+        // to `_write`, before any that wait (those of a clearBuffer round
+        // whose `_write` is making this one).
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_WRITING);
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_ERRORED);
+        c.i32Or();
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_CORKED);
+        c.f64Const(0);
+        c.f64Gt();
+        c.i32Or();
+        c.ifVoid();
+        c.localGet(ST);
+        c.localGet(N);
+        c.call(this.wsAppend());
+        c.else_();
+        c.localGet(ST);
+        c.localGet(N);
+        c.call(this.wsPrepend());
         c.localGet(ROOT);
         c.call(this.doWriteCore());
+        c.end();
         // Node: `ret && !errored && !destroyed`. doWriteCore() above may just
         // have set WS_ERRORED, if this write failed inside the call.
         c.localGet(ST);
@@ -219,11 +266,62 @@ export const sbWritePart = {
     );
   },
 
-  /** `(root) -> void` — dispatches the head-of-queue request to `_write`
-   * if nothing is already in flight, no write has failed and the stream isn't corked; a no-op
-   * otherwise (Node's real `clearBuffer`/`doWrite` idempotency — every
-   * call site here calls this unconditionally and lets the guard decide,
-   * rather than duplicating the condition at each call site). */
+  /** `(root) -> void` — Node's clearBuffer: hand the waiting writes to
+   * `_write`, one after another, as long as each is answered inside its call.
+   * Not on a corked or destroyed stream, not while one is in flight, and not
+   * from inside a round. A failed write does not end the round: Node's loop
+   * asks only whether one is in flight, and a write() after the failure waits
+   * (writeCore) unless an uncork() starts a round. */
+  clearBufferCore(): number {
+    return this.cachedRecursive(
+      "clearBufferCore",
+      () => this.mb.declareFunc(this.mb.funcType([this.deps.rootRef()], []), "%w.ws.clearBuffer"),
+      (idx) => {
+        const c = new Code();
+        const ROOT = 0, ST = 1;
+        const flag = (slot: number): void => {
+          c.localGet(ST);
+          c.structGet(this.stateT(), slot);
+        };
+        c.localGet(ROOT);
+        c.call(this.stateEnsure());
+        c.localSet(ST);
+        flag(WS_PROCESSING);
+        c.ifVoid();
+        c.return_();
+        c.end();
+        c.localGet(ST);
+        c.i32Const(1);
+        c.structSet(this.stateT(), WS_PROCESSING);
+        c.block();
+        c.loop();
+        flag(WS_HEAD);
+        c.refIsNull();
+        flag(WS_WRITING);
+        c.i32Or();
+        flag(RS_DESTROYED);
+        c.i32Or();
+        flag(WS_CORKED);
+        c.f64Const(0);
+        c.f64Gt();
+        c.i32Or();
+        c.brIf(1);
+        c.localGet(ROOT);
+        c.call(this.doWriteCore());
+        c.br(0);
+        c.end();
+        c.end();
+        c.localGet(ST);
+        c.i32Const(0);
+        c.structSet(this.stateT(), WS_PROCESSING);
+        this.mb.setBody(idx, [this.stateRef()], c.bytes());
+      },
+    );
+  },
+
+  /** `(root) -> void` — Node's doWrite: hands the head of the queue to
+   * `_write`. The callers have made sure that there is one and that nothing
+   * is in flight. */
   doWriteCore(): number {
     return this.cachedRecursive(
       "doWriteCore",
@@ -235,27 +333,8 @@ export const sbWritePart = {
         c.call(this.stateEnsure());
         c.localSet(ST);
         c.localGet(ST);
-        c.structGet(this.stateT(), WS_WRITING);
-        c.localGet(ST);
-        c.structGet(this.stateT(), WS_CORKED);
-        c.f64Const(0);
-        c.f64Gt();
-        c.i32Or();
-        // Node's `_write` buffers on an errored stream: nothing reaches the
-        // program's `_write` any more, errorBuffer answers the callbacks.
-        c.localGet(ST);
-        c.structGet(this.stateT(), WS_ERRORED);
-        c.i32Or();
-        c.ifVoid();
-        c.return_();
-        c.end();
-        c.localGet(ST);
         c.structGet(this.stateT(), WS_HEAD);
-        c.localTee(HEAD);
-        c.refIsNull();
-        c.ifVoid();
-        c.return_();
-        c.end();
+        c.localSet(HEAD);
         c.localGet(ST);
         c.i32Const(1);
         c.structSet(this.stateT(), WS_WRITING);
@@ -315,6 +394,8 @@ export const sbWritePart = {
 declare module "../stream.js" {
   interface StreamBuilder {
     wsAppend: (typeof sbWritePart)["wsAppend"];
+    wsPrepend: (typeof sbWritePart)["wsPrepend"];
+    clearBufferCore: (typeof sbWritePart)["clearBufferCore"];
     writeCore: (typeof sbWritePart)["writeCore"];
     doWriteCore: (typeof sbWritePart)["doWriteCore"];
   }

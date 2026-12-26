@@ -216,6 +216,7 @@ export const sbTypesPart = {
       { storage: I32, mutable: true }, // WS_ERRORED
       { storage: I32, mutable: true }, // RS_ERROR_ABORT_SILENT
       { storage: I32, mutable: true }, // RS_DESTROY_DONE
+      { storage: I32, mutable: true }, // WS_PROCESSING
     ]);
     return this.stateTField;
   },
