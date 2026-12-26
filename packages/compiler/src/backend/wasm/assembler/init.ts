@@ -589,8 +589,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   // IR — reused verbatim to place the pending-exception checks. It runs
   // on the LOWERED module and walks it generically, so the `%async.*`
   // kinds recurse through it like any node it has no case for.
-  const view = mayThrowView(mod);
-  const mt = computeMayThrow(asIrModule(view.mod), view.copied);
+  const mt = computeMayThrow(asIrModule(mayThrowView(mod)));
   asm.mayThrow = mt.fns;
   asm.mayThrowIndirect = mt.indirect;
   // GH #133: the functions whose own body reads the ambient receiver

@@ -98,7 +98,7 @@ export const sbTickPart = {
       c.refNull(EQ_HEAP); // rs_destroy_clos
       c.refNull(this.destroyThunkSig()); // rs_destroy_thunk
       c.refNull(this.wReqT()); // ws_discarded
-      c.i32Const(0); // ws_destroy_sync
+      c.refNull(EQ_HEAP); // rs_thrown
       c.refNull(this.deps.rootStruct()); // rs_pipe_dest
       c.refNull(EQ_HEAP); // rs_pipe_ondata
       c.refNull(EQ_HEAP); // rs_pipe_ondrain
@@ -109,6 +109,7 @@ export const sbTickPart = {
       c.refNull(this.finEntryT()); // fin_head — the finished()/eos() watcher list, empty at construction
       c.i32Const(0); // ws_sync_errored — FIX ROUND (P2-1): reset false at construction; write()'s own entry resets it again per-call (its own header)
       c.i32Const(0); // rs_error_abort_silent — STAGE D P4: reset false at construction; destroyAbortedCore sets it, opError clears it (RS_ERROR_ABORT_SILENT's own header)
+      c.i32Const(0); // rs_destroy_done
       c.structNew(this.stateT());
       c.localSet(N);
       c.localGet(R);

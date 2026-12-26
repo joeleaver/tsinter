@@ -195,8 +195,7 @@ export const sbReadPart = {
       // try { this._read(hwm) } catch (err) { errorOrDestroy(this, err) }
       // — D2's fix. `tryCatchAsError` catches ONLY an Error-shaped OBJ
       // throw (this tier's `RS_ERROR` slot has no other shape to hold);
-      // anything else stays pending and propagates as before (named, not
-      // silently dropped — D2 pins pb/f7's shape, a genuine `new Error`).
+      // anything else is held for the 'error' tick (held-throw.ts).
       this.deps.tryCatchAsError(c);
       c.localSet(ERR);
       c.localGet(ERR);
@@ -206,6 +205,11 @@ export const sbReadPart = {
       c.localGet(ROOT);
       c.localGet(ERR);
       c.call(this.destroyErrCore());
+      c.end();
+      c.localGet(ROOT);
+      c.call(this.holdThrownCore());
+      c.ifVoid();
+      this.emitDestroyAfterThrown(c, ROOT);
       c.end();
       c.localGet(ST);
       c.i32Const(0);

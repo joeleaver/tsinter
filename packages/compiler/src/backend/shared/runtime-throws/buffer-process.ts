@@ -1,9 +1,10 @@
 /* The runtime calls of IrLibFnBufferProcess (ir/nodes/lib-fn/buffer-process.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnBufferProcess } from "../../../ir/nodes/lib-fn/buffer-process.js";
-import { THROWS, cannot, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
 
-const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
+/** Declared throwing because nobody has read it: no program of the corpus uses it. */
+const UNREAD = THROWS;
 
 export const BUFFER_PROCESS_THROWS = {
   "crypto.randomUUID": cannot("formats sixteen random bytes from the host as text"),
@@ -12,7 +13,7 @@ export const BUFFER_PROCESS_THROWS = {
   "crypto.hashDigestBytes": cannot("hashes the bytes and formats the digest, all arithmetic"),
   "crypto.randomBytes": THROWS,
   "buffer.fromStr": cannot("encodes a string with an encoding fixed at compile time; bad characters are skipped or replaced"),
-  "buffer.concat": unsure("callers don't know", "lengths that add up to more than 2^53 - 1 (one large buffer listed millions of times) raise a RangeError"),
+  "buffer.concat": THROWS, // lengths that add up to more than 2^53 - 1 (one large buffer listed millions of times) raise a RangeError
   "buffer.byteLenStr": cannot("computes a byte count from a string and an encoding fixed at compile time"),
   "buffer.isEncoding": cannot("compares a string with the fixed list of encoding names"),
   "buffer.concatLen": THROWS,

@@ -1,9 +1,10 @@
 /* The runtime calls of IrLibFnUrlSymbol (ir/nodes/lib-fn/url-symbol.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnUrlSymbol } from "../../../ir/nodes/lib-fn/url-symbol.js";
-import { THROWS, THROWS_COPIED, cannot, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
 
-const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
+/** Declared throwing because nobody has read it: no program of the corpus uses it. */
+const UNREAD = THROWS;
 
 export const URL_SYMBOL_THROWS = {
   "intl.numFormatEnUs": cannot("writes a number's digits into a new string"),
@@ -51,10 +52,10 @@ export const URL_SYMBOL_THROWS = {
   "sp.keyAt": cannot("reads one string of the list at the loop's index"),
   "sp.valAt": cannot("reads one string of the list at the loop's index"),
   "qs.parse": cannot("splits a string into a new record; a malformed escape is decoded leniently"),
-  "qs.stringify": THROWS_COPIED,
+  "qs.stringify": THROWS,
   // escape and stringify throw URIError [ERR_INVALID_URI] for a string ending in a surrogate
   // (board #232)
-  "qs.escape": THROWS_COPIED,
+  "qs.escape": THROWS,
   "qs.unescape": cannot("decodes escapes itself; a malformed one falls back to lenient decoding"),
   "sym.new": cannot("makes a symbol from a new id and a string or nothing"),
   "sym.newAnon": cannot("makes a symbol from a new id and a string or nothing"),

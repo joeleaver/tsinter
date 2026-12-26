@@ -205,7 +205,7 @@ export const sbTypesPart = {
       { storage: EQ_REF, mutable: true }, // RS_DESTROY_CLOS
       { storage: destroyThunkRef, mutable: true }, // RS_DESTROY_THUNK
       { storage: this.wReqRef(), mutable: true }, // WS_DISCARDED
-      { storage: I32, mutable: true }, // WS_DESTROY_SYNC
+      { storage: EQ_REF, mutable: true }, // RS_THROWN
       { storage: this.deps.rootRef(), mutable: true }, // RS_PIPE_DEST
       { storage: EQ_REF, mutable: true }, // RS_PIPE_ONDATA
       { storage: EQ_REF, mutable: true }, // RS_PIPE_ONDRAIN
@@ -216,6 +216,7 @@ export const sbTypesPart = {
       { storage: this.finEntryRef(), mutable: true }, // FIN_HEAD
       { storage: I32, mutable: true }, // WS_SYNC_ERRORED
       { storage: I32, mutable: true }, // RS_ERROR_ABORT_SILENT
+      { storage: I32, mutable: true }, // RS_DESTROY_DONE
     ]);
     return this.stateTField;
   },

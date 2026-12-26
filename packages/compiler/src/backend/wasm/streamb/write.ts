@@ -17,7 +17,6 @@ import {
   WS_NEED_DRAIN,
   WS_WRITE_CLOS,
   WS_WRITE_THUNK,
-  WS_DESTROY_SYNC,
   WS_SYNC_ERRORED,
 } from "./state.js";
 import { WREQ_BYTES, WREQ_NEXT, OP_FIRE_DISCARDED, BYTES_LEN } from "./layout.js";
@@ -150,52 +149,16 @@ export const sbWritePart = {
         c.call(this.destroyErrCore());
         c.i32Const(0);
         c.else_();
-        // GATE FIX F1/F2 (bug c, BLOCKING, lifted verbatim from Node's
-        // real internal/streams/_write's OWN sibling branch to the
-        // WS_ENDING/WRITE_AFTER_END check just above: "else if
-        // ((state[kState] & kDestroyed) !== 0) { err = new
-        // ERR_STREAM_DESTROYED('write') }"): a write() call landing
-        // AFTER the stream is already destroyed must NOT enqueue or
-        // dispatch to `_write` at all — this tier used to fall through
-        // to the normal append+dispatch path below and call `_write`
-        // anyway, which Node never does (bug c). WHERE the callback
-        // lands relative to 'error'/'close' is NOT uniform, though —
-        // measured across three probes (c-err-queue3.ts vs
-        // f-write-after-destroy.ts vs f-mech-explicit-vs-autoDestroy.ts,
-        // the last pair identical except for the trigger): a stream
-        // destroyed by an in-flight write's OWN error fires a later
-        // same-shape write's callback SYNCHRONOUSLY, before 'error'/
-        // 'close' (c-err-queue3.ts: "cb two" before "err event"); a
-        // stream destroyed by an EXPLICIT `.destroy()` call — with or
-        // without an error — defers it PAST 'close' instead
-        // (f-write-after-destroy.ts, f-mech-explicit-vs-autoDestroy.ts).
-        // WS_DESTROY_SYNC (its own header, set only by afterWriteCore's
-        // F1 branch) is the measured signal, not RS_DESTROYED alone.
+        // Node's `_write`: "else if ((state[kState] & kDestroyed) !== 0) {
+        // err = new ERR_STREAM_DESTROYED('write') } ... process.nextTick(cb,
+        // err)". A write() on a destroyed stream reaches neither the queue
+        // nor `_write`, and its callback runs on a tick of its own, never
+        // inside the call: what the callback throws is not the call's.
+        // 'error' and 'close' were scheduled when the stream was destroyed,
+        // so the callback comes after them.
         c.localGet(ST);
         c.structGet(this.stateT(), RS_DESTROYED);
         c.ifResult(I32);
-        c.localGet(ST);
-        c.structGet(this.stateT(), WS_DESTROY_SYNC);
-        c.ifResult(I32);
-        // F1's shape: fire now — whatever destroyed the stream already
-        // scheduled OP_ERROR/OP_CLOSE (or will, on its own eventual
-        // completion), and this fires before those ticks run.
-        c.localGet(CB);
-        c.refIsNull();
-        c.i32Eqz();
-        c.ifVoid();
-        c.localGet(CB); // arg0: the closure itself (call_ref wants args, THEN the funcref)
-        c.localGet(CB);
-        c.structGet(this.deps.voidClos().clos, 0);
-        c.callRef(this.deps.voidClos().fn);
-        c.end();
-        c.i32Const(0);
-        c.else_();
-        // F2's shape: defer past the already-scheduled OP_CLOSE (and
-        // OP_ERROR, if any) — append to the SAME discard queue C4/C2
-        // use and schedule its fire, landing AFTER them in FIFO order
-        // exactly because they were scheduled first, at destroy() time,
-        // strictly before this write() call could ever run.
         c.localGet(CHUNK);
         c.localGet(CB);
         c.refNull(this.wReqT());
@@ -208,7 +171,6 @@ export const sbWritePart = {
         c.i32Const(OP_FIRE_DISCARDED);
         c.call(this.scheduleTick());
         c.i32Const(0);
-        c.end();
         c.else_();
         c.localGet(CHUNK);
         c.localGet(CB);
@@ -262,7 +224,7 @@ export const sbWritePart = {
         c.structSet(this.stateT(), WS_NEED_DRAIN);
         c.end();
         c.localGet(RETB);
-        c.end(); // closes the RS_DESTROYED ifResult(I32)/else_ (GATE FIX F1/F2) — WS_DESTROY_SYNC's own inner ifResult(I32) already closed above, before this branch's else_
+        c.end(); // closes the RS_DESTROYED ifResult(I32)/else_
         c.end(); // closes the WS_ENDING ifResult(I32)/else_ opened at the top
         this.mb.setBody(idx, [this.stateRef(), this.wReqRef(), I32], c.bytes());
       },

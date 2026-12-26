@@ -20,6 +20,7 @@ import { sbConsumersPart } from "../src/backend/wasm/streamb/consumers.js";
 import { sbFromArrayPart } from "../src/backend/wasm/streamb/from-array.js";
 import { sbPipePart } from "../src/backend/wasm/streamb/pipe.js";
 import { sbDestroyPart } from "../src/backend/wasm/streamb/destroy.js";
+import { sbHeldThrowPart } from "../src/backend/wasm/streamb/held-throw.js";
 import { sbReadableOpsPart } from "../src/backend/wasm/streamb/readable-ops.js";
 import { sbFinishedPart } from "../src/backend/wasm/streamb/finished.js";
 import { sbPipelinePart } from "../src/backend/wasm/streamb/pipeline.js";
@@ -165,6 +166,7 @@ describe("the StreamBuilder's parts", () => {
     ["sbFromArrayPart", sbFromArrayPart],
     ["sbPipePart", sbPipePart],
     ["sbDestroyPart", sbDestroyPart],
+    ["sbHeldThrowPart", sbHeldThrowPart],
     ["sbReadableOpsPart", sbReadableOpsPart],
     ["sbFinishedPart", sbFinishedPart],
     ["sbPipelinePart", sbPipelinePart],

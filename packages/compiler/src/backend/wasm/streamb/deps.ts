@@ -75,6 +75,11 @@ export interface StreamDeps {
    * ordinary pending-check path — named, not silently dropped: D2 pins
    * only the Error-shaped case, pb/f7's shape). */
   tryCatchAsError: (c: Code) => void;
+  /** Take the pending exception, whatever it is, out of the cell; pushes it
+   * (eq ref), or null if it is a false value. */
+  takeThrown: (c: Code) => void;
+  /** Put one that takeThrown pushed back into the cell. */
+  raiseThrown: (c: Code, pushThrown: (c: Code) => void) => void;
   /** nexttick.ts's raw-marker seam — the stage-0 queue every deferred
    * stream emission rides (this file's own header). */
   enqueueRaw: () => number;

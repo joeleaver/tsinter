@@ -1,9 +1,10 @@
 /* The runtime calls of IrLibFnBigint (ir/nodes/lib-fn/bigint.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnBigint } from "../../../ir/nodes/lib-fn/bigint.js";
-import { THROWS, cannot, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
 
-const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
+/** Declared throwing because nobody has read it: no program of the corpus uses it. */
+const UNREAD = THROWS;
 
 export const BIGINT_THROWS = {
   "big.lit": cannot("reads the immutable global that holds the literal"),

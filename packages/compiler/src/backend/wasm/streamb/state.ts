@@ -264,21 +264,9 @@ export const RS_DESTROY_THUNK = 49; // destroyThunkSig ref, nullable
  * shape entirely, refused by name before ever reaching this queue
  * (writable.write's own dyn-callback-value guard, gate fix C5). */
 export const WS_DISCARDED = 50; // $wReq ref, nullable
-/** GATE FIX F2: which of the two ways a stream became destroyed governs
- * where a LATER write() call's own callback lands relative to 'close' —
- * measured, not assumed (three consistent probes: c-err-queue3.ts vs
- * f-write-after-destroy.ts vs f-mech-explicit-vs-autoDestroy.ts, the last
- * pair identical except for the trigger). TRUE only when an in-flight
- * write's OWN error is what destroyed the stream (afterWriteCore's F1
- * branch sets it, nowhere else) — Node fires a LATER same-shape write's
- * callback SYNCHRONOUSLY then, before 'error'/'close' (matches F1's own
- * queue-drain, which is already synchronous). FALSE (the default, and
- * every EXPLICIT `.destroy()` call whether or not it carries an error)
- * means a later write's callback DEFERS past 'close' — writeCore's own
- * F2 branch schedules it via WS_DISCARDED/OP_FIRE_DISCARDED instead of
- * firing inline. One-way like RS_DESTROYED itself: set at most once, at
- * the same moment, never reset. */
-export const WS_DESTROY_SYNC = 51; // i32 bool
+/** What `_read`, `_final` or `_destroy` threw if it was no Error, until the
+ * 'error' tick (held-throw.ts). */
+export const RS_THROWN = 51; // eq ref, nullable
 /** STAGE C PASS 2, pipe(): ONE active pipe relationship per source — no
  * list (S050, registered before this landed: a second simultaneous
  * `.pipe()` call TRAPS rather than silently overwriting or fanning out).
@@ -484,4 +472,7 @@ export const WS_SYNC_ERRORED = 60; // i32 bool, transient
  * ever fires once per stream — the explicit clear is defensive, not
  * load-bearing, and documented as such). */
 export const RS_ERROR_ABORT_SILENT = 61; // i32 bool, transient
-export const WS_FIELD_COUNT = 62;
+/** The destroy is over: `_destroy` called back, or threw. Node ignores what
+ * comes after that. */
+export const RS_DESTROY_DONE = 62; // i32 bool
+export const WS_FIELD_COUNT = 63;

@@ -1,9 +1,10 @@
 /* The runtime calls of IrLibFnFsPathOs (ir/nodes/lib-fn/fs-path-os.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnFsPathOs } from "../../../ir/nodes/lib-fn/fs-path-os.js";
-import { THROWS, THROWS_COPIED, cannot, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
 
-const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
+/** Declared throwing because nobody has read it: no program of the corpus uses it. */
+const UNREAD = THROWS;
 
 export const FS_PATH_OS_THROWS = {
   "fs.readFileSync": THROWS,
@@ -35,8 +36,8 @@ export const FS_PATH_OS_THROWS = {
   "path.win32Relative": cannot("only builds strings, from its arguments and at most the working directory"),
   "path.win32ToNamespacedPath": cannot("only builds strings, from its arguments and at most the working directory"),
   // Unit U: the packed argument list's own check (a slot's undefined).
-  "path.hostJoin": THROWS_COPIED,
-  "path.hostResolve": THROWS_COPIED,
+  "path.hostJoin": THROWS,
+  "path.hostResolve": THROWS,
   "path.hostNormalize": cannot("only scans and builds strings from arguments that are already strings"),
   "path.hostDirname": cannot("only scans and builds strings from arguments that are already strings"),
   "path.hostBasename": cannot("only scans and builds strings from arguments that are already strings"),
@@ -53,5 +54,5 @@ export const FS_PATH_OS_THROWS = {
   "os.userShell": cannot("copies a string from the host, and a missing one stops the program"),
   "os.userHomedir": cannot("copies a string from the host, and a missing one stops the program"),
   "os.tmpdir": cannot("copies a string from the host, and a missing one stops the program"),
-  "os.networkInterfaces": unsure("callers don't know", "it parses the host's text as JSON, which throws if the text is malformed"),
+  "os.networkInterfaces": THROWS, // it parses the host's text as JSON, which throws if the text is malformed
 } satisfies Readonly<Record<IrLibFnFsPathOs, RuntimeThrow>>;

@@ -10,6 +10,7 @@ import {
   WS_WRITING,
   RS_DESTROY_CLOS,
   RS_DESTROY_THUNK,
+  RS_DESTROY_DONE,
   RS_ERROR_ABORT_SILENT,
 } from "./state.js";
 import { OP_ERROR, OP_CLOSE, OP_FIRE_DISCARDED } from "./layout.js";
@@ -91,6 +92,14 @@ export const sbDestroyPart = {
     // and hand it to `destroyErrDefaultCore`, the exact function the
     // done-closure's own landing already calls (this function's own
     // header comment on that function, above).
+    // What it throws after calling back is ignored (Node's `called`).
+    c.localGet(ST);
+    c.structGet(this.stateT(), RS_DESTROY_DONE);
+    c.ifVoid();
+    this.deps.takeThrown(c);
+    c.drop();
+    c.return_();
+    c.end();
     this.deps.tryCatchAsError(c);
     c.localSet(NEWERR);
     c.localGet(NEWERR);
@@ -99,6 +108,13 @@ export const sbDestroyPart = {
     c.ifVoid();
     c.localGet(ROOT);
     c.localGet(NEWERR);
+    c.call(this.destroyErrDefaultCore());
+    c.end();
+    c.localGet(ROOT);
+    c.call(this.holdThrownCore());
+    c.ifVoid();
+    c.localGet(ROOT);
+    c.refNull(this.errType());
     c.call(this.destroyErrDefaultCore());
     c.end();
     c.end();
@@ -127,6 +143,14 @@ export const sbDestroyPart = {
         c.localGet(ROOT);
         c.call(this.stateEnsure());
         c.localSet(ST);
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_DESTROY_DONE);
+        c.ifVoid();
+        c.return_();
+        c.end();
+        c.localGet(ST);
+        c.i32Const(1);
+        c.structSet(this.stateT(), RS_DESTROY_DONE);
         c.localGet(ERR);
         c.refIsNull();
         c.i32Eqz();

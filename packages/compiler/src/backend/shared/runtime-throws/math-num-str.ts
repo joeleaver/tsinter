@@ -1,7 +1,7 @@
 /* The runtime calls of IrLibFnMathNumStr (ir/nodes/lib-fn/math-num-str.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnMathNumStr } from "../../../ir/nodes/lib-fn/math-num-str.js";
-import { THROWS, THROWS_COPIED, cannot, type RuntimeThrow } from "./entry.js";
+import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
 
 export const MATH_NUM_STR_THROWS = {
   "math.maxArr": cannot("folds the elements of a number array with one instruction each"),
@@ -51,12 +51,12 @@ export const MATH_NUM_STR_THROWS = {
   "num.isNaN": cannot("compares a number with itself"),
   "num.parseFloat": cannot("scans a string for a number; text that is none gives NaN"),
   "num.fromString": cannot("scans a string for a number; text that is none gives NaN"),
-  "str.encodeUriComponent": THROWS_COPIED,
+  "str.encodeUriComponent": THROWS,
   // the spec's URIError on bad hex or invalid UTF-8 octets
   "str.decodeUriComponent": THROWS,
   "regexp.escape": cannot("copies the string's code units, escaping some, into a new string"),
   // a lone surrogate: URIError (board #235)
-  "str.encodeUri": THROWS_COPIED,
+  "str.encodeUri": THROWS,
   // The base64 globals: atob/btoa throw the catchable DOMException InvalidCharacterError on
   // malformed input; the zero-argument form always throws Node's TypeError [ERR_MISSING_ARGS].
   "str.atob": THROWS,

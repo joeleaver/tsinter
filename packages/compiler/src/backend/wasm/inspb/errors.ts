@@ -11,6 +11,8 @@ import { F64, I32, type ValType } from "../module.js";
 import type { InspectBuilder } from "../inspect.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
+const OWN_BEYOND = "inspecting an error held in a dynamic value with own properties beyond name, message and code is not supported yet";
+
 export const inspErrorsPart = {
   /* ── errors ───────────────────────────────────────────────────────────
    * The STACKLESS rendering: a compiled module carries no JS stack, so the
@@ -164,6 +166,17 @@ export const inspErrorsPart = {
       c.i32Const(2); // Object.entries mode
       c.call(dyn.objWalk());
       c.localSet(ENTS);
+      if (dyn.accessorsLive) {
+        // A getter that throws ends the walk with its error pending. Node
+        // runs none and prints `[Getter]`: an own property this renderer
+        // can't write, as below, and no error of the program's.
+        c.localGet(ENTS);
+        c.refIsNull();
+        c.ifVoid();
+        this.deps.clearExc(c);
+        fence(OWN_BEYOND);
+        c.end();
+      }
       dyn.arrPayload(c, (x) => x.localGet(ENTS));
       c.localSet(V);
       dyn.arrLen(c, (x) => x.localGet(V));
@@ -237,7 +250,7 @@ export const inspErrorsPart = {
       fence("inspecting an error held in a dynamic value with its own 'stack' (Node prints the stack) is not supported yet");
       c.end();
       c.else_();
-      fence("inspecting an error held in a dynamic value with own properties beyond name, message and code is not supported yet");
+      fence(OWN_BEYOND);
       c.end();
       c.end();
       c.end();

@@ -1,9 +1,7 @@
 /* Reachability prescans of node:fs and node:child_process: the fsCall
  * keys, the may-throw view, the cpCall keys, event modules and
  * piped child output. */
-import { moduleUsesBigint, type IrLibFn } from "../../../../ir/nodes.js";
-import { RUNTIME_THROWS } from "../../../shared/runtime-throws.js";
-import { THROWS_COPIED } from "../../../shared/runtime-throws/entry.js";
+import { moduleUsesBigint } from "../../../../ir/nodes.js";
 import { asIrModule, type WModule } from "../../smb/wir.js";
 import { libCallWhere } from "./core.js";
 import { netModuleReachable, isTlsKey } from "./net.js";
@@ -115,6 +113,14 @@ export function fsCallReachable(mod: WModule): boolean {
   );
 }
 
+/** Does the program repeat a string anywhere? */
+function hasRepeat(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(hasRepeat);
+  if (node === null || typeof node !== "object") return false;
+  const rec = node as Record<string, unknown>;
+  return (rec["kind"] === "strIntrinsic" && rec["method"] === "repeat") || Object.values(rec).some(hasRepeat);
+}
+
 /** The module as the may-throw analysis reads it. Three kinds of node throw
  * that have no case of their own there, and read as a throwing runtime call
  * (cp.execSync) in a COPY, used for nothing else and never emitted:
@@ -122,33 +128,11 @@ export function fsCallReachable(mod: WModule): boolean {
  *   `repeat` (GH #93): Node's RangeErrors;
  * - `in` over a dynamic value, in a module that boxes net handles (the
  *   handle fence, INC-29 U1) or holds a BigInt (V8's TypeError).
- * A module with nothing to read otherwise gets the ORIGINAL object back.
- * `copied` is what THROWS_NET (shared/runtime-throws/entry.ts) asks. */
-export function mayThrowView(mod: WModule): { mod: WModule; copied: boolean } {
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      if (
-        (rec["kind"] === "libCall" && RUNTIME_THROWS[rec["fn"] as IrLibFn] === THROWS_COPIED) ||
-        (rec["kind"] === "strIntrinsic" && rec["method"] === "repeat")
-      ) {
-        found = true;
-        return;
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  scan(mod.functions);
+ * A module with nothing to read otherwise gets the ORIGINAL object back. */
+export function mayThrowView(mod: WModule): WModule {
   // INC-29 U4: the socketless TLS keys (createSecureContext, the CA store) throw too.
-  const netKeys = netModuleReachable(mod) || libCallWhere(mod, isTlsKey);
-  const bigKeys = moduleUsesBigint(asIrModule(mod));
-  if (!found && !netKeys && !hasStrConcat(mod) && !bigKeys) return { mod, copied: false };
+  const hasKeyThrows = netModuleReachable(mod) || libCallWhere(mod, isTlsKey) || moduleUsesBigint(asIrModule(mod));
+  if (!hasKeyThrows && !hasStrConcat(mod) && !hasRepeat(mod.functions)) return mod;
   const copy = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(copy);
     if (node !== null && typeof node === "object") {
@@ -160,14 +144,14 @@ export function mayThrowView(mod: WModule): { mod: WModule; copied: boolean } {
       if (out["kind"] === "strIntrinsic" && out["method"] === "repeat") {
         return { kind: "libCall", fn: "cp.execSync", args: [out["receiver"], ...(out["args"] as unknown[])], type: out["type"], loc: out["loc"] };
       }
-      if (out["kind"] === "dynHasKey" && (netKeys || bigKeys)) {
+      if (out["kind"] === "dynHasKey" && hasKeyThrows) {
         return { kind: "libCall", fn: "cp.execSync", args: [out["value"]], type: out["type"], loc: out["loc"] };
       }
       return out;
     }
     return node;
   };
-  return { mod: { ...mod, functions: copy(mod.functions) as WModule["functions"] }, copied: true };
+  return { ...mod, functions: copy(mod.functions) as WModule["functions"] };
 }
 
 /** Does any reachable function call one of the five child_process keys

@@ -1,9 +1,10 @@
 /* The runtime calls of IrLibFnEmitterStream (ir/nodes/lib-fn/emitter-stream.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnEmitterStream } from "../../../ir/nodes/lib-fn/emitter-stream.js";
-import { THROWS, THROWS_COPIED, cannot, fault, faultNotInNode, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
 
-const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
+/** Declared throwing because nobody has read it: no program of the corpus uses it. */
+const UNREAD = THROWS;
 
 export const EMITTER_STREAM_THROWS = {
   // new RegExp compiles the pattern eagerly: an invalid pattern or flag throws Node's catchable
@@ -57,13 +58,13 @@ export const EMITTER_STREAM_THROWS = {
   // dynamic options constructors refuse a wrong option at run time
   "stream.finished": THROWS,
   "stream.finishedDyn": THROWS,
-  "stream.pipeline": fault("callers know", "a 'pipe' or 'newListener' listener runs inside the call"),
-  "stream.pipelineDyn": fault("callers know", "a 'pipe' or 'newListener' listener runs inside the call"),
+  "stream.pipeline": THROWS, // a 'pipe' or 'newListener' listener runs inside the call
+  "stream.pipelineDyn": THROWS, // a 'pipe' or 'newListener' listener runs inside the call
   "sp.finished": THROWS,
-  "sp.pipeline": fault("callers know", "a 'pipe' or 'newListener' listener runs inside the call"),
-  "sc.text": unsure("callers know", "a failure rejects the promise, as far as read"),
-  "sc.json": unsure("callers know", "a failure rejects the promise, as far as read"),
-  "sc.buffer": unsure("callers know", "a failure rejects the promise, as far as read"),
+  "sp.pipeline": THROWS, // a 'pipe' or 'newListener' listener runs inside the call
+  "sc.text": THROWS, // a failure rejects the promise
+  "sc.json": THROWS, // a failure rejects the promise
+  "sc.buffer": THROWS, // a failure rejects the promise
   "readable.newDyn": THROWS,
   "writable.newDyn": THROWS,
   "duplex.newDyn": THROWS,
@@ -71,41 +72,41 @@ export const EMITTER_STREAM_THROWS = {
   "passthrough.newDyn": THROWS,
   // GH #86: an invalid highWaterMark or an unknown readable encoding in a runtime options
   // record: Node's TypeError
-  "readable.initDyn": THROWS_COPIED,
-  "writable.initDyn": THROWS_COPIED,
+  "readable.initDyn": THROWS,
+  "writable.initDyn": THROWS,
   "duplex.initDyn": THROWS,
   "transform.initDyn": THROWS,
   "passthrough.initDyn": THROWS,
-  "readable.push": fault("callers know", "a 'data' listener runs inside the call"),
-  "readable.pushStr": fault("callers know", "a 'data' listener runs inside the call"),
-  "readable.pushNull": fault("callers know", "a 'readable' or 'data' listener runs inside the call"),
-  "readable.pushU": fault("callers know", "a 'data' or 'readable' listener runs inside the call"),
+  "readable.push": THROWS, // a 'data' listener runs inside the call
+  "readable.pushStr": THROWS, // a 'data' listener runs inside the call
+  "readable.pushNull": THROWS, // a 'readable' or 'data' listener runs inside the call
+  "readable.pushU": THROWS, // a 'data' or 'readable' listener runs inside the call
   "readable.pushDyn": THROWS,
-  "readable.unshift": fault("callers know", "a 'data' listener runs inside the call"),
-  "readable.unshiftStr": fault("callers know", "a 'data' listener runs inside the call"),
-  "readable.read": fault("callers know", "a 'data' listener, or a read callback that throws something other than an Error"),
-  "readable.pause": fault("callers don't know", "a 'pause' listener runs inside the call"),
-  "readable.resume": unsure("callers know", "it sets flags and schedules a tick, as far as read"),
-  "readable.setEncoding": unsure("callers don't know", "it decodes the buffered bytes into a new array, whose length check can raise a RangeError"),
-  "readable.pushStrEnc": fault("callers know", "a 'data' listener runs inside the call"),
+  "readable.unshift": THROWS, // a 'data' listener runs inside the call
+  "readable.unshiftStr": THROWS, // a 'data' listener runs inside the call
+  "readable.read": THROWS, // a 'data' listener runs inside the call; what the read callback throws waits for the 'error' tick (streamb/held-throw.ts)
+  "readable.pause": THROWS, // a 'pause' listener runs inside the call
+  "readable.resume": THROWS, // it sets flags and schedules a tick
+  "readable.setEncoding": THROWS, // it decodes the buffered bytes into a new array, whose length check can raise a RangeError
+  "readable.pushStrEnc": THROWS, // a 'data' listener runs inside the call
   "readable.pushEncoding": cannot("stores the encoding's number in the stream's state"),
   "readable.nextChunk": THROWS,
-  "readable.nextChunkDyn": fault("callers know", "it reads at once: a 'data' listener, or a read callback that throws something other than an Error"),
+  "readable.nextChunkDyn": THROWS, // it reads at once: a 'data' listener runs inside the call
   "readable.fromArr": cannot("allocates a stream that keeps the array for later reads"),
   "readable.isPaused": cannot("reads the flowing field of the stream's state"),
-  "readable.pipe": fault("callers know", "a 'pipe' or 'newListener' listener runs inside the call"),
-  "readable.unpipe": fault("callers know", "an 'unpipe' or 'removeListener' listener runs inside the call"),
+  "readable.pipe": THROWS, // a 'pipe' or 'newListener' listener runs inside the call
+  "readable.unpipe": THROWS, // an 'unpipe' or 'removeListener' listener runs inside the call
   "readable.flowing": cannot("reads the flowing field of the stream's state"),
-  "writable.write": fault("callers know", "the callback of a write after a failed one runs inside the call"),
-  "writable.writeStr": fault("callers know", "the callback of a write after a failed one runs inside the call"),
+  "writable.write": THROWS, // the write callback, or a 'data' listener of a Transform, runs inside the call
+  "writable.writeStr": THROWS, // the write callback, or a 'data' listener of a Transform, runs inside the call
   "writable.writeU": THROWS,
   "writable.writeDyn": THROWS,
-  "writable.end": fault("callers know", "a final callback that throws something other than an Error"),
+  "writable.end": THROWS, // the write callback, or a listener, runs inside the call; what the final callback throws waits for the 'error' tick
   "writable.cork": cannot("adds one to the cork count in the stream's state"),
-  "writable.uncork": unsure("callers know", "a throw in the write callback is reported as uncaught at once, as far as read"),
-  "stream.destroy": faultNotInNode("callers know", "a destroy callback that throws something other than an Error; Node passes it to a later 'error' event; for a falsy one (0, null, undefined) it emits only 'close'"),
-  "stream.destroyAborted": faultNotInNode("callers know", "a destroy callback that throws something other than an Error; Node passes it to a later 'error' event; for a falsy one (0, null, undefined) it emits only 'close'"),
-  "stream.destroyErr": faultNotInNode("callers know", "a destroy callback that throws something other than an Error; Node passes it to a later 'error' event; for a falsy one (0, null, undefined) it emits only 'close'"),
+  "writable.uncork": THROWS, // a throw in the write callback is reported as uncaught at once
+  "stream.destroy": THROWS, // a listener that runs inside the call; what the destroy callback throws waits for the 'error' tick (streamb/held-throw.ts)
+  "stream.destroyAborted": THROWS, // a listener that runs inside the call; what the destroy callback throws waits for the 'error' tick (streamb/held-throw.ts)
+  "stream.destroyErr": THROWS, // a listener that runs inside the call; what the destroy callback throws waits for the 'error' tick (streamb/held-throw.ts)
   "stream.prop": cannot("answers from the fields and buffered bytes of the stream's state"),
   "stream.errored": cannot("reads the error field of the stream's state"),
   "stream.setRead": cannot("only stores the read callback in the stream's state"),

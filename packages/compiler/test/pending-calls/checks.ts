@@ -2,9 +2,12 @@
  * programs? It is if the check, taken out of a finished function, leaves a gap
  * there that is not a known one: then the loss of the check fails
  * pending-calls.test.ts. A place is counted once for each kind of node that
- * writes its check there. */
+ * writes its check there; the shared place (runtime-calls.ts), which writes the
+ * checks of all kinds alike, is one place. */
 import { nodeName, type Writer, type WrittenFunction } from "./nodes.js";
 import { CELL, type Body } from "./ops.js";
+
+const SHARED = "assembler/errors/runtime-calls.ts";
 
 interface Place { by: Writer; kind: string; held: boolean }
 
@@ -22,9 +25,9 @@ export function proveChecks({ known, places }: Checks, f: WrittenFunction, body:
   const open = new Map<Place, { from: number; to: number }[]>();
   for (const { from, to, node, by } of f.checks) {
     const kind = nodeName(f.nodes[node]!);
-    const id = `${by.file}:${by.line}:${by.column} ${kind}`;
+    const id = by.file === SHARED ? SHARED : `${by.file}:${by.line}:${by.column} ${kind}`;
     let place = places.get(id);
-    if (place === undefined) places.set(id, (place = { by, kind, held: false }));
+    if (place === undefined) places.set(id, (place = { by, kind: by.file === SHARED ? "every kind" : kind, held: false }));
     if (place.held) continue;
     const ranges = open.get(place);
     const range = { from: from + front, to: to + front };

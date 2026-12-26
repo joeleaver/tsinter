@@ -18,7 +18,7 @@ import {
   WS_FINAL_CLOS,
   WS_FINAL_THUNK,
   WS_DISCARDED,
-  WS_DESTROY_SYNC,
+  RS_THROWN,
 } from "./state.js";
 import { WREQ_BYTES, WREQ_CB_CLOS, WREQ_NEXT, OP_FINISH, OP_FIRE_DISCARDED, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
@@ -259,13 +259,6 @@ export const sbAfterWritePart = {
         c.structGet(this.deps.voidClos().clos, 0);
         c.callRef(this.deps.voidClos().fn);
         c.end();
-        // GATE FIX F2: record that THIS destroy is the "in-flight write's
-        // own error" kind — writeCore's own RS_DESTROYED branch reads
-        // this back to pick synchronous-fire (this shape) vs deferred
-        // (an explicit `.destroy()` call, WS_DESTROY_SYNC's own header).
-        c.localGet(ST);
-        c.i32Const(1);
-        c.structSet(this.stateT(), WS_DESTROY_SYNC);
         c.localGet(ROOT);
         c.call(this.discardQueueCore());
         c.localGet(ROOT);
@@ -450,6 +443,26 @@ export const sbAfterWritePart = {
         c.localGet(ROOT);
         c.localGet(ERR);
         c.call(this.finalDoneCore());
+        c.end();
+        c.localGet(ROOT);
+        c.call(this.holdThrownCore());
+        c.ifVoid();
+        // Node's callFinal: a false value is no error, and the stream
+        // finishes, unless the callback ran before the throw.
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_THROWN);
+        c.refIsNull();
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_PREFINISHED);
+        c.i32Eqz();
+        c.i32And();
+        c.ifVoid();
+        c.localGet(ROOT);
+        c.refNull(this.errType());
+        c.call(this.finalDoneCore());
+        c.else_();
+        this.emitDestroyAfterThrown(c, ROOT);
+        c.end();
         c.end();
         c.end();
         this.mb.setBody(idx, [this.stateRef(), this.deps.errRef()], c.bytes());

@@ -1,7 +1,7 @@
 /* The runtime calls of IrLibFnFsSyncCp (ir/nodes/lib-fn/fs-sync-cp.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnFsSyncCp } from "../../../ir/nodes/lib-fn/fs-sync-cp.js";
-import { THROWS, THROWS_COPIED, cannot, type RuntimeThrow } from "./entry.js";
+import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
 
 export const FS_SYNC_CP_THROWS = {
   // The wider sync fs slice: same catchable errno throws as the rest.
@@ -35,11 +35,11 @@ export const FS_SYNC_CP_THROWS = {
   "fs.writeFileExclModeSync": THROWS,
   "fs.mkdirModeSync": THROWS,
   "fs.mkdirRecursiveModeSync": THROWS,
-  "cp.spawnSyncOpts": THROWS_COPIED,
-  "cp.spawnSyncStdioStr": THROWS_COPIED,
+  "cp.spawnSyncOpts": THROWS,
+  "cp.spawnSyncStdioStr": THROWS,
   "spawnRes.signal": cannot("maps the result's signal number to its name, or gives null"),
-  "cp.spawnOpts": THROWS_COPIED,
-  "cp.spawnOptsRt": THROWS_COPIED,
+  "cp.spawnOpts": THROWS,
+  "cp.spawnOptsRt": THROWS,
   // the index check: Node's RangeError
-  "atomics.wait": THROWS_COPIED,
+  "atomics.wait": THROWS,
 } satisfies Readonly<Record<IrLibFnFsSyncCp, RuntimeThrow>>;
