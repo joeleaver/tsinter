@@ -434,7 +434,7 @@ export const jsonWritePart = {
           return true;
           } };
         }
-        if (!this.emitOrderedRecordWalk(c, w, info, shape, loc, jsonFast, jsonOne, jsonOvf, runsUser)) return false;
+        if (!this.emitOrderedRecordWalk(c, w, info, shape, loc, "null tested before", jsonFast, jsonOne, jsonOvf, runsUser)) return false;
         this.pushStrLitInto(c, "}");
         c.call(json.jbPuts());
         if (cyclic) c.call(json.jbLeave());
