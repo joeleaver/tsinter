@@ -13,7 +13,9 @@ import { RUNTIME_ERROR_CLASSES, type IrModule, type IrType } from "../../ir/node
 
 type Rec = Record<string, unknown>;
 
-const MAKES_STREAM = /^((readable|writable|duplex|transform|passthrough)\.(new|init|from)|stream\.set[A-Z])/;
+/** Gives a stream hooks of the program's: with it, or later (`r._read = …`,
+ * also to one from Readable.from, which has none by itself). */
+const GIVES_HOOKS = /^((readable|writable|duplex|transform|passthrough)\.(new|init)|stream\.set[A-Z])/;
 
 /** Can a hook of one of the program's streams throw a value that is no Error?
  * `undefined` and `null` are such values too. `engine`: does the module
@@ -39,7 +41,7 @@ export function throwsStrays(mod: IrModule, engine: boolean): boolean {
     const rec = v as Rec;
     if (rec["kind"] === "throw") thrown(rec["value"]);
     else if (rec["kind"] === "genResume" && rec["mode"] === "throw") thrown(rec["arg"]);
-    else if (rec["kind"] === "libCall") streams ||= MAKES_STREAM.test(rec["fn"] as string);
+    else if (rec["kind"] === "libCall") streams ||= GIVES_HOOKS.test(rec["fn"] as string);
     for (const [key, x] of Object.entries(rec)) if (key !== "type" && key !== "loc") walk(x);
   };
   walk(mod.functions);

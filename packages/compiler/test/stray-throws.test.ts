@@ -50,7 +50,10 @@ s.on("error", () => {}); function go(): void { s.read(); console.log("after"); }
   { id: "into-a-generator", src: `${IMPORT}function* g(): Generator<number, void, void> { yield 1; }
 const s = new Readable({ read() { const it = g(); it.next(); it.throw("plain"); } });
 s.on("error", () => {}); function go(): void { s.read(); console.log("after"); } try { go(); } catch {}` },
-  { id: "caught-and-thrown-on", src: `${IMPORT}const s = new Readable({ read() { try { JSON.parse("{"); } catch (e) { throw e; } } });
+  { id: "a-hook-given-later", src: `${IMPORT}const s = Readable.from(["a"]); s._destroy = () => { throw "text"; };
+s.on("error", () => {}); function go(): void { s.destroy(); console.log("after"); } try { go(); } catch {}` },
+  // Node has no __island_eval: there the hook throws a ReferenceError, and go() runs on as well.
+  { id: "in-the-engine", dynamic: true, src: `${IMPORT}const s = new Readable({ read() { __island_eval("throw 'text'"); } });
 s.on("error", () => {}); function go(): void { s.read(); console.log("after"); } try { go(); } catch {}` },
 ];
 
@@ -59,7 +62,7 @@ const bytes = async (row: Row, on: boolean): Promise<string> => {
   const file = join(dir, "main.ts");
   writeFileSync(file, row.src + "\n");
   const outPath = join(dir, "p.wasm");
-  const built = await compile(file, { outPath, outDir: dir, backend: "wasm" });
+  const built = await compile(file, { outPath, outDir: dir, backend: "wasm", dynamic: row.dynamic });
   if (!built.ok) throw new Error(built.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | "));
   return createHash("sha256").update(readFileSync(outPath)).digest("hex");
 };
@@ -81,6 +84,10 @@ describe("the shared checks stay", () => {
   test.each<Row>([
     { id: "every throw is an Error", src: `${IMPORT}class Mine extends TypeError {}
 const s = new Readable({ read() { throw new Mine("m"); } }); s.on("error", () => {}); s.on("data", () => {}); s.pause();` },
+    // What is thrown on was thrown before: by a `throw` that counts, or by the
+    // runtime, which throws Errors.
+    { id: "a caught value is thrown on", src: `${IMPORT}const s = new Readable({ read() { try { JSON.parse("{"); } catch (e) { throw e; } } });
+s.on("error", () => {}); s.on("data", () => {}); s.pause();` },
     { id: "no stream", src: `const ws = new WeakSet<object>(); const key: any = JSON.parse("{}"); ws.add(key); try { throw "plain"; } catch {}` },
   ])("$id", async (row) => {
     expect(await bytes(row, true)).not.toBe(await bytes(row, false));
