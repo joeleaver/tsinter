@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { lowerWithOwnModules } from "../src/frontend/lowering/own-module-types.js";
-import { loadProgram } from "../src/frontend/program.js";
+import { checkPreflight, loadProgram } from "../src/frontend/program.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 import { check } from "./two-lane-rows.js";
@@ -146,6 +146,8 @@ function lowerings(id: string, files: Record<string, string>, throws = false): s
     const load = loadProgram(join(dir, "main.ts"));
     const seen: string[] = [];
     try {
+      checkPreflight(load); // fills moduleOrder
+      expect(load.moduleOrder.length).toBeGreaterThan(0);
       lowerWithOwnModules(load.program, load.moduleOrder, () => files["j.js"] === undefined, (modules) => {
         seen.push(modules.on ? "with" : "without");
         if (modules.on && throws) throw new Error("stop");
