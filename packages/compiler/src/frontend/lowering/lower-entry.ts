@@ -23,8 +23,9 @@ import { GenericLowering } from "./calls/generic-lowering.js";
 import { wholeProgramOf } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
-import { chooseLowering, type LowerSettings } from "./lowering-choice.js";
+import { chooseLowering } from "./lowering-choice.js";
 import { ClosedSlotChoice } from "./closed-slot-choice.js";
+import { chooseKeepingDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
@@ -86,11 +87,10 @@ export function lowerToIr(
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
-  return chooseLowering(
+  return chooseKeepingDefaults(
     options,
-    () => hasJs(program, moduleOrder, options),
+    (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower, (plain, copies) => new ClosedSlotChoice(program, plain, copies)),
     (settings) => lowerValues(program, entry, moduleOrder, options, cycles, settings),
-    (plain, copies) => new ClosedSlotChoice(program, plain, copies),
   );
 }
 
@@ -102,7 +102,7 @@ function lowerValues(
   moduleOrder: ts.SourceFile[],
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
-  settings: LowerSettings,
+  settings: KeepingSettings,
 ): LowerResult {
   // GH #870: first without the generic functions `any` slots take, as a
   // program that has none lowers.
@@ -139,7 +139,7 @@ function lowerKept(
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
   generics: GenericLowering,
-  settings: LowerSettings,
+  settings: KeepingSettings,
 ): LowerResult {
   // SEMANTICS.md S157: a data interface the program asks for its class is
   // stored as that class where the source shows nothing else entering it
@@ -163,7 +163,7 @@ function lowerNarrowed(
   cycles: { diags: ScrDiagnostic[] | null },
   tested: TestedInterfaces,
   generics: GenericLowering,
-  settings: LowerSettings,
+  settings: KeepingSettings,
 ): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
   // pass below lowers the overlay's program. A lowering that refuses what
@@ -202,7 +202,9 @@ function lowerNarrowed(
     try {
       const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested, generics, settings);
       const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
-      if (r.module === null && unchecked.length === 0) back = narrowing.putBackFor(r.diagnostics);
+      // Refused with its lost defaults kept, the program is lowered without them
+      // (keep-default.ts): no other read changes for them.
+      if (r.module === null && unchecked.length === 0 && !settings.keptDefaults.on) back = narrowing.putBackFor(r.diagnostics);
       if (back.size === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
     } finally {
       narrowing.dispose();
@@ -225,7 +227,7 @@ function lowerSetUp(
   options: LowerOptions,
   testedInterfaces: TestedInterfaces,
   generics: GenericLowering,
-  settings: LowerSettings,
+  settings: KeepingSettings,
 ): { result: LowerResult; unchecked: readonly ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
@@ -397,7 +399,9 @@ function lowerSetUp(
   }
   const { emit, dynArmSites, noSpec, exactSites } = outcome;
   // Only a program with such a use is compared with another lowering of it.
-  const result = settings.ambientUnions.used ? { ...outcome.result, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : outcome.result;
+  const compared = settings.ambientUnions.used || settings.keptDefaults.found;
+  const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
+  const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : lowered;
   settings.closedSlots.late = lateFields(emit)[0] ?? null;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);

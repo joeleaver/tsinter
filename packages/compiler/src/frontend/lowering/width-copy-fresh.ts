@@ -198,7 +198,7 @@ function freshUnionArg(cx: WidthCx, e: IrExpr | undefined, depth = 0): boolean {
 }
 
 /** A function's returned value for GH #118's fresh-result rule: fresh,
- * or a scalar or unit value (which holds no reference), through the
+ * or a scalar, a unit or a missing value (which holds no reference), through the
  * union wraps and conditionals that choose between them. Unlike
  * freshUnionArg, a leaf of any other type (a class instance, a dynamic
  * value) is not fresh. */
@@ -212,7 +212,7 @@ function freshReturnArm(cx: WidthCx, e: IrExpr | undefined, depth = 0): boolean 
     case "ternary":
       return freshReturnArm(cx, e.then, depth + 1) && freshReturnArm(cx, e.else_, depth + 1);
     default:
-      return e.kind === "unitLit" || isScalar(e.type);
+      return e.kind === "unitLit" || e.kind === "slotUndef" || isScalar(e.type);
   }
 }
 

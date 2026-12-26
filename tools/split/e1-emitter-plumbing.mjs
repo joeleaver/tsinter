@@ -175,8 +175,8 @@ const MODULES = {
     ],
   },
   "reach/fs-child": {
-    header: "Reachability prescans of node:fs and node:child_process: the fsCall\n * keys, the spawnSync may-throw view, the cpCall keys, event modules and\n * piped child output.",
-    decls: ["fsCallReachable", "spawnSyncMayThrowView", "cpCallReachable", "eventModuleReachable", "pipeModuleReachable"],
+    header: "Reachability prescans of node:fs and node:child_process: the fsCall\n * keys, the may-throw view, the cpCall keys, event modules and\n * piped child output.",
+    decls: ["fsCallReachable", "mayThrowView", "cpCallReachable", "eventModuleReachable", "pipeModuleReachable"],
   },
   "reach/net": {
     header: "Reachability prescans of the network surface: fetch, node:net,\n * node:http, TLS and crypto keys, and a server's close override.",

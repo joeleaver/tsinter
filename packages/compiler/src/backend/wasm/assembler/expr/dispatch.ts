@@ -10,7 +10,7 @@ import type { PartMethods } from "../../../../partial-class/install-part.js";
 export const exprDispatchPart = {
   /* ── expressions ────────────────────────────────────────────────────── */
 
-  walkExprValue(e: WExpr): void {
+  walkExprNode(e: WExpr): void {
     if (this.undefSlots) this.emitMarkedRecvCheck(e);
     const code = this.fn.code;
     switch (e.kind) {
@@ -283,6 +283,6 @@ export const exprDispatchPart = {
 
 declare module "../../emitter.js" {
   interface Assembler {
-    walkExprValue: (typeof exprDispatchPart)["walkExprValue"];
+    walkExprNode: (typeof exprDispatchPart)["walkExprNode"];
   }
 }

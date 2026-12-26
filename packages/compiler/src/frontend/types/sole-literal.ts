@@ -21,7 +21,7 @@ import * as ts from "../ts7/adapter.js";
 import { walkPreorder } from "../ts7/ast.js";
 import { DYN, JSVAL, type IrType } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
-import { ReturnedLiterals } from "./closed-result.js";
+import { ReturnedLiterals, slotPartType } from "./closed-result.js";
 import { freshLiteralSlotType, type IsStdlibFile } from "./fresh-literal-slot.js";
 import { mapType } from "./map-type.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
@@ -164,7 +164,7 @@ export function soleName(fn: SoleFn): string {
 export function closedSlotType(member: ts.Symbol, ctx: TypeMapperCtx): (IrType & { kind: "func" }) | null {
   const fn = ctx.soleLiterals?.implementationOf(member) ?? null;
   if (fn === null) return null;
-  const own = mapType(ctx.checker.getTypeAtLocation(fn), ctx);
+  const own = slotPartType(ctx.checker.getTypeAtLocation(fn), ctx);
   if (own?.kind !== "func" || own.rest === true) return null;
   const literals = ReturnedLiterals.of(fn, ctx);
   const declared = literals === null ? null : declaredResult(member, ctx);
@@ -195,8 +195,8 @@ function declaredResult(member: ts.Symbol, ctx: TypeMapperCtx): IrType | null {
       const s = t.getSymbol();
       if (s === undefined || !params.has(s)) return outer?.(t) ?? null;
       const constraint = checker.declarationsOf(s).find((d) => ts.isTypeParameterDeclaration(d))?.constraint;
-      return constraint === undefined ? (ctx.sharedDynamic === true ? JSVAL : DYN) : mapType(checker.getTypeAtLocation(constraint), at);
+      return constraint === undefined ? (ctx.sharedDynamic === true ? JSVAL : DYN) : slotPartType(checker.getTypeAtLocation(constraint), at);
     },
   };
-  return mapType(checker.getReturnTypeOfSignature(sig), at);
+  return slotPartType(checker.getReturnTypeOfSignature(sig), at);
 }

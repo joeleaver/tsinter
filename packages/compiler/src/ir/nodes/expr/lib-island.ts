@@ -44,7 +44,7 @@ export type IrExprLibIsland =
    * `process.argv === process.argv` is true; mutations persist across
    * reads), everything else is fresh. fs.* members can throw (catchable
    * string payloads formatted like Node's messages) — backends must consult
-   * the may-throw seed set (MAY_THROW_LIB_FNS) in their analysis and emit
+   * the table of runtime calls (runtime-throws.ts) in their analysis and emit
    * pending checks; process.* members never throw. `process.exit` flushes
    * stdout and terminates the process without running exit handlers.
    * `fmtS` (GH #134, insp.dynS only): the call is util.format's `%s`

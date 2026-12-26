@@ -52,11 +52,14 @@ import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
 import { noteAdoptedVoid } from "../thenables/lost-void.js";
 import { ownResult } from "../island-views/forwarded.js";
 import { tupleArmsInto } from "../tuple-arms.js";
+import { keepDefault } from "../keep-default.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwExpectingPart = {
   coerceInto(this: Lowerer, node: ts.Node, expr: IrExpr, expected: IrType): IrExpr {
+    const kept = keepDefault(this, node, expr, expected);
+    if (kept !== null) return kept;
     const asserted = intoNullSlot(this, expr, expected, (value) => this.coerceInto(node, value, expected));
     if (asserted !== null) return asserted;
     // A match result or matchAll's iterator shared with dynamic code

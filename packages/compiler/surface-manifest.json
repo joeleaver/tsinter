@@ -2339,7 +2339,7 @@
       "kind": "stdlib",
       "name": "Math.hypot",
       "status": "static",
-      "note": "compiles statically at any plain (non-spread) arity"
+      "note": "compiles statically at any arity, spreads of number arrays included"
     },
     {
       "id": "stdlib.math.imul",
@@ -2381,14 +2381,14 @@
       "kind": "stdlib",
       "name": "Math.max",
       "status": "static",
-      "note": "compiles statically at any plain (non-spread) arity"
+      "note": "compiles statically at any arity, spreads of number arrays included"
     },
     {
       "id": "stdlib.math.min",
       "kind": "stdlib",
       "name": "Math.min",
       "status": "static",
-      "note": "compiles statically at any plain (non-spread) arity"
+      "note": "compiles statically at any arity, spreads of number arrays included"
     },
     {
       "id": "stdlib.math.pow",

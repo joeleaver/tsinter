@@ -17,6 +17,7 @@ import { BOOL, F64, STRING, isUnitType, typeEquals, type IrType } from "../../ir
 import { mapType } from "./map-type.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import type { UnionRegistry } from "./registries.js";
+import { noteContextRead } from "./remembered-types.js";
 
 /** What the text shows of a value. */
 type Shown =
@@ -30,6 +31,16 @@ type Shown =
   | { readonly other: ts.Node };
 
 const armsOf = (unions: UnionRegistry, t: IrType): readonly IrType[] => (t.kind === "union" ? (unions.get(t.unionId)?.arms ?? []) : [t]);
+
+/** The mapping of a type that a closed slot's own type depends on. Without one
+ * the slot is left out, or gives less, and the record it is in maps all the
+ * same: an answer that a class registered later would change, so it is not
+ * remembered (remembered-types.ts), as no "unmappable" is. */
+export function slotPartType(t: ts.Type, ctx: TypeMapperCtx): IrType | null {
+  const mapped = mapType(t, ctx);
+  if (mapped === null) noteContextRead();
+  return mapped;
+}
 
 /** Is `want`, the type a call reads, the type `gives` of the function's
  * result? `chain`: the call is in an optional chain, whose type has the
@@ -78,7 +89,7 @@ export class ReturnedLiterals {
     const { shapes, unions } = this.ctx;
     if ("primitive" in s) return armsOf(unions, t).some((a) => typeEquals(a, s.primitive));
     if ("other" in s) {
-      const own = mapType(this.ctx.checker.getTypeAtLocation(s.other), this.ctx);
+      const own = slotPartType(this.ctx.checker.getTypeAtLocation(s.other), this.ctx);
       return own !== null && !isUnitType(own) && own.kind !== "void" && typeEquals(own, t);
     }
     const [into, ...more] = armsOf(unions, t).filter((a) => !isUnitType(a));

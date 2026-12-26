@@ -1,7 +1,7 @@
 /* Spreads merged into a declared record shape (lowerDeclaredSpreadMerge). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { NUMS, decl, emptyOrder, ref as orderRef, setOrd } from "../record-order/ir.js";
+import { NUMS, decl, emptyOrder, ref as orderRef, setOrd, whenHeld } from "../record-order/ir.js";
 import { orderFields, orderedShape } from "../record-order/shape.js";
 import { addKey } from "../record-order/writes.js";
 import {
@@ -192,7 +192,8 @@ import {
             loc,
           }];
         }, []);
-        body.push(
+        // (a missing source gives no keys)
+        body.push(whenHeld(sRef, [
           { kind: "varDecl", localId: `ks${j}.0`, init: { kind: "recordOvfKeys", obj: sRef, shapeId: s.shapeId, type: ksT, loc }, loc },
           {
             kind: "for",
@@ -206,7 +207,7 @@ import {
             ],
             loc,
           },
-        );
+        ], loc));
       });
       if (ordered !== null) body.push(setOrd(outRef, type.shapeId, order, loc));
       body.push({ kind: "return", value: outRef, loc });

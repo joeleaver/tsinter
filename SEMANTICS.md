@@ -8599,7 +8599,7 @@ On the wasm lane the global `fetch(input, init?)`, `AbortSignal.timeout(delay)` 
 
 Node v24.18.1 (V8 13.6.233.17-node.50) computes `Math.sin cos tan asin acos atan atan2 exp expm1 log log1p log2 log10 cbrt sinh cosh tanh asinh acosh atanh` with V8's own `src/base/ieee754.cc`: fdlibm 5.3 with V8's changes (`exp(1)` answers `Math.E`; `atan2` with `x == 1` answers `atan(y)`) and FreeBSD msun's `cosh`, `tanh`, `cbrt` and `log2`. Its `sin` and `cos` would be glibc-derived only under `V8_USE_LIBM_TRIG_FUNCTIONS`, which Node's build does not set (as Chrome's does). Measured on 101,024 inputs per function: Node equals that file compiled natively, and differs from glibc 2.43 (e.g. `Math.log(3)`, `Math.cbrt(2)`), from musl, and from the original fdlibm (Java's StrictMath: e.g. `Math.exp(1)`, `Math.cosh(1)`, `Math.cbrt(0.9991103149666114)`).
 
-**What every lane does.** Every member of Node 24's Math object is STATIC on every lane: one libCall per call (`surfaces.ts` STATIC_MATH_FNS; `hypot`, `min` and `max` at any plain arity), no engine and no `--dynamic`, and the eight constants fold to their numbers. The twenty functions above are ieee754.cc ITSELF, kept ONCE: `packages/runtime/vendor/v8-ieee754/src/base/ieee754.cc`, upstream sha256 `1bf99980…a0c2`, unmodified. The WasmGC tier compiles the text `scripts/gen-wasm-ieee754-src.mjs` renders from that file (`backend/wasm/ieee754-src.ts`: the file minus its unused legacy `pow`; a drift test holds the two byte for byte) with a compiler for the C subset it is written in (`csubset.ts`: C's integer types, conversions and signedness exactly; IEEE-754 binary64, round to nearest, no contraction), a function per module on first use, with what it calls (`scalbn` is musl's, exact). One native wrapper detail: `atan2` with BOTH arguments NaN answers the first NaN operand of ieee754.cc's `x + y` in Node's operand order (the C++ compiler is free to swap a commutative addition; Node's build does not). The members V8 computes in its builtins are ported from V8's source per runtime and held to the same rows: `hypot` is `math.tq` MathHypot (an infinite argument answers Infinity before a NaN one; the 3-argument compensation term; the Kahan-summed path past three arguments); `pow` is `**` (S079, V8's `math::pow`); `sqrt`, `fround`, `clz32` and `imul` are the instructions (over ToUint32/ToInt32); `sign` is V8's (±0 and NaN answer themselves); `f16round` rounds the double once, ties to even, to binary16 and back, and answers a NaN as the quiet NaN with the argument's sign; `min`/`max` answer the machine's invalid-operation NaN for any NaN operand (`fff8000000000000` on x86-64, whatever the operands' payloads, measured; one argument is compared with the fold's seed, as V8 does); `round` answers a NaN quieted. The runtime's C and the emitted C program are compiled with `-ffp-contract=off` too, so no helper's arithmetic (hypot's Kahan step, say) is contracted into a fused multiply-add on a target whose compiler would. An `any` argument is converted with ECMA-262 ToNumber (S104). Under `--dynamic` on the native lanes, the embedded engine's own Math members — what the engine itself evaluates: packages, a Math object reached as a value, `__island_eval` — are replaced at context creation (isl_install_math in `scr_island_math.h`, the vendored engine unmodified; the wasm lane's engine runs the same file, S103 (f)) by functions over the same code — the twenty transcendentals, `pow`, `hypot`, `sign`, `f16round`, `round`, `min` and `max` — so they answer the same bits (S104 (c) is what this cannot reach).
+**What every lane does.** Every member of Node 24's Math object is STATIC on every lane: one libCall per call (`surfaces.ts` STATIC_MATH_FNS; `hypot`, `min` and `max` at any arity, spreads of numbers included), no engine and no `--dynamic`, and the eight constants fold to their numbers. The twenty functions above are ieee754.cc ITSELF, kept ONCE: `packages/runtime/vendor/v8-ieee754/src/base/ieee754.cc`, upstream sha256 `1bf99980…a0c2`, unmodified. The WasmGC tier compiles the text `scripts/gen-wasm-ieee754-src.mjs` renders from that file (`backend/wasm/ieee754-src.ts`: the file minus its unused legacy `pow`; a drift test holds the two byte for byte) with a compiler for the C subset it is written in (`csubset.ts`: C's integer types, conversions and signedness exactly; IEEE-754 binary64, round to nearest, no contraction), a function per module on first use, with what it calls (`scalbn` is musl's, exact). One native wrapper detail: `atan2` with BOTH arguments NaN answers the first NaN operand of ieee754.cc's `x + y` in Node's operand order (the C++ compiler is free to swap a commutative addition; Node's build does not). The members V8 computes in its builtins are ported from V8's source per runtime and held to the same rows: `hypot` is `math.tq` MathHypot (an infinite argument answers Infinity before a NaN one; the 3-argument compensation term; the Kahan-summed path past three arguments); `pow` is `**` (S079, V8's `math::pow`); `sqrt`, `fround`, `clz32` and `imul` are the instructions (over ToUint32/ToInt32); `sign` is V8's (±0 and NaN answer themselves); `f16round` rounds the double once, ties to even, to binary16 and back, and answers a NaN as the quiet NaN with the argument's sign; `min`/`max` answer the machine's invalid-operation NaN for any NaN operand (`fff8000000000000` on x86-64, whatever the operands' payloads, measured; one argument is compared with the fold's seed, as V8 does); `round` answers a NaN quieted. The runtime's C and the emitted C program are compiled with `-ffp-contract=off` too, so no helper's arithmetic (hypot's Kahan step, say) is contracted into a fused multiply-add on a target whose compiler would. An `any` argument is converted with ECMA-262 ToNumber (S104). Under `--dynamic` on the native lanes, the embedded engine's own Math members — what the engine itself evaluates: packages, a Math object reached as a value, `__island_eval` — are replaced at context creation (isl_install_math in `scr_island_math.h`, the vendored engine unmodified; the wasm lane's engine runs the same file, S103 (f)) by functions over the same code — the twenty transcendentals, `pow`, `hypot`, `sign`, `f16round`, `round`, `min` and `max` — so they answer the same bits (S104 (c) is what this cannot reach).
 
 NaNs: each function returns the bits Node returns, payload and sign included — ieee754.cc's `signaling_NaN()` is `7ff4000000000000` (`Math.log(-1)`, `log2`, `log1p`, `acos`, `asin`, `acosh`, `atanh` outside their domain), its `quiet_NaN()` `7ff8000000000000` (`log10`), and an arithmetic NaN is the hardware's (`Math.sin(Infinity)`, `Math.sqrt(-1)`: `fff8000000000000` on x86-64; S036's "does not fold" row).
 
@@ -8609,10 +8609,12 @@ NaNs: each function returns the bits Node returns, payload and sign included —
 - **(c)** (retired) `Math.pow`'s own NaN: now Node's (S036's `**` row, board #158 fixed).
 - **(e) `Math.max` / `Math.min` with a NaN argument depend on Node's JIT tier.** The builtin answers the machine's invalid-operation NaN (`fff8000000000000`) whatever the argument's payload; optimized code can answer otherwise: `Math.max(x)` returns x's own payload once hot (measured: `7ff8dead0000beef` after ~15,000 calls), and the unit's review observed `7ff8000000000000` from optimized two-argument forms (a hot two-argument loop here stayed `fff8…`). Every lane answers the builtin's `fff8000000000000` (S104 (b) is the same kind of row for floor/ceil/trunc).
 - **(d)** (retired) The native lanes computed these members in their embedded engine over the system libm (board #262); they computed ieee754.cc from then until the c and llvm lanes were deleted at N4.
+- **(f) `Math.hypot` of one `any` argument beside empty spreads keeps a NaN's payload.** `Math.hypot(...[], x)` is `x`'s absolute value; V8 first builds the arguments as an array, and an array of numbers holds only the ordinary NaN (`7ff8000000000000`, measured). Every lane answers that where `x` is statically a number, and `x`'s own payload where `x` is an `any`. Only the bits of a NaN with a payload of its own show it.
+- **(g) A spread into `Math.max`, `Math.min` or `Math.hypot` has no length limit.** Node passes the values as arguments on the stack, so a spread of very many (200,000 with the default stack size, measured on Node 24) throws a catchable `RangeError: Maximum call stack size exceeded`. Here they are folded from an array on every lane, and the call answers the number. `Math.max(...xs)` did so before mixed lists and `hypot` did.
 
-**Scope:** every lane, every build (plain and `--dynamic`); (b) and (e) every lane.
+**Scope:** every lane, every build (plain and `--dynamic`); (b), (e) and (f) every lane.
 
-**Tested by:** `packages/compiler/test/math-ieee754.test.ts`, on the wasm tier — per function about 4,000 seeded inputs plus the edges, both sides of every high-word threshold in that function's C text, and k·π/2 near and far (IEEE, ATAN2 with every NaN-payload pair, HYPOT arities 0–6, EXACT incl. `pow` and `**`), compared bit for bit with the live Node; DYN (ToNumber, plain and `--dynamic`, an island object's valueOf/toString and their throws), NAN (the bits above, signaling NaNs through every member, min/max, literal `**`, and (b) pinned both ways), DISC (seven inputs on which glibc or the original fdlibm answers otherwise), DYNAMIC (every member in a `--dynamic` build), LINK (the ieee754 object is linked exactly when used), LAZY (a wasm module carries only what its members reach). `packages/compiler/test/wasm-ieee754-src-drift.test.ts` pins the vendored file's sha256 and the generated wasm text to it. Offline: the nineteen one-argument functions and `atan2` over 2,000,000 inputs each, natively compiled vs Node, every bit equal; the wasm text over 10,001,369 inputs each. Corpus 1110, 2755 and 2757 print raw transcendentals on every lane. Measured against Node v24.18.1 on x86-64.
+**Tested by:** `packages/compiler/test/wasm-math-spread.test.ts` (spreads in `hypot`, `min` and `max` on both lanes, 6,500 seeded `hypot` vectors bit for bit; (f) is not pinned) and `packages/compiler/test/math-ieee754.test.ts`, on the wasm tier — per function about 4,000 seeded inputs plus the edges, both sides of every high-word threshold in that function's C text, and k·π/2 near and far (IEEE, ATAN2 with every NaN-payload pair, HYPOT arities 0–6, EXACT incl. `pow` and `**`), compared bit for bit with the live Node; DYN (ToNumber, plain and `--dynamic`, an island object's valueOf/toString and their throws), NAN (the bits above, signaling NaNs through every member, min/max, literal `**`, and (b) pinned both ways), DISC (seven inputs on which glibc or the original fdlibm answers otherwise), DYNAMIC (every member in a `--dynamic` build), LINK (the ieee754 object is linked exactly when used), LAZY (a wasm module carries only what its members reach). `packages/compiler/test/wasm-ieee754-src-drift.test.ts` pins the vendored file's sha256 and the generated wasm text to it. Offline: the nineteen one-argument functions and `atan2` over 2,000,000 inputs each, natively compiled vs Node, every bit equal; the wasm text over 10,001,369 inputs each. Corpus 1110, 2755 and 2757 print raw transcendentals on every lane. Measured against Node v24.18.1 on x86-64.
 
 ## S101 — zlib.deflateSync / zlib.inflateSync: errors carry name, message and code only (no `errno`), a result's `byteOffset` is 0, and sizes past the engine trap; the island's node:zlib shim carries only `level` and buffers its streams *(every lane; (e) retired at N4)*
 
@@ -10894,6 +10896,9 @@ that holds undefined once the program has made a hole in a typed array
 ...`, S122; GH #214 design decision 3). This also stops a correct program
 that holds a real `undefined` in any dynamic array once it has made a
 typed hole anywhere: the cost of a typed array having no hole mark.
+
+(A `??` that used to lose its default keeps it now where S164 says so: a
+default with holes is then read, and stops here, where undefined went by.)
 
 (c) **`sort` moves a hole as `undefined`.** Node's sort leaves holes after
 the undefineds it moves to the end; here both are the element's undefined at
@@ -15716,14 +15721,14 @@ Two things are different:
 first two since this entry; before it S125 refused those programs.
 
 - `assert.deepStrictEqual` and `notDeepStrictEqual` still go by the arm (GH
-  #1025): through a type that names both, a tuple and its array differ, though
+  #1064): through a type that names both, a tuple and its array differ, though
   they are one object. So do two objects with equal contents under two arms,
   and two record types (`A | B`) need no tuple for that.
-- `(t as T | undefined) ?? d`, where a call has cleared the narrowed tuple `t`
-  and the result goes into an array, is undefined and not `d` (GH #1026). So it
-  is without a tuple wherever `d` has another type than `T`: `(s as string |
-  undefined) ?? 5`. It takes no cleared variable either: `(list[0] as string |
-  undefined) ?? 5` is undefined past the end of a `string[]`.
+- `(s as string | undefined) ?? 5`, where a call has cleared the narrowed `s`,
+  is undefined and not 5 (GH #1026), and so is `(list[0] as string |
+  undefined) ?? 5` past the end of a `string[]`: wherever the cast hides an
+  undefined and the default has another type than the left. With a tuple on the
+  left most such defaults are kept (below).
 - Deep equality matches a Map's object keys by reference and not by content:
   two Maps with the keys `{ a: 1 }` and `{ a: 1 }`, two objects, differ here
   and are equal in Node. It needs no tuple and no union. A program
@@ -15741,7 +15746,60 @@ const a: number[] = t;
 f(t, a);                                   // Node: passes, tsinter: throws
 ```
 
-A program with a JavaScript file in it is never compiled a second time.
+A program with a JavaScript file in it is never compiled a second time to
+share a tuple.
+
+**A default behind a cast to a tuple is kept.** The type of a tuple does not
+say that a value read past the end of a list, or cleared by a call, is
+undefined, and a cast can:
+
+```ts
+type T = [number, number];
+const list: T[] = [];
+const d = [0];
+const z: number[] = (list[0] as T | undefined) ?? d; // d, as in Node
+```
+
+`z` is `d` itself (GH #1026). This holds where the value enters an array the
+tuple can be, or a union with that tuple in it, and the default is `null`,
+another literal, or the name of a variable or parameter. The program is
+compiled without that first and, where it has such a `??`, once more with it.
+The second is used only if it builds and compiles nothing another way but such
+a `??` and the variable it reads: the rest of the code must be the same, the
+same functions must be able to throw, and each function must have as many
+tests for a pending exception (that number is not compared in a library). Where
+the emitter refuses the first, there is no program to compare these last two
+with, and the second is used without them. Else the default is lost as before. One such case is a closure that keeps the default of a
+variable declared after it: that variable is then checked for initialization
+at each read, and a function that could throw nothing before can throw for the
+check. The default is lost too where it is an expression (`?? [0]`, `?? f()`)
+or a narrowed variable, where the value enters nothing of a known type (a
+template, `any`), and in a program that is compiled again to share its tuples,
+for an ambient union (S115), or for a generic function in an `any` slot
+(S165). A program that needs a closed slot (S173) is refused where it has such
+a `??`, with the errors it has without the slot.
+
+Where the default was lost, later code met undefined, and code behind a test
+of the result (`if (z)`) did not run. Now it meets the default and runs. **It
+does what the same code does with the default written alone, `z = d`: known
+stops and known wrong answers included, in that code or later.** So a program whose left is undefined, and whose output was
+right all the same, can now
+
+- stop in that code: `z.map(f)` where `d` has holes (S119 (b)), a tuple whose
+  length changed read whole (below), a cast of the result back to the tuple
+  (S122);
+- stop later, for what that code did: `if (z) z[3] = 1` makes a hole, and
+  printing `[undefined]` anywhere after it stops (S119 (b)); `if (z)
+  a.push(9)` changes the length of the tuple that shares `a`;
+- print a wrong answer: `if (z) assert.deepStrictEqual(z, ["a"])` passes where
+  `d` is a regular expression's match (GH #1038), and throws for a tuple and
+  an array of equal contents in a union (GH #1064); a `??` in that code can
+  lose its own default, where its left is no tuple (the rest of GH #1026).
+
+A program that was refused without the default, for an `await` on the left of
+such a `??`, can build now. It has the known gaps of any program that builds,
+also with a value on the left: an exception from a call that has no test of its
+own (GH #1051) can surface in a later `try`, as it does with `z = d`.
 
 Through dynamic code it holds the same way: where S115 hands a typed slot
 the value a view stands for, the view of a tuple also fits a slot of its
@@ -15886,6 +15944,8 @@ that is left out); `wasm-tuple-arms.test.ts` (unions and `??`),
 `wasm-tuple-arms-refused.test.ts` (the refusals that stay, and a library);
 `wasm-union-shared-arms.test.ts` (one object under two arms, compared);
 `wasm-union-shared-narrow.test.ts` (the same, narrowed);
+`wasm-keep-default.test.ts` (a default behind a cast to a tuple, and the
+second compilation);
 `wasm-nullish-wider-default.test.ts`
 and `wasm-s125-dyn-identity.test.ts` (writes to and identity tests on what a
 `??` gives); corpus 3278.
