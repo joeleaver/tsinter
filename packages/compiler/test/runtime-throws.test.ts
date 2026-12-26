@@ -64,6 +64,14 @@ describe("the table", () => {
     expect(listed.sort()).toEqual(Object.keys(RUNTIME_THROWS).sort());
   });
 
+  test("a name that is no runtime call is an error that says so", () => {
+    for (const name of ["buffer.alloc", "toString"]) {
+      const bug = `emitter bug: the runtime call "${name}" is not in the table`;
+      expect(() => libFnThrows(name as IrLibFn, false)).toThrow(bug);
+      expect(() => nodeThrows({ kind: "libCall", fn: name } as { kind: string })).toThrow(bug);
+    }
+  });
+
   test("a call that cannot throw says why", () => {
     for (const [fn, entry] of Object.entries(RUNTIME_THROWS)) {
       if (typeof entry === "object" && "cannot" in entry) expect(entry.cannot.trim().split(/\s+/).length, fn).toBeGreaterThan(3);

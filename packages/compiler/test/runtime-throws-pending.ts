@@ -53,5 +53,5 @@ export const NOT_YET_CHECKED = {
 /** Those of the faults whose exception Node does not raise: the switch needs
  * the raise removed, not a check. */
 export const NODE_RAISES_NONE = [
-  "insp.error",
+  "insp.error", "stream.destroy", "stream.destroyAborted", "stream.destroyErr",
 ];
