@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { lowerWithOwnModules } from "../src/frontend/lowering/own-module-types.js";
 import { loadProgram } from "../src/frontend/program.js";
-import { checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 import { check } from "./two-lane-rows.js";
 
 const scratch = scratchDir("gh1106");
@@ -63,11 +63,16 @@ console.log(f(p), v[0] + v[1], use(new Mine(4)), first<Pt>([p]).y, m.get("a")!.x
   row("OM-04 reached through a global interface of another declaration file", `/// <reference path="./g.d.ts" />\nconst h: Holder = { at: { x: 1, y: 2 }, all: [] };\nh.all.push(h.at);\nconsole.log(h.all[0]!.y, JSON.stringify(h));\n`, {
     "g.d.ts": `interface Holder { at: import("@x/geo").Pt; all: import("@x/geo").Pt[] }\n`,
   }),
-  row("OM-05 an import with `type` on each name asks for no module", `import { type Pt } from "@x/geo";\n` + POINT),
+  row("OM-05 a block that adds to the module from a .ts file", TYPES + `declare module "@x/geo" { interface Pt { z?: number } }\nconst p: Pt = { x: 1, y: 2, z: 3 };\nconsole.log(p.x + p.z!, JSON.stringify(p));\n`),
   row("OM-06 blocks for one module in two of the program's files", `/// <reference path="./types/more.d.ts" />\n` + TYPES + `const p: Pt = { x: 1, y: 2, z: 3 };\nconsole.log(p.x + p.z!, JSON.stringify(p));\n`, {
     "types/more.d.ts": `declare module "@x/geo" { export interface Pt { z?: number } }\n`,
   }),
+  row("OM-07 an enum of the block as a type", `import type { Side } from "@x/geo";\ninterface Turn { side: Side; by: number }\nconst t: Turn = { side: 1, by: 2 };\nconst s: Side = t.side;\nconsole.log(s + t.by, JSON.stringify(t));\n`),
 ];
+
+/* Builds now, and stops by name where a value has not the declared shape,
+ * as with any other type of the program. */
+const STOPS = row("OM-10 a dynamic value of another shape", TYPES + `const a: any = { x: "q", y: 2 };\nconsole.log("before");\nconst p: Pt = a;\nconsole.log(p.x);\n`);
 
 /* Each keeps develop's refusal: a value of the module could come from
  * elsewhere, or the name is not the program's to give. */
@@ -77,6 +82,13 @@ const REFUSED: Row[] = [
   row("OM-22 a side-effect import", `import "@x/geo";\n` + TYPES + POINT),
   row("OM-23 import()", TYPES + POINT + `export const later = async () => typeof (await import("@x/geo")).mk;\n`),
   row("OM-24 a re-export", `import { mk } from "./r.ts";\n` + TYPES + POINT + `console.log(typeof mk);\n`, { "r.ts": `export * from "@x/geo";\n` }),
+  // Node's type stripping leaves an import (re-export) without names.
+  row("OM-31 an import with `type` on each name", `import { type Pt } from "@x/geo";\n` + POINT),
+  row("OM-32 a re-export with `type` on each name", TYPES + POINT + `export { type Pt } from "@x/geo";\n`),
+  row("OM-33 a tsconfig path to a file of the program", TYPES + POINT, {
+    "impl.ts": "export const q = 1;\n",
+    "tsconfig.json": `{"compilerOptions":{"strict":true,"paths":{"@x/geo":["./impl.ts"]}}}`,
+  }),
   { id: "OM-25 a pattern", nodeTypes: false, files: { "css.d.ts": `declare module "*.css" { export interface Pt { x: number; y: number } }\n`, "main.ts": `/// <reference path="./css.d.ts" />\nimport type { Pt } from "a.css";\n` + POINT } },
   { id: "OM-26 a Node module's name", nodeTypes: false, files: { "c.d.ts": `declare module "cluster" { export interface Pt { x: number; y: number } }\n`, "main.ts": `/// <reference path="./c.d.ts" />\nimport type { Pt } from "cluster";\n` + POINT } },
   row("OM-27 an installed package of that name", TYPES + POINT, {
@@ -106,6 +118,7 @@ console.log(gp.x, JSON.stringify(gp));
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`the types of the program's own declare module blocks (${backend})`, () => {
     for (const r of FIXED) test(`fixed: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
+    test(`fixed: ${STOPS.id}`, () => checkFenced(scratch, STOPS, backend, "before\n", "Cannot store"), 120_000);
     for (const r of REFUSED) test(`refused: ${r.id}`, () => checkRefuses(scratch, r, "SC2011", undefined, backend), 120_000);
     for (const r of KEPT) test(`kept: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
     test("kept: OM-44 with --dynamic the types are the engine's", () => check({ id: "OM-44", files: { "geo.d.ts": GEO }, src: REF + TYPES + POINT, dynamic: true }, backend), 120_000);

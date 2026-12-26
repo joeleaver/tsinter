@@ -12,8 +12,9 @@
  *     leads to code: a package, a project import, a tsconfig path;
  *   - nothing in the program requests it at run time: no import, re-export,
  *     `import()`, `require` or `import x = require` but the type-only ones
- *     Node never sees (forEachRuntimeRequest). An import without `type` is a
- *     request even where only types are used: type stripping keeps it.
+ *     Node never sees: `import type …` and `export type … from`. Any other is
+ *     a request even where only types are used, also with `type` on each name:
+ *     type stripping leaves `import {} from "x"` of `import { type T } from "x"`.
  * A library built without a profile has a host module for every block of its
  * .d.ts files, but takes from the host only what it imports: the last point
  * covers it. A specifier computed at run time names no code either (second
@@ -26,7 +27,7 @@ import { builtinModules } from "node:module";
 import * as ts from "../ts7/adapter.js";
 import { libHost } from "../lib-host.js";
 import { probeNodeImportRefusal } from "../npm.js";
-import { forEachRuntimeRequest } from "../program/module-forms.js";
+import { erasedTypeOnlyImport, erasedTypeOnlyReexport, forEachRuntimeRequest } from "../program/module-forms.js";
 import { resolveProjectImport } from "../resolve.js";
 import { canonicalBuiltinModule, isRelativeSpecifier } from "../shared.js";
 
@@ -39,6 +40,18 @@ function leadsToCode(fromFile: string, name: string): boolean {
   // whose file is missing, is one all the same.
   const refusal = probeNodeImportRefusal(fromFile, name);
   return refusal === null || refusal.code !== "ERR_MODULE_NOT_FOUND" || refusal.url !== undefined;
+}
+
+/** The module of an import or re-export with `type` on each of its names,
+ * which Node still requests (the header); forEachRuntimeRequest leaves it
+ * out, as the module graph does. */
+function emptiedRequest(s: ts.Statement): string | null {
+  const emptied = ts.isImportDeclaration(s)
+    ? erasedTypeOnlyImport(s) && s.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
+    : ts.isExportDeclaration(s) && !s.isTypeOnly && erasedTypeOnlyReexport(s);
+  if (!emptied) return null;
+  const spec = (s as ts.ImportDeclaration | ts.ExportDeclaration).moduleSpecifier;
+  return spec !== undefined && ts.isStringLiteral(spec) ? spec.text : null;
 }
 
 export class OwnModules {
@@ -90,7 +103,12 @@ export class OwnModules {
     if (this.requested === null) {
       const out = new Set<string>();
       for (const sf of this.program.getSourceFiles()) {
-        if (!sf.isDeclarationFile) forEachRuntimeRequest(sf, (spec) => out.add(spec.text));
+        if (sf.isDeclarationFile) continue;
+        forEachRuntimeRequest(sf, (spec) => out.add(spec.text));
+        for (const s of sf.statements) {
+          const spec = emptiedRequest(s);
+          if (spec !== null) out.add(spec);
+        }
       }
       this.requested = out;
     }
