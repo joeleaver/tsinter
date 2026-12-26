@@ -8193,9 +8193,9 @@ asks the original as it is at that moment: a `then` deleted or set to undefined 
 assigned after the copy was made, which Node calls, stops the program by name. A getter named `then` runs once, when the promise is resolved, and
 its throw, which rejects in Node, stops the program by name. An object of the same type that is no copy
 settles as itself. The pointer is two slots (8 bytes: a number and the original) in each object of a type
-some such copy has, only in programs where a promise is resolved with that type, and shows nowhere: what
-would list the copy's keys S125 refuses, except a rest pattern that takes every declared field, whose empty
-result has no mark (GH #312). A host handle held in an `any` (a net, http, tls,
+some such copy has, only in programs where a promise is resolved with that type or an object rest asks for
+it (S125's GH #312 amendment), and shows nowhere: what would list the copy's keys S125 refuses, except a
+rest pattern that takes every declared field, which asks the original instead. A host handle held in an `any` (a net, http, tls,
 dgram or child-process object) is never a thenable — none of Node's has a `then` — and resolving a promise
 with one fulfils it with the handle, as in Node. A promise of a STATICALLY typed destination resolved
 with an `any`-held promise (`async function g(): Promise<number> { return x; }`, `new Promise<number>((r)
@@ -10943,7 +10943,9 @@ dynamic value and a view's keys, and through them `structuredClone` and
 deep equality; JSON.stringify drops both, as Node does. A copy carries keys,
 not values, so spread, rest, `Object.assign` and a width copy note nothing;
 copying a field by hand (`{ note: u.note }`) is an explicit store, as in
-Node, and fences in a program that also lacks a key and observes one.
+Node, and fences in a program that also lacks a key and observes one. (One
+reader does not stop with both flags set: an object rest that asks a copy's
+original takes the key as absent, S125's GH #312 amendment.)
 The flags are kept only in a module with a checked conversion into a
 composite type, a copy that may lack a key, or a function made dynamic. In a
 module without one, a value stored under a computed key into a declared field
@@ -11836,6 +11838,86 @@ class is named in the stop by its base ("… that is an instance of an
 anonymous class extending 'B' …").
 **Tested by:** `packages/compiler/test/wasm-gh307-class-rest.test.ts` (both
 lanes); `tests/corpus/2966-class-rest.ts`.
+
+*GH #312 amendment (every lane; tested on wasm and wasm-native).* An object
+rest that takes every field its source's record type declares (`const { n,
+...r } = q` with `q: { n: number }`, in a declaration, a parameter, a
+`for…of`, a nested pattern or an assignment to a variable or field that
+holds any object) leaves nothing declared, so nothing tells the program that
+`q` is a copy and (b) does not refuse it. In Node `q` is the original, and
+the rest has its other keys; here it was `{}`. The rest now asks the copy
+for its original (S083's pointer), through further copies back to the first,
+and takes that object's own enumerable properties but the taken ones, as
+they are at that moment and in Node's key order: fields changed, added or
+deleted after the copy was made, a subclass's fields, an index signature's
+keys. A getter runs once for each rest, where Node runs it. Fields enter the
+rest as they enter any dynamic value (S115): an inner object is the
+original's own. An object that is no copy has no more fields, and its rest
+stays empty.
+
+Only a program where this could show is built so: one with such a rest, of a
+type some object with more fields is copied into. It is lowered a second
+time for it, and keeps that lowering only if nothing is refused, stopped or
+emitted otherwise that was not before, and no operation the program has
+could stop for what the rest now holds. For that, every operation such a
+rest, or a value out of it, can reach must be one known to take it and to
+answer as Node does; one that is not known counts as one that may stop. And
+no function may come to test for a pending exception where it did not, since
+that could raise an older one there (GH #1051). Every other program is built
+as if this did not exist: a default it keeps (GH #1026) is kept with the
+rests or without them.
+
+What stays silently wrong (GH #1061): a program that fails one of these
+tests keeps the empty rest, in all its rests of this kind.
+
+- *A field the rest cannot carry.* A `Map`, a `Set`, a `WeakMap`, a promise,
+  a generator, an error, a class value, an `ArrayBuffer` or a `URL`; a
+  function whose parameters or result would be copies in dynamic code; a
+  `RegExp`, where the program hands no other one to dynamic code; a field of
+  type `any` or `unknown`; a nested record with a getter, or with one of these
+  in it, or that may itself be a copy without all its original's fields
+  (GH #313); a getter that does more than plain work on typed values, since it
+  might stop a program that never ran it before, or that may throw as the build
+  reckons it (it throws, adds to an array, or reads a member of a variable's
+  object); a field an instance may lack (`declare d: number`, or an
+  instance still under construction); the statics of a class passed as the
+  source.
+- *A field an operation asks for by itself:* `then`, `toJSON`, `toString`,
+  `valueOf`, `constructor` and the other names of `Object.prototype`, or a
+  name that starts with `__` or has a `%` or `@` in it; and an index
+  signature whose values are not strings, numbers or booleans.
+- *A use that may stop.* A typed slot, parameter or result the fields do not
+  fit, or a closed type that does not name them all (`const w: { e?: number }
+  = r` with one more field); a class instance printed or read; a function
+  printed, in the rest or in anything in it, since its name, or that it is
+  async, can be wrong here for one that was typed; a function called, cloned
+  or formatted with `%s`; a `RegExp` cloned; a bigint in a
+  format or read from; a clone, a `JSON.stringify` or a `%j` of a value whose
+  type can hold itself; a write into a nested object unless it is a primitive of the field's
+  own type; a carried value written into an object nobody knows, or into a
+  typed one through dynamic code; a text the program parses with `JSON.parse`
+  and checks into a type, where it also makes texts of a rest or its values
+  (`JSON.parse(JSON.stringify(r)) as { e: number }`; a literal text, or a
+  result that stays `any`, is no such use); `Object.freeze` of the rest, where
+  a typed array the program adds to could then count as frozen; methods of a
+  nested array other than `map`, `filter`, `forEach`, `some`, `every`, `find`,
+  `findIndex`, `includes`, `indexOf`, `slice` and `join`; and any operation
+  not named here that takes a dynamic value.
+- *A slot that may be undefined where its type is not* (S119): a nested array
+  that may have a hole, any list of the fields in a program that makes a hole
+  where a field may be `undefined`, and a nested record that a checked value
+  may have left without a required key.
+- *A rest that must be a copy:* one in a variable of a declared record type
+  (`let r: { e?: number }; ({ n, ...r } = q)`), and at the top level of a
+  module a `Record<string, unknown>` made of the rest and written later, if
+  a field holds an object ((c) above; with primitive fields it works).
+
+In a program that both lacked a required key in a checked value and stored an
+`undefined` in a plain field (S119 (i)), a lost field that holds `undefined`
+is left out of the rest, where other observers stop.
+**Tested by:** `packages/compiler/test/wasm-gh312-rest-over-copy.test.ts`,
+`packages/compiler/test/wasm-gh312-rest-uses.test.ts` and
+`packages/compiler/test/wasm-gh312-rest-beside.test.ts` (both lanes).
 
 *Unit U2 amendment (wasm and wasm-native).* A copy (c) refuses at a
 CONTAINED slot — a `const`/`let` binding, a cast used in place, a typed

@@ -170,7 +170,8 @@ export const undefSlotUndefPart = {
    * flags set it cannot tell, and stops. Where the marks are on only for the
    * crossing, the program without it has none and answers "present"
    * everywhere, so this does too until the crossing has begun, whatever the
-   * flags say (GH #1042). It is the flags' only reader. */
+   * flags say (GH #1042). Only one other place reads the flags:
+   * undef.fieldMaybeAbsent, which a rest over a copied record asks (GH #312). */
   fieldAbsentHelper(): number {
     if (this.fieldAbsentFunc !== null) return this.fieldAbsentFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([I32], [I32]), "%w.undef.absent");

@@ -14,7 +14,7 @@ import { lowerToIr } from "../frontend/lowering/lower-entry.js";
 import { type LowerOptions, type LowerResult } from "../frontend/lowering/lower-api.js";
 import type { NpmStaticStatus } from "../coverage/report.js";
 import { SourceWorld } from "../frontend/world/source-world.js";
-import { emitterGrowth } from "./ambient-union-build.js";
+import { emitterGrowth, restsGrowth } from "./ambient-union-build.js";
 import { emittedAlike } from "./kept-defaults-build.js";
 import { detectAutoPackages, byEvaluationOrder } from "./auto-packages.js";
 import { diagKey, sc0001Keys, packagesNamedByDiag } from "./npm-attribution.js";
@@ -295,7 +295,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
           (sf) => [sf.fileName, sf.text],
         ),
       ),
-    lower: (opts) => lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, emitterGrowth, emittedAlike, startupCrash: finalLoad.startupCrash ?? null }),
+    lower: (opts) => lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, emitterGrowth, emittedAlike, restsGrowth, startupCrash: finalLoad.startupCrash ?? null }),
     npmStatic: statuses,
     dispose: finalLoad.dispose,
   };

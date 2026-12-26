@@ -7,6 +7,7 @@
  * built from the start without the crossing, its fallbacks included, so no
  * failure of the crossing's reaches it. Every build mode asks here. The
  * lowering asks here too, for the emitter's part of its comparison. */
+import { computeMayThrow } from "../backend/shared/may-throw.js";
 import { emissionGates } from "../backend/wasm/emitter.js";
 import type { IrModule } from "../ir/nodes.js";
 import type { CompileResult } from "./options.js";
@@ -21,14 +22,15 @@ export interface AmbientUnionBuild {
 
 /** The build with the crossing if it succeeds, else the one without. A
  * program whose lowering has no crossing is built once, and the outcome is
- * its own, an exception included. */
-export async function buildAmbientUnions(build: (unions: AmbientUnionBuild) => Promise<CompileResult>): Promise<CompileResult> {
+ * its own, an exception included. `died` is told of one with the crossing. */
+export async function buildAmbientUnions(build: (unions: AmbientUnionBuild) => Promise<CompileResult>, died?: (e: unknown) => void): Promise<CompileResult> {
   const unions: AmbientUnionBuild = { allowed: true, crossed: false };
   try {
     const built = await build(unions);
     if (built.ok || !unions.crossed) return built;
   } catch (e) {
     if (!unions.crossed) throw e;
+    died?.(e);
   }
   return build({ allowed: false, crossed: false });
 }
@@ -67,7 +69,8 @@ const MAY_GROW: ReadonlySet<string> = new Set([
   // key into a declared field (record/keyed-access.ts) does. So the marks do
   // not count until a use of the crossing has begun, whichever check set them:
   // every reader asks undef/slot-undef.ts fieldAbsentHelper, which answers
-  // "present" until then, as the baseline does. That keeps an undefined stored
+  // "present" until then, as the baseline does (a rest over a copied record
+  // asks for itself: undef.fieldMaybeAbsent). That keeps an undefined stored
   // under a computed key, which sets no mark, and it keeps the baseline's
   // wrong answer for a key that is missing (GH #1042; AGV-40, 48..53).
   "undefMarksLive",
@@ -104,6 +107,36 @@ export function emitterGrowth(baseline: IrModule, crossed: IrModule): readonly s
   const [b, c] = [emissionGates(baseline), emissionGates(crossed)];
   const grown = [...c].filter((g) => !b.has(g));
   return [...b].every((g) => c.has(g)) && grown.every((g) => MAY_GROW.has(g)) ? grown : null;
+}
+
+/** Is the module whose rests ask the original (GH #312) emitted as `baseline`
+ * is (LowerOptions.restsGrowth)? Leaving those rests out only leaves them as
+ * empty as they were, so they are held to more than the crossing: no code of
+ * the baseline may come to test for a pending exception where it did not,
+ * which could raise one of before (GH #1051). */
+export function restsGrowth(baseline: IrModule, carried: IrModule): Pick<IrModule, "viewFnsApart"> & { readonly crossingOnly: readonly string[] } | null {
+  const may = computeMayThrow(baseline);
+  const marks: Pick<IrModule, "viewFnsApart"> = may.indirect ? {} : { viewFnsApart: true };
+  const marked = { ...carried, ...marks };
+  if (!throwsAlike(baseline, may, marked)) return null;
+  const crossingOnly = emitterGrowth(baseline, marked);
+  return crossingOnly === null ? null : { ...marks, crossingOnly };
+}
+
+/** Does every function both have test for a pending exception after the same
+ * calls? The emitter does so after a call of a function that may throw, and
+ * after one through a value if any function that is a value may (`indirect`).
+ * So both must agree on the second, on which of their functions may throw, and,
+ * for each function, on the ones it calls that may: a helper only `other` has
+ * is one more there. (The compiler numbers its helpers as it makes them, so
+ * the numbers do not count.) To be removed when GH #1051 is repaired: once
+ * every call that can throw is checked, one more check raises nothing old. */
+function throwsAlike(baseline: IrModule, may: ReturnType<typeof computeMayThrow>, other: IrModule): boolean {
+  const others = computeMayThrow(other);
+  if (may.indirect !== others.indirect) return false;
+  const after = ({ fns, callees }: typeof may, name: string): string =>
+    callees.get(name)!.filter((c) => fns.has(c)).map((c) => (c.startsWith("%") ? c.replace(/\d+$/, "") : c)).join();
+  return baseline.functions.every(({ name }) => !others.callees.has(name) || (may.fns.has(name) === others.fns.has(name) && after(may, name) === after(others, name)));
 }
 
 /** Node's own, which the project's libraries (no DOM) do not declare. */

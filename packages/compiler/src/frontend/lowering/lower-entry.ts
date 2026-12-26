@@ -23,7 +23,7 @@ import { wholeProgramOf } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { chooseLowering } from "./lowering-choice.js";
-import { chooseKeepingDefaults, type KeepingSettings } from "./keep-default.js";
+import type { KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
@@ -85,8 +85,7 @@ export function lowerToIr(
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
-  return chooseKeepingDefaults(options, (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower),
-    (settings) => lowerValues(program, entry, moduleOrder, options, cycles, settings));
+  return chooseLowering(options, () => hasJs(program, moduleOrder, options), (settings) => lowerValues(program, entry, moduleOrder, options, cycles, settings));
 }
 
 /** The program with the generic functions its `any` slots take, or without
@@ -388,7 +387,7 @@ function lowerSetUp(
   }
   const { emit, dynArmSites, noSpec, exactSites } = outcome;
   // Only a program with such a use is compared with another lowering of it.
-  const compared = settings.ambientUnions.used || settings.keptDefaults.found;
+  const compared = settings.ambientUnions.used || settings.keptDefaults.found || settings.lostFields || outcome.result.lostFields !== undefined;
   const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
   const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : lowered;
   testedInterfaces.conflicts.clear();

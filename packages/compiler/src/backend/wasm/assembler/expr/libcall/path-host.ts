@@ -229,6 +229,16 @@ export const libCallPathHostPart = {
           code.call(this.fieldAbsentHelper());
           return;
         }
+        if (e.fn === "undef.fieldMaybeAbsent") {
+          if (!this.undefMarksLive) {
+            code.i32Const(0);
+            return;
+          }
+          this.walkExpr(e.args[0]!);
+          code.globalGet(this.undefFlag("missing"));
+          code.i32And();
+          return;
+        }
         if (e.fn === "process.isTTY") {
           code.i32Const(HOST_NUM_KIND_IS_TTY);
           this.walkExpr(e.args[0]!);

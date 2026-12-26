@@ -126,14 +126,20 @@ export interface LowerResult {
    * (ambient-union-rounds.ts). One that fails after the lowering is built
    * again without it (LowerOptions.ambientUnions). */
   ambientUnions?: boolean;
-  /** In a program with a use such a crossing would take, or a default that
-   * could be kept: what this lowering is compared with the other one by
-   * (ambient-union-rounds.ts). */
+  /** In a program with a use such a crossing would take, a default that could
+   * be kept, or an object rest `lostFields` speaks of: what this lowering is
+   * compared with the other one by (ambient-union-rounds.ts). */
   wholeProgram?: WholeProgram;
   /** GH #1026: the module keeps a default a `??` would lose
    * (keep-default.ts). One that fails after the lowering is built again
    * without (LowerOptions.keptDefaults). */
   keptDefaults?: boolean;
+  /** GH #312 (lost-fields/): "shown", some object rest could show that a
+   * copy lost fields of its original; "carried", this module was lowered
+   * again for it, and such a rest takes them from the original. One that
+   * fails after the lowering is built again without (LowerOptions.
+   * lostFields). */
+  lostFields?: "shown" | "carried";
   /** Set on the module of a program that is refused with its tuples as
    * copies and was lowered again with them shared (tuple-arms.ts): the
    * first lowering's diagnostics, for a module refused after the lowering. */
@@ -175,6 +181,9 @@ export interface LowerOptions {
   genericValues?: boolean;
   /** GH #1001: false for a module whose ambient unions do not cross. */
   ambientUnions?: boolean;
+  /** GH #312: false for a module whose object rests do not ask a copy for
+   * its original. */
+  lostFields?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
@@ -184,6 +193,10 @@ export interface LowerOptions {
   /** GH #1026: does the backend decide the same for the module with the kept
    * defaults as for the one without (keep-default.ts)? */
   emittedAlike?: (without: IrModule, kept: IrModule, library: boolean) => boolean;
+  /** GH #312: emitterGrowth for a lowering whose rests ask the original, and
+   * whether no function of the baseline needs a check for an exception that it
+   * does not need there. What its module is marked with; null where not. */
+  restsGrowth?: (baseline: IrModule, carried: IrModule) => Pick<IrModule, "viewFnsApart"> & { readonly crossingOnly: readonly string[] } | null;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -234,6 +247,9 @@ export interface LowererMode {
   /** GH #1026 (keep-default.ts): does a `??` that would lose its default
    * keep it where it can? Left out, no. */
   keptDefaults?: KeptDefaults;
+  /** GH #312 (lost-fields/rest-over-copy.ts): does an object rest that takes
+   * every declared field ask a copy for its original? Left out, no. */
+  lostFields?: boolean;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

@@ -16,8 +16,8 @@ export class HelperFn {
     readonly loc: SrcLoc,
   ) {}
 
-  local(name: string, type: IrType): IrLocal {
-    const local: IrLocal = { id: `${name}.${this.count.locals++}`, name, type, mutable: false };
+  local(name: string, type: IrType, mutable = false): IrLocal {
+    const local: IrLocal = { id: `${name}.${this.count.locals++}`, name, type, mutable };
     this.locals.push(local);
     return local;
   }
