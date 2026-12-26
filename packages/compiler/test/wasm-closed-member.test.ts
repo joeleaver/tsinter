@@ -1,9 +1,10 @@
 /* Overloaded and given interface members with a closed slot (SEMANTICS.md
  * S173; types/sole-member.ts, calls/closed-member.ts). Every program here
  * but the last calls an overloaded member, which nothing but this level
- * compiles. In a REFUSED row the id names the rule that alone refuses the
- * program: without it the program builds, and hands the function another
- * object, a lost value or a wrong type. */
+ * compiles. In a REFUSES row the id names what refuses the program: where it
+ * is a rule of its own (the copies, `read-as-another`, `result-lost`), the
+ * program would build without it, and hand the function another object or
+ * lose a value. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -126,6 +127,13 @@ const REFUSES: Row[] = [
   refused("copy-spread", `${GIVEN}const d: Decl = { pair: ["a", "b"] };\nconsole.log(api.put({ ...d }));`),
   refused("copy-any", `${GIVEN}const d: any = { pair: ["a", "b"] };\nconsole.log(api.put(d));`),
   refused("spread-argument", `${GIVEN}const a: [Opts] = [{ tags: [] }];\nconsole.log(api.put({ pair: ["a", "b"] }, ...a));`),
+  { id: "surplus-argument", src: `${TYPES}interface Over { get(name: string): One; get(name: string, row: string): One }
+function f(name: string): One;
+function f(name: string, row: string): One;
+function f(name: string): One { return { blueprint: name }; }
+const over: Over = { get get() { return f; } };
+console.log(over.get("a").blueprint, over.get("a", "b").blueprint);
+export {};`, refuses: /SC2009/, refusesText: REFUSED },
   refused("read-as-another", `${GIVEN}const put: (d: Decl) => boolean = api.put;\nconsole.log(put({ pair: ["a", "b"] }));`),
   refused("two-literals", `${OVER}const more: Over = { get get() { return f; } };\nconsole.log(more.get("b").blueprint);`),
   { ...refused("a-class", `${OVER}class C implements Over { get(name: string): One; get(comp: string, row: string): Row; get(name: string, row?: string): One | Row { return row !== undefined ? { comp: name, row } : { blueprint: name }; } }\nconst c: Over = new C();\nconsole.log(c.get("b").blueprint);`), refuses: /SC2011/, refusesText: /values of type 'Over'/ },

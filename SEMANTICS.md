@@ -16503,7 +16503,8 @@ A call of either passes the function the very objects it names:
 
 - an object or array literal written in the call is built as the function's
   parameter, and a function literal has the result type the *function* gives
-  it (an `unknown` keeps what an interface's `void` would drop);
+  it (an `unknown` keeps what an interface's `void` would drop, also the
+  promise of an async function);
 - any other object, also one inside such a literal, must have the type of the
   function's parameter already. Where a copy would be needed (`const d: Decl =
   ...; api.put(d)`), or for an `any`, a spread, or more arguments than the
