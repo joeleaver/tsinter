@@ -478,9 +478,10 @@ export const exprCollectionsPart = {
           return;
         }
         this.walkExpr(e.obj);
-        const slot = info.order + (e.hi === true ? 1 : 0);
+        const slot = info.order.of(e.kind, e.hi === true);
         if (this.lateOptional && !this.recvProven(e.obj as WExpr)) {
-          // Every place known to ask tests the record first. A missing one
+          // The lowering proved the record there (record-order/held.ts):
+          // this is the last guard, should the proof be wrong. A missing one
           // is not on the fast path: that would give it its type's keys.
           const rt = this.mapType(e.obj.type, e.loc);
           if (rt === null) {

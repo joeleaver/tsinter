@@ -5,7 +5,7 @@ import { isArrayIndexKey, recordOrderFields, type IrRecordShape, type SrcLoc } f
 import { DK, DYN_KIND, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { RecordInfo, WalkerCtx } from "../state.js";
+import type { OrderSlot, RecordInfo, WalkerCtx } from "../state.js";
 
 /** Emits the store of dynamic object `o`'s key order into the record `r`
  * just built from it (both locals of `w`): a presence flag and a field
@@ -14,7 +14,7 @@ import type { RecordInfo, WalkerCtx } from "../state.js";
  * non-index added key. The order is stored only when it is not the fast
  * path's: keys out of declared order, an optional key holding undefined, an
  * added key before a declared one. False when the module has no number[]. */
-export function emitCheckedOrder(asm: Assembler, w: WalkerCtx, shape: IrRecordShape, info: RecordInfo & { order: number }, o: number, r: number, loc: SrcLoc | undefined): boolean {
+export function emitCheckedOrder(asm: Assembler, w: WalkerCtx, shape: IrRecordShape, info: RecordInfo & { order: OrderSlot }, o: number, r: number, loc: SrcLoc | undefined): boolean {
   const c = w.c;
   const dyn = asm.dyn;
   const objT = dyn.objT();
@@ -155,7 +155,7 @@ export function emitCheckedOrder(asm: Assembler, w: WalkerCtx, shape: IrRecordSh
   c.ifVoid();
   c.localGet(r);
   c.localGet(order);
-  c.structSet(info.struct, info.order);
+  c.structSet(info.struct, info.order.of("just made"));
   c.end();
   return true;
 }

@@ -1,6 +1,7 @@
 /* The types of the Assembler's own state: per-function state, record
  * representations, the allSettled plan, a dyn walker under construction
  * and the Function-eval thunk's scratch. */
+import type { OrderAsk } from "../../../frontend/lowering/record-order/held.js";
 import type { IrExpr, IrLocal, IrRecordShape, IrType } from "../../../ir/nodes.js";
 import type { MapInfo } from "../maps.js";
 import { Code } from "../code.js";
@@ -152,7 +153,7 @@ export interface PlainRecordInfo extends RecordInfoCommon {
   /** GH #132: the own-key ORDER slot (IR recordOrder / recordOrderSet) —
    * a nullable string[] past the fields (and the overflow), present on
    * the shapes recordOrderSlot names; null otherwise. */
-  order: number | null;
+  order: OrderSlot | null;
 }
 
 /** A tuple never has an overflow map or an order slot (IrRecordShape's
@@ -172,7 +173,32 @@ export interface TupleRecordInfo extends RecordInfoCommon {
  * plain declared record with an optional field (only an optional field can
  * gain its key late or hold an explicit undefined). Its index: past the
  * fields and the overflow. */
-export function recordOrderSlot(shape: IrRecordShape): number | null {
+export function recordOrderSlot(shape: IrRecordShape): OrderSlot | null {
+  const at = orderSlotIndex(shape);
+  return at === null ? null : new OrderSlot(at);
+}
+
+/** Why the record whose order slot some code asks is there: a slot typed as
+ * a record can hold undefined (null), and asking that traps (SEMANTICS.md
+ * S091 (b), S119). An IR node: the lowering proves it of each one's record
+ * (record-order/held.ts), for the nodes it lists. Emitter code: it tested the
+ * reference for null before, or has just made the record. */
+export type RecordThere = OrderAsk | "null tested before" | "just made";
+
+/** The place of a record's order slots. Its number is given only to code
+ * that says why the record is there. */
+export class OrderSlot {
+  readonly #at: number;
+  constructor(at: number) {
+    this.#at = at;
+  }
+  /** The slot of the order vector, or with `hi` of the high-water mark. */
+  of(_there: RecordThere, hi = false): number {
+    return this.#at + (hi ? 1 : 0);
+  }
+}
+
+function orderSlotIndex(shape: IrRecordShape): number | null {
   if (shape.tuple === true || shape.id.startsWith(FRAME_SHAPE_PREFIX)) return null;
   // GH #227: a hybrid with declared fields — any of its keys can be created
   // out of declared-then-added order (a literal, a capture, a late field).

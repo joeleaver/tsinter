@@ -386,7 +386,7 @@ function lowerSetUp(
       // record (record-order/late-rounds.ts): lower again with it known.
       const settled = late.next({ emit: l, result: r }, beforeLate);
       if (settled === "again") {
-        beforeLate = { emit: l, result: r };
+        if (!late.instead) beforeLate = { emit: l, result: r };
         lateOptional = true;
         continue;
       }
