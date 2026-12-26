@@ -3,11 +3,12 @@
  * helpers, and class statics projections.
  *
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
-import { type IrExpr, type IrType, type SrcLoc, BOOL, F64, UNDEFINED_T, typeKey } from "../../../ir/nodes.js";
+import { type IrExpr, type IrStmt, type IrType, type SrcLoc, BOOL, F64, UNDEFINED_T, typeKey } from "../../../ir/nodes.js";
 import { ClassInfo } from "../classes/class-info.js";
 import { findMethodOn, findStaticOn, findGenericMethodOn, findGenericStaticOn } from "../classes/hierarchy.js";
 import { classCopyDecided } from "../record-order/any-order.js";
 import { orderNoteCopy } from "../record-order/copies.js";
+import { isUndef } from "../record-order/ir.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import type { WidthLift } from "../width-lift.js";
 import type { Lowerer } from "../lowerer.js";
@@ -35,48 +36,48 @@ export const lwWidthHelpersPart = {
     const fromT: IrType = { kind: "record", shapeId: fromId };
     const toT: IrType = { kind: "record", shapeId: toId };
     const r: IrExpr = { kind: "varRef", localId: "r.0", type: fromT, loc };
-    const copyLit = (lit: IrExpr): IrExpr => orderNoteCopy(this, lit, toId, r, fromId, loc); // GH #132
+    const lit: IrExpr = {
+      kind: "recordLit",
+      fields: to.fields.map((f) => {
+        const lift = plan.get(f.name)!;
+        if ("slotUndef" in lift) return { name: f.name, value: { kind: "slotUndef", type: f.type, loc } satisfies IrExpr };
+        if ("absentDyn" in lift) {
+          // The unset 'unknown' field: the dyn undefined — exactly
+          // the absent-property read's answer.
+          return { name: f.name, value: dynUndefinedExpr(loc) };
+        }
+        if ("absent" in lift) {
+          if (f.type.kind !== "union") throw new Error("lowerer bug: absent lift against a non-union field");
+          // The unset optional field: build the undefined arm.
+          return {
+            name: f.name,
+            value: {
+              kind: "unionWrap",
+              unionId: f.type.unionId,
+              tag: lift.utag,
+              value: { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc },
+              type: f.type,
+              loc,
+            } satisfies IrExpr,
+          };
+        }
+        const get: IrExpr = { kind: "recordGet", obj: r, shapeId: fromId, field: f.name, spreadCopy: true, type: lift.src, loc };
+        return { name: f.name, value: this.applyWidthLift(lift.lift, get, f.type, loc) };
+      }),
+      type: toT,
+      loc,
+    };
+    const copy = orderNoteCopy(this, lit, toId, r, fromId, loc); // GH #132
     this.liftedFns.push({
       name,
       params: [{ localId: "r.0", name: "r", type: fromT }],
       returnType: toT,
       locals: [{ id: "r.0", name: "r", type: fromT, mutable: true }],
       body: [
-        {
-          kind: "return",
-          value: copyLit({
-            kind: "recordLit",
-            fields: to.fields.map((f) => {
-              const lift = plan.get(f.name)!;
-              if ("slotUndef" in lift) return { name: f.name, value: { kind: "slotUndef", type: f.type, loc } satisfies IrExpr };
-              if ("absentDyn" in lift) {
-                // The unset 'unknown' field: the dyn undefined — exactly
-                // the absent-property read's answer.
-                return { name: f.name, value: dynUndefinedExpr(loc) };
-              }
-              if ("absent" in lift) {
-                if (f.type.kind !== "union") throw new Error("lowerer bug: absent lift against a non-union field");
-                // The unset optional field: build the undefined arm.
-                return {
-                  name: f.name,
-                  value: {
-                    kind: "unionWrap",
-                    unionId: f.type.unionId,
-                    tag: lift.utag,
-                    value: { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc },
-                    type: f.type,
-                    loc,
-                  } satisfies IrExpr,
-                };
-              }
-              const get: IrExpr = { kind: "recordGet", obj: r, shapeId: fromId, field: f.name, spreadCopy: true, type: lift.src, loc };
-              return { name: f.name, value: this.applyWidthLift(lift.lift, get, f.type, loc) };
-            }),
-            type: toT,
-            loc,
-          }),
-          loc,
-        },
+        // The note reads the source's keys: a missing record has none to
+        // read, and its copy is missing too.
+        ...(copy === lit ? [] : [{ kind: "if", cond: isUndef(r, loc), then: [{ kind: "return", value: { kind: "slotUndef", type: toT, loc }, loc }], else_: null, loc } satisfies IrStmt]),
+        { kind: "return", value: copy, loc },
       ],
       loc,
     });

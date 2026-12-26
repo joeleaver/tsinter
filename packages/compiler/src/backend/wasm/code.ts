@@ -30,6 +30,14 @@ export class Code {
     return this.w.bytes();
   }
 
+  /** The calls emitted since the last pending-exception check, by function
+   * index (-1: through a reference), and where those of the node being
+   * emitted begin (assembler/errors/runtime-calls.ts). Kept for the
+   * program's own functions only (tracksCalls). */
+  readonly openCalls: number[] = [];
+  nodeFrom = 0;
+  tracksCalls = false;
+
   /** A Code whose traps must not call the reporter (the reporter itself). */
   noTrapHook = false;
   /** Library mode's call-depth counter (SEMANTICS.md S142): code run

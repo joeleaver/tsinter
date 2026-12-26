@@ -264,10 +264,8 @@ export const libcallBufferPart = {
       return true;
     }
     if (e.fn === "buffer.concat") {
-      // NOT in MAY_THROW_LIB_FNS (unlike concatLen) — the internally-
-      // computed total is always a valid non-negative integer, so the
-      // validateOffHelper path inside concatLenHelper (which this
-      // defers to) is provably unreachable here; no emitPendingCheck.
+      // No check yet (runtime-throws.ts, #1051): concatLenHelper's length
+      // check, which this defers to, fails only for a total above 2^53 - 1.
       this.walkExpr(e.args[0]!); // list
       code.call(this.bytesB.concatHelper());
       return true;

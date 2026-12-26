@@ -1,6 +1,7 @@
 /* Puts the files of a finished build where the build was asked to write them,
  * all of them or none. Whatever stops it, every file that was there before is
  * there afterwards, as it was. */
+import { randomUUID } from "node:crypto";
 import { chmod, copyFile, lstat, mkdir, readlink, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -46,7 +47,7 @@ async function inTheWay(at: string, sources: ReadonlySet<string>): Promise<strin
  * the last has (an executable that is running cannot be written over, but it
  * can be replaced). If one fails, the ones before are taken back. */
 export async function placeFiles(files: readonly Placement[], sources: Iterable<string> = []): Promise<void> {
-  const tag = `.tsinter-${process.pid}-${Date.now().toString(36)}`;
+  const tag = `.tsinter-${randomUUID()}`;
   const steps: { from: string; at: string; fresh: string; old: string; kept: boolean; placed: boolean }[] = [];
   try {
     const known = new Set<string>();
