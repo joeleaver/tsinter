@@ -42,6 +42,7 @@ import { processExitPart } from "./processb/exit.js";
 import { processUnhandledRejectionPart } from "./processb/unhandled-rejection.js";
 import { processRejectionHandledPart } from "./processb/rejection-handled.js";
 import { processWarningPart } from "./processb/warning.js";
+import { processWarnSettingsPart } from "./processb/warn-settings.js";
 import { processKillPart } from "./processb/kill.js";
 
 export class ProcessBuilder {
@@ -143,6 +144,9 @@ export class ProcessBuilder {
   pendingWarnNodeType: number | null = null;
   pendingWarnHeadGlobal: number | null = null;
   pendingWarnTailGlobal: number | null = null;
+
+  /** NODE_OPTIONS' options (warn-settings.ts), null until first asked. */
+  nodeOptionsGlobal: number | null = null;
 }
 
 /* ProcessBuilder's methods that live in part files (processb/, partial-class/install-part.ts). */
@@ -151,4 +155,5 @@ installPart(ProcessBuilder, processExitPart);
 installPart(ProcessBuilder, processUnhandledRejectionPart);
 installPart(ProcessBuilder, processRejectionHandledPart);
 installPart(ProcessBuilder, processWarningPart);
+installPart(ProcessBuilder, processWarnSettingsPart);
 installPart(ProcessBuilder, processKillPart);

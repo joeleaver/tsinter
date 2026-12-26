@@ -188,6 +188,8 @@ export const sbWritePart = {
         c.localGet(CB);
         c.structGet(this.deps.voidClos().clos, 0);
         c.callRef(this.deps.voidClos().fn);
+        // Node runs it on a later tick: what it throws is not this call's.
+        this.holdThrown(c);
         c.end();
         c.i32Const(0);
         c.else_();

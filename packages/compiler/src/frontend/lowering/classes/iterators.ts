@@ -146,6 +146,7 @@ import { findMethodOn, accessorCall } from "./hierarchy.js";
           {
             kind: "throw",
             value: { kind: "strLit", value: "tsinter: internal error: iterator drain fell through", type: STRING, loc },
+            throws: "nothing",
             loc,
           },
         ],
@@ -209,6 +210,7 @@ import { findMethodOn, accessorCall } from "./hierarchy.js";
           {
             kind: "throw",
             value: { kind: "strLit", value: "tsinter: internal error: iterator drain fell through", type: STRING, loc },
+            throws: "nothing",
             loc,
           },
         ],

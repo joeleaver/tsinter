@@ -1,7 +1,7 @@
 /* The runtime calls of IrLibFnAssertInspect (ir/nodes/lib-fn/assert-inspect.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnAssertInspect } from "../../../ir/nodes/lib-fn/assert-inspect.js";
-import { THROWS, THROWS_COPIED, cannot, fault, faultNotInNode, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, THROWS_COPIED, cannot, fault, unsure, type RuntimeThrow } from "./entry.js";
 
 const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
 
@@ -43,7 +43,7 @@ export const ASSERT_INSPECT_THROWS = {
   "insp.str": cannot("quotes a string that is already unboxed"),
   "insp.regex": cannot("joins the stored source and flags of a typed regular expression"),
   "insp.buffer": cannot("writes the bytes of a typed buffer as hex text"),
-  "insp.error": faultNotInNode("callers don't know", "an own getter that throws is run while an error is printed; Node prints [Getter] and runs none"),
+  "insp.error": fault("callers don't know", "an own getter that throws is run while an error is printed; Node prints [Getter] and runs none"),
   // a dynamic tree can hold a promise, whose rendering is refused by a catchable Error
   // (SEMANTICS.md S030); an own inspect or getter runs
   "insp.dyn": THROWS,

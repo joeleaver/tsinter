@@ -17,17 +17,20 @@ export const codeControlPart = {
   },
 
   loop(): void {
+    if (this.tracksCalls) this.armFrom.push(this.openCalls.length);
     this.w.u8(0x03);
     this.w.u8(0x40); // void block type
   },
 
   block(): void {
+    if (this.tracksCalls) this.armFrom.push(this.openCalls.length);
     this.w.u8(0x02);
     this.w.u8(0x40);
   },
 
   /** A block with one result of any value type (the if-result encoding). */
   blockResult(t: ValType): void {
+    if (this.tracksCalls) this.armFrom.push(this.openCalls.length);
     this.w.u8(0x02);
     this.blockTypeOf(t);
   },
@@ -41,6 +44,7 @@ export const codeControlPart = {
 
   /** A block with one f64 result. */
   blockF64(): void {
+    if (this.tracksCalls) this.armFrom.push(this.openCalls.length);
     this.w.u8(0x02);
     this.w.u8(0x7c);
   },
@@ -51,6 +55,7 @@ export const codeControlPart = {
   },
 
   ifVoid(): void {
+    if (this.tracksCalls) this.armFrom.push(this.openCalls.length);
     this.w.u8(0x04);
     this.w.u8(0x40);
   },
@@ -58,6 +63,7 @@ export const codeControlPart = {
   /** if with one result — blocktype is the valtype encoding (allowed by
    * the blocktype grammar alongside 0x40 and s33 type indices). */
   ifResult(t: ValType): void {
+    if (this.tracksCalls) this.armFrom.push(this.openCalls.length);
     this.w.u8(0x04);
     this.blockTypeOf(t);
   },
@@ -81,10 +87,12 @@ export const codeControlPart = {
   },
 
   else_(): void {
+    if (this.tracksCalls) this.armFrom[this.armFrom.length - 1] = this.openCalls.length;
     this.w.u8(0x05);
   },
 
   end(): void {
+    if (this.tracksCalls) this.armFrom.pop();
     this.w.u8(0x0b);
   },
 
