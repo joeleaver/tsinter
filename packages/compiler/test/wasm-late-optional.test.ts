@@ -5,7 +5,8 @@
  * program is lowered again with that field optional from the start
  * (frontend/lowering/record-order/late-rounds.ts), so the key is kept as in
  * Node. The programs with a generic member in a closed slot are in
- * wasm-closed-result.test.ts (`result-late-*`). */
+ * wasm-closed-result.test.ts (`result-late-*`), those with a missing record in
+ * late-optional-missing-rows.ts. */
 import { mkdtempSync, rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,6 +19,7 @@ import { LateRounds, type LatePass } from "../src/frontend/lowering/record-order
 import { unnotedShapes } from "../src/frontend/lowering/record-order/makers.js";
 import { noteUndecided } from "../src/frontend/lowering/record-order/undecided.js";
 import type { IrRecordShape, IrStmt, IrType } from "../src/ir/nodes.js";
+import { MISSING, UNGUARDED } from "./late-optional-missing-rows.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 const DOOR = `interface Door { id: string; lock: string | undefined }
@@ -143,7 +145,8 @@ for (const k of [2]) { const q: { k: number; first?: string } = { k }; console.l
 ];
 
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
-  test.each([...LATE, ...RUNTIME, ...BESIDE, EARLY, NEVER, HELD].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
+  test.each([...MISSING, UNGUARDED].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
+  test.each([...LATE, ...RUNTIME, ...BESIDE, EARLY, NEVER, HELD, ARMS].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
 });
 
 interface Built {
@@ -156,6 +159,12 @@ interface Built {
 /** One place for all: a module names its source file. */
 const dir = mkdtempSync(join(tmpdir(), "tsinter-late-optional-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+/** Passed an `any` that a slot holds as it is (S128): the arm rounds lower it
+ * again after the first round has built. */
+const ARMS = door("arms", `function make(): Door { return { id: "a", lock: undefined }; }
+function given(): any { return { a: 1, b: 2 }; }
+let n: { a: number } = given(); console.log(n, make()); n = { a: 3 }; console.log(n);`);
 
 /** `change` alters what a lowering with known fields gives; `see` is shown each
  * lowering without them. */
@@ -205,6 +214,20 @@ describe("the lowerings", () => {
     expect(stops.passes).toEqual([0, 1]);
     expect(stops.bytes.equals(refused.bytes)).toBe(true);
     expect((await build(src)).bytes.equals(refused.bytes)).toBe(false);
+  });
+  // An arm round is compared with a pass of its own that knows no field.
+  test("each arm round finds its late fields itself", async () => {
+    let late = 0;
+    const second = (r: LowerResult): LowerResult => (++late === 2 ? { ...r, module: null } : r);
+    expect((await build(ARMS.src)).passes).toEqual([0, 1, 0, 1]);
+    expect((await build(ARMS.src, second)).passes).toEqual([0, 1, 0, 1]);
+  });
+  test("only a lowering with known fields says that an order may be asked of a missing record", async () => {
+    const flags: (true | undefined)[] = [];
+    const note = (r: LowerResult): LowerResult => (flags.push(r.module!.lateOptional), r);
+    await build(LATE[1]!.src, note, (_l, r) => void note(r));
+    await build(NEVER.src, note, (_l, r) => void note(r));
+    expect(flags).toEqual([undefined, true, undefined]);
   });
   // (known-optional names a shape by its structure, so the pass that knows the
   // field can meet a maker the one before had not.)

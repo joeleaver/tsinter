@@ -263,9 +263,9 @@ export interface ElementWriteSite {
           if (field) {
             const obj = L.lowerExpr(target.expression);
             const loc = locOf(expr.at);
-            const write = (o: IrExpr, name: string, value: IrExpr): IrStmt =>
-              orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: receiverIr.shapeId, field: name, value, loc }, false);
-            if (provenKey(L, target.argumentExpression, litKey)) return write(obj, litKey, L.lowerExprExpecting(expr.right, field.type));
+            const write = (o: IrExpr, name: string, value: IrExpr, receiverGuard = false): IrStmt =>
+              orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: receiverIr.shapeId, field: name, value, loc }, receiverGuard);
+            if (provenKey(L, target.argumentExpression, litKey)) return write(obj, litKey, L.lowerExprExpecting(expr.right, field.type), true);
             return unprovenKeyWrite(L, target.expression, keySetReceiver(L, obj, receiverIr, target), shape, target.argumentExpression, litKey, loc,
               () => L.lowerExprExpecting(expr.right, field.type), (o, v) => write(o, litKey, v), write);
           }
@@ -321,7 +321,8 @@ export interface ElementWriteSite {
             const kloc = locOf(expr.at);
             const stmts: IrStmt[] = [];
             const [o2, k2, v2] = holdWriteOperands(L, [obj, key, value], "%kw", kloc, stmts) as [IrExpr, IrExpr, IrExpr];
-            stmts.push({ ...keyed, obj: o2, key: k2, value: v2 } as IrStmt, ...orderNoteKeyedWrite(L, o2, receiverIr.shapeId, k2, kloc));
+            // (the caller's guard does not look into a block)
+            stmts.push(undefWriteGuard(L, { ...keyed, obj: o2, key: k2, value: v2 } as IrStmt), ...orderNoteKeyedWrite(L, o2, receiverIr.shapeId, k2, kloc));
             return { kind: "block", body: stmts, loc: kloc };
           }
           return keyed;

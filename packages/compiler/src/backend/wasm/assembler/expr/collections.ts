@@ -476,7 +476,28 @@ export const exprCollectionsPart = {
           return;
         }
         this.walkExpr(e.obj);
-        code.structGet(info.struct, info.order + (e.hi === true ? 1 : 0));
+        const slot = info.order + (e.hi === true ? 1 : 0);
+        if (this.lateOptional && !this.recvProven(e.obj as WExpr)) {
+          const rt = this.mapType(e.obj.type, e.loc);
+          const ot = this.mapType(e.type, e.loc);
+          if (rt === null || ot === null) {
+            code.unreachable();
+            return;
+          }
+          const o = this.acquireScratch(rt);
+          code.localTee(o);
+          code.refIsNull();
+          this.openIfResult(ot);
+          if (e.hi === true) code.f64Const(0);
+          else this.emitSlotUndef(e.type, e.loc);
+          code.else_();
+          code.localGet(o);
+          code.structGet(info.struct, slot);
+          this.close();
+          this.releaseScratch(rt, o);
+          return;
+        }
+        code.structGet(info.struct, slot);
         return;
       }
 

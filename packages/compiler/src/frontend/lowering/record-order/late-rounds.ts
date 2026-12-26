@@ -10,11 +10,13 @@
  *
  * Some code is refused, or stops at run time, only beside an optional field.
  * A program that builds must not come to that by this: such a pass is dropped
- * for the one before it, and no other is tried. A field is not made known
- * early either where the runtime may make records of its shape, which have no
- * note of their keys (makers.ts). So a field can stay late: a lowering with
- * closed slots is then not taken (closed-slot-choice.ts), any other keeps the
- * gap S091 names. */
+ * for the one before it, and no other is tried. A trap is no stop, and cannot
+ * be compared: the one the order brings, reading it of a record that is
+ * missing at run time, is ruled out in the backend instead
+ * (IrModule.lateOptional). A field is not made known early either where the
+ * runtime may make records of its shape, which have no note of their keys
+ * (makers.ts). So a field can stay late: a lowering with closed slots is then
+ * not taken (closed-slot-choice.ts), any other keeps the gap S091 names. */
 import type { Lowerer } from "../lowerer.js";
 import type { LowerResult } from "../lower-api.js";
 import { passValidBeside } from "../pass-valid.js";
