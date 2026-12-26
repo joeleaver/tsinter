@@ -192,7 +192,8 @@ const HOLDS: readonly [string, Answer, Answer, Answer][] = [
   ["Step0<number>", false, false, false],
   // An array only through its argument, so its `gap: void` is not looked at.
   ...["Nest", "Tree", "1"].map((t): [string, Answer, Answer, Answer] => [`Like<number, ${t}>`, false, false, false]),
-  ["Like<string, Nest>", true, false, false],
+  // Looked into, it is open: `Omit` leaves it a computed type, that of `Symbol.unscopables`.
+  ["Like<string, Nest>", true, false, true],
   // Not deep.
   ["Wide0<number>", "too many types", "too many types", "too many types"],
   // Behind the types that never end.
