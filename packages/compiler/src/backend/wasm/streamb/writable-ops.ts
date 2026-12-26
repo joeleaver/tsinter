@@ -307,10 +307,12 @@ export const sbWritableOpsPart = {
       c.localGet(CUR);
       c.structGet(this.wReqT(), WREQ_CB_CLOS);
       c.localSet(CBCLOS);
-      c.localGet(CBCLOS); // arg0 (call_ref wants args, THEN the funcref)
-      c.localGet(CBCLOS);
-      c.structGet(this.deps.voidClos().clos, 0);
-      c.callRef(this.deps.voidClos().fn);
+      this.unlessThrown(c, () => {
+        c.localGet(CBCLOS); // arg0 (call_ref wants args, THEN the funcref)
+        c.localGet(CBCLOS);
+        c.structGet(this.deps.voidClos().clos, 0);
+        c.callRef(this.deps.voidClos().fn);
+      });
       c.end();
       c.localGet(CUR);
       c.structGet(this.wReqT(), WREQ_NEXT);

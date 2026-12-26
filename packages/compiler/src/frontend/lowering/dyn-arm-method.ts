@@ -28,6 +28,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
+import { noteContextRead } from "../types/remembered-types.js";
 import type { Lowerer } from "./lowerer.js";
 import { dynArmResult } from "./dyn-arm.js";
 
@@ -53,6 +54,9 @@ export function armableLiteralMethod(fn: ts.Node): fn is ts.MethodDeclaration {
 export function literalMethodDynAbi(L: Lowerer, fn: ts.Node): IrType | null {
   if (!ts.isMethodDeclaration(fn) || !ts.isObjectLiteralExpression(fn.parent)) return null;
   if (!isJsSourceFile(fn.getSourceFile()) || fn.typeParameters !== undefined || fn.body === undefined) return null;
+  // The lowering's own answer, which may follow what is being lowered: a
+  // type that asked is mapped again each time (types/remembered-types.ts).
+  noteContextRead();
   const ret = L.declaredReturnType(fn, fn);
   return ret.kind === "dyn" ? ret : null;
 }

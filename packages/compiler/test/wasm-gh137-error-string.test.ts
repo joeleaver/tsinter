@@ -126,6 +126,15 @@ try { throw new TypeError("t"); } catch (e) { e.stack = ""; e.name = "Custom"; c
     src: `try { throw new TypeError("t"); } catch (e) { e.stack = ""; e.extra = 1; console.log("before", String(e)); console.log(e); }`,
     fence: { text: /inspecting an error held in a dynamic value with own properties beyond name, message and code is not supported yet/, stdout: "before TypeError: t\n" },
   },
+  // GH #1051: the renderer walks the error's own keys, and a getter that
+  // throws ends that walk. Node runs no getter here and prints `[Getter]`.
+  {
+    id: "GH137-TS-1051 an error with a getter that throws stops at the named fence",
+    src: `function getter(key: string, get: () => any): any { const e: any = new Error("m"); Object.defineProperty(e, key, { get, enumerable: true }); return e; }
+console.log("start");
+try { console.log(getter("x", () => { throw new Error("g"); })); console.log("on"); } catch { console.log("caught"); }`,
+    fence: { text: /inspecting an error held in a dynamic value with own properties beyond name, message and code is not supported yet/, stdout: "start\n" },
+  },
   {
     id: "GH137-JS-09 a code member a program writes does not make an error print as Node's internal errors do",
     entry: "main.js",

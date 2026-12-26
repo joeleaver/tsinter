@@ -51,6 +51,8 @@ export const buildersHostPart = {
       enqueueRaw: () => this.nextTick.enqueueRaw(),
       rawFnType: () => this.nextTick.rawFnType(),
       defaultReportHelper: () => this.defaultWarningReportHelper(),
+      checked: this.checksCalls,
+      refusedCodeCasts: () => this.refusedCodeCasts(),
       toInt32: () => this.toInt32Helper(),
       ensureCapacity: (c, need) => this.emitEnsureCapacity(c, need),
       stageCursor: () => this.cursorGlobal,
@@ -63,6 +65,7 @@ export const buildersHostPart = {
         this.vecs.pushOne(this.vecInfoFor(arrayOf(STRING) as IrType & { kind: "array" }, undefined)!),
       stringVecSplice: () =>
         this.vecs.splice(this.vecInfoFor(arrayOf(STRING) as IrType & { kind: "array" }, undefined)!),
+      concat: () => this.concatHelper(),
       closPairFor: (params, results) => this.closPairFor(params, results),
       dynRef: () => this.dyn.dynRef(),
       dynPathT: () => this.dyn.pathT(),

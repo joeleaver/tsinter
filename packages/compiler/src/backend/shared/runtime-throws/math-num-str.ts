@@ -5,6 +5,7 @@ import { THROWS, THROWS_COPIED, cannot, type RuntimeThrow } from "./entry.js";
 
 export const MATH_NUM_STR_THROWS = {
   "math.maxArr": cannot("folds the elements of a number array with one instruction each"),
+  "math.hypotArr": cannot("folds the elements of a number array with arithmetic alone: it converts nothing, calls nothing and allocates nothing"),
   "math.minArr": cannot("folds the elements of a number array with one instruction each"),
   "fs.readdirTypesSync": THROWS,
   "math.floor": cannot("one float instruction on numbers already converted"),

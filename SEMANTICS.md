@@ -8592,7 +8592,7 @@ On the wasm lane the global `fetch(input, init?)`, `AbortSignal.timeout(delay)` 
 
 Node v24.18.1 (V8 13.6.233.17-node.50) computes `Math.sin cos tan asin acos atan atan2 exp expm1 log log1p log2 log10 cbrt sinh cosh tanh asinh acosh atanh` with V8's own `src/base/ieee754.cc`: fdlibm 5.3 with V8's changes (`exp(1)` answers `Math.E`; `atan2` with `x == 1` answers `atan(y)`) and FreeBSD msun's `cosh`, `tanh`, `cbrt` and `log2`. Its `sin` and `cos` would be glibc-derived only under `V8_USE_LIBM_TRIG_FUNCTIONS`, which Node's build does not set (as Chrome's does). Measured on 101,024 inputs per function: Node equals that file compiled natively, and differs from glibc 2.43 (e.g. `Math.log(3)`, `Math.cbrt(2)`), from musl, and from the original fdlibm (Java's StrictMath: e.g. `Math.exp(1)`, `Math.cosh(1)`, `Math.cbrt(0.9991103149666114)`).
 
-**What every lane does.** Every member of Node 24's Math object is STATIC on every lane: one libCall per call (`surfaces.ts` STATIC_MATH_FNS; `hypot`, `min` and `max` at any plain arity), no engine and no `--dynamic`, and the eight constants fold to their numbers. The twenty functions above are ieee754.cc ITSELF, kept ONCE: `packages/runtime/vendor/v8-ieee754/src/base/ieee754.cc`, upstream sha256 `1bf99980…a0c2`, unmodified. The WasmGC tier compiles the text `scripts/gen-wasm-ieee754-src.mjs` renders from that file (`backend/wasm/ieee754-src.ts`: the file minus its unused legacy `pow`; a drift test holds the two byte for byte) with a compiler for the C subset it is written in (`csubset.ts`: C's integer types, conversions and signedness exactly; IEEE-754 binary64, round to nearest, no contraction), a function per module on first use, with what it calls (`scalbn` is musl's, exact). One native wrapper detail: `atan2` with BOTH arguments NaN answers the first NaN operand of ieee754.cc's `x + y` in Node's operand order (the C++ compiler is free to swap a commutative addition; Node's build does not). The members V8 computes in its builtins are ported from V8's source per runtime and held to the same rows: `hypot` is `math.tq` MathHypot (an infinite argument answers Infinity before a NaN one; the 3-argument compensation term; the Kahan-summed path past three arguments); `pow` is `**` (S079, V8's `math::pow`); `sqrt`, `fround`, `clz32` and `imul` are the instructions (over ToUint32/ToInt32); `sign` is V8's (±0 and NaN answer themselves); `f16round` rounds the double once, ties to even, to binary16 and back, and answers a NaN as the quiet NaN with the argument's sign; `min`/`max` answer the machine's invalid-operation NaN for any NaN operand (`fff8000000000000` on x86-64, whatever the operands' payloads, measured; one argument is compared with the fold's seed, as V8 does); `round` answers a NaN quieted. The runtime's C and the emitted C program are compiled with `-ffp-contract=off` too, so no helper's arithmetic (hypot's Kahan step, say) is contracted into a fused multiply-add on a target whose compiler would. An `any` argument is converted with ECMA-262 ToNumber (S104). Under `--dynamic` on the native lanes, the embedded engine's own Math members — what the engine itself evaluates: packages, a Math object reached as a value, `__island_eval` — are replaced at context creation (isl_install_math in `scr_island_math.h`, the vendored engine unmodified; the wasm lane's engine runs the same file, S103 (f)) by functions over the same code — the twenty transcendentals, `pow`, `hypot`, `sign`, `f16round`, `round`, `min` and `max` — so they answer the same bits (S104 (c) is what this cannot reach).
+**What every lane does.** Every member of Node 24's Math object is STATIC on every lane: one libCall per call (`surfaces.ts` STATIC_MATH_FNS; `hypot`, `min` and `max` at any arity, spreads of numbers included), no engine and no `--dynamic`, and the eight constants fold to their numbers. The twenty functions above are ieee754.cc ITSELF, kept ONCE: `packages/runtime/vendor/v8-ieee754/src/base/ieee754.cc`, upstream sha256 `1bf99980…a0c2`, unmodified. The WasmGC tier compiles the text `scripts/gen-wasm-ieee754-src.mjs` renders from that file (`backend/wasm/ieee754-src.ts`: the file minus its unused legacy `pow`; a drift test holds the two byte for byte) with a compiler for the C subset it is written in (`csubset.ts`: C's integer types, conversions and signedness exactly; IEEE-754 binary64, round to nearest, no contraction), a function per module on first use, with what it calls (`scalbn` is musl's, exact). One native wrapper detail: `atan2` with BOTH arguments NaN answers the first NaN operand of ieee754.cc's `x + y` in Node's operand order (the C++ compiler is free to swap a commutative addition; Node's build does not). The members V8 computes in its builtins are ported from V8's source per runtime and held to the same rows: `hypot` is `math.tq` MathHypot (an infinite argument answers Infinity before a NaN one; the 3-argument compensation term; the Kahan-summed path past three arguments); `pow` is `**` (S079, V8's `math::pow`); `sqrt`, `fround`, `clz32` and `imul` are the instructions (over ToUint32/ToInt32); `sign` is V8's (±0 and NaN answer themselves); `f16round` rounds the double once, ties to even, to binary16 and back, and answers a NaN as the quiet NaN with the argument's sign; `min`/`max` answer the machine's invalid-operation NaN for any NaN operand (`fff8000000000000` on x86-64, whatever the operands' payloads, measured; one argument is compared with the fold's seed, as V8 does); `round` answers a NaN quieted. The runtime's C and the emitted C program are compiled with `-ffp-contract=off` too, so no helper's arithmetic (hypot's Kahan step, say) is contracted into a fused multiply-add on a target whose compiler would. An `any` argument is converted with ECMA-262 ToNumber (S104). Under `--dynamic` on the native lanes, the embedded engine's own Math members — what the engine itself evaluates: packages, a Math object reached as a value, `__island_eval` — are replaced at context creation (isl_install_math in `scr_island_math.h`, the vendored engine unmodified; the wasm lane's engine runs the same file, S103 (f)) by functions over the same code — the twenty transcendentals, `pow`, `hypot`, `sign`, `f16round`, `round`, `min` and `max` — so they answer the same bits (S104 (c) is what this cannot reach).
 
 NaNs: each function returns the bits Node returns, payload and sign included — ieee754.cc's `signaling_NaN()` is `7ff4000000000000` (`Math.log(-1)`, `log2`, `log1p`, `acos`, `asin`, `acosh`, `atanh` outside their domain), its `quiet_NaN()` `7ff8000000000000` (`log10`), and an arithmetic NaN is the hardware's (`Math.sin(Infinity)`, `Math.sqrt(-1)`: `fff8000000000000` on x86-64; S036's "does not fold" row).
 
@@ -8602,10 +8602,12 @@ NaNs: each function returns the bits Node returns, payload and sign included —
 - **(c)** (retired) `Math.pow`'s own NaN: now Node's (S036's `**` row, board #158 fixed).
 - **(e) `Math.max` / `Math.min` with a NaN argument depend on Node's JIT tier.** The builtin answers the machine's invalid-operation NaN (`fff8000000000000`) whatever the argument's payload; optimized code can answer otherwise: `Math.max(x)` returns x's own payload once hot (measured: `7ff8dead0000beef` after ~15,000 calls), and the unit's review observed `7ff8000000000000` from optimized two-argument forms (a hot two-argument loop here stayed `fff8…`). Every lane answers the builtin's `fff8000000000000` (S104 (b) is the same kind of row for floor/ceil/trunc).
 - **(d)** (retired) The native lanes computed these members in their embedded engine over the system libm (board #262); they computed ieee754.cc from then until the c and llvm lanes were deleted at N4.
+- **(f) `Math.hypot` of one `any` argument beside empty spreads keeps a NaN's payload.** `Math.hypot(...[], x)` is `x`'s absolute value; V8 first builds the arguments as an array, and an array of numbers holds only the ordinary NaN (`7ff8000000000000`, measured). Every lane answers that where `x` is statically a number, and `x`'s own payload where `x` is an `any`. Only the bits of a NaN with a payload of its own show it.
+- **(g) A spread into `Math.max`, `Math.min` or `Math.hypot` has no length limit.** Node passes the values as arguments on the stack, so a spread of very many (200,000 with the default stack size, measured on Node 24) throws a catchable `RangeError: Maximum call stack size exceeded`. Here they are folded from an array on every lane, and the call answers the number. `Math.max(...xs)` did so before mixed lists and `hypot` did.
 
-**Scope:** every lane, every build (plain and `--dynamic`); (b) and (e) every lane.
+**Scope:** every lane, every build (plain and `--dynamic`); (b), (e) and (f) every lane.
 
-**Tested by:** `packages/compiler/test/math-ieee754.test.ts`, on the wasm tier — per function about 4,000 seeded inputs plus the edges, both sides of every high-word threshold in that function's C text, and k·π/2 near and far (IEEE, ATAN2 with every NaN-payload pair, HYPOT arities 0–6, EXACT incl. `pow` and `**`), compared bit for bit with the live Node; DYN (ToNumber, plain and `--dynamic`, an island object's valueOf/toString and their throws), NAN (the bits above, signaling NaNs through every member, min/max, literal `**`, and (b) pinned both ways), DISC (seven inputs on which glibc or the original fdlibm answers otherwise), DYNAMIC (every member in a `--dynamic` build), LINK (the ieee754 object is linked exactly when used), LAZY (a wasm module carries only what its members reach). `packages/compiler/test/wasm-ieee754-src-drift.test.ts` pins the vendored file's sha256 and the generated wasm text to it. Offline: the nineteen one-argument functions and `atan2` over 2,000,000 inputs each, natively compiled vs Node, every bit equal; the wasm text over 10,001,369 inputs each. Corpus 1110, 2755 and 2757 print raw transcendentals on every lane. Measured against Node v24.18.1 on x86-64.
+**Tested by:** `packages/compiler/test/wasm-math-spread.test.ts` (spreads in `hypot`, `min` and `max` on both lanes, 6,500 seeded `hypot` vectors bit for bit; (f) is not pinned) and `packages/compiler/test/math-ieee754.test.ts`, on the wasm tier — per function about 4,000 seeded inputs plus the edges, both sides of every high-word threshold in that function's C text, and k·π/2 near and far (IEEE, ATAN2 with every NaN-payload pair, HYPOT arities 0–6, EXACT incl. `pow` and `**`), compared bit for bit with the live Node; DYN (ToNumber, plain and `--dynamic`, an island object's valueOf/toString and their throws), NAN (the bits above, signaling NaNs through every member, min/max, literal `**`, and (b) pinned both ways), DISC (seven inputs on which glibc or the original fdlibm answers otherwise), DYNAMIC (every member in a `--dynamic` build), LINK (the ieee754 object is linked exactly when used), LAZY (a wasm module carries only what its members reach). `packages/compiler/test/wasm-ieee754-src-drift.test.ts` pins the vendored file's sha256 and the generated wasm text to it. Offline: the nineteen one-argument functions and `atan2` over 2,000,000 inputs each, natively compiled vs Node, every bit equal; the wasm text over 10,001,369 inputs each. Corpus 1110, 2755 and 2757 print raw transcendentals on every lane. Measured against Node v24.18.1 on x86-64.
 
 ## S101 — zlib.deflateSync / zlib.inflateSync: errors carry name, message and code only (no `errno`), a result's `byteOffset` is 0, and sizes past the engine trap; the island's node:zlib shim carries only `level` and buffers its streams *(every lane; (e) retired at N4)*
 
@@ -16402,3 +16404,105 @@ console.log(m.x);                        // Node: 1    tsinter: undefined
 
 **Tested by:** `packages/compiler/test/wasm-gh968-missing-members.test.ts`,
 which pins tsinter's answers with Node's beside them.
+
+## S174 — process.emitWarning: the warning settings that are not read, and a code or detail given beside an Error *(wasm and wasm-native)*
+
+`NODE_NO_WARNINGS=1`, and `--no-warnings`, `--no-deprecation` and
+`--disable-warning` in `NODE_OPTIONS`, switch the report of a warning off as
+in Node. The settings that change it otherwise are not read (GH #1082):
+
+| Setting | Node | tsinter |
+|---|---|---|
+| `NODE_REDIRECT_WARNINGS=<file>`, or `--redirect-warnings` in `NODE_OPTIONS` | the report goes to the file, and to stderr only if that can't be opened | stderr, no file |
+| `--trace-warnings`, `--trace-deprecation` | the stack trace in place of the hint | the usual report |
+| `--throw-deprecation` | a deprecation is thrown and ends the program with exit code 1 | reported, exit code 0 |
+
+`--diagnostic-dir` alone redirects nothing in Node either, and
+`--pending-deprecation` changes nothing for a program's own warnings.
+
+Node ignores a code or detail given beside an Error. Here each is written onto
+the Error, over its own one, as an assignment would, whatever its kind: an
+option that is `undefined` too, and a code for which the call then throws. So
+the program sees it there, and the report shows it:
+
+```ts
+process.emitWarning(new Error("m"), "T", "C");
+// Node:     (node:1) Error: m
+// tsinter:  (node:1) [C] Error: m
+const e: any = new Error("m");
+e.code = "OWN";
+process.emitWarning(e, "T", "D");
+// Node:     (node:1) [OWN] Error: m, and e.code stays "OWN"
+// tsinter:  (node:1) [D] Error: m, and e.code is "D"
+```
+
+The argument stands in for a value that Node shows and tsinter doesn't see or
+reads wrongly: one inherited from `Object.prototype`, through
+`e.__proto__ = …` or from a getter of its class, or a copy of such a one.
+Nothing is written when the type is an explicit `undefined`, or an option that
+is there and no string.
+
+In the same way a `detail` that is no string is written onto the warning made
+from a text, where Node drops it. A `'warning'` listener sees it; the report is
+the same.
+
+The report of an Error with a `toString` of its own shows name and message;
+Node calls it.
+
+**Tested by:** `packages/compiler/test/emit-warning-options.test.ts` (the
+settings that are read, and a redirected report) and
+`packages/compiler/test/emit-warning-report.test.ts` (the Errors).
+
+## S175 — A value that is no Error, thrown by a stream's hook: it is raised in the function that called the hook *(wasm and wasm-native)*
+
+Node destroys the stream with whatever `_read`, `_final` or `_destroy` threw,
+and gives it to the `'error'` listeners. A stream's error and a listener's
+parameter hold an Error only (S051 has the same limit for a completion
+callback's argument), so a string typed as one could only be misread. Such a
+value therefore never reaches the stream. The function that called the hook
+runs on to its end, or to its next check for an error, and the value is raised
+there: as an uncaught exception, unless a caller of that function catches it. A
+`try` written directly around the call may miss it:
+
+```ts
+const r = new Readable({ read() { throw "plain"; } });
+r.on("error", (e) => { console.log(e.message); });
+r.read();
+console.log("end");
+// Node:     end, undefined; exit 0
+// tsinter:  end, Uncaught plain; exit 1
+```
+
+An Error thrown there goes to the listeners as in Node.
+
+Running on needs the runtime calls unchecked. So in a program that could throw
+such a value the shared checks (`errors/runtime-calls.ts`) are off for every
+call: an error that a runtime call raises is only noticed where a check is
+written by hand, and code after the call may still run.
+
+```ts
+const ws = new WeakSet<object>(); const bad: any = 1;
+function add(): void { ws.add(bad); console.log("ran on"); }
+try { add(); } catch { console.log("caught"); }
+console.log("end");
+// Node:     caught, end; exit 0
+// tsinter:  the same; in a program with the stream above:
+//           end, Uncaught TypeError: Invalid value used in weak set; exit 1
+```
+
+The whole program counts, whichever stream and whoever catches the value. It is
+such a program if it makes a stream, or gives one a function of its own, and
+- has a `throw` of something that is no Error or may be none, or a generator's
+  `.throw()` of something that isn't typed as an Error, or
+- runs code in the island engine (`--dynamic`).
+
+An Error made in the `throw` itself is sure to be one: `throw new Error("m")`,
+with any Error class, the program's own too. A variable, a parameter or a
+call's result may hold `undefined`, whatever its type, so
+`const err = new Error("m"); throw err` counts as well. `throw e` with the
+variable of a `catch` doesn't: it only passes on what was thrown before.
+
+A program avoids all this by throwing only Errors, each made in its `throw`.
+
+**Tested by:** `packages/compiler/test/stray-throws.test.ts`. Tracked in GH
+#1094.

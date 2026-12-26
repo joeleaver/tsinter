@@ -75,6 +75,14 @@ export interface StreamDeps {
    * ordinary pending-check path — named, not silently dropped: D2 pins
    * only the Error-shaped case, pb/f7's shape). */
   tryCatchAsError: (c: Code) => void;
+  /** Is every runtime call of the module checked (Assembler.checksCalls)? The
+   * next four are for such a module alone (held-throw.ts). */
+  checked: boolean;
+  /** Take the pending exception out of the cell; pushes it (caughtT). */
+  takeThrown: (c: Code) => void;
+  /** Put one that takeThrown pushed back into the cell. */
+  raiseThrown: (c: Code, pushThrown: (c: Code) => void) => void;
+  caughtT: () => number;
   /** nexttick.ts's raw-marker seam — the stage-0 queue every deferred
    * stream emission rides (this file's own header). */
   enqueueRaw: () => number;

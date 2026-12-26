@@ -109,6 +109,10 @@ export class AssemblerConstructed {
   /** The module holds a symbol (nodes.ts moduleUsesSymbol): dyn.ts boxes
    * symbols (DK.SYMBOL) and keys properties by them. */
   readonly symModule!: boolean;
+  /** Is every runtime call of this module checked (errors/runtime-calls.ts)?
+   * Not in one whose stream hooks may throw a value that is no Error
+   * (stray-throws.ts): that one is built as before the shared checks. */
+  readonly checksCalls!: boolean;
   /** A property key can be a symbol's reserved string here (a symbol, or
    * a well-known symbol's reserved key such as U3's Symbol.hasInstance):
    * every runtime key of a dynamic keyed read, write, `in` and delete is

@@ -3,7 +3,7 @@
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
-import { I32 } from "../module.js";
+import { I32, type ValType } from "../module.js";
 import {
   RS_DESTROYED,
   WS_LENGTH,
@@ -207,7 +207,7 @@ export const sbAfterWritePart = {
         ),
       (idx) => {
         const c = new Code();
-        const ROOT = 0, ERR = 1, CBCLOS = 2, ST = 3, ARGS = 4;
+        const ROOT = 0, ERR = 1, CBCLOS = 2, ST = 3, ARGS = 4, THROWN = 5;
         c.localGet(ROOT);
         c.call(this.stateEnsure());
         c.localSet(ST);
@@ -330,18 +330,38 @@ export const sbAfterWritePart = {
         c.structSet(this.stateT(), WS_NEED_DRAIN);
         this.emitNoArgFrom(c, ROOT, "drain", ARGS);
         c.end();
-        c.localGet(ROOT);
-        c.call(this.maybeFinishCore());
+        this.unlessThrown(c, () => {
+          c.localGet(ROOT);
+          c.call(this.maybeFinishCore());
+          // A 'prefinish' listener that throws: Node runs it after the
+          // write's callback, which therefore still has its turn.
+          if (!this.deps.checked) return;
+          c.globalGet(this.deps.excKind());
+          c.ifVoid();
+          this.deps.takeThrown(c);
+          c.localSet(THROWN);
+          c.end();
+        });
         c.end();
-        c.localGet(CBCLOS);
-        c.refIsNull();
-        c.i32Eqz();
-        c.ifVoid();
-        c.localGet(CBCLOS); // arg0: the closure itself (call_ref wants args, THEN the funcref)
-        c.localGet(CBCLOS);
-        c.structGet(this.deps.voidClos().clos, 0);
-        c.callRef(this.deps.voidClos().fn);
-        c.end();
+        this.unlessThrown(c, () => {
+          c.localGet(CBCLOS);
+          c.refIsNull();
+          c.i32Eqz();
+          c.ifVoid();
+          c.localGet(CBCLOS); // arg0: the closure itself (call_ref wants args, THEN the funcref)
+          c.localGet(CBCLOS);
+          c.structGet(this.deps.voidClos().clos, 0);
+          c.callRef(this.deps.voidClos().fn);
+          c.end();
+        });
+        if (this.deps.checked) {
+          c.localGet(THROWN);
+          c.refIsNull();
+          c.i32Eqz();
+          c.ifVoid();
+          this.unlessThrown(c, () => this.deps.raiseThrown(c, (x) => x.localGet(THROWN)));
+          c.end();
+        }
         // GATE FIX C4 v2: this completed entry may be the exact one
         // discardQueueCore left in flight when a destroy() call landed
         // mid-write (destroyErrDefaultCore's own half of this fix, above
@@ -362,7 +382,9 @@ export const sbAfterWritePart = {
         c.i32Const(OP_FIRE_DISCARDED);
         c.call(this.scheduleTick());
         c.end();
-        this.mb.setBody(idx, [this.stateRef(), this.deps.dynArrRef()], c.bytes());
+        const locals: ValType[] = [this.stateRef(), this.deps.dynArrRef()];
+        if (this.deps.checked) locals.push({ kind: "ref", nullable: true, typeIndex: this.deps.caughtT() });
+        this.mb.setBody(idx, locals, c.bytes());
       },
     );
   },
