@@ -69,7 +69,7 @@ export const UNREACHED = [
 export const NEVER_SEEN_RAISING = [
   "dc.unsubscribe", "dc.publish", "dc.chanUnsubscribe", "dc.chanBindStore", "fsp.lchmodChk", "date.parseGetTime",
   "stream.finished", "sp.finished", "readable.resume", "writable.write",
-  "writable.uncork", "island.caughtToJsval",
+  "writable.uncork", "stream.destroyAborted", "island.caughtToJsval",
   "net.serverOnConnection", "dgram.createSocket", "http.createServer", "http.createServerEmpty",
   "http.serverRequireHost", "http.resStatusGet", "http.resStatusSet", "http.resStatusMsgGet",
   "http.resStatusMsgSet", "http.resWriteHeadReason", "http.resGetHeader", "http.resHasHeader", "http.resOnFinish",

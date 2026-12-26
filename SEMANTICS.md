@@ -16398,8 +16398,9 @@ call raises is only noticed where a check is written by hand.
 
 The whole program counts, whichever stream the reader belongs to. It is such a
 program if it gives a stream functions of its own, has a `throw` (or a
-generator's `.throw()`) of something whose type is not an Error class, and has
-a reader. A reader is
+generator's `.throw()`) of something that is typed neither as an Error class nor
+as `undefined` or `null` (Node takes those for no error, and so does tsinter),
+and has a reader. A reader is
 - an `'error'` listener that does anything with its parameter but throw it on,
   that throws it on inside a `try`, is `async`, or is not a function written or
   named at the call. A dynamic listener (`(e: any) => …`), for whatever event,

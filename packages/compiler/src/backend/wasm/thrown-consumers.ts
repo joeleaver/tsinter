@@ -67,9 +67,10 @@ function ignoresOrRethrows(fn: IrFunction, id: string): boolean {
   return !uses(fn.body) && !(rethrows && tries);
 }
 
-/** Does the module hand functions of its own to a stream, and throw a value
- * somewhere that may be no Error? */
-function hooksMayThrowOthers(mod: IrModule): boolean {
+/** What a stream's hook may throw besides Errors: `undefined` or `null`, which
+ * Node takes for no error, or any value. "none" too if the module hands no
+ * function of its own to a stream. */
+function othersThrown(mod: IrModule): "none" | "units" | "values" {
   const bases = new Map((mod.classes ?? []).map((c) => [c.name, c.base]));
   const isError = (t: IrType): boolean => {
     if (t.kind !== "object") return false;
@@ -78,17 +79,26 @@ function hooksMayThrowOthers(mod: IrModule): boolean {
     }
     return false;
   };
-  const other = (value: unknown): boolean => !isError((value as { type: IrType }).type);
   let hooks = false;
-  let throws = false;
+  let units = false;
+  let values = false;
+  const thrown = (value: Rec): void => {
+    if (isError(value["type"] as IrType)) return;
+    // What a `throw e` with a slot that may hold undefined adds
+    // (lowering/stmts/throw-value.ts).
+    const unit = value["kind"] === "dynFrom" && (value["value"] as Rec)["kind"] === "unitLit";
+    if (unit) units = true;
+    else values = true;
+  };
   walk(mod.functions, (rec) => {
-    if (rec["kind"] === "throw") throws ||= other(rec["value"]);
-    else if (rec["kind"] === "genResume" && rec["mode"] === "throw") throws ||= other(rec["arg"]);
+    if (rec["kind"] === "throw") thrown(rec["value"] as Rec);
+    else if (rec["kind"] === "genResume" && rec["mode"] === "throw") thrown(rec["arg"] as Rec);
     else if (rec["kind"] === "libCall" && MAKES_STREAM.test(rec["fn"] as string)) {
       hooks ||= (rec["args"] as { type: IrType }[]).some((a) => a.type.kind !== "object");
     }
   });
-  return hooks && throws;
+  if (!hooks) return "none";
+  return values ? "values" : units ? "units" : "none";
 }
 
 /** "none": no hook throws such a value. "listeners": the stream takes it.
@@ -96,8 +106,10 @@ function hooksMayThrowOthers(mod: IrModule): boolean {
 export type ThrownToStreams = "none" | "listeners" | "pending";
 
 export function thrownToStreams(mod: IrModule): ThrownToStreams {
-  if (!hooksMayThrowOthers(mod)) return "none";
-  return consumersKeepClear(mod) ? "listeners" : "pending";
+  const others = othersThrown(mod);
+  if (others === "none") return "none";
+  // `undefined` and `null` reach no listener.
+  return others === "units" || consumersKeepClear(mod) ? "listeners" : "pending";
 }
 
 /** Does nothing in the module read what a stream's hook threw? */
