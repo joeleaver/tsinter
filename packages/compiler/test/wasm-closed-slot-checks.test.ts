@@ -7,6 +7,9 @@
  *             it throws away (thenables/settle.ts, L2)
  *   helper    the compiler's own functions, whose place is that of a
  *             function of the program (IrFunction.synthesized, G5)
+ *   void      the two types that keep a void parameter, `resolve`'s and a
+ *             `then` callback's, in their own place, and a callback of
+ *             `then` that is seen to take nothing (void-parameters.ts, V1)
  *
  * A `Promise<void>`'s `resolve` is no part of the check: when the program
  * runs, it ends it by name unless the call says that JavaScript passes it
@@ -91,8 +94,20 @@ for (let n: Link | null = tops[0]!; n !== null; n = n.next) n.go();`) },
   { id: "tuple-opened", src: program(`${SHOWN}${ONE}const xs: readonly (() => void)[] = all[0]!;\nfor (const f of xs) f();`) },
   // A reaction kept and called by typed code.
   { id: "reaction-dynamic", src: program(`${later("if (done) done();")}const a: any = later();\nconst done = new Promise<unknown>((ok) => { a.then((v: unknown) => { ok(v); }); });`) },
-  { id: "reaction-list", src: thenable("if (done) { const fs = [done]; fs.forEach((f) => { f(); }); }") },
-  { id: "reaction-instance", src: thenable("if (done) new Held(done).go();", "class Held { constructor(private readonly f: (v: void) => unknown) {} go(): void { this.f(); } }\n") },
+  { id: "reaction-list", src: thenable("if (done) { const d: () => unknown = done; const fs = [d]; fs.forEach((f) => { f(); }); }") },
+  { id: "reaction-instance", src: thenable("if (done) new Held(done).go();", "class Held { constructor(private readonly f: () => unknown) {} go(): void { this.f(); } }\n") },
+  // A callback of `then` that is seen to take nothing.
+  ...[
+    ["literal", "then(() => { console.log(\"woke\"); })"],
+    ["function", "then(function () { console.log(\"woke\"); })"],
+    ["declared", "then(woke)", "function woke(): void { console.log(\"woke\"); }\n"],
+    ["bound", "then(woke)", "const woke = (): void => { console.log(\"woke\"); };\n"],
+    ["none", "then(undefined, () => {})"],
+    ["null", "then(null, () => {})"],
+    ["choice", "then(api ? () => { console.log(\"woke\"); } : () => {})"],
+  ].map(([id, call, before = ""]) => ({ id: `void-then-${id}`, src: program(`${before}${later("", RESOLVED)}const done = (async (): Promise<void> => { await later(); console.log("waited"); await later(); })();\nlater().${call};`) })),
+  { id: "void-resolve-bound", src: program("const done = new Promise<void>((resolve) => { const r = resolve; r(); });") },
+  { id: "void-resolvers", src: program("const w: PromiseWithResolvers<void> = Promise.withResolvers<void>();\nconst done = w.promise;\nw.resolve();") },
   // These pass a `resolve` nothing that would be lost, or another function.
   { id: "given-nothing", src: program(`${LIST}setTimeout(fs[0]!, 1);`) },
   { id: "given-nothing-then", src: program(`${LIST}Promise.resolve().then(fs[0]!);`) },
@@ -113,6 +128,13 @@ for (let n: Link | null = tops[0]!; n !== null; n = n.next) n.go();`) },
 
 const guard = (id: string, src: string, refusesHint?: RegExp): Row => ({ id, src, refuses: /SC1090|SC2009/, ...(refusesHint === undefined ? {} : { refusesHint }) });
 
+/** A function that shows what it is given. */
+const G = `(v?: unknown): void => { console.log("given", v); }`;
+const BORROWED = /takes its type from a promise's 'resolve' or a callback of 'then'/;
+const UNSEEN = /a value given to this function could be lost.*; use a function without parameters/;
+const voids = (id: string, body: string, hint?: RegExp): Row => guard(id, `${API}${body}\nexport {};`, hint);
+const callback = (id: string, before: string, given: string, hint?: RegExp): Row => voids(id, `${before}\n${later("if (done) { const k = done as unknown as () => unknown; [5].map(k); }")}later().then(${given});`, hint);
+
 const GUARDS: [string, Row[]][] = [
   // L2 lets only the job's own statement pass.
   ["job", [
@@ -126,6 +148,45 @@ const GUARDS: [string, Row[]][] = [
   ["library", [
     guard("augmented", `${API}declare global { interface Array<T> { map<U>(f: (x: T) => U, extra: string): U[] } }\nconst t: [number, number] = [1, 2];\nconst out: object = Object.assign({}, t);\nconsole.log(Object.keys(out).join());\nexport {};`),
     guard("added", `${API}declare global { interface Array<T> { twice<U>(f: (x: T) => U): U[] } }\nconst t: [number, number] = [1, 2];\nconst out: object = Object.assign({}, t);\nconsole.log(Object.keys(out).join());\nexport {};`),
+  ]],
+  // V1: no type may drop a void parameter.
+  ["void", [
+    voids("alias", `type V = (v: void) => void;\nconst f: V = ${G};`, /type 'V' would be lost, since 'v' is void; write '\(\) => void' instead/),
+    voids("any", `const g: any = ${G};\nconst f: (v: void) => void = g;`, /write '\(\) => void' instead/),
+    voids("literal", "const f = (v: void): void => {};\n[undefined].forEach(() => { f(); });", /this function has a parameter 'v' of type void.*; drop the parameter/),
+    voids("member", `interface Sink { put(v: void): void }\nconst s: Sink = { put: ${G} };\ns.put();`, /write '\(\) => void' instead/),
+    voids("generic", `type F<T> = (v: T) => void;\nconst f: F<void> = ${G};\nf();`, /would be lost, since 'v' is void/),
+    // The parameter after it has a place to keep.
+    voids("first", "const f: (v: void, n: number) => void = (v?: unknown, n?: number) => { console.log(v, n); };\nconsole.log(typeof f);", /write '\(v: unknown, n: number\) => void' instead/),
+    voids("first-literal", "const f = (v: void, n: number): void => { console.log(n); };\nconst g = f;\ng(undefined, 1);", /; declare it as 'unknown'/),
+    voids("library", `const us: undefined[] = [undefined];\nus.forEach(() => {});`, /the type comes from a library's declarations and can't be changed in the program/),
+  ]],
+  // The exceptions are the standard library's, not anything of that name.
+  ["void-name", [
+    voids("then", `class Task { then(done: (v: void) => void): void { done(); } }\nnew Task().then(${G});`, /since 'v' is void/),
+    voids("promise-like", `namespace own { export interface PromiseLike { then(done: (v: void) => void): void } }\nconst t: own.PromiseLike = { then(done) { done(); } };\nt.then(${G});`, /since 'v' is void/),
+  ]],
+  // They hold for the parameter itself, not for its type elsewhere.
+  ["void-borrowed", [
+    voids("typeof", `const done0 = new Promise<void>((resolve) => { const f: typeof resolve = ${G}; f(); });`, BORROWED),
+    voids("list", `const done0 = new Promise<void>((resolve) => { const fs = [resolve]; fs.push(${G}); });`, BORROWED),
+    voids("spread", `const gs = [${G}];\nconst done0 = new Promise<void>((resolve) => { const fs = [resolve, ...gs]; const ks: (() => void)[] = fs; [5].forEach(ks[1]!); });`, BORROWED),
+    voids("resolvers", `const w: PromiseWithResolvers<void> = Promise.withResolvers<void>();\nw.resolve = ${G};\nconst k: () => void = w.resolve;\n[5].forEach(k);`, /drop the parameter/),
+    voids("written", `const done0 = new Promise<void>((resolve) => { resolve = ${G}; resolve(); });`, /drop the parameter/),
+    voids("for-of", `const g = ${G};\nconst done0 = new Promise<void>((resolve) => { for (resolve of [g]) { const k: () => void = resolve; [5].forEach(k); } });`, BORROWED),
+  ]],
+  // A callback of a thenable's `then` that could look at what it is given.
+  ["void-callback", [
+    callback("list", `const fs: (() => void)[] = [${G}];`, "fs[0]!", UNSEEN),
+    callback("any", `const g: any = ${G};`, "g as () => void", UNSEEN),
+    callback("cast", `const g = ${G};`, "g as () => void", UNSEEN),
+    callback("let", "let g = (): void => {};", "g", UNSEEN),
+    callback("optional", `const g = ${G};`, "g", UNSEEN),
+    callback("declared", `function g(v?: unknown): void { console.log("given", v); }`, "g", UNSEEN),
+    // (No callback can read its arguments, whatever it is given to.)
+    callback("arguments", "function g(): void { console.log(arguments.length); }", "g"),
+    callback("rest", "", "(...rest) => { console.log(rest.length); }", /drop the parameter/),
+    callback("parameter", "", "(v) => { console.log(v); }", /drop the parameter/),
   ]],
 ];
 
@@ -147,7 +208,7 @@ const STOPS: Row[] = [
   { id: "listener", src: `${EVENTS}${program(`const done = new Promise<void>((resolve) => { em.once("x", resolve); });\nem.emit("x", 5);`)}`, fence: { text: LOST, stdout: "team\n" } },
   { id: "listener-later", src: `${EVENTS}${program(`let go: () => void = () => {};\nconst done = new Promise<void>((resolve) => { go = resolve; });\nem.once("x", go);\nem.emit("x", 5);`)}`, fence: { text: LOST, stdout: "team\n" } },
   stops("returned", `${CALL}let get: () => () => void = () => () => {};\nconst done = new Promise<void>((resolve) => { get = () => resolve; });\ncall(get());`),
-  stops("getter", `${CALL}interface Getter { readonly go: () => void }\nconst gs: Getter[] = [];\nconst done = new Promise<void>((resolve) => { gs.push({ get go() { return resolve; } }); });\ncall(gs[0]!.go);`),
+  stops("getter", `${CALL}interface Getter { readonly go: () => void }\nconst gs: Getter[] = [];\nconst done = new Promise<void>((resolve) => { gs.push({ get go(): () => void { return resolve; } }); });\ncall(gs[0]!.go);`),
   stops("named", `${CALL}const ex = (resolve: () => void): void => { call(resolve); };\nconst done = new Promise<void>(ex);`),
   stops("destructured", `${CALL}${SLEEPER}${SLEEP}const { resolve } = heap[0]!;\ncall(resolve);`),
   stops("alias-variable", `${CALL}${SLEEPER}${SLEEP}const s = heap[0]!;\nconst t = s;\nconst f = t.resolve;\ncall(f);`),
@@ -166,14 +227,14 @@ const STOPS: Row[] = [
   stops("array", `${CALL}const all: [() => void, () => void][] = [];\nconst done = new Promise<void>((resolve) => { all.push([() => {}, resolve]); });\nconst xs: (() => void)[] = all[0]!;\ncall(xs[1]);`),
   stops("parameter", `${CALL}${ONE}function open(xs: readonly (() => void)[]): void { for (const f of xs) call(f); }\nopen(all[0]!);`),
   stops("loop", `${CALL}${ONE}const xs: readonly (() => void)[] = all[0]!;\nfor (const f of xs) call(f);`),
-  stops("union", `${CALL}const all: ([() => void] | null)[] = [];\nconst done = new Promise<void>((resolve) => { all.push([resolve]); });\nconst t = all[0]!;\nif (t) { const xs: readonly (() => void)[] = t; call(xs[0]); }`),
+  stops("union", `${CALL}const all: ([() => void] | null)[] = [];\nconst done = new Promise<void>((resolve) => { const go: () => void = resolve; all.push([go]); });\nconst t = all[0]!;\nif (t) { const xs: readonly (() => void)[] = t; call(xs[0]); }`),
   stops("method", `${CALL}class Box { t: [() => void] = [() => {}]; list(): readonly (() => void)[] { return this.t; } }\nconst box = new Box();\nconst done = new Promise<void>((resolve) => { box.t = [resolve]; });\ncall(box.list()[0]);`),
   stops("callback", `const done = new Promise<void>((resolve) => { const f: () => void = resolve; [5].forEach(f); });`),
   stops("then", `const done = new Promise<void>((resolve) => { const f: () => void = resolve; Promise.resolve(5).then(f); });`),
   stops("field", `${SLEEPER}${SLEEP}const f = heap[0]!.resolve;\n[5].forEach(f);`),
   stops("cast-field", `${SLEEPER}${SLEEP}[5].forEach(heap[0]!.resolve as unknown as (n: number) => void);`),
   stops("key", `${CALL}interface Bag { go: () => void; [k: string]: () => void }\nconst bags: Bag[] = [];\nconst done = new Promise<void>((resolve) => { bags.push({ go: resolve }); });\nconst k: string = ["go"].join();\ncall(bags[0]![k]);`),
-  stops("union-key", `${CALL}interface A { k: "a"; go: () => void }\ninterface B { k: "b"; go: () => void; n: number }\nconst us: (A | B)[] = [];\nconst done = new Promise<void>((resolve) => { us.push({ k: "a", go: resolve }); });\nfunction pick(u: A | B, k: "k" | "go"): unknown { return u[k]; }\ncall(pick(us[0]!, "go"));`),
+  stops("union-key", `${CALL}interface A { k: "a"; go: () => void }\ninterface B { k: "b"; go: () => void; n: number }\nconst us: (A | B)[] = [];\nconst done = new Promise<void>((resolve) => { const go: () => void = resolve; us.push({ k: "a", go }); });\nfunction pick(u: A | B, k: "k" | "go"): unknown { return u[k]; }\ncall(pick(us[0]!, "go"));`),
   stops("with-resolvers", `${CALL}const w = Promise.withResolvers<void>();\nconst done = w.promise;\ncall(w.resolve);`),
   stops("array", `${LIST}[5].forEach(fs[0]!);`),
   stops("array-then", `${LIST}Promise.resolve(5).then(fs[0]!);`),
@@ -226,19 +287,19 @@ const CALLERS: Row[] = [
 /** The function a thenable's `then` gets is such a `resolve` too. */
 const reaction = (id: string, src: string): Row => late(id, src);
 const REACTION: Row[] = [
-  reaction("any-field", thenable("const box: any = { done };\nbox.done(5);")),
-  reaction("any-array", thenable("const l: any[] = [done];\nl[0](5);")),
+  reaction("any-field", thenable("if (done) { const d: () => unknown = done; const box: any = { d }; box.d(5); }")),
+  reaction("any-array", thenable("if (done) { const d: () => unknown = done; const l: any[] = [d]; l[0](5); }")),
   reaction("cast", thenable("if (done) [5].map(done as unknown as (n: number) => unknown);")),
   reaction("cast-then", thenable("if (done) Promise.resolve(5).then(done as unknown as (n: number) => void);")),
-  reaction("cast-record", thenable("if (done) { const s = { m: done } as unknown as { m: (n: number) => unknown }; [5].forEach(s.m); }")),
-  reaction("method", thenable("if (done) { const s: Sink = { m: done }; s.m(5); }", "interface Sink { m(x: unknown): unknown }\n")),
+  reaction("cast-record", thenable("if (done) { const d: () => unknown = done; const r = { m: d }; const s = r as unknown as { m: (n: number) => unknown }; [5].forEach(s.m); }")),
+  reaction("method", thenable("if (done) { const d: () => unknown = done; const s: Sink = { m: d }; s.m(5); }", "interface Sink { m(x: unknown): unknown }\n")),
   reaction("never", thenable("if (done) [5].forEach(done as never);")),
   reaction("never-variable", thenable("if (done) { const f: (n: number) => unknown = done as never; f(5); }")),
   reaction("any-variable", thenable("if (done) { const f: (n: number) => unknown = done as any; f(5); }")),
-  reaction("overload", thenable("if (done) relay(done);", "function relay(f: (v: void) => unknown): void;\nfunction relay(f: (v: any) => unknown): void { f(5); }\n")),
-  reaction("loop-variable", thenable("if (done) { for (f of [done]) f(5); }", "let f: (v: any) => unknown = () => 0;\n")),
+  reaction("overload", thenable("if (done) relay(done);", "function relay(f: () => unknown): void;\nfunction relay(f: (v: any) => unknown): void { f(5); }\n")),
+  reaction("loop-variable", thenable("if (done) { const d: () => unknown = done; for (f of [d]) f(5); }", "let f: (v: any) => unknown = () => 0;\n")),
   reaction("map", thenable("if (done) { m.set(\"a\", done as unknown as () => unknown); [5].forEach(m.get(\"a\")!); }", "const m = new Map<string, () => unknown>();\n")),
-  reaction("new", thenable("new B();\nif (done) new A(done);", "class A { constructor(f: (v: void) => unknown) { const g = f as unknown as () => unknown; [5].forEach(g); } }\nclass B extends A { constructor() { super(() => 1); } }\n")),
+  reaction("new", thenable("new B();\nif (done) new A(done);", "class A { constructor(f: () => unknown) { [5].forEach(f); } }\nclass B extends A { constructor() { super(() => 1); } }\n")),
   // Dynamic code waits for the thenable: its callback has no parameter here.
   { id: "dynamic", src: program(`${later("if (done) [5].map(done as unknown as (n: number) => unknown);")}const a: any = later();
 const done = new Promise<unknown>((ok) => { a.then((v: unknown) => { ok(v); }); });`), fence: { text: /a callback for a promise of nothing was called where an argument may be lost/, stdout: "team\n" } },

@@ -18,11 +18,9 @@
  * function. The mapping says whether it met the type in its parameter, and
  * `misplaced` looks at every expression that has the type or goes into it. */
 import * as ts from "../../ts7/adapter.js";
-import { bodyReadsArgumentsLocal } from "../../types/type-queries.js";
 import { isOpen, isVoidish } from "./void-types.js";
 
 type Lose = (node: ts.Node, reason: string) => void;
-type FunctionLiteral = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration;
 /** What the program means by a name: its types, and which files are the
  * standard library's. */
 interface World {
@@ -30,8 +28,8 @@ interface World {
   readonly isLibrary: (file: ts.SourceFile) => boolean;
 }
 
-const BORROWED = "a place takes its type from a promise's 'resolve' or a callback of 'then', and a value given to a function in it would be lost; write the type out, as '() => void'";
-const CALLBACK = "a value given to this callback of 'then' could be lost; pass a function without parameters, written here, declared by name or bound to a 'const'";
+const BORROWED = "a place takes its type from a promise's 'resolve' or a callback of 'then', and a value given to a function in it would be lost; write the type out, as in 'const f: () => void = resolve'";
+const UNSEEN = "a value given to this function could be lost, since it goes where a promise's 'resolve' or a callback of 'then' is expected; use a function without parameters, written here, declared by name or bound to a 'const'";
 
 const skipOut = (n: ts.Node): ts.Node => (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n) ? skipOut(n.expression) : n);
 
@@ -114,12 +112,12 @@ function takesVoid(checker: ts.TypeChecker, p: ts.ParameterDeclaration): boolean
   return given.length > 0 && given.every(isVoidish);
 }
 
-/** What to do about a function's own void parameter. One before another
+/** What to do about a function's own parameter that gets nothing. One before another
  * parameter has to stay, for the other's place. */
 function dropIt(p: ts.ParameterDeclaration, checker: ts.TypeChecker): string {
   const all = (p.parent as ts.SignatureDeclaration).parameters;
   const last = all.slice(all.indexOf(p) + 1).every((after) => takesVoid(checker, after));
-  return `this function has a parameter '${p.name.getText()}' of type void, and a value given for it would be lost; ${last ? "drop the parameter" : "declare it as 'unknown'"}`;
+  return `this function has a parameter '${p.name.getText()}'${takesVoid(checker, p) ? " of type void" : ""}, and a value given for it would be lost; ${last ? "drop the parameter" : "declare it as 'unknown'"}`;
 }
 
 /** `fn` as text, with no void parameter: those at the end are left out
@@ -195,14 +193,14 @@ function misplaced(files: readonly ts.SourceFile[], world: World, lose: Lose): v
     const call = decl.parent.parent;
     return isThen(world, decl.parent) || (ts.isNewExpression(call) && call.arguments?.[0] === decl.parent && isLibrarySymbol(world, checker.getSymbolAtLocation(call.expression), "Promise"));
   };
-  const takesNothing = (fn: FunctionLiteral): boolean => fn.parameters.length === 0 && (ts.isArrowFunction(fn) || !bodyReadsArgumentsLocal(fn));
+  // (One that reads `arguments` can't be a callback at all.)
   const seenToTakeNothing = (e: ts.Expression): boolean => {
-    if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return takesNothing(e);
+    if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return e.parameters.length === 0;
     const symbol = ts.isIdentifier(e) ? symbolOf(e) : undefined;
     const decls = symbol === undefined ? [] : checker.declarationsOf(symbol);
     return decls.length > 0 && decls.every((d) => {
       const fn = ts.isFunctionDeclaration(d) ? d : boundTo(d);
-      return fn !== null && (ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && takesNothing(fn);
+      return fn !== null && (ts.isFunctionDeclaration(fn) || ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) && fn.parameters.length === 0;
     });
   };
   /** The callback of a real promise's `then`: it gets what the promise
@@ -222,6 +220,6 @@ function misplaced(files: readonly ts.SourceFile[], world: World, lose: Lose): v
     if (excepted(checker.getTypeAtLocation(e))) return lose(e, BORROWED);
     if (!excepted(checker.getContextualType(e)) || e.kind === ts.SyntaxKind.NullKeyword || ofPromise(e)) return;
     if (ts.isIdentifier(e) && e.text === "undefined") return;
-    if (!seenToTakeNothing(e)) lose(e, (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) && e.parameters.length > 0 ? dropIt(e.parameters[0]!, checker) : CALLBACK);
+    if (!seenToTakeNothing(e)) lose(e, (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) && e.parameters.length > 0 ? dropIt(e.parameters[0]!, checker) : UNSEEN);
   });
 }

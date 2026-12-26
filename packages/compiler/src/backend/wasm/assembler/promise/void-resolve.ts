@@ -26,8 +26,8 @@
  *
  * The callback a dynamic function becomes for a thenable of nothing has no
  * parameter either, and asks the same (`vouched`; thenables/island.ts). No
- * other function has to: one that enters a type with a void parameter has
- * nothing to lose (frontend/lowering/void-loss/void-parameters.ts).
+ * other function has to: a program where another type drops a void parameter
+ * is refused (frontend/lowering/void-loss/void-parameters.ts).
  *
  * A dynamic call has an argument list, and its count alone says nothing:
  * whoever made the list may have been given more than it put there. So the
