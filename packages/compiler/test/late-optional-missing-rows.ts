@@ -31,7 +31,7 @@ for (const k of [1, 5]) { const old = m.get(k)!; show({ ...old, k: 7 }); }`),
 }
 const s = new Store(); show(s.set("a", 1)); show(s.set("a", 2));`),
   missing("assign", `const xs: S[] = [{ k: 1, first: undefined }];
-for (const i of [0, 1]) { const t: S = { k: 5, first: "t" }; const r = Object.assign(t, xs[i]!); console.log(r === t); show(t); }`),
+for (const i of [0, 1]) { const t: S = { k: 5, first: "t" }; show(Object.assign(t, xs[i]!)); show(t); }`),
 ];
 
 /** Node throws a TypeError for these, after the value has run. */
@@ -49,7 +49,10 @@ console.log(xs);`),
   { id: "missing-keyed-write", src: `interface A { a: string | undefined; b: string | undefined }
 const as: A[] = [{ a: "x", b: undefined }];
 ${TRY}const put = (o: A, k: string) => { o[k as keyof A] = "q"; return o; };
-attempt(() => put(as[0]!, "b")); attempt(() => put(as[1]!, "b"));
+// @ts-ignore: a plain string key has a path of its own
+const any = (o: A, k: string, v: string) => { o[k] = v; return o; };
+const value = (s: string) => { console.log("value", s); return s; };
+for (const i of [0, 1]) { attempt(() => put(as[i]!, "b")); attempt(() => any(as[i]!, "a", value("w"))); }
 for (const b of ["z"]) { const o: { a?: string; b: string | undefined } = { b }; console.log(o); }
 export {};` },
 ];
@@ -72,12 +75,17 @@ for (const i of [0, 1]) {
 }`),
 ];
 
-export const MISSING: Row[] = [...SOURCES, ...WRITES, { ...DEEP, nodeTypes: true }, ...QUESTIONS];
+/** What the test before a source must not hide: a missing target is an error
+ * in Node whatever the source is, a missing one too. */
+const TARGETS: Row[] = [
+  missing("assign-target", `const xs: S[] = [{ k: 1, first: undefined }];
+for (const i of [0, 1]) for (const j of [0, 1]) attempt(() => { Object.assign(xs[i]!, xs[j]!); return [i, j]; });
+show(xs[0]!);`),
+];
 
-/** A place with no test of its own for a missing record: `k in r` where `k`
- * no longer holds the literal its type names. Only the backend's answer for
- * the order of a missing record (IrModule.lateOptional) keeps this from ending
- * the program. */
-export const UNGUARDED: Row = missing("unguarded", `const xs: S[] = [{ k: 1, first: undefined }];
+/** `k in r` where `k` no longer holds the literal its type names. */
+const OTHER_KEY = missing("other-key", `const xs: S[] = [{ k: 1, first: undefined }];
 let key: "k" = "k"; const set = (s: string) => { key = s as "k"; }; set("first");
 for (const i of [0, 1]) { const old = xs[i]!; try { console.log(key in old); } catch (e) { console.log(e instanceof TypeError); } }`);
+
+export const MISSING: Row[] = [...SOURCES, ...TARGETS, ...WRITES, { ...DEEP, nodeTypes: true }, ...QUESTIONS, OTHER_KEY];

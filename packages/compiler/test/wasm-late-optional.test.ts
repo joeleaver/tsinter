@@ -19,8 +19,9 @@ import { LateRounds, type LatePass } from "../src/frontend/lowering/record-order
 import { unnotedShapes } from "../src/frontend/lowering/record-order/makers.js";
 import { noteUndecided } from "../src/frontend/lowering/record-order/undecided.js";
 import type { IrRecordShape, IrStmt, IrType } from "../src/ir/nodes.js";
-import { MISSING, UNGUARDED } from "./late-optional-missing-rows.js";
+import { MISSING } from "./late-optional-missing-rows.js";
 import { check, type Row } from "./two-lane-rows.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const DOOR = `interface Door { id: string; lock: string | undefined }
 interface Saved { id: string; lock?: string }
@@ -145,7 +146,7 @@ for (const k of [2]) { const q: { k: number; first?: string } = { k }; console.l
 ];
 
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
-  test.each([...MISSING, UNGUARDED].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
+  test.each(MISSING.map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
   test.each([...LATE, ...RUNTIME, ...BESIDE, EARLY, NEVER, HELD, ARMS].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
 });
 
@@ -228,6 +229,33 @@ describe("the lowerings", () => {
     await build(LATE[1]!.src, note, (_l, r) => void note(r));
     await build(NEVER.src, note, (_l, r) => void note(r));
     expect(flags).toEqual([undefined, true, undefined]);
+  });
+  // Every place known to read an order tests the record first. One nobody
+  // knows of must not trap: the spread, its own test taken out, stands for it.
+  test("the order of a missing record reads as none where nothing tests the record", async () => {
+    const spread = MISSING.find((r) => r.id === "missing-array")!.src;
+    let tests = 0;
+    const untested = (r: LowerResult): LowerResult => {
+      for (const f of r.module!.functions) {
+        const s = f.body[0];
+        if (f.name.startsWith("%ord.") && s?.kind === "if" && s.cond.kind === "isUndef" && s.cond.operand.type.kind === "record") {
+          f.body.shift();
+          tests++;
+        }
+      }
+      return r;
+    };
+    // (an uncaught error ends the program by a trap as well, but says itself)
+    const wasm = join(dir, "p.wasm");
+    const stderr = async (): Promise<string> => String((await runWasm(wasm).catch(() => runWasmToTrap(wasm))).stderr);
+    await build(spread, untested);
+    expect(tests).toBeGreaterThan(0);
+    expect(await stderr()).toContain("TypeError");
+    await build(spread, (r) => {
+      delete untested(r).module!.lateOptional;
+      return r;
+    });
+    expect(await stderr()).not.toContain("TypeError");
   });
   // (known-optional names a shape by its structure, so the pass that knows the
   // field can meet a maker the one before had not.)
