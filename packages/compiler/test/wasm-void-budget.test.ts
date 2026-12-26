@@ -147,6 +147,8 @@ interface Like<L, X> extends Omit<readonly number[], "length"> { length: L; gap:
 interface Likes<T> { list: Like<number, T>; next?: Likes<[T, T]> }
 interface Texts<T> extends Omit<readonly number[], "length"> { length: string; next?: Texts<[T, T]> }
 interface Counted<T, N extends 0[]> { list: Like<number, T>; next: N["length"] extends 22 ? null : Counted<[T, T], [...N, 0]> }
+type Named<T> = [T, T];
+interface CountedNamed<T, N extends 0[]> { list: Like<number, T>; next: N["length"] extends 40 ? null : CountedNamed<Named<T>, [...N, 0]> }
 type Same<T> = T;
 type Unnamed<T> = T extends unknown ? [value: T, kids: Unnamed<Same<T>[]>[]] : never;
 ${range(27).map((i) => `interface Step${i}<T> { list?: Like<number, T>; next: Step${i + 1}<[T, T]> }`).join("\n")}
@@ -189,6 +191,8 @@ const HOLDS: readonly [string, Answer, Answer, Answer][] = [
   ["Texts<number>", "too many arguments", "too many arguments", "too many arguments"],
   // These double too, but end: also where one request takes a second or more.
   ["Counted<number, []>", false, false, false],
+  // The checker doesn't go into a type an alias declares: no request is large.
+  ["CountedNamed<number, []>", false, false, false],
   ["Step0<number>", false, false, false],
   // An array only through its argument, so its `gap: void` is not looked at.
   ...["Nest", "Tree", "1"].map((t): [string, Answer, Answer, Answer] => [`Like<number, ${t}>`, false, false, false]),
