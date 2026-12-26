@@ -1,0 +1,78 @@
+/* GH #1051: the runtime calls that none of programs.ts makes, so that
+ * pending-calls.test.ts says nothing about them, in the table's order.
+ * A program that makes one takes it off this list. None is declared unable
+ * to throw: such an entry has to be shown. */
+export const UNREACHED = [
+  "assert.expectsErrDyn", "async.awaitDyn", "async.hop", "als.enterWith", "als.disable",
+  "process.offRejectionHandled", "big.or", "big.xor", "big.sar", "big.ushr", "big.neg", "big.not", "big.cmpNum",
+  "big.numCmp", "big.eqNum", "big.truthy", "big.toStr", "big.toLocale", "big.fromStr", "big.asIntN", "big.asUintN",
+  "big.bufRead", "big.bufWrite", "big.dvGet", "big.dvSet", "process.stderrWriteBytes", "fsp.mkdirMode",
+  "fsp.mkdirRecursive", "fsp.writeFileMode", "fsp.writeFileExclMode", "fsp.realpath", "fsp.mkdtemp", "fsp.copyFile",
+  "fsp.access", "fsp.rmOpts", "process.umask", "process.umaskRead", "process.chdir", "process.exiting",
+  "process.clearExitCode", "process.exitCodeOr0", "cp.execCapture", "date.tzOffsetMin", "ab.slice", "emitter.onGen",
+  "emitter.offGen", "emitter.emitGen", "emitter.countGen", "emitter.countFnGen", "emitter.removeAllGen",
+  "emitter.emitData", "passthrough.init", "stream.finishedDyn", "readable.newDyn", "writable.newDyn", "duplex.newDyn",
+  "transform.newDyn", "passthrough.newDyn", "duplex.initDyn", "transform.initDyn", "passthrough.initDyn",
+  "readable.pushDyn", "readable.nextChunk", "writable.writeU", "writable.writeDyn", "stream.setDestroy",
+  "stream.setTransform", "stream.setFlush", "dyn.errInstanceofClass", "dyn.keyGuard", "error.stackReset",
+  "om.getOwnPropertyDescriptors", "om.create", "om.instanceOf", "om.bind", "om.sloppy", "console.stop", "om.dynClass",
+  "stats.num", "child.signalCode", "child.killNum", "procStream.write", "fs.readFileSyncBuf", "fs.readFileSyncDyn",
+  "path.resolve", "path.normalize", "path.dirname", "path.basename", "path.extname", "path.isAbsolute",
+  "path.relative", "fs.renameSync", "fs.linkSync", "fs.symlinkSync", "fs.readlinkSync", "fs.fsyncSync",
+  "fs.openSyncMode", "fs.copyFileExclSync", "fs.writeFileExclModeSync", "cp.spawnOptsRt", "island.import",
+  "island.importDyn", "island.castFail", "dyn.iterLiveStop", "str.b64Missing", "net.listen", "net.listenOpts",
+  "net.serverAddress", "net.serverOnError", "net.serverOnSecureConnection", "net.connectLookup", "net.sockWriteBytes",
+  "net.sockEndStr", "net.sockEndBytes", "net.sockWriteDyn", "net.sockEndDyn", "net.sockPipe", "net.sockPipeRes",
+  "net.sockOnError", "net.sockOnConnect", "dgram.bind", "dgram.bindCb", "dgram.connect", "dgram.sendStr",
+  "dgram.sendBytes", "dgram.address", "dgram.closeCb", "dgram.unref", "dgram.ref", "dgram.onMessage", "dgram.onError",
+  "dgram.onListening", "dgram.onClose", "dgram.onConnect", "dns.lookup", "test.register", "test.registerEmpty",
+  "test.suite", "test.hook", "test.sub", "test.subEmpty", "test.ctxSkip", "test.ctxTodo", "test.ctxDiagnostic",
+  "test.ctxName", "http.serverJoinDupHeaders", "http.reqMethod", "http.resWrite", "http.resWriteBytes", "http.resEnd",
+  "http.resEndBytes", "http.resWriteDyn", "http.resEndDyn", "http.resHeadersSent", "http.reqSocket",
+  "http.reqHeaderPairs", "net.sockWritable", "http.serverOnUpgrade", "http.clientOnUpgrade", "http.serverOnConnect",
+  "http.reqPipeRes", "http.reqPipeClient", "http.reqPipeSock", "http.reqDestroy", "http.reqOnError",
+  "http.reqOnClose", "http.reqOnAborted", "http.reqHttpVersion", "http.reqHttpVersionMajor",
+  "http.reqHttpVersionMinor", "http.reqAborted", "http.reqComplete", "http.resDestroy", "http.resOnClose",
+  "http.resWriteHeadPairs", "net.sockSetTimeout", "net.sockSetEncoding", "http.reqSetEncoding", "net.sockOnTimeout",
+  "net.sockRemoteAddress", "net.sockOnReadable", "net.sockRead", "net.sockUnshift", "net.sockSetNoDelay",
+  "net.sockBytesWritten", "net.sockOnFinish", "net.serverEmitConnection", "https.requestAgent",
+  "https.requestAgentCb", "http.requestConn", "http.requestConnCb", "timers.clearNoop", "tls.createServerCb",
+  "tls.createServerDynCb", "https.createServerDyn", "https.createServerDynCb", "tls.connectCb", "tls.sockAuthorized",
+  "tls.sockAuthError", "tls.sockOnSecureConnect", "tls.sockOnSession", "tls.createSecureContext", "https.request",
+  "https.requestUrl", "https.requestFn", "https.requestFnCb", "http2.createSecureServer",
+  "http2.createSecureServerReq", "http2.createSecureServerH2Req", "http2.createSecureServerDyn",
+  "http2.createSecureServerDynCb", "http2.createSecureServerSni", "http2.createSecureServerH2",
+  "http2.serverOnSessionError", "http2.streamNoop", "http2.streamUndefCall", "http2.createServer",
+  "http2.createServerReq", "http2.serverOnStream", "http2.serverOnSession", "http2.connect", "http2.connectCb",
+  "http2.sessionRequest", "http2.sessionClose", "http2.sessionCloseCb", "http2.sessionDestroy",
+  "http2.sessionOnClose", "http2.sessionOnError", "http2.sessionOnConnect", "http2.sessionOnStream",
+  "http2.sessionOnGoaway", "http2.sessionSettings0", "http2.sessionSettings", "http2.sessionSettingsDynCb",
+  "http2.sessionSettingsCb0", "http2.sessionOnSettingsDyn", "http2.sessionOnSettings0", "http2.sessionSettingsGet",
+  "http2.sessionPendingSettingsAck", "http2.getDefaultSettings", "http2.sessionClosed", "http2.sessionDestroyed",
+  "http2.sessionEncrypted", "http2.sessionType", "http2.sessionAlpn", "http2.sessionSocket", "http2.streamRespond",
+  "http2.streamWrite", "http2.streamWriteBytes", "http2.streamEnd", "http2.streamEndStr", "http2.streamEndBytes",
+  "http2.streamClose", "http2.streamCloseCb", "http2.streamDestroy", "http2.streamSetEncoding",
+  "http2.streamSetEncodingRet", "http2.streamResume", "http2.streamPause", "http2.streamOnData", "http2.streamOnEnd",
+  "http2.streamOnClose", "http2.streamOnAborted", "http2.streamOnError", "http2.streamOnResponse", "http2.streamId",
+  "http2.streamRstCode", "http2.streamDestroyed", "http2.streamClosed", "http2.streamAborted", "http2.streamPending",
+  "http2.streamSession", "net.sockEncrypted", "http.clientWriteBytes", "http.clientEndBytes", "http.clientWriteDyn",
+  "http.requestUrl", "http.clientDestroy", "http.clientDestroyed", "http.clientOnResponse", "url.newBase",
+  "url.parse", "url.parseBase", "url.canParse", "url.canParseBase", "url.username", "url.password", "url.port",
+  "url.origin", "url.pathToFileURL", "url.hash",
+];
+
+/** Calls that some program makes, but that raise in none of them, though the
+ * table does not declare them unable to throw. That is no proof that they
+ * can't. One that a program shows raising comes off the list; so does one that
+ * is declared `cannot`, which needs a reading of its own first: here nothing
+ * would contradict it. */
+export const NEVER_SEEN_RAISING = [
+  "dc.unsubscribe", "dc.publish", "dc.chanUnsubscribe", "dc.chanBindStore", "fsp.lchmodChk", "date.parseGetTime",
+  "stream.finished", "sp.finished", "readable.resume", "writable.uncork", "island.caughtToJsval",
+  "net.serverOnConnection", "dgram.createSocket", "http.createServer", "http.createServerEmpty",
+  "http.serverRequireHost", "http.resStatusGet", "http.resStatusSet", "http.resStatusMsgGet",
+  "http.resStatusMsgSet", "http.resWriteHeadReason", "http.resGetHeader", "http.resHasHeader", "http.resOnFinish",
+  "http.reqUrl", "http.reqHeader", "http.reqOnData", "http.reqOnEnd", "http.reqStatusCode", "http.reqResume",
+  "http.reqRawHeaders", "http.reqStatusMessage", "tls.pemDyn", "tlsca.root", "http.serverOnRequest",
+  "http.clientOnError", "http.clientOnTimeout", "http.clientOnClose",
+];

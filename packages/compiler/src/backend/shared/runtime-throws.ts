@@ -6,9 +6,13 @@
  *
  * A new call that can throw is a THROWS, with an emitPendingCheck() where it
  * is emitted. When in doubt it throws: a needless check costs a few bytes, a
- * missing one lets the program run on and raises the exception somewhere else. */
+ * missing one lets the program run on and raises the exception somewhere else.
+ *
+ * test/pending-calls.test.ts follows the calls in finished modules and holds
+ * the table to them. A new call needs a program there that makes it, or, if it
+ * is not declared `cannot`, its name in test/pending-calls/unreached.ts. */
 import type { IrLibFn } from "../../ir/nodes.js";
-import { joined, THROWS, THROWS_COPIED, THROWS_NET } from "./runtime-throws/entry.js";
+import { joined, THROWS, THROWS_COPIED, THROWS_NET, type RuntimeThrow } from "./runtime-throws/entry.js";
 import { ASSERT_INSPECT_THROWS } from "./runtime-throws/assert-inspect.js";
 import { BIGINT_THROWS } from "./runtime-throws/bigint.js";
 import { BUFFER_PROCESS_THROWS } from "./runtime-throws/buffer-process.js";
@@ -49,10 +53,18 @@ export const RUNTIME_THROWS = joined<IrLibFn>()([
  * Only a test sets it. */
 export const SHARED_CHECKS: { on: boolean } = { on: false };
 
+/** The call's entry. The table is complete for IrLibFn, so a name outside it
+ * was built as a string and cast. */
+function entryOf(fn: IrLibFn): RuntimeThrow {
+  const entry: RuntimeThrow | undefined = Object.hasOwn(RUNTIME_THROWS, fn) ? RUNTIME_THROWS[fn] : undefined;
+  if (entry === undefined) throw new Error(`emitter bug: the runtime call "${String(fn)}" is not in the table of calls that can throw (shared/runtime-throws.ts)`);
+  return entry;
+}
+
 /** Do the callers of a function that makes this call have to check? `copied`:
  * see THROWS_NET. */
 export function libFnThrows(fn: IrLibFn, copied: boolean): boolean {
-  const entry = RUNTIME_THROWS[fn];
+  const entry = entryOf(fn);
   if (entry === THROWS || entry === THROWS_COPIED) return true;
   if (entry === THROWS_NET) return copied || SHARED_CHECKS.on;
   return "notYetChecked" in entry && (entry.callersKnow || SHARED_CHECKS.on);
@@ -63,7 +75,7 @@ export function libFnThrows(fn: IrLibFn, copied: boolean): boolean {
 export function nodeThrows(node: { kind: string }): boolean {
   switch (node.kind) {
     case "libCall":
-      return !("cannot" in Object(RUNTIME_THROWS[(node as unknown as { fn: IrLibFn }).fn]));
+      return !("cannot" in Object(entryOf((node as unknown as { fn: IrLibFn }).fn)));
     case "mapIntrinsic":
     case "setIntrinsic": {
       // A weak collection refuses a key that is no object, which only a key
