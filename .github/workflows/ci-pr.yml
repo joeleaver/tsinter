@@ -45,7 +45,10 @@ jobs:
   # The census: every corpus program on the wasm lane, refusals histogrammed
   # into the work queue (SCRIPTC_WASM_REFUSALS=1 prints the per-reason lists).
   # Split by case over three jobs (tests/harness/shard.ts); the union runs
-  # every program once.
+  # every program once. In the checking mode of remembered types
+  # (packages/compiler/src/frontend/types/remembered-types.ts): each one is
+  # mapped again, and a difference fails naming the type. The landing tier
+  # runs the same file without it.
   census:
     name: wasm census (slice ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
@@ -56,6 +59,7 @@ jobs:
         shard: [1, 2, 3]
     env:
       SCRIPTC_WASM_REFUSALS: "1"
+      TSINTER_CHECK_REMEMBERED_TYPES: "1"
       SCRIPTC_TEST_SHARD: ${{ matrix.shard }}/3
     steps:
       - uses: actions/checkout@v4

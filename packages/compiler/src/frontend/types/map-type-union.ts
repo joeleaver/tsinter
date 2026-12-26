@@ -13,6 +13,7 @@ import {
 import { dynSubsumableUnionArm, isStdlibBufferPart } from "./blockers.js";
 import { isUninhabitedRecordArm } from "./generic-forms.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
+import { noteContextRead } from "./remembered-types.js";
 import { givenUnion, thenableSlotOf, thenableUnionArms } from "./thenable-slot.js";
 import { contextResolutions, bumpMapRecordBackRefs, mapType } from "./map-type.js";
 
@@ -131,6 +132,8 @@ export function mapUnionType(
       }
       const thenable = thenableUnionArms(ctx, arms);
       if (thenable !== undefined) {
+        // No slot has these arms YET (thenable-slot.ts slotOfArms).
+        if (thenable === null) noteContextRead();
         if (thenable === null || unions.recursivePending(widened)) return null;
         return { kind: "union", unionId: unions.intern(thenable) };
       }
