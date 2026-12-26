@@ -10,6 +10,7 @@ import { processExitPart } from "../src/backend/wasm/processb/exit.js";
 import { processUnhandledRejectionPart } from "../src/backend/wasm/processb/unhandled-rejection.js";
 import { processRejectionHandledPart } from "../src/backend/wasm/processb/rejection-handled.js";
 import { processWarningPart } from "../src/backend/wasm/processb/warning.js";
+import { processWarnSettingsPart } from "../src/backend/wasm/processb/warn-settings.js";
 import { processKillPart } from "../src/backend/wasm/processb/kill.js";
 
 describe("the ProcessBuilder's parts", () => {
@@ -19,6 +20,7 @@ describe("the ProcessBuilder's parts", () => {
     ["processUnhandledRejectionPart", processUnhandledRejectionPart],
     ["processRejectionHandledPart", processRejectionHandledPart],
     ["processWarningPart", processWarningPart],
+    ["processWarnSettingsPart", processWarnSettingsPart],
     ["processKillPart", processKillPart],
   ];
 

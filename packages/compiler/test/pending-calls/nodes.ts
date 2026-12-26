@@ -32,11 +32,12 @@ export type LeaveOut = (node: string | null) => boolean;
 /** Runs `work`, and answers the modules that were finished while it ran. */
 export async function recordNodes(work: () => Promise<unknown>, leaveOut?: LeaveOut): Promise<Written[]> {
   const proto = Assembler.prototype;
-  const { walkFunction, walkExpr, walkExprValue, walkStmt, emitPendingCheck, finish } = proto;
+  const { walkFunction, walkExpr, walkExprValue, walkStmt, checkOpenCalls, closeNode, emitPendingCheck, finish } = proto;
   const written: Written[] = [];
   const of = new WeakMap<Assembler, WrittenFunction[]>();
   let now: WrittenFunction | null = null;
   let current = -1;
+  let closing = false;
   function inNode(asm: Assembler, n: WExpr | WStmt, walkIt: () => void): void {
     const f = now!;
     const { w } = asm.fn.code;
@@ -66,6 +67,22 @@ export async function recordNodes(work: () => Promise<unknown>, leaveOut?: Leave
     else inNode(this, e, () => walkExprValue.call(this, e));
   };
   proto.walkStmt = function (this: Assembler, s) { inNode(this, s, () => walkStmt.call(this, s)); };
+  proto.closeNode = function (this: Assembler, ...args) {
+    closing = true;
+    closeNode.apply(this, args);
+    closing = false;
+  };
+  // Before an operand, the shared place checks the calls of the node around it:
+  // the check is that node's, and the operand begins after it.
+  proto.checkOpenCalls = function (this: Assembler, code) {
+    const begins = now?.marks.at(-1);
+    if (closing || begins === undefined) { checkOpenCalls.call(this, code); return; }
+    const operand = current;
+    current = begins.parent;
+    checkOpenCalls.call(this, code);
+    current = operand;
+    begins.pos = code.w.length;
+  };
   proto.emitPendingCheck = function (this: Assembler) {
     const node = now === null || current < 0 ? null : now.nodes[current]!;
     if (leaveOut?.(node === null ? null : nodeName(node)) === true) return;
@@ -82,7 +99,7 @@ export async function recordNodes(work: () => Promise<unknown>, leaveOut?: Leave
   try {
     await work();
   } finally {
-    Object.assign(proto, { walkFunction, walkExpr, walkExprValue, walkStmt, emitPendingCheck, finish });
+    Object.assign(proto, { walkFunction, walkExpr, walkExprValue, walkStmt, checkOpenCalls, closeNode, emitPendingCheck, finish });
   }
   return written;
 }

@@ -126,8 +126,7 @@ export const errorsExceptionsPart = {
     this.openIf();
     this.emitUnwind();
     this.close();
-    // Checked: the node's calls so far are no longer open (runtime-calls.ts).
-    if (code.openCalls.length > code.nodeFrom) code.openCalls.length = code.nodeFrom;
+    this.callsChecked(code);
   },
 
   caughtRef(): ValType {
