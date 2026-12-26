@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { libFnThrows, nodeThrows, RUNTIME_THROWS, SHARED_CHECKS } from "../src/backend/shared/runtime-throws.js";
 import type { IrLibFn } from "../src/ir/nodes.js";
 import { NODE_RAISES_NONE, NOT_YET_CHECKED } from "./runtime-throws-pending.js";
-import { checkRow, runBoth, scratchDir, type Row } from "./top10-paperclip-rows.js";
+import { check, type Row } from "./two-lane-rows.js";
 
 const SRC = join(import.meta.dirname, "../src");
 const ENTRY = join(SRC, "backend/shared/runtime-throws/entry.ts");
@@ -87,26 +87,25 @@ describe("the table", () => {
 
 describe("the shared check", () => {
   afterEach(() => { SHARED_CHECKS.on = false; });
-  const scratch = scratchDir("runtime-throws");
-  /** A bad warning's error, lost on its way out of `go`. */
-  const row = (id: string): Row => ({ id, files: { "main.ts": `export {};
-const bad: any = 5;
-function go(): void { process.emitWarning(bad); }
-try { go(); console.log("returned"); } catch (e) { console.log("caught", (e as Error).message); }
-` } });
+  /** A listener's error, which the call it runs inside leaves pending. */
+  const row = (id: string): Row => ({ id, dynamic: true, src: `import { Readable } from "node:stream";
+const r = new Readable({ read() {} });
+r.on("data", () => {});
+r.on("pause", () => { throw new Error("no pause"); });
+function go(): void { r.pause(); console.log("ran on"); }
+try { go(); } catch (e) { console.log("caught", (e as Error).message); }
+try { JSON.parse("1"); } catch { console.log("too late"); }` });
 
   test("is off: a call not yet checked is treated as before the table", async () => {
     expect(SHARED_CHECKS.on).toBe(false);
-    expect(libFnThrows("process.emitWarning", true)).toBe(false);
-    const { node, got } = await runBoth(scratch, row("off"), "wasm");
-    expect(node.stdout).toMatch(/^caught/);
-    expect(got.stdout).not.toBe(node.stdout);
+    expect(libFnThrows("readable.pause", true)).toBe(false);
+    await check({ ...row("shared-check-off"), gap: { issue: "#1051", stdout: "ran on\ntoo late\n" } }, "wasm");
   }, 60_000);
 
   test("on, it writes the check and callers know", async () => {
     SHARED_CHECKS.on = true;
-    expect(libFnThrows("process.emitWarning", false)).toBe(true);
-    await checkRow(scratch, row("on"), "wasm");
+    expect(libFnThrows("readable.pause", false)).toBe(true);
+    await check(row("shared-check-on"), "wasm");
   }, 60_000);
 
   test("a node that cannot throw gets none", () => {
