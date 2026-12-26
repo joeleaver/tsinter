@@ -16343,6 +16343,14 @@ already resolved ignores the call, as in Node. The function a thenable's
 `then` gets for a promise of nothing is such a `resolve` too, and one that
 dynamic code gives that `then` stops the same way.
 
+**Known gaps:** an argument is still lost silently where a function goes into
+a type with a void parameter that the program writes, `const f: (v: void) =>
+void = g`, or comes from an `any` into a type without parameters, `const k: ()
+=> unknown = a; [5].map(k)`, a promise's `resolve` included (GH #1095). So is
+one given to a function held as a type with fewer parameters (GH #1088), one
+given to a function that destructuring writes into `resolve` (GH #767), and
+the value of `n.then(undefined, f)` used as a `Promise<void>` (GH #1091).
+
 **Outside this:** a host function declared `void` (library mode) whose host
 returns something. The import has no result, so nothing arrives, and no
 Node answer exists to compare with. Programs that the first compilation
