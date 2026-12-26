@@ -102,4 +102,38 @@ const rs: R[] = [f(new B()), f(new D())], four: R = { s: "f", d: 4 };
 for (const i of [0, 1, 2]) { const old = rs[i]!; const n: R = { ...four, ...old, s: "z" }; console.log(n.d, Object.keys(n).join(",")); }`),
 ];
 
-export const ROWS: MissingRow[] = [...MATRIX, ...FORMS];
+const TARGETS = `const ts: Record<string, number>[] = [{ z: 0 }];
+const ps: { a: number }[] = [{ a: 1 }], bs: { b: number }[] = [{ b: 2 }], ds: Record<string, number>[] = [{ d: 3 }];`;
+/** `Object.assign(<target>, <sources>)` with target `ts[t]` and sources number
+ * `s`, each there (0) and missing (1), what it throws, and the target after. */
+const assigns = (sources: string, target = "ts[t]!"): string => `for (const t of [0, 1]) for (const s of [0, 1]) {
+  try { Object.assign(${target}, ${sources}); console.log(t, s, JSON.stringify(ts[t])); }
+  catch (e) { console.log(t, s, "threw", e instanceof TypeError, (e as Error).message, JSON.stringify(ts[t])); }
+}`;
+
+/** Object.assign into an index-signature record that is missing itself: Node
+ * throws once every argument is evaluated, before it reads a source. */
+const MISSING_TARGETS: MissingRow[] = [
+  guarded("target-dict a Record's missing entry as the target, its source missing too", `const m: Record<string, Record<string, number>> = {};
+const d: Record<string, { hp: number; mp: number }> = {};
+const merge = (id: string): string => { try { Object.assign(m[id]!, d[id]!); return "merged"; } catch { return "no such " + id; } };
+m["a"] = {}; d["a"] = { hp: 1, mp: 2 };
+console.log(merge("a"), JSON.stringify(m["a"])); console.log(merge("b"));`),
+  guarded("target-one one source", `${TARGETS}\n${assigns("ps[s]!")}`),
+  guarded("target-index-source an index-signature source", `${TARGETS}\n${assigns("ds[s]!")}`),
+  guarded("target-ordered-source a source that keeps its own key order", `interface Q { a?: string; b: string }
+const ts: Record<string, string | undefined>[] = [{ z: "0" }];
+const qs: Q[] = [{ b: "1", a: "2" }];
+${assigns("qs[s]!")}`),
+  guarded("target-several several sources", `${TARGETS}\n${assigns("ps[s]!, ds[s]!, bs[s]!")}`),
+  guarded("target-several-mixed the last of several sources is there", `${TARGETS}\n${assigns("ps[s]!, bs[0]!")}`),
+  guarded("target-after-arguments every argument is evaluated first", `${TARGETS}
+const target = (t: number) => { console.log("target"); return ts[t]!; };
+const source = (s: number) => { console.log("source", s); return ps[s]!; };
+${assigns("source(s), source(0)", "target(t)")}`),
+  guarded("target-argument-throws an argument that throws comes before the target's error", `${TARGETS}
+const source = (s: number) => { if (s === 1) throw new RangeError("argument"); return ps[s]!; };
+${assigns("source(s), bs[0]!")}`),
+];
+
+export const ROWS: MissingRow[] = [...MATRIX, ...FORMS, ...MISSING_TARGETS];
