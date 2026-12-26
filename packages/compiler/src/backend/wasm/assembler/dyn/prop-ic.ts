@@ -71,10 +71,15 @@ export const dynPropIcPart = {
   },
 
   /** A dynamic call site's fresh, empty argument vector, left on the stack
-   * (counted as arg-vecs in the stats mode, ic-stats.ts). */
+   * (counted as arg-vecs in the stats mode, ic-stats.ts). It will hold all
+   * that JavaScript passes, unless an adapter makes the call: that one may
+   * have been given more (promise/void-resolve.ts). No program is known
+   * that needs this: the one adapter with a dynamic call wraps a function
+   * with a rest parameter, which never asks, and no `any` gets that type. */
   newArgVec(code: Code): void {
     code.f64Const(0);
     code.call(this.vecs.newLen(this.dynVecInfo()));
+    if (this.fn.fn.adapterOf === undefined) this.emitVouchArgs(code);
     countArgVec(code);
   },
 

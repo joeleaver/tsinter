@@ -20,6 +20,7 @@ export const exprDispatchPart = {
       case "varRef":
       case "call":
       case "closure":
+      case "closureCapture":
       case "callValue":
       case "selfRef":
       case "bin":

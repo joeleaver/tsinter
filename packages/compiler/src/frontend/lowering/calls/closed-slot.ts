@@ -5,13 +5,17 @@ import * as ts from "../../ts7/adapter.js";
 import type { IrExpr, IrType } from "../../../ir/nodes.js";
 import { funcOf, typeEquals } from "../../../ir/nodes.js";
 import { ReturnedLiterals, sameResult } from "../../types/closed-result.js";
-import { type SoleFn, soleName, writtenResult } from "../../types/sole-literal.js";
+import { type SoleFn, writtenResult } from "../../types/sole-literal.js";
+import { soleName } from "../../types/sole-member.js";
 import type { Lowerer } from "../lowerer.js";
+import { keptMemberOf, keptValue } from "./kept-member.js";
 
 /** The value `prop` puts into a field of type `slot`, or null when that is
  * no closed slot. Any function but the slot's own is refused. */
 export function closedSlotValue(L: Lowerer, prop: ts.ObjectLiteralElementLike, slot: IrType): IrExpr | null {
   if (slot.kind !== "func" || slot.sole === undefined) return null;
+  // (An overloaded function is a declaration; its name gives the closure.)
+  if (L.typeCtx.soleLiterals?.own.isBody(slot.sole) === true) return null;
   let fn: ts.Node = prop;
   if (ts.isPropertyAssignment(prop)) {
     fn = prop.initializer;
@@ -20,6 +24,8 @@ export function closedSlotValue(L: Lowerer, prop: ts.ObjectLiteralElementLike, s
   if ((!ts.isMethodDeclaration(fn) && !ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) || soleName(fn) !== slot.sole) {
     L.unsupported("SC1090", prop, "another function than the one object literal's in a generic interface member (its slot takes that literal's function alone)");
   }
+  const kept = keptMemberOf(L, slot);
+  if (kept !== null) return keptValue(L, kept, slot);
   L.lambdaRetOverrides.set(fn, slot.ret);
   const value = L.lowerLambda(fn);
   const lifted = value.kind === "closure" ? L.liftedFns.find((f) => f.name === value.fnName) : undefined;
@@ -43,6 +49,7 @@ function soleFnOf(L: Lowerer, call: ts.CallExpression): SoleFn | null {
  * of the three has to take all of the object literals the function returns
  * (types/closed-result.ts): anything else is refused. */
 export function closedCallResult(L: Lowerer, call: ts.CallExpression, out: IrExpr): IrExpr {
+  if (call.questionDotToken !== undefined) L.unsupported("SC1090", call, "an optional call ('?.(') of a generic interface member with a closed slot");
   const want = L.mapTypeOf(L.typeOf(call));
   if (want === null) L.badType(call, L.typeOf(call));
   const fn = soleFnOf(L, call);

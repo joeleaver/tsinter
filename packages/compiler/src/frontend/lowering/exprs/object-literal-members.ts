@@ -9,6 +9,7 @@ import {
   shapeHasAccessorSlots,
   typeEquals,
 } from "../../../ir/nodes.js";
+import { memberFunctionSlot } from "../calls/closed-member.js";
 import { locOf } from "../../program.js";
 import { stubModuleOf, stubTouch } from "../stub-builtins.js";
 import { captureValue } from "./assign-capture.js";
@@ -210,6 +211,8 @@ export function literalUnionArmOf(
       ) {
         L.noteEdge(sig.name);
         const funcType: IrType = funcTypeOfShapes(sig.params, sig.returnType);
+        const slot = memberFunctionSlot(L, propName, funcType);
+        if (slot !== null) return { kind: "closure", fnName: sig.name, captures: [], type: slot, loc };
         L.admitFunctionValue(prop, propName, sig.params, funcType);
         return { kind: "closure", fnName: sig.name, captures: [], type: funcType, loc };
       }

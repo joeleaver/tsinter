@@ -9,7 +9,7 @@ import { PoisonError } from "../lower-errors.js";
 import { IrExpr, IrStmt, IrType, STRING, SrcLoc, typeEquals } from "../../../ir/nodes.js";
 import { genericCallInstance } from "../calls/generic-instances.js";
 import { funcTypeOfShapes, type ParamShape } from "../calls/params.js";
-import { valueCallArgs } from "../calls/call-value.js";
+import { callFunc } from "../calls/call-value.js";
 import { cjsClassExprWholeExportOf, isCjsJsFile, isModuleExportsAccess, locOf } from "../../program.js";
 import { inheritsBuiltinStreamCtor } from "./builtin-bases.js";
 import { propertyAssignedClassInfoOf } from "./class-expressions.js";
@@ -397,8 +397,7 @@ import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarch
       // call through the value (the ctor-assigned-callback pattern).
       if (found.field.type.kind !== "func") return null;
       const callee: IrExpr = { kind: "varRef", localId: found.field.globalId, type: found.field.type, loc };
-      const args = valueCallArgs(L, found.field.type, call.arguments, loc, call);
-      return { kind: "callValue", callee, args, type: found.field.type.ret, loc };
+      return callFunc(L, call, callee, found.field.type, loc);
     }
     const fnName = `%${found.declarer.def.name}.static:${access.name.text}`;
     L.noteEdge(fnName);

@@ -96,6 +96,7 @@ export function emitFnMethods(this: DynBuilder, f: InvokeFrame): void {
         c.call(this.thisPush());
         c.localGet(0);
         this.pushNewArr(c);
+        this.deps.handsOnArgs?.(c, 1, OUT);
         c.localGet(2);
         c.call(this.callFn());
         c.localSet(R);
@@ -149,6 +150,7 @@ export function emitFnMethods(this: DynBuilder, f: InvokeFrame): void {
         c.localGet(0);
         this.arrPayload(c, (x) => x.localGet(M));
         c.call(arrValues(this));
+        this.deps.handsOnArgs?.(c, 1, OUT);
         c.localGet(2);
         c.call(this.callFn());
         c.localSet(R);
@@ -183,6 +185,7 @@ export function emitFnMethods(this: DynBuilder, f: InvokeFrame): void {
       c.call(this.thisPush());
       c.localGet(0);
       c.localGet(OUT);
+      this.deps.handsOnArgs?.(c, 1, OUT);
       c.localGet(2);
       c.call(this.callFn());
       c.localSet(R);

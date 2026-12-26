@@ -134,8 +134,16 @@ function describeRecordStack(ctx: TypeMapperCtx): string {
   return shown.length === 0 ? "no record type" : shown.join(" > ");
 }
 
+/** The type of the running top-level request. */
+let mapTypeRoot: ts.Type | null = null;
+
+/** Was `type` itself asked for, or a union it is a member of? */
+export const isMappingRoot = (type: ts.Type): boolean =>
+  mapTypeRoot === type || (mapTypeRoot?.isUnionType() === true && mapTypeRoot.getTypes().includes(type));
+
 export function mapType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   if (mapTypeDepth === 0) {
+    mapTypeRoot = type;
     const known = mapTypeExhausted.get(type);
     if (known !== undefined) throw new MapTypeBudgetError(known);
     mapTypeSteps = 0;

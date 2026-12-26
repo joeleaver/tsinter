@@ -439,11 +439,13 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       // One literal's plain function implements it: a closed slot
       // (sole-literal.ts; only in the lowering that follows a refusal).
       if (isGenericCallableMemberType(fieldTs, checker)) {
-        const slot = indexValue === undefined ? closedSlotType(p, ctx) : null;
+        const slot = indexValue === undefined ? (closedSlotType(p, ctx) ?? ctx.soleLiterals?.own.keptSlotOf(p) ?? null) : null;
         if (slot !== null) fields.push({ name: p.name, type: slot });
         continue;
       }
-      let pt = mapType(fieldTs, ctx);
+      // (A member whose one function takes parameters of its own types:
+      // sole-member.ts.)
+      let pt = (indexValue === undefined ? ctx.soleLiterals?.own.slotOf(p) : null) ?? mapType(fieldTs, ctx);
       // tsgo PANICS computing `readonly []` through the symbol-type query
       // (the TupleType conversion — the facade's panic fence answers
       // `any`), which would absorb the whole shape into the dynamic tier.

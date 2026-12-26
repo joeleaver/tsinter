@@ -16,6 +16,7 @@ import {
   SrcLoc,
   UNDEFINED_T,
 } from "../../../ir/nodes.js";
+import { memberFunctionSlot } from "../calls/closed-member.js";
 import { isJsSourceFile, isNodeEsmFile } from "../../program.js";
 import { builtinFenceHintOf, builtinModuleConstExprOf, builtinModulesArrayLit, builtinModuleFnOf } from "../surfaces/module-lookup.js";
 import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
@@ -135,6 +136,8 @@ export function lowerIdentBindingRead(L: Lowerer, expr: ts.Identifier, loc: SrcL
     // dynRest slots stay out of the VALUE type's param list (fn.length
     // semantics); the rest marker carries the rest ABI (funcTypeOfShapes).
     const funcType: IrType = funcTypeOfShapes(sig.params, sig.returnType);
+    const slot = memberFunctionSlot(L, expr, funcType);
+    if (slot !== null) return { kind: "closure", fnName: sig.name, captures: [], type: slot, loc };
     L.admitFunctionValue(expr, expr, sig.params, funcType);
     return { kind: "closure", fnName: sig.name, captures: [], type: funcType, loc };
   }

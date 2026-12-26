@@ -221,8 +221,8 @@ export interface LowererMode {
   /** Whether this lowering shares a tuple a union arm or a `??` puts into an
    * array slot (tuple-arms.ts); left out, it is a copy. */
   tupleArms?: TupleArms;
-  /** Whether a generic interface member one literal implements has a slot
-   * (closed-slot-choice.ts); left out, it has none. */
+  /** Which interface members that one literal implements have a closed slot
+   * (closed-slot-choice.ts); left out, none. */
   closedSlots?: ClosedSlots;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see

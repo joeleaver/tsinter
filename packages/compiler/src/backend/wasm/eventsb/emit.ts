@@ -162,6 +162,7 @@ export const evEmitPart = {
       c.localGet(E);
       c.structGet(entryT, ENTRY_CLOS);
       c.localGet(ARGS);
+      this.deps.vouchArgs(c);
       c.localGet(E);
       c.structGet(entryT, ENTRY_THUNK);
       c.callRef(this.deps.thunkSig());

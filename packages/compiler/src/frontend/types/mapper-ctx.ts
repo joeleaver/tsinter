@@ -134,10 +134,13 @@ export interface TypeMapperCtx {
    * (dual-members.ts): they keep their field and gain nullable closure
    * slots. WasmGC lanes only. */
   dualMembers?: DualMemberIndex;
-  /** The generic interface members one object literal implements
-   * (sole-literal.ts): they have a closed slot. Only in the lowering that
-   * follows a refusal (lowering/sole-literal-gate.ts). */
+  /** The interface members one object literal implements that have a closed
+   * slot (sole-literal.ts). Only in the lowering that follows a refusal
+   * (lowering/sole-literal-gate.ts). */
   soleLiterals?: SoleLiteralIndex;
+  /** Does a value of type `from` convert into a `to` (coercibleValue)? Asked
+   * of a given member's parameters (sole-member.ts). */
+  converts?: (from: IrType, to: IrType) => boolean;
   /** Unit U2 (dyn-arm.ts): the dynamic type a function literal's result
    * takes on the dynamic arm (its signature's declaration), or null. Every
    * mapping of the literal's function type agrees with its lowered ABI. */
@@ -149,4 +152,8 @@ export interface TypeMapperCtx {
   /** Where the program keeps what a `() => void` function gave
    * (lowering/thenables/void-places.ts). */
   voidPlaces?: VoidPlaces;
+  /** Takes in each void parameter the mapping drops from the function type
+   * `fn`; see VoidParameters.drop (lowering/void-loss/void-parameters.ts).
+   * Only in a lowering with closed slots. */
+  droppedVoid?: (parameter: ts.Symbol, fn: ts.Type, inside: ts.Symbol | undefined, alone: boolean) => void;
 }

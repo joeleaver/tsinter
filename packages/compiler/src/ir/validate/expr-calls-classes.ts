@@ -78,6 +78,16 @@ export function checkCallClassExprs(cx: CheckCx, e: IrExpr): void {
         if (!typeEquals(e.type, want)) err(`host call ${e.module}.${e.name} type ${e.type.kind} != its result class`, e.loc);
         break;
       }
+      case "closureCapture": {
+        checkExpr(e.closure);
+        const target = functions.get(e.fnName);
+        const capture = target?.captures?.[e.index];
+        const of = e.closure.type;
+        if (of.kind !== "func" || of.sole === undefined || of.sole !== target?.sole) err(`closureCapture of ${e.fnName}: the closure is not known to be that function's`, e.loc);
+        else if (capture === undefined) err(`closureCapture of ${e.fnName}: no capture ${e.index}`, e.loc);
+        else if (!typeEquals(capture.type, e.type)) err(`closureCapture of ${e.fnName}: capture ${e.index} has another type`, e.loc);
+        break;
+      }
       case "closure": {
         const target = functions.get(e.fnName);
         if (!target) {

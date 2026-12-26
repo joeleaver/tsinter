@@ -7,10 +7,11 @@
 import * as ts from "../../ts7/adapter.js";
 import { locOf } from "../../program.js";
 import type { SrcLoc } from "../../../ir/nodes.js";
+import type { SoleMembers } from "../../types/sole-member.js";
 import { holdsAny, holdsOpen, holdsVoid, isVoidish, isOpen, meets } from "./void-types.js";
 
 /** `rule`: the kind of loss, by the names SEMANTICS.md S172 gives them. */
-export interface VoidLoss { rule: "L1" | "L2" | "L3" | "L4" | "L7" | "G2" | "G3" | "G4" | "G5" | "G7" | "G8"; loc: SrcLoc; reason: string }
+export interface VoidLoss { rule: "L1" | "L2" | "L3" | "L4" | "L7" | "V1" | "G2" | "G3" | "G5" | "G7" | "G8"; loc: SrcLoc; reason: string }
 
 export const locKey = (loc: SrcLoc): string => `${loc.file}:${loc.start}:${loc.end}`;
 
@@ -63,7 +64,7 @@ function returnedBy(node: ts.Node): ts.Expression[] {
   return out;
 }
 
-export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeChecker): SourceLosses {
+export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeChecker, members: SoleMembers | null): SourceLosses {
   const losses: VoidLoss[] = [];
   const excused = new Set<string>();
   const declared = new Map<string, number>();
@@ -78,10 +79,13 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
   const forged = (e: ts.Expression): boolean =>
     (ts.isAsExpression(e) || ts.isTypeAssertion(e) || ts.isNonNullExpression(e)) && (checker.getTypeAtLocation(e).flags & ts.TypeFlags.Never) !== 0;
 
+  /** The type of the place `e` goes into. */
+  const placeOf = (e: ts.Expression): ts.Type | undefined => members?.argumentType(e) ?? checker.getContextualType(e);
+
   /** The types a function written at `node` is expected to have. */
   const expected = (node: ts.Node): readonly ts.Signature[] => {
     let type: ts.Type | undefined;
-    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) type = checker.getContextualType(node);
+    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) type = placeOf(node);
     else if (node.parent !== undefined && ts.isObjectLiteralExpression(node.parent) && ts.isMethodDeclaration(node)) {
       const object = checker.getContextualType(node.parent);
       const parts = object === undefined ? [] : object.isUnionType() ? object.getTypes() : [object];
@@ -157,7 +161,7 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     if (thrownAway.has(e)) return;
     const never = forged(e);
     const given = checker.getTypeAtLocation(e);
-    const place = checker.getContextualType(e);
+    const place = placeOf(e);
     if (place === undefined || (place.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return;
     if (!never && !holdsAny(checker, given)) {
       if (!excused.has(locKey(locOf(e)))) checkFunctionType(e, given, place);

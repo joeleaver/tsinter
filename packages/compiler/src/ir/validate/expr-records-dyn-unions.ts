@@ -31,8 +31,11 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         }
         const want = new Map(shape.fields.map((f) => [f.name, f.type]));
         const seen = new Set<string>();
+        // (The field of an overloaded member that a getter answers holds
+        // nothing, so nothing of its closed slot: types/dual-members.ts.)
+        const answered = (name: string): boolean => e.fields.some((g) => g.name === `%get:${name}` && g.value.kind !== "slotUndef");
         for (const f of e.fields) {
-          checkExpr(f.value);
+          if (f.value.kind !== "slotUndef" || !answered(f.name)) checkExpr(f.value);
           if (seen.has(f.name)) err(`recordLit initializes field "${f.name}" twice`, e.loc);
           seen.add(f.name);
           if (f.drop) {

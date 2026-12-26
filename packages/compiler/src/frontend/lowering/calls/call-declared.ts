@@ -14,7 +14,7 @@ import { expandoMemberRead } from "../lower-expando.js";
 import { widthSpecializedCall } from "../width-instances.js";
 import { armBindingCall } from "./arm-binding-calls.js";
 import { reconcileOverloadReturn } from "./call.js";
-import { valueCallArgs } from "./call-value.js";
+import { callFunc } from "./call-value.js";
 import { spreadNeedsRuntimeArity } from "./spread-args.js";
 import { lowerCaughtPredicateCall } from "./type-tests.js";
 
@@ -130,8 +130,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
     const callee = expandoMemberRead(L, expr.expression);
     if (callee) {
       if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
-      const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-      return { kind: "callValue", callee, args, type: callee.type.ret, loc };
+      return callFunc(L, expr, callee, callee.type, loc);
     }
   }
   // Namespace-qualified calls (`N.f(1)`, `A.B.g()`, calls through
@@ -183,8 +182,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       let callee = L.lowerExpr(nsMember);
       if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
       if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
-      const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-      return { kind: "callValue", callee, args, type: callee.type.ret, loc };
+      return callFunc(L, expr, callee, callee.type, loc);
     }
     // An AMBIENT namespace callee (`M.f()` where only `declare
     // namespace M` exists): Node evaluates the callee first and throws
@@ -235,8 +233,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
     let callee = L.lowerExpr(nameId);
     if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
     if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
-    const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-    return { kind: "callValue", callee, args, type: callee.type.ret, loc };
+    return callFunc(L, expr, callee, callee.type, loc);
   }
   // A member a module added to its computed whole export after the
   // replacement (`pc.createColors(true)` — Lowerer.computedExportExpando):
@@ -250,8 +247,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       }
       if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
       if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
-      const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-      return { kind: "callValue", callee, args, type: callee.type.ret, loc };
+      return callFunc(L, expr, callee, callee.type, loc);
     }
   }
   return undefined;

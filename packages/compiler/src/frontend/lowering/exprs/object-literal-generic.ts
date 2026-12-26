@@ -108,10 +108,23 @@ function typeLosesGenericMember(L: Lowerer, t: ts.Type, seen: Set<ts.Type>): boo
     return elem !== undefined && typeLosesGenericMember(L, elem, seen);
   }
   if (mapped?.kind !== "record") return false;
+  const isTuple = L.shapes.get(mapped.shapeId)?.tuple === true;
   return L.checker.getPropertiesOfType(t).some((s) => {
     const m = L.checker.getTypeOfSymbol(s);
-    return isGenericCallableMemberType(m, L.checker) || typeLosesGenericMember(L, m, seen);
+    return (isGenericCallableMemberType(m, L.checker) && !(isTuple && isArrayMethod(L, s))) || typeLosesGenericMember(L, m, seen);
   });
+}
+
+/** Is `member`, a tuple type's, one that every array inherits (`map`)? It is
+ * on Array.prototype, so no copy, print or comparison of own properties asks
+ * for it (SEMANTICS.md S173). Not one the program declares too: then a tuple
+ * of that type may own it. Asked only of a lowering with closed slots: in
+ * another the answer would change which lowering a program that builds gets
+ * (GenericLowering.isWhole). */
+function isArrayMethod(L: Lowerer, member: ts.Symbol): boolean {
+  if (L.typeCtx.soleLiterals === undefined) return false;
+  const declarations = L.checker.declarationsOf(member);
+  return declarations.length > 0 && declarations.every((d) => L.isStdlibFile(d.getSourceFile()));
 }
 
 /** A literal with generic function members, for a serializer: the dynamic

@@ -6,8 +6,9 @@ import { isJsSourceFile } from "../program.js";
 import { mapGenericUtilityAlias, mapHybridCallableIntersection } from "./generic-forms.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { soleClassInterfaceType } from "./sole-class.js";
+import { soleName } from "./sole-member.js";
 import { bodyReadsArgumentsLocal, withUndefinedArm } from "./type-queries.js";
-import { mapType, mapTypeStep, mapRecordType } from "./map-type.js";
+import { isMappingRoot, mapType, mapTypeStep, mapRecordType } from "./map-type.js";
 
 /** Function types and callable intersections, declared callables, and
  * records (the sole-class interface rule, utility aliases, mapRecordType). */
@@ -50,8 +51,11 @@ export function mapCallableOrRecordType(
   // carrying properties) is the implementation's dynamic value, as a
   // non-callable one is below; its calls and tagged templates call it.
   if (callSigs.length > 0 && declaredInterfaceOverDynamic(widened, ctx)) return JSVAL;
-  if (callSigs.length === 1) {
-    const sig = callSigs[0]!;
+  // An overloaded function that a closed slot holds is its body
+  // (sole-member.ts).
+  const body = callSigs.length > 1 ? (ctx.soleLiterals?.own.bodyOf(callSigs) ?? null) : null;
+  const sig = body !== null ? checker.getSignatureFromDeclaration(body) : callSigs.length === 1 ? callSigs[0]! : undefined;
+  if (sig !== undefined) {
     if (sig.getTypeParameters().length) return null;
     // A SYNTHESIZED rest param (tsc's JS inference for a function body
     // reading `arguments` — `(...args: any[]) => any` whose args symbol
@@ -94,7 +98,7 @@ export function mapCallableOrRecordType(
         decl !== undefined &&
         ts.isParameter(decl) &&
         (decl.questionToken !== undefined || decl.initializer !== undefined);
-      let pt = mapType(checker.getTypeOfSymbol(p), ctx);
+      let pt = mapParameterType(p, ctx);
       const armP = decl !== undefined && ts.isParameter(decl) && ctx.dynArmParamType !== undefined ? ctx.dynArmParamType(decl) : null;
       if (armP !== null && pt !== null) pt = armP;
       // A DESTRUCTURED options parameter of an npm package's own JavaScript
@@ -121,7 +125,10 @@ export function mapCallableOrRecordType(
       if (!pt) return null;
       // `(value: void) => void` (Promise<void>'s resolve) is callable with
       // no arguments — a void param is dropped, not a mapping failure.
-      if (pt.kind === "void") continue;
+      if (pt.kind === "void") {
+        ctx.droppedVoid?.(p, widened, mappingParameter, isMappingRoot(widened));
+        continue;
+      }
       params.push(pt);
     }
     const retT = checker.getReturnTypeOfSignature(sig);
@@ -133,7 +140,8 @@ export function mapCallableOrRecordType(
     const armDecl = ctx.dynArmResultType !== undefined ? checker.signatureDeclaration(sig) : undefined;
     const armRet = armDecl !== undefined && ret.kind !== "void" ? ctx.dynArmResultType!(armDecl) : null;
     if (armRet !== null) ret = armRet;
-    return restAbi !== undefined ? { kind: "func", params, ret, rest: true, restAbi } : funcOf(params, ret);
+    if (restAbi !== undefined) return body !== null ? null : { kind: "func", params, ret, rest: true, restAbi };
+    return body !== null ? { kind: "func", params, ret, sole: soleName(body) } : funcOf(params, ret);
   }
   // Records: object types whose members are all data properties (shorthand
   // methods in type position count — they're func-typed fields) with
@@ -202,6 +210,19 @@ export function mapCallableOrRecordType(
     if (record) return record;
   }
   return undefined;
+}
+
+/** The parameter whose type is being mapped, the innermost one. */
+let mappingParameter: ts.Symbol | undefined;
+
+function mapParameterType(p: ts.Symbol, ctx: TypeMapperCtx): IrType | null {
+  const outer = mappingParameter;
+  mappingParameter = p;
+  try {
+    return mapType(ctx.checker.getTypeOfSymbol(p), ctx);
+  } finally {
+    mappingParameter = outer;
+  }
 }
 
 /** The ABI type of a rest parameter in a function type, and its spelled

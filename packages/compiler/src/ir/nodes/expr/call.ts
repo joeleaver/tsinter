@@ -27,13 +27,26 @@ export type IrExprCall =
    * A closure over a compiler adapter (the target's `adapterOf`) has the
    * identity of the function it wraps. */
   | { kind: "closure"; fnName: string; captures: string[]; type: IrType; loc: SrcLoc }
+  /** The captured variable `index` of `closure`, read from outside. The
+   * closure's type is a closed slot's (`sole`), so it was made over the one
+   * function with that mark, `fnName`. A kept member's closure holds its
+   * instances this way (frontend/lowering/calls/kept-member.ts). */
+  | { kind: "closureCapture"; closure: IrExpr; fnName: string; index: number; type: IrType; loc: SrcLoc }
   /** Indirect call of a func-typed value. Args follow `call`'s convention
    * (callee owns its params, callers pass +1). The callee expression is an
    * ordinary owned temp, released at statement end. */
   /** `keepThis`: a lowering-internal call (an async body's resume kick) that
    * runs inside its caller's receiver bracket, so the emitter does not run
-   * it with `this` undefined as it does every other call through a value. */
-  | { kind: "callValue"; callee: IrExpr; args: IrExpr[]; type: IrType; keepThis?: true; loc: SrcLoc }
+   * it with `this` undefined as it does every other call through a value.
+   * `complete`: JavaScript passes the function nothing beyond `args`. Set on
+   * the calls the program writes (one with an argument the function's type
+   * has no place for is refused) and on the lowering's own where that holds.
+   * Without it an argument may have been left out, as `forEach` leaves one
+   * out for a function without parameters. Read only in a module with
+   * IrModule.checksVoid: there an unmarked call of a `Promise<void>`'s
+   * `resolve` ends the program (SEMANTICS.md S172), so forgetting the mark
+   * is loud, and setting it wrongly is a silent wrong answer. */
+  | { kind: "callValue"; callee: IrExpr; args: IrExpr[]; complete?: true; type: IrType; keepThis?: true; loc: SrcLoc }
   /** The currently-executing closure, as a value (+1). Valid only inside a
    * lifted function. Exists so a named nested function can recurse on itself
    * WITHOUT capturing its own binding — a box holding its own closure would

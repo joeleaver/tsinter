@@ -8128,7 +8128,7 @@ did. The `resolve` of a `Promise<void>` takes no argument here, and is called th
 thenable it settles its promise as Node does, waiting for it, and rejects with Node's TypeError when
 given its own promise. Given any other value it fulfils with undefined where Node fulfils with the
 value, which only code reading the promise through `any` can see: a known bug (#767), not a chosen
-difference; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
+difference (a program built through closed slots stops by name there, S172); a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
 `wasm-thenable-stops.test.ts` and `wasm-void-places.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
@@ -16335,22 +16335,72 @@ one Node does not throw away itself:
   written there or converted. `null` counts, and so does an async function's
   promise. Braces fix it: `(x) => { list.push(x); }`. A literal written as the
   argument of `forEach`, a timer function, `queueMicrotask`,
-  `process.nextTick` or `new Promise` is no loss.
+  `process.nextTick` or `new Promise` is no loss, and neither is what a
+  thenable's `then` returns: the job that calls it throws that away.
 - **L3, L4, G2:** an `any`, also one a function gives, or a value cast to
   `never` (`null!`), in a place typed void, or in a type parameter that is
   void in some use (written, inferred or by default).
 - **L7:** a promise of a value used as a `Promise<void>`.
 - **G3:** a type predicate to void, undefined or never.
-- **G4, G5:** a `Promise<void>`'s `resolve`, or a function with a void
-  parameter, where it is called with an argument
-  (`emitter.once("x", resolve)`).
+- **G5:** a function with a void parameter, where it is called with an
+  argument (`[5].forEach(f)` behind a type that hides the parameter).
 - **G7, G8:** a constructor's returned value, and any other returned value
   whose type says there is none.
+- **V1:** a type with a void parameter, `(v: void) => T`, whatever function is
+  put there: tsinter drops the parameter, so a caller through that type passes
+  nothing on. The message names the type, its place and what to write instead:
+  `() => T`, or `unknown` where another parameter follows. A type of a library's
+  declarations counts too, and the message says so. Two types keep their void
+  parameter, each only in its own place and not where another one borrows its
+  type (`typeof resolve`, `[resolve]`): the `resolve` of a promise, which
+  asks when it is called (below), and the callback of a `then`, the standard
+  library's or that of a literal written as a `PromiseLike`. What the program
+  gives a thenable's `then` has to be a function without parameters, written
+  there, declared by name or bound to a `const`; a real promise's `then` takes
+  any.
 
-In such a program two cases show only when it runs, and end it by name
-(S122, SC1090) unless the value is undefined: a dynamic function called
-through a `=> void` type (L5), and a dynamic value returned from a void
-function (L6). Node goes on there, also where nothing reads the value.
+In such a program three cases show only when it runs, and end it by name
+(S122, SC1090). Node goes on there, also where nothing reads the value:
+
+- a dynamic function called through a `=> void` type (L5), unless it returns
+  undefined;
+- a dynamic value returned from a void function (L6), unless it is undefined;
+- a call of a `Promise<void>`'s `resolve` that may lose an argument, also one
+  of undefined: `[5].forEach(resolve)`, `emitter.once("x", resolve)`,
+  `new Promise<number>(resolve)`.
+
+The compiled `resolve` has no parameter, so it cannot see what it is given,
+and it does not trust its callers. It settles its promise only where the call
+says that JavaScript passes nothing or undefined
+(`backend/wasm/assembler/promise/void-resolve.ts`): `resolve()` and
+`resolve(undefined)` in the program, also through a variable, a field, a list
+or `any`; an event without a payload; a timer, `queueMicrotask` and `process.nextTick` without further
+arguments; and a promise of nothing that settles. A call with a typed promise
+or thenable of nothing makes the promise follow it. Every other call ends the
+program, whoever makes it, also where nothing would be lost:
+`server.listen(0, resolve)`, `[undefined].forEach(resolve)`,
+`Promise.try(resolve)`, or a promise typed `any` given to it. A promise that is
+already resolved ignores the call, as in Node. The function a thenable's
+`then` gets for a promise of nothing is such a `resolve` too, and one that
+dynamic code gives that `then` stops the same way.
+
+**What the check promises:** a closed slot adds no silent loss of its own.
+Where develop loses a value silently in the same code without a closed slot,
+a program with one still loses it, and prints what the other prints. Three
+such losses are known:
+
+- **GH #1088:** an argument given to a function held as a type with fewer
+  parameters: `const k: () => void = g; [5].forEach(k)`, where `g` is
+  `(v?: unknown) => void`.
+- **GH #767:** the same after destructuring writes such a function into a
+  promise's `resolve`: `({ resolve } = { resolve: g })`.
+- **GH #1091:** a `then` without a callback for success passes its promise's
+  value on, so a real `Promise<void>` can hold one:
+  `const q: Promise<void> = Promise.resolve(5).then(undefined, () => {})`.
+
+`packages/compiler/test/wasm-void-twins.test.ts` holds that line: a program of
+its that loses a value has to lose the same one without a closed slot, and be
+marked with the issue.
 
 **Outside this:** a host function declared `void` (library mode) whose host
 returns something. The import has no result, so nothing arrives, and no
@@ -16360,6 +16410,8 @@ builds are not looked at, nor those that build through shared tuples alone
 program needs a closed slot and shared tuples, the check above holds.
 
 **Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`,
+`packages/compiler/test/wasm-closed-slot-checks.test.ts`,
+`packages/compiler/test/wasm-void-twins.test.ts`,
 `packages/compiler/test/wasm-lowering-choice.test.ts`.
 
 ## S173 — A generic method declared by an interface compiles where one object literal implements it; another function there is refused or ends the program *(wasm and wasm-native)*
@@ -16385,7 +16437,7 @@ The member must be required, have one signature, and be declared once, in an
 interface of the program that is not generic. The function must be written in
 the literal, and be neither async nor a generator, nor stand in generic code
 or in a class expression. Everything else is refused as before, among it a
-function that is generic too, rest parameters, an interface with an index
+function with type parameters of its own, rest parameters, an interface with an index
 signature, `a["get"]`, and reading the member as a value.
 
 **Which programs.** Only a program that is refused without the rule, with
@@ -16397,7 +16449,8 @@ with those two rules. A program with a JavaScript file is not compiled with
 closed slots. Shared tuples are always on beside them, with every condition of
 S164. A program that uses an ambient union is compiled with closed slots
 twice, without the crossing and with it, and S115 says when the second counts.
-The result is used only if it has no other generic member left out and no
+The result is used only if it has no other generic member left out (the array
+methods of a tuple do not count: no tuple's record has them) and no
 generic function in an `any`, no stop at run time outside such a member that
 the first compilation does not have (where it shares a tuple or crosses), and
 loses no value to a void type (S172) and no key to a late `?` (below); if it
@@ -16455,6 +16508,92 @@ named by a type that leaves a field out, where the function's parameter has
 that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
 without a word, as with a plain method: a known gap (GH #1030).
 
+**Three more kinds of member** (`frontend/types/sole-member.ts`) have a closed
+slot where the program is refused with the slots above too. Like a generic
+member they are required, declared in one interface that is not generic, and
+given by exactly one object literal of the program. The first two are not
+generic, and their function may not be async or a generator, use its own `this` or
+`arguments`, or have rest parameters:
+
+- **An overloaded member** (`blueprint(name: string): One; blueprint(comp:
+  string, row: string): Row`), given as `get blueprint() { return f; }`,
+  `blueprint: f` or `{ blueprint }`, where `f` is an overloaded function declared at the top of a
+  file. A getter must be that one `return`. The slot has the type of `f`'s
+  body, the only function there is, and so has `f` read as a value.
+- **A member whose function has parameters of its own**: the interface says
+  `readonly [string, string]` where the function takes a `readonly string[]`,
+  and one does not convert into the other. Without a slot such a call stops by
+  name. A program that builds keeps that stop: only a refusal elsewhere, which
+  this rule lifts, brings the slot. Both results must compile to one type.
+
+A call of either passes the function the very objects it names:
+
+- an object or array literal written in the call is built as the function's
+  parameter, and a function literal has the result type the *function* gives
+  it (an `unknown` keeps what an interface's `void` would drop, also the
+  promise of an async function);
+- any other object, also one inside such a literal, must have the type of the
+  function's parameter already. Where a copy would be needed (`const d: Decl =
+  ...; api.put(d)`), or for an `any`, a spread, or more arguments than the
+  function takes, the program is refused, also where S125 would copy.
+
+TypeScript does not check the body of an overloaded function against its
+overloads. A call reads the result as its overload's type, which must be the
+function's result type or one arm of it, else the program is refused. A value
+of another arm ends the program by name at the call (S122, SC1090), and no
+`catch` sees it; Node goes on. An `undefined` is passed on, as in Node.
+"Another arm" goes by the type, not by the fields: for an overload that says
+`P { a }`, a value of the arm `Q { a, b }` ends the program too, though it has
+every field of `P`.
+
+Read as a value, such a member is that function (`api.blueprint === f`). Read
+as a function of another type it is refused. So are, as before: a second
+literal or a class that implements the interface, and an optional member.
+
+**A function that keeps the interface's type parameters**
+(`frontend/types/kept-member.ts`, `frontend/lowering/calls/kept-member.ts`):
+
+```ts
+interface Save { get<T>(name: string, fallback: T): T }
+const save: Save = { get(name, fallback) { return find(name) ?? fallback; } };
+```
+
+The literal writes no type parameters, so TypeScript gives the function the
+interface's. It has a closed slot under the same conditions as the two kinds
+above, and is compiled once for each set of types that the program's calls
+have. The object's field holds all of these over the same variables, and a
+call takes its own, so every object still runs its own function and an
+argument or a result is the very object it is in Node. A call passes its
+arguments as above. The function must give the result type the interface
+declares, both compiled, or return object literals as "What a call reads" says.
+
+- Refused is a call whose types are not known where it is written: in generic
+  code, unless another call has the same types; as `save["get"](...)`; or for a
+  `T` without a value (`undefined`, `void`). So are `save.get?.(...)`, a result
+  that depends on the key a call names (`T[K]`, also where all fields have one
+  type), and a function with a class or another generic function in it, or with
+  fewer parameters than the interface's member.
+- `arguments.length` is the number of parameters: where the function uses
+  `arguments`, a call that leaves one out is refused. So is any other use of
+  `arguments`, and one in a nested arrow or a parameter's default.
+- Called from dynamic code (`const a: any = save; a.get("x", 1)`) the member
+  ends the program by name (S122, SC1090), and no `catch` sees it: nothing says
+  which types such a call has. Node goes on.
+- A cast to `T` in the function is checked, as in any generic function:
+  `JSON.parse(text) as T` ends the program by name (SC1100) where the text
+  holds something else than the call's type, and a key that the type does not
+  have is dropped (S115). Node gives the value back as it is. A record passed
+  or read as a type that names its fields in another order lists them in that
+  type's order, as in any generic function (S091).
+
+**How often a program is compiled.** At most eight times: plain, with the
+crossing, with shared tuples and with both; then twice with the slots of the
+generic members, and twice with these too. A program that builds plain is
+compiled at most twice, as before. A function that keeps the interface's type
+parameters has a slot only if the program calls one, or if something could
+notice that its object lacks it (lists, copies or passes on the object). A
+program without either keeps its code.
+
 **Another function** in the slot (an object of the same shape, a class
 instance, a cast) is refused. From dynamic code it ends the program by name
 (S122, SC1090), where Node goes on:
@@ -16496,5 +16635,8 @@ The third is GH #1030, above.
 **Tested by:** `packages/compiler/test/wasm-sole-literal.test.ts`,
 `packages/compiler/test/wasm-lowering-choice.test.ts`,
 `packages/compiler/test/wasm-sole-literal-any.test.ts`,
-`packages/compiler/test/wasm-closed-result.test.ts`; the library row
+`packages/compiler/test/wasm-closed-slot-checks.test.ts`,
+`packages/compiler/test/wasm-closed-result.test.ts`,
+`packages/compiler/test/wasm-closed-member.test.ts`,
+`packages/compiler/test/wasm-closed-kept.test.ts`; the library row
 `p5-ambient-union-closed-slot`.

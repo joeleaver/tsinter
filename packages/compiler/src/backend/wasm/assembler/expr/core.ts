@@ -144,6 +144,18 @@ export const exprCorePart = {
         return;
       }
 
+      case "closureCapture": {
+        const fn = this.funcByName.get(e.fnName);
+        const local = fn?.locals.find((l) => l.id === fn.captures?.[e.index]?.localId);
+        if (fn === undefined || local === undefined) throw new Error(`capture ${e.index} of unknown function "${e.fnName}"`);
+        const env = this.envTypeFor(fn);
+        this.walkExpr(e.closure);
+        code.refCast(env);
+        code.structGet(env, this.envCaptureField(fn, e.index));
+        code.structGet(this.boxTypeForLocal(local), 0);
+        return;
+      }
+
       case "callValue": {
         const ct = e.callee.type;
         if (ct.kind !== "func") throw new Error("callValue on a non-func callee");
@@ -215,9 +227,15 @@ export const exprCorePart = {
           code.globalGet(this.dyn.undefinedGlobal());
           code.call(this.dyn.thisPush());
         }
+        const vouches = this.vouchesFor(e);
+        if (vouches) {
+          code.localGet(c);
+          code.globalSet(this.vouchedGlobal());
+        }
         code.localGet(c);
         code.structGet(pair.clos, 0);
         code.callRef(pair.fn);
+        if (vouches) this.emitUnvouch(code);
         if (plainThis) code.call(this.dyn.thisPop());
         this.releaseScratch(closRef, c);
         // The indirect callee is unknown; one closure target that may

@@ -14,8 +14,7 @@ import { STREAM_API_MEMBERS, streamSidesOf } from "../stream/shared.js";
 import { lowerStreamMethodCall } from "../stream/methods.js";
 import { classViewOf, viewableClass } from "../class-views.js";
 import { reconcileOverloadReturn } from "./call.js";
-import { closedCallResult } from "./closed-slot.js";
-import { valueCallArgs } from "./call-value.js";
+import { callFunc } from "./call-value.js";
 
   export function lowerRecordFieldCall(L: Lowerer, call: ts.CallExpression,
     access: ts.PropertyAccessExpression,): IrExpr | null {
@@ -29,9 +28,7 @@ import { valueCallArgs } from "./call-value.js";
     // `.bold` (the chalk shape).
     if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
     if (callee.type.kind !== "func") L.badType(access, L.typeOf(access));
-    const args = valueCallArgs(L, callee.type, call.arguments, locOf(call), call);
-    const out: IrExpr = { kind: "callValue", callee, args, type: callee.type.ret, loc: locOf(call) };
-    return callee.type.sole === undefined ? out : closedCallResult(L, call, out);
+    return callFunc(L, call, callee, callee.type, locOf(call));
   }
 
 /** `obj.method(args)` — whole-program devirtualization decides the form:
@@ -127,8 +124,7 @@ import { valueCallArgs } from "./call-value.js";
               });
             }
             const callee: IrExpr = { kind: "call", callee: helper, args: [read], type: fnT, loc };
-            const args = valueCallArgs(L, fnT, call.arguments, loc, call);
-            return { kind: "callValue", callee, args, type: fnT.ret, loc };
+            return callFunc(L, call, callee, fnT, loc);
           }
         }
       }
@@ -136,8 +132,7 @@ import { valueCallArgs } from "./call-value.js";
         const target = L.fieldTarget(access);
         const callee = target ? L.fieldGetExpr(target, locOf(access), access) : null;
         if (callee?.type.kind === "func") {
-          const args = valueCallArgs(L, callee.type, call.arguments, locOf(call), call);
-          return { kind: "callValue", callee, args, type: callee.type.ret, loc: locOf(call) };
+          return callFunc(L, call, callee, callee.type, locOf(call));
         }
         if (callee?.type.kind === "dyn") {
           if (call.arguments.some((a) => ts.isSpreadElement(a))) {

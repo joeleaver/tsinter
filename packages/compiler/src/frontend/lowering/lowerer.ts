@@ -306,14 +306,21 @@ export class Lowerer extends LowererTypeState {
     // SEMANTICS.md S161: prototype literals. Built before anything maps a
     // type, so their interfaces map to their data records from the start.
     (this.typeCtx as { protoLiterals?: ProtoLiteralIndex }).protoLiterals = buildProtoLiteralIndex(this.checker, this.isStdlibFile, this.isNpmFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    // The interface members one literal implements that have a closed slot
+    // (types/sole-literal.ts), in a lowering with such slots. Built before
+    // the dual members, which can be some of them.
+    if (mode.closedSlots !== undefined && mode.closedSlots.level !== "none") {
+      const { voidParameters, level } = mode.closedSlots;
+      (this.typeCtx as { soleLiterals?: SoleLiteralIndex }).soleLiterals = buildSoleLiteralIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], level);
+      this.typeCtx.soleLiterals!.own.ctx = this.typeCtx;
+      mode.closedSlots.members = this.typeCtx.soleLiterals!.own;
+      (this.typeCtx as { converts?: TypeMapperCtx["converts"] }).converts = (from, to) => this.coercibleValue(from, to);
+      voidParameters.startIn({ checker: this.checker, isLibrary: this.isStdlibFile });
+      (this.typeCtx as { droppedVoid?: TypeMapperCtx["droppedVoid"] }).droppedVoid = (...dropped) => voidParameters.drop(...dropped);
+    }
     // Dual members (types/dual-members.ts): data members a program literal
     // satisfies with an accessor. Built before anything maps a type.
-    (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
-    // The generic interface members one literal implements
-    // (types/sole-literal.ts), in the lowering that has closed slots.
-    if (mode.closedSlots?.on === true) {
-      (this.typeCtx as { soleLiterals?: SoleLiteralIndex }).soleLiterals = buildSoleLiteralIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
-    }
+    (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], this.typeCtx.soleLiterals?.own ?? null);
     // Where a `() => void` function's result is kept for a promise to
     // adopt (thenables/void-places.ts). Built before anything maps a type.
     (this.typeCtx as { voidPlaces?: VoidPlaces }).voidPlaces = buildVoidPlaces(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);

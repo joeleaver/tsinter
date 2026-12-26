@@ -5,6 +5,13 @@ import type { Lowerer } from "../lowerer.js";
 import { IrType } from "../../../ir/nodes.js";
 import type { GenericFnInfo } from "./generic-instances.js";
 
+/** What binding needs of a generic function: a signature, which may have no
+ * body, and its type parameters. */
+export interface GenericSignature {
+  readonly decl: ts.SignatureDeclaration;
+  readonly typeParams: readonly ts.Symbol[];
+}
+
 /** The type parameters of `info` declared with a `keyof` CONSTRAINT
    * (`K extends keyof T`) — the parameters whose bound literal is semantic
    * (the body's `o[k]` reads the named field), computed once per info from
@@ -32,7 +39,7 @@ import type { GenericFnInfo } from "./generic-instances.js";
    * mentions it, where mapType fails and badType names the shape
    * (carrying the instantiation context). */
   export function inferTypeParamBindings(L: Lowerer, expr: ts.CallExpression,
-    info: GenericFnInfo,
+    info: GenericSignature,
     rsig: ts.Signature,
     tsBindings?: Map<ts.Symbol, ts.Type>,): Map<ts.Symbol, IrType> {
     const bindings = new Map<ts.Symbol, IrType>();
@@ -77,7 +84,7 @@ import type { GenericFnInfo } from "./generic-instances.js";
    * completed signature a VALUE reference is pinned to (the contextual
    * type's one call signature). Mutates `bindings`; already-bound
    * parameters (explicit type arguments) win. */
-  export function unifySignatureBindings(L: Lowerer, info: GenericFnInfo,
+  export function unifySignatureBindings(L: Lowerer, info: GenericSignature,
     rsig: ts.Signature,
     bindings: Map<ts.Symbol, IrType>,
     tsBindings?: Map<ts.Symbol, ts.Type>,): void {
