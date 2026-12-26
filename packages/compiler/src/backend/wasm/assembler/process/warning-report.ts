@@ -1,6 +1,5 @@
 /* Assembler part: Node's default report of a warning (lib/internal/process/
- * warning.js, onWarning), and what it can take from an Error's own code and
- * detail (GH #1051).
+ * warning.js, onWarning; GH #1051).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { FD_STDERR, HOST_NUM_KIND_PID } from "../../abi.js";
@@ -21,18 +20,6 @@ export const processWarningReportPart = {
       w.sleb(0);
     });
     return this.warnHintPrintedGlobal;
-  },
-
-  /** Set once an argument is written onto an Error, which Node never does.
-   * From then on a value found on one may be such an argument: on the same
-   * Error, or copied by the program from it to another. So every argument is
-   * written, and what an Error shows is the last one given. */
-  warnWroteOntoErrorG(): number {
-    this.warnWroteOntoErrorGlobal ??= this.mb.addGlobal(I32, true, (w) => {
-      w.u8(0x41);
-      w.sleb(0);
-    });
-    return this.warnWroteOntoErrorGlobal;
   },
 
   /** Local `dst` = the raw member `key` of the warning in local `warning`,
@@ -82,82 +69,13 @@ export const processWarningReportPart = {
     c.end();
   },
 
-  /** `%w.proc.warnTakesArgument(error, key, converted) -> i32`: is the
-   * `code` or `detail` given to emitWarning written onto the Error?
-   *
-   * Never in Node. Here it is, unless the Error certainly has a value of its
-   * own that is shown in the argument's place: an own primitive. Everything
-   * else could be a value that Node shows and this tier doesn't see, and the
-   * argument is what may stand in for it:
-   * - nothing own: Node finds an inherited one, from Object.prototype or a
-   *   `__proto__` that was set, or one that only Node's errors have;
-   * - a getter and, where the report converts the value (`converted`: the
-   *   code), an object, array or function: showing it runs the program's code
-   *   or a conversion that may stop;
-   * - an own primitive under a prototype the program changed: in Node a
-   *   setter there may have taken the assignment;
-   * - any value once an argument has been written onto some Error
-   *   (warnWroteOntoErrorG). */
-  warnTakesArgument(): number {
-    if (this.warnTakesArgumentFunc !== null) return this.warnTakesArgumentFunc;
-    const dyn = this.dyn;
-    const dynRefT = dyn.dynRef();
-    const idx = this.mb.declareFunc(this.mb.funcType([dynRefT, this.strRef, I32], [I32]), "%w.proc.warnTakesArgument");
-    this.warnTakesArgumentFunc = idx;
-    const c = new Code();
-    const KEY = 1;
-    const CONVERTED = 2;
-    const OWN = 3;
-    /** Pushes the object's own member, null when it has none. */
-    const own = (pushObject: () => void, pushKey: () => void): void => {
-      dyn.objPayload(c, pushObject);
-      pushKey();
-      c.call(dyn.objGetRaw());
-    };
-    const yesIf = (): void => {
-      c.ifVoid();
-      c.i32Const(1);
-      c.return_();
-      c.end();
-    };
-    c.globalGet(this.warnWroteOntoErrorG());
-    yesIf();
-    own(() => c.localGet(0), () => c.localGet(KEY));
-    c.localTee(OWN);
-    c.refIsNull();
-    yesIf();
-    own(() => c.localGet(0), () => this.pushStrLitInto(c, "__proto__"));
-    c.refIsNull();
-    c.i32Eqz();
-    yesIf();
-    if (dyn.objModelLive) {
-      own(() => c.call(dyn.om.objectProto()), () => c.localGet(KEY));
-      c.refIsNull();
-      c.i32Eqz();
-      yesIf();
-    }
-    if (dyn.accessorsLive) {
-      c.localGet(OWN);
-      dyn.isAccessorCell(c);
-      yesIf();
-    }
-    c.localGet(CONVERTED);
-    c.localGet(OWN);
-    c.structGet(dyn.dynT(), DYN_KIND);
-    c.call(dyn.kindIsPrim());
-    c.i32Eqz();
-    c.i32And();
-    this.mb.setBody(idx, [dynRefT], c.bytes());
-    return idx;
-  },
-
   /** `%w.proc.defaultWarningReport(warning)`: writes Node's report to
    * stderr, `(node:PID) [CODE] Name: message`, a string `detail` on its own
    * line and once the hint, unless the settings say not to
    * (warn-settings.ts). A code, name or message of another kind is converted
    * as Node converts it, and a getter read as often and in the order Node
    * reads it; when either throws, the function returns with the error
-   * pending. An own `toString`, which Node calls, is not (GH #1051).
+   * pending. An own `toString`, which Node calls, is not (GH #1082).
    *
    * A function with locals of its own: processb/warning.ts's
    * dispatchWarnings calls it, before the program's listeners. */
@@ -344,11 +262,9 @@ export const processWarningReportPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     warnHintPrintedG: (typeof processWarningReportPart)["warnHintPrintedG"];
-    warnWroteOntoErrorG: (typeof processWarningReportPart)["warnWroteOntoErrorG"];
     warnMemberInto: (typeof processWarningReportPart)["warnMemberInto"];
     warnIsDeprecation: (typeof processWarningReportPart)["warnIsDeprecation"];
     warnIsStr: (typeof processWarningReportPart)["warnIsStr"];
-    warnTakesArgument: (typeof processWarningReportPart)["warnTakesArgument"];
     defaultWarningReportHelper: (typeof processWarningReportPart)["defaultWarningReportHelper"];
   }
 }

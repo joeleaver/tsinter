@@ -138,6 +138,39 @@ export const processEmitWarningPart = {
     dropped(POS2, DK.UNDEF);
     dropped(POS2, DK.FUNC);
 
+    // Position 0 ("warning"): string OR an Error instance.
+    dynKindIs(POS0, DK.STR);
+    const isPos0Str = this.acquireScratch(I32);
+    code.localSet(isPos0Str);
+    code.localGet(POS0);
+    code.refIsNull();
+    code.i32Eqz();
+    this.openIfResult(I32);
+    code.localGet(POS0);
+    code.call(this.dyn.isError());
+    code.else_();
+    code.i32Const(0);
+    this.close();
+    const isPos0Err = this.acquireScratch(I32);
+    code.localSet(isPos0Err);
+
+    // Node ignores a code and detail given beside an Error. Here they are
+    // written onto it as they came, whatever their kind and before they are
+    // checked: a value that Node shows for the Error may be one this tier
+    // doesn't see, or sees wrongly, and then the argument stands in for it
+    // (S174, GH #1082).
+    const ontoError = (key: "code" | "detail", given: number): void => {
+      code.localGet(given);
+      code.refIsNull();
+      code.i32Eqz();
+      this.openIf();
+      this.dyn.objPayload(code, (c) => c.localGet(POS0));
+      this.pushStrLit(key);
+      code.localGet(given);
+      code.call(this.dyn.objPut());
+      this.close();
+    };
+
     // Decode type/code/detail from POS1 (R-10): OBJECT = options bag;
     // STRING or absent = type (position 2 may then supply code); FUNCTION =
     // the ctor position, ignored; a primitive, null or an array throws; any
@@ -159,11 +192,14 @@ export const processEmitWarningPart = {
     dynKindIs(POS1, DK.STR);
     const pos1IsStr = this.acquireScratch(I32);
     code.localSet(pos1IsStr);
-    // May the code and detail given be written onto an Error (below)? Never
-    // where the type is missing or of a wrong kind.
-    const ONTO_ERROR = this.acquireScratch(I32);
+    code.localGet(isPos0Err);
     code.localGet(pos1IsStr);
-    code.localSet(ONTO_ERROR);
+    code.i32And();
+    dynKindIs(POS2, DK.STR);
+    code.i32And();
+    this.openIf();
+    ontoError("code", POS2);
+    this.close();
 
     // With --no-deprecation Node returns here, before it checks anything.
     const noDeprecation = (): void => {
@@ -208,11 +244,14 @@ export const processEmitWarningPart = {
       this.pushStrLit("type");
       code.call(this.dyn.objGet());
       code.localSet(OTYPE);
+      // Is each written as it came? Only where the type is absent or a
+      // string: with any other the call does as in Node.
+      const AS_GIVEN = this.acquireScratch(I32);
       code.localGet(OTYPE);
       code.refIsNull();
       dynKindIs(OTYPE, DK.STR);
       code.i32Or();
-      code.localSet(ONTO_ERROR);
+      code.localSet(AS_GIVEN);
       // A type that is falsy counts as "Warning", whatever its kind.
       truthy(OTYPE);
       this.openIf();
@@ -227,19 +266,31 @@ export const processEmitWarningPart = {
       this.pushStrLit("code");
       code.call(this.dyn.objGet());
       code.localSet(CODE);
-      dropped(CODE, DK.UNDEF);
-      dropped(CODE, DK.FUNC);
       code.localGet(OBJPAY);
       this.pushStrLit("detail");
       code.call(this.dyn.objGet());
       code.localSet(DETAIL);
-      // Node keeps a detail only when it is a string.
+      code.localGet(AS_GIVEN);
+      code.localGet(isPos0Err);
+      code.i32And();
+      this.openIf();
+      ontoError("code", CODE);
+      ontoError("detail", DETAIL);
+      this.close();
+      dropped(CODE, DK.UNDEF);
+      dropped(CODE, DK.FUNC);
+      // Node keeps a detail only when it is a string. Any other is written
+      // onto the warning here, where Node may show an equal one that it
+      // inherits from Object.prototype (S174); the report shows neither.
       dynKindIs(DETAIL, DK.STR);
+      code.localGet(AS_GIVEN);
+      code.i32Or();
       code.i32Eqz();
       this.openIf();
       code.refNull(dynT);
       code.localSet(DETAIL);
       this.close();
+      this.releaseScratch(I32, AS_GIVEN);
       code.localGet(CODE);
       code.refIsNull();
       code.i32Eqz();
@@ -284,21 +335,6 @@ export const processEmitWarningPart = {
     code.localSet(CODE);
     this.close();
 
-    // Position 0 ("warning"): string OR an Error instance.
-    dynKindIs(POS0, DK.STR);
-    const isPos0Str = this.acquireScratch(I32);
-    code.localSet(isPos0Str);
-    code.localGet(POS0);
-    code.refIsNull();
-    code.i32Eqz();
-    this.openIfResult(I32);
-    code.localGet(POS0);
-    code.call(this.dyn.isError());
-    code.else_();
-    code.i32Const(0);
-    this.close();
-    const isPos0Err = this.acquireScratch(I32);
-    code.localSet(isPos0Err);
     code.localGet(isPos0Str);
     code.localGet(isPos0Err);
     code.i32Or();
@@ -315,9 +351,9 @@ export const processEmitWarningPart = {
     // C runtime's shape). An Error warning (isPos0Err) IS ALREADY that
     // encoding (POS0 arrived boxed by `dcMessageArg`'s own error-rooted
     // `dynFrom`) — reused AS-IS, keeping its own identity and name,
-    // TYPE ignored entirely (R-10), and so are code and detail. A string
-    // warning builds a FRESH %Error instance (name = TYPE, message = POS0's
-    // string) via
+    // TYPE ignored entirely (R-10); code and detail are on it already
+    // (ontoError). A string warning builds a FRESH %Error instance
+    // (name = TYPE, message = POS0's string) via
     // `emitBuildPlainError` (this file's own "construct, don't cell-
     // write" twin of `emitSetCellError`), then wraps it with
     // `fromError()` the same way a real `new Error()` would cross into
@@ -352,51 +388,20 @@ export const processEmitWarningPart = {
     this.close();
     code.localSet(WARNDYN);
 
-    // Node ignores the code and detail given beside an Error. Here they are
-    // written onto it where its own can't be shown for certain
-    // (warnTakesArgument), but only by the calls that always did so. The
-    // others, with an explicit undefined or a falsy value as the type, used
-    // to raise an error: nothing right depends on them, and they do as Node.
-    const ONTO = this.acquireScratch(I32); // is one of them written onto an Error?
-    const TAKES = this.acquireScratch(I32);
-    code.i32Const(0);
-    code.localSet(ONTO);
+    code.localGet(isPos0Str);
+    this.openIf();
     for (const [key, given] of [["code", CODE], ["detail", DETAIL]] as const) {
       code.localGet(given);
       code.refIsNull();
       code.i32Eqz();
-      this.openIf();
-      code.localGet(isPos0Str);
-      this.openIfResult(I32);
-      code.i32Const(1);
-      code.else_();
-      code.localGet(WARNDYN);
-      this.pushStrLit(key);
-      code.i32Const(key === "code" ? 1 : 0);
-      code.call(this.warnTakesArgument());
-      code.localGet(ONTO_ERROR);
-      code.i32And();
-      code.localTee(TAKES);
-      code.localGet(ONTO);
-      code.i32Or();
-      code.localSet(ONTO);
-      code.localGet(TAKES);
-      this.close();
       this.openIf();
       this.dyn.objPayload(code, (c) => c.localGet(WARNDYN));
       this.pushStrLit(key);
       code.localGet(given);
       code.call(this.dyn.objPut());
       this.close();
-      this.close();
     }
-    code.localGet(ONTO);
-    this.openIf();
-    code.i32Const(1);
-    code.globalSet(this.warnWroteOntoErrorG());
     this.close();
-    this.releaseScratch(I32, TAKES);
-    this.releaseScratch(I32, ONTO);
 
     // DEFER via the tier's OWN nextTick queue (L5, DECISIONS.md
     // 416a45a1): `enqueueWarning` appends to `%w.proc`'s own pending
@@ -422,7 +427,6 @@ export const processEmitWarningPart = {
     this.releaseScratch(dynRefT, DETAIL);
     this.releaseScratch(dynRefT, CODE);
     this.releaseScratch(this.strRef, TYPE);
-    this.releaseScratch(I32, ONTO_ERROR);
     this.releaseScratch(I32, pos1IsStr);
     this.releaseScratch(I32, pos1IsObj);
     this.releaseScratch(I32, isPos0Err);

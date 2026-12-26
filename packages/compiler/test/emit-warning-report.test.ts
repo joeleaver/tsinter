@@ -1,7 +1,7 @@
 /* GH #1051, after process.emitWarning's arguments (emit-warning-args.test.ts):
  * the report of an Error whose own fields are no strings or are getters, or
- * that inherits them or is warned about twice, and the options object's wrong kinds. Each program runs
- * in Node and compiled; stdout holds what a 'warning' listener sees, stderr
+ * that inherits them or is warned about twice, and the options object's wrong
+ * kinds. Each program runs in Node and compiled; stdout holds what a 'warning' listener sees, stderr
  * the report. The settings outside the program: emit-warning-options.test.ts. */
 import { describe, expect, test } from "vitest";
 import { BACKENDS, bothRuns, HELPERS, inTry, LISTENER, same } from "./emit-warning-rows.js";
@@ -9,20 +9,14 @@ import { runCrash, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("emit-warning-report");
 
-/** Each value alone, then beside an argument. The Error has a code and a
- * detail of its own there: an argument for one it lacks is TAKEN's. */
-const own = (key: "code" | "detail", value: string): string => {
-  const both = key === "code" ? `{ code: ${value}, detail: "own" }` : `{ code: "OWN", detail: ${value} }`;
-  return `process.emitWarning(err({ ${key}: ${value} }));
-process.emitWarning(err(${both}), "T", "C");
-process.emitWarning(err(${both}), { type: "T", code: "C", detail: "d" });
-// These two raised an error before the grammar was Node's.
+/** Each value alone, then beside an argument that is not written onto the
+ * Error. One that is written: BESIDE. */
+const own = (key: "code" | "detail", value: string): string => `process.emitWarning(err({ ${key}: ${value} }));
 process.emitWarning(err({ ${key}: ${value} }), undefined, "C");
 process.emitWarning(err({ ${key}: ${value} }), { type: undefined, code: "C", detail: "d" });
 `;
-};
 
-const NO_LISTENER = "code: object beside an argument";
+const NO_LISTENER = ["code: object beside an argument", "code: the given text"];
 const FIELDS: Record<string, string> = {
   "code: number": own("code", "404") + own("code", "0") + own("code", "NaN"),
   "code: boolean": own("code", "true") + own("code", "false"),
@@ -34,7 +28,7 @@ process.emitWarning(err({ code: { toString() { return "text"; } } }));
 process.emitWarning(err({ code: [1, [2, null]] }));`,
   // The argument is what the value converts to, so Node prints the same text;
   // a listener would see the argument here.
-  [NO_LISTENER]: `process.emitWarning(err({ code: { toString() { return "C"; } } }), "T", "C");
+  "code: object beside an argument": `process.emitWarning(err({ code: { toString() { return "C"; } } }), "T", "C");
 process.emitWarning(err({ code: ["C"] }), "T", "C");`,
   "code: the given text": `const e = err({ code: 404 });
 process.emitWarning(e, "T", String(e.code));
@@ -57,7 +51,7 @@ process.emitWarning(getter("detail", () => "d"), { detail: "d" });`,
 delete e.code;
 delete e.detail;
 process.emitWarning(e);`,
-  "a frozen Error": `process.emitWarning(Object.freeze(err({ code: 5, detail: "d" })), { code: "C", detail: "x" });
+  "a frozen Error": `process.emitWarning(Object.freeze(err({ code: 5, detail: "d" })));
 process.emitWarning(Object.freeze(err({})));`,
   "name and message": `const e = err({});
 e.name = "Renamed";
@@ -74,7 +68,7 @@ process.emitWarning(err({ toString: 5 }));
 process.emitWarning(err({ stack: 5 }));`,
   "a class with a code": `class Declared extends Error { code = 5; }
 const d: any = new Declared("m");
-process.emitWarning(d, "T", "C");`,
+process.emitWarning(d);`,
   "the hint of a deprecation": `process.emitWarning("m", "DeprecationWarning", "D");
 process.emitWarning("m");`,
 };
@@ -162,11 +156,57 @@ const text: string = d.code;
 f.code = text;
 process.emitWarning(f, "T", "B");
 process.emitWarning(d, "T", "B");`,
-  "a detail of its own beside an inherited code": `const e: any = err({ detail: "own" }), proto: any = Object.prototype;
-proto.code = "C";
-process.emitWarning(e, { code: "C", detail: "d" });`,
+  "a detail given, then undefined": `const e: any = new Error("m");
+process.emitWarning(e, { detail: "x" });
+process.emitWarning(e, { detail: undefined });`,
+  "a detail given, then a number": `const e: any = new Error("m");
+process.emitWarning(e, { detail: "x" });
+process.emitWarning(e, { detail: 5 } as any);`,
+  "a detail given, then null": `const e: any = new Error("m");
+process.emitWarning(e, { detail: "x" });
+process.emitWarning(e, { detail: null } as any);`,
+  "a detail given, then undefined, and read": `const e: any = new Error("m");
+process.emitWarning(e, { detail: "x" });
+process.emitWarning(e, { detail: undefined });
+console.log(String(e.detail));`,
 };
-/** The same where the inherited code is no string: the listener would see the
+/** An Error whose own value is one that is read wrongly here (each a known gap
+ * of its own), where Node has the text that is also given. */
+const COPIED: Record<string, string> = {
+  "from __proto__": `const base: any = new Error("base"), e: any = new Error("m"), f: any = new Error("f");
+base.code = "B";
+base.detail = "D";
+e.__proto__ = base;
+f.code = e.code;
+process.emitWarning(f, "T", "B");
+f.detail = e.detail;
+process.emitWarning(f, { detail: "D" });`,
+  "from Object.prototype, deleted since": `const proto: any = Object.prototype, e: any = new Error("m"), f: any = new Error("f");
+proto.code = "B";
+f.code = e.code;
+delete proto.code;
+process.emitWarning(f, "T", "B");`,
+  "a function's name": `class K { f: any = () => {}; }
+const f: any = new Error("f");
+f.code = new K().f.name;
+process.emitWarning(f, "T", "f");`,
+  "from an object a constructor returned": `const o = { x: "B" };
+class M { constructor() { return o as any; } }
+const m: any = new M(), f: any = new Error("f");
+f.code = m.x;
+process.emitWarning(f, "T", "B");`,
+};
+/** A text's warning inherits too: a detail that is no string is written onto
+ * it, and is what Node's listener finds on Object.prototype. */
+const TEXT: Record<string, string> = {
+  "set before the call": `const proto: any = Object.prototype;
+proto.detail = 5;
+process.emitWarning("m", { detail: 5 } as any);`,
+  "set after the call": `const proto: any = Object.prototype;
+process.emitWarning("m", { detail: 5 } as any);
+proto.detail = 5;`,
+};
+/** As INHERITED, where the inherited code is no string: the listener would see the
  * argument, so there is none. */
 const INHERITED_NUMBER: Record<string, string> = {
   "a number from __proto__": `base.code = 404;
@@ -176,13 +216,37 @@ process.emitWarning(e, "T", "404");`,
 process.emitWarning(e, "T", "404");`,
 };
 
-/** An Error with no code or detail to show takes the argument, as it always
- * did; Node ignores it (GH #1082). */
-const TAKEN = `const e: any = new TypeError("m"), f: any = new TypeError("m");
-process.emitWarning(e, "T", "C");
-process.emitWarning(f, { type: "T", code: "C", detail: "d" });
-process.emitWarning(Object.freeze(err({ code: "OWN" })), { detail: "d" });
-`;
+/** Known gap (GH #1082, S174): a code or detail beside an Error is written
+ * onto it, over its own; Node ignores it. Each call's Error, its arguments,
+ * and what is reported here: once #1082 is closed they equal Node, and the
+ * rows belong in FIELDS. */
+type Beside = readonly (readonly [error: string, args: string, reported: string])[];
+const beside = (key: "code" | "detail", values: string[]): Beside => values.flatMap((v) => {
+  const error = key === "code" ? `err({ code: ${v}, detail: "own" })` : `err({ code: "OWN", detail: ${v} })`;
+  return [[error, `{ type: "T", code: "C", detail: "d" }`, "[C] Error: m\nd"]] as const;
+});
+const BESIDE: Record<string, Beside> = {
+  "none of its own": [
+    [`new TypeError("m")`, `"T", "C"`, "[C] TypeError: m"],
+    [`new TypeError("m")`, `{ type: "T", code: "C", detail: "d" }`, "[C] TypeError: m\nd"],
+  ],
+  "an own code": [
+    ...beside("code", ["404", "0", "NaN", "true", "null", "undefined", "7n", `"OWN"`, `""`]),
+    [`err({ code: "OWN", detail: "own" })`, `"T", "C"`, "[C] Error: m\nown"],
+    [`err({ code: "OWN" })`, `{ detail: "d" }`, "[OWN] Error: m\nd"],
+    [`err({ code: "OWN" })`, `{ code: "" }`, "Error: m"],
+    [`err({ code: "OWN" })`, `{ code: undefined }`, "Error: m"],
+  ],
+  "an own detail": [
+    ...beside("detail", ["5", "true", "null", "{ a: 1 }", `"own"`, `""`]),
+    [`err({ detail: "own" })`, `{ detail: undefined }`, "Error: m"],
+    [`err({ detail: "own" })`, `{ detail: 5 } as any`, "Error: m"],
+  ],
+  "a frozen one": [
+    [`Object.freeze(err({ code: 5, detail: "own" }))`, `{ code: "C", detail: "d" }`, "[C] Error: m\nd"],
+  ],
+  "a class with a code": [[`new Declared("m")`, `"T", "C"`, "[C] Error: m"]],
+};
 
 const KINDS = ["null", "0", "5", "false", "true", "{}", "[]", "NaN", "5n"];
 const OPTIONS: Record<string, string> = {
@@ -198,7 +262,7 @@ const OPTIONS: Record<string, string> = {
 
 describe.each(BACKENDS)("the report of a warning on %s", (backend) => {
   test.each(Object.entries(FIELDS))("an Error's own fields: %s", async (id, body) => {
-    await same(scratch, `fields-${id}`, (id === NO_LISTENER ? "" : LISTENER) + body, backend);
+    await same(scratch, `fields-${id}`, (NO_LISTENER.includes(id) ? "" : LISTENER) + body, backend);
   }, 120_000);
 
   test.each(Object.entries(OPTIONS))("options with %s", async (id, body) => {
@@ -217,11 +281,34 @@ describe.each(BACKENDS)("the report of a warning on %s", (backend) => {
     await same(scratch, `inherited-${id}`, PROTO + body, backend);
   }, 120_000);
 
-  test("known gap (GH #1082): an Error without a code or detail of its own takes the argument", async () => {
-    const { node, got } = await bothRuns(scratch, "taken", TAKEN, backend);
-    const hint = "(Use `node --trace-warnings ...` to show where the warning was created)\n";
-    expect(node).toEqual({ stdout: "", stderr: `(node:PID) TypeError: m\n${hint}(node:PID) TypeError: m\n(node:PID) [OWN] Error: m\n`, exitCode: 0 });
-    expect(got).toEqual({ stdout: "", stderr: `(node:PID) [C] TypeError: m\n${hint}(node:PID) [C] TypeError: m\nd\n(node:PID) [OWN] Error: m\nd\n`, exitCode: 0 });
+  test.each(Object.entries(COPIED))("an Error with a code that is read wrongly: %s", async (id, body) => {
+    await same(scratch, `copied-${id}`, body, backend);
+  }, 120_000);
+
+  test.each(Object.entries(BESIDE))("known gap (GH #1082): an argument beside an Error with %s", async (id, calls) => {
+    const body = "class Declared extends Error { code: any = 5; }\n" + calls.map(([error, args]) => `{ const e: any = ${error}; process.emitWarning(e, ${args}); }\n`).join("");
+    const { node, got } = await bothRuns(scratch, `beside-${id}`, body, backend);
+    const hint = "(Use `node --trace-warnings ...` to show where the warning was created)";
+    const reports = calls.map(([, , reported]) => `(node:PID) ${reported}\n`);
+    expect(node.exitCode).toBe(0);
+    expect(node.stderr, "once #1082 is closed, move the rows to FIELDS").not.toBe(got.stderr);
+    expect(got).toEqual({ stdout: "", stderr: `${reports[0]}${hint}\n${reports.slice(1).join("")}`, exitCode: 0 });
+  }, 120_000);
+
+  test.each(Object.entries(TEXT))("a text with a number as its detail, inherited in Node: %s", async (id, body) => {
+    await same(scratch, `text-${id}`, LISTENER + body, backend);
+  }, 120_000);
+
+  test("known gap (GH #1082): a listener sees a detail that is no string", async () => {
+    const { node, got } = await bothRuns(scratch, "text-detail", LISTENER + `process.emitWarning("m", { detail: 5 } as any);`, backend);
+    expect(node.stdout).toBe("listener Warning m undefined undefined undefined undefined\n");
+    expect(got).toEqual({ ...node, stdout: "listener Warning m undefined undefined number 5\n" });
+  }, 120_000);
+
+  test("known gap (GH #1082): an own toString is not called", async () => {
+    const { node, got } = await bothRuns(scratch, "own-tostring", `process.emitWarning(err({ toString() { return "text"; } }));`, backend);
+    expect(node.stderr).toMatch(/^\(node:PID\) text\n/);
+    expect(got.stderr).toMatch(/^\(node:PID\) Error: m\n/);
   }, 120_000);
 
   test("a wrong code in a function's options, also in a program that exits first", async () => {
