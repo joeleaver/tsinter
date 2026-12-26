@@ -11,7 +11,6 @@ import type * as ts from "../../ts7/adapter.js";
 import type { IrModule } from "../../../ir/nodes.js";
 import { irLosses } from "./ir-losses.js";
 import { timersPassNothing } from "./passes-nothing.js";
-import { voidTakersAsk } from "./void-takers.js";
 import { sourceLosses, type VoidLoss } from "./source-losses.js";
 
 export type { VoidLoss } from "./source-losses.js";
@@ -40,7 +39,6 @@ export function voidLoss(files: readonly ts.SourceFile[], checker: ts.TypeChecke
   if (loss !== undefined) return loss;
   mod.checksVoid = true;
   for (const s of checks) s.checked = true;
-  voidTakersAsk(mod);
   timersPassNothing(mod);
   return null;
 }

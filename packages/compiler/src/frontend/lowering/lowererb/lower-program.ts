@@ -358,7 +358,6 @@ export const lwLowerProgramPart = {
             ...(dynamicResolve !== null ? { dynamicResolve } : {}),
             ...(settleChecks !== null ? { settleChecks } : {}),
             ...(viewResults !== null ? { viewResults } : {}),
-            ...(this.typeCtx.voidTakers !== undefined && this.typeCtx.voidTakers.size > 0 ? { voidTakers: this.typeCtx.voidTakers } : {}),
           };
     return {
       module,
