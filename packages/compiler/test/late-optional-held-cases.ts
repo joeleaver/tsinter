@@ -226,6 +226,53 @@ export const EFFECTS: EffectCase[] = [
   effect("any other runtime call", true, [lib("math.max")]),
 ];
 
+/** Can the module note both a missing key and an explicit undefined
+ * (absent-marks.ts)? `f` copies a record that may be missing and stores the
+ * variable `v` in a field: `v` is known where all it is given is. */
+export interface NotesCase { id: string; both: boolean; mod: IrModule }
+const num = (): IrExpr => e({ kind: "numLit", value: 1 });
+const ofV = (): IrStmt[] => [copyOf(x()), store(e({ kind: "varRef", localId: "v" }))];
+const noted = (id: string, both: boolean, before: IrStmt[], v: Partial<IrLocal> = {}): NotesCase =>
+  ({ id, both, mod: moduleOf(fn("f", [...before, ...ofV()], [], { locals: [local("x"), local("v", { type: F64, ...v })] })) });
+/** ... `v` is the parameter of `g`, which `f` calls. */
+const given = (id: string, both: boolean, ...calls: IrStmt[]): NotesCase => ({ id, both, mod: moduleOf(fn("f", calls), fn("g", ofV(), ["v"])) });
+export const NOTES: NotesCase[] = [
+  noted("a number", false, [set(num(), "v")]),
+  noted("an element of an array", true, [set(num(), "v"), set(some(), "v")]),
+  noted("what a copy read", true, [set(e({ kind: "recordGet", obj: made(), shapeId: "r0", field: "k", spreadCopy: true }), "v")]),
+  noted("a variable another function can write", true, [set(num(), "v")], { boxed: true }),
+  noted("one that may be read before it has a value", true, [set(num(), "v")], { tdz: true }),
+  noted("one declared without a value", true, [s({ kind: "varDecl", localId: "v", init: null }), set(num(), "v")]),
+  noted("one that a node nobody has listed names", true, [set(num(), "v"), run(e({ kind: "notKnown", localId: "v" }))]),
+  noted("the variable of a loop over numbers", false, [s({ kind: "forOf", localId: "v", iterable: e({ kind: "arrayLit", elems: [num(), num()] }), body: [] })]),
+  noted("... over any other list", true, [set(num(), "v"), s({ kind: "forOf", localId: "v", iterable: nums(), body: [] })]),
+  given("a parameter given a number", false, run(call("g", [num()]))),
+  given("a parameter given an element once", true, run(call("g", [num()])), run(call("g", [some()]))),
+  given("a parameter left out once", true, run(call("g", [num()])), run(call("g", []))),
+  given("a parameter of a function that is a value too", true, run(call("g", [num()])), run(e({ kind: "closure", fn: "g", captures: [] }))),
+];
+
+/** Can a check of a dynamic value note one of them (ir-facts.ts
+ * moduleChecksCanNote)? */
+export interface CheckCase { id: string; can: boolean; mod: IrModule }
+const checks = (id: string, can: boolean, ...body: IrStmt[]): CheckCase => ({ id, can, mod: moduleOf(fn("f", body)) });
+const cast = (kind: string, type: IrType): IrStmt => run(e({ kind, operand: flag(), type }));
+const boxedFunc = (...params: IrType[]): IrStmt =>
+  run(e({ kind: "dynFrom", value: e({ kind: "varRef", localId: "h", type: { kind: "func", params, ret: VOID } }), type: { kind: "dyn" } }));
+const keyWrite = (): IrStmt => s({ kind: "recordKeySet", obj: x(), key: e({ kind: "strLit", value: "a" }), value: num() });
+export const CHECKS: CheckCase[] = [
+  checks("a cast to a record", true, cast("dynCheck", R)),
+  checks("a value of the engine taken as a record", true, cast("jsExit", R)),
+  checks("a cast to a list of records", true, cast("dynCheck", { kind: "array", elem: R })),
+  checks("a cast to a list of strings", false, cast("dynCheck", STRS)),
+  checks("a dynamic function that takes a record", true, boxedFunc(F64, R)),
+  checks("one that takes a number", false, boxedFunc(F64)),
+  checks("a written key alone", false, keyWrite()),
+  checks("a written key beside a dynamic function", true, boxedFunc(F64), keyWrite()),
+  checks("a written key beside a copy", true, copyOf(x()), keyWrite()),
+  checks("a dropped generator result beside a copy", true, copyOf(x()), run(e({ kind: "genResume", gen: flag(), dropRead: "k" }))),
+];
+
 export const THROWS: ThrowCase[] = [
   throws("its record is there", 0, [run(call("%check", [made()]))], CHECK("%check", "p")),
   throws("its record may be missing", 1, [run(call("%check", [x()]))], CHECK("%check", "p")),

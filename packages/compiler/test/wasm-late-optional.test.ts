@@ -6,7 +6,8 @@
  * (frontend/lowering/record-order/late-rounds.ts), so the key is kept as in
  * Node. The programs with a generic member in a closed slot are in
  * wasm-closed-result.test.ts (`result-late-*`), those with a missing record in
- * late-optional-missing-rows.ts. */
+ * late-optional-missing-rows.ts, and those the proof gives up in
+ * late-optional-lost-rows.ts. */
 import { mkdtempSync, rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,6 +21,7 @@ import { unnotedShapes } from "../src/frontend/lowering/record-order/makers.js";
 import { noteUndecided } from "../src/frontend/lowering/record-order/undecided.js";
 import type { IrRecordShape, IrStmt, IrType } from "../src/ir/nodes.js";
 import { FLOW } from "./late-optional-flow-rows.js";
+import { LOST, type Lost } from "./late-optional-lost-rows.js";
 import { MISSING, MISSING_STAYS } from "./late-optional-missing-rows.js";
 import { check, type Row } from "./two-lane-rows.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
@@ -53,7 +55,6 @@ const LATE: Row[] = [
   door("spread", `const base = { id: "a" };\nfunction make(): Door { return { ...base, lock: undefined }; }\n${REPORT}report(make());`, ""),
   door("rest", `function make() { const all = { n: 1, id: "a", lock: undefined as string | undefined }; const { n, ...d } = all; return d; }\n${REPORT}report(make());`, ""),
   door("loop", `function make(id: string): Door { return { id, lock: undefined }; }\nconsole.log(make("a"), Object.keys(make("b")).join());`),
-  door("top-level", `const d: Door = { id: "a", lock: undefined }; console.log(d, "lock" in d);`),
   // Other ways to make a record.
   door("possible", `function make(id: string): Door { return { id, lock: ["x"].find((x) => x === id) }; }\nconsole.log(make("a"), make("x"));`),
   door("order", `function make(): Door { return { lock: undefined, id: "a" }; }\nfunction other(): Door { return { lock: "l", id: "b" }; }\nconsole.log(make(), other(), JSON.stringify(other()));`),
@@ -64,7 +65,6 @@ const LATE: Row[] = [
   door("async", `async function make(): Promise<Door> { await null; return { id: "a", lock: undefined }; }\nmake().then((d) => console.log(d, Object.keys(d).join()));`),
   door("assign", `function f(d: Door) { const t = { id: "t", lock: "x" as string | undefined }; Object.assign(t, d); console.log(t, Object.keys(t).join()); }\nf({ id: "a", lock: undefined });`),
   door("spread-of", `function f(d: Door) { console.log({ ...d, z: 1 }, { z: 1, ...d }); }\nf({ id: "a", lock: undefined });`),
-  door("frozen", `function f(d: Door) { Object.freeze(d); console.log(Object.isFrozen(d), d); try { d.lock = "x"; } catch (e) { console.log((e as Error).message); } }\nf({ id: "a", lock: undefined });`),
   // Other types.
   row("union-arm", `type A = { t: "a"; first: string | undefined }; type B = { t: "b"; n: number };
 function mk(x: boolean): A | B { return x ? { t: "a", first: undefined } : { t: "b", n: 1 }; }
@@ -137,13 +137,6 @@ async function main() {
   for (const k of [2]) { const q: { k: number; first?: string } = { k }; console.log(q); }
 }
 main();`),
-  row("settled-copy", `async function f(): Promise<string | undefined> { return undefined; }
-async function main() {
-  const rs = await Promise.allSettled([f()]);
-  for (const r of rs) if (r.status === "fulfilled") { const c = { ...r, z: 1 }; console.log(c, Object.keys(c).join()); }
-  for (const status of ["fulfilled"] as const) { const q: { status: "fulfilled"; value?: string; z: number } = { status, z: 1 }; console.log(q); }
-}
-main();`),
   row("generator-literal", `function* g(): Generator<number, string | undefined, unknown> { yield 1; return undefined; }
 type R = { done: true; value: string | undefined };
 const it = g(); const l: R = { done: true, value: undefined }; it.next(); console.log(it.next(), l);
@@ -157,6 +150,9 @@ for (const k of [2]) { const q: { k: number; first?: string } = { k }; console.l
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
   test.each([...MISSING, ...FLOW].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
   test.each([...LATE, ...RUNTIME, ...BESIDE, EARLY, NEVER, HELD, ARMS, DEEP_TYPES].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
+  // Node keeps the key; whatever else such a program did (a stop, a crash,
+  // another output) would be worse than develop.
+  test.each(LOST.map(({ stdout, ...r }) => ({ ...r, id: `late-optional-${r.id}`, gap: { issue: "GH #1066", stdout } })))("answers as on develop: $id", (r) => check(r, backend));
 });
 
 interface Built {
@@ -178,8 +174,9 @@ let n: { a: number } = given(); console.log(n, make()); n = { a: 3 }; console.lo
 
 /** What the proof (record-order/held.ts) does not follow: the key that holds
  * undefined is lost as on a lowering without the known field, not as in Node. */
-const STAYS: (Row & { stdout: string })[] = [
+const STAYS: Lost[] = [
   ...MISSING_STAYS,
+  ...LOST,
   { ...door("class-field", `class C { d: Door = { id: "a", lock: undefined }; clear() { this.d.lock = undefined; } }\nconst c = new C(); console.log(c); c.d.lock = "v"; c.clear(); console.log(c.d);`), stdout: "C { d: { id: 'a', lock: undefined } }\n{ id: 'a', lock: undefined }\n{ id: 'z', lock: undefined } id\n" },
   { ...door("clone", `function f(d: Door) { console.log(d, Object.keys(d).join(), "lock" in d); }\nf(structuredClone({ id: "a", lock: undefined } as Door)); f({ id: "b", lock: undefined });`), stdout: "{ id: 'a', lock: undefined } id false\n{ id: 'b', lock: undefined } id false\n{ id: 'z', lock: undefined } id\n" },
   { ...door("through-any", `function f(d: Door) { const x: any = d; console.log(x, Object.keys(x).join(), "lock" in x); }\nf({ id: "a", lock: undefined });`), stdout: "{ id: 'a' } id false\n{ id: 'z' } id\n" },
@@ -273,6 +270,34 @@ describe("the lowerings", () => {
     expect(kept.bytes.equals(before.bytes)).toBe(true);
     expect((await build(spread())).bytes.equals(before.bytes)).toBe(false);
   });
+  // The program may note both a missing key (the copy) and an explicit
+  // undefined (`ns[5]!`), before and after. The further lowering asks nothing
+  // new, but a new note alone could make an old ask stop the program.
+  test("a further lowering that notes an undefined at a new place is dropped", async () => {
+    const src = door("new-note", `interface R { n: number; s: string }
+const ns: number[] = [1]; const rs: R[] = [{ n: ns[5]!, s: "f" }];
+for (const i of [7, 0]) { const old = rs[i]!; const c = { ...old, s: "s" }; console.log(c.n); }
+function make(): Door { return { id: "new", lock: undefined }; }
+console.log(make());`).src;
+    let noted = 0;
+    const note = (r: LowerResult): LowerResult => {
+      const visit = (v: unknown): void => {
+        if (v === null || typeof v !== "object") return;
+        const field = v as { name?: unknown; value?: { kind: string; value?: unknown; type: IrType; loc: unknown } };
+        if (field.name === "id" && field.value?.kind === "strLit" && field.value.value === "new") {
+          field.value = { kind: "slotUndef", type: field.value.type, loc: field.value.loc };
+          noted++;
+        }
+        for (const [k, x] of Object.entries(v)) if (k !== "loc") visit(x);
+      };
+      visit(r.module!.functions);
+      return r;
+    };
+    const before = await build(src, (r) => ({ ...r, module: null }));
+    expect((await build(src)).bytes.equals(before.bytes)).toBe(false);
+    expect((await build(src, note)).bytes.equals(before.bytes)).toBe(true);
+    expect(noted).toBe(1);
+  });
   // Should the proof be wrong, the program stops by name. (No proof is asked of
   // a lowering that says it was given no field.)
   test("the last guard stops by name", async () => {
@@ -292,10 +317,10 @@ describe("the lowerings", () => {
     expect(await stderr()).toBe("");
   });
   // The proof does not reach these: they are built as without the known field.
-  test.each(STAYS)("a program the proof does not cover stays as it was: $id", async ({ src, stdout }) => {
+  test.each(STAYS)("a program the proof does not cover stays as it was: $id", async ({ src, stdout, passes }) => {
     const before = await build(src, (r) => ({ ...r, module: null }));
     const now = await build(src);
-    expect(now.passes).toEqual([0, 1]);
+    expect(now.passes).toEqual(passes ?? [0, 1]);
     expect(now.bytes.equals(before.bytes)).toBe(true);
     expect((await runWasm(join(dir, "p.wasm"))).stdout).toBe(stdout);
   });

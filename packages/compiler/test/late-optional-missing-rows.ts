@@ -18,37 +18,41 @@ const QUIET = `for (const k of [9]) { const o: O = { k }; console.log(typeof o, 
 
 /** The missing record is a source of keys: it has none. */
 const SOURCES: Row[] = [
-  missing("dict", `const m: Record<string, S> = {};
-const put = (id: string, k: number) => { const old = m[id]!; m[id] = { ...old, k }; };
-put("a", 1); show(m["a"]!); m["a"]!.first = undefined; put("a", 2); show(m["a"]!);`),
   missing("array", `const xs: S[] = [{ k: 1, first: undefined }];
 for (const i of [0, 1]) { const old = xs[i]!; show({ ...old, k: 7 }); }`),
   missing("find", `const xs: S[] = [{ k: 1, first: undefined }];
 for (const k of [1, 5]) { const old = xs.find((x) => x.k === k)!; show({ ...old, k: 7 }); }`),
   missing("map", `const m = new Map<number, S>([[1, { k: 1, first: undefined }]]);
 for (const k of [1, 5]) { const old = m.get(k)!; show({ ...old, k: 7 }); }`),
-  missing("class-store", `class Store {
-  private items: Record<string, S> = {};
-  set(id: string, k: number): S { const old = this.items[id]!; const n: S = { ...old, k }; this.items[id] = n; return n; }
-}
-const s = new Store(); show(s.set("a", 1)); show(s.set("a", 2));`),
   missing("assign", `const xs: S[] = [{ k: 1, first: undefined }];
 for (const i of [0, 1]) { const t: S = { k: 5, first: "t" }; show(Object.assign(t, xs[i]!)); show(t); }`),
 ];
 
 /** Right without the field. Known early, it would bring asks whether `k` is a
  * missing key, and in a program that has met both a missing key and an
- * explicit undefined such an ask stops it by name (S119 (i)). */
+ * explicit undefined such an ask stops it by name (S119 (i)): so did each of
+ * these before the proof counted the asks. `k` is the explicit undefined, the
+ * copy of a record that is not there the missing key. */
 const NOTED = `const ns: number[] = [1];
 const xs: S[] = [{ k: ns[5]!, first: "f" }];
 `;
+/** Met before the rest runs: a copy of no record. */
+const GAP = `${NOTED}for (const i of [7]) { const old = xs[i]!; const g: S = { ...old, first: "g" }; console.log(g.first); }\n`;
+const COPY = `const f = (n: S): number => { const s: S = { ...n, first: "s" }; return s.k; };\n`;
 const MARKS: Row[] = [
+  // One copy for both records, the missing one first.
   missing("marks-copy", `${NOTED}for (const i of [7, 0]) { const old = xs[i]!; const c = { ...old, first: "s" }; console.log(c.k, c.first); }`, "", QUIET),
-  missing("marks-copy-typed", `${NOTED}const f = (n: S): number => { const s: S = { ...n, first: "s" }; return s.k; };
-for (const i of [7]) { const old = xs[i]!; const g: S = { ...old, first: "g" }; console.log(g.first); }
-console.log(f(xs[0]!));`, "", QUIET),
-  missing("marks-write", `${NOTED}for (const i of [7]) { const old = xs[i]!; const g: S = { ...old, first: "g" }; console.log(g.first); }
-const s = xs[0]!; s.first = undefined; s.k = 4; console.log(s.k); s.first = "x"; console.log(s.first, Object.keys(s).join());`, "", QUIET),
+  // ... and the missing one between two that are there: the first ask is harmless.
+  missing("marks-copy-between", `${NOTED}for (const i of [0, 7, 0]) { const old = xs[i]!; const c = { ...old, first: "s" }; console.log(c.k, c.first); }`, "", QUIET),
+  // A copy elsewhere, in a function, of a record that is there.
+  missing("marks-copy-typed", `${GAP}${COPY}console.log(f(xs[0]!));`, "", QUIET),
+  // ... where the end shows the late type's keys. (Without SHOW, whose reader
+  // of an S would lose them without the known field.)
+  { id: "missing-marks-copy-typed-keys", src: `${TYPES}${GAP}${COPY}console.log(f(xs[0]!));\n${LAST}\nexport {};` },
+  // A copy that is made and whose keys nobody asks for in this run.
+  missing("marks-copy-unasked", `${GAP}const f = (n: S, on: boolean): string => { const c: S = { ...n }; return on ? Object.keys(c).join() : "off"; }; console.log(f(xs[0]!, xs.length > 3));`, "", QUIET),
+  // A write, which makes the record's key order out of the keys it has.
+  missing("marks-write", `${GAP}const s = xs[0]!; s.first = undefined; s.k = 4; console.log(s.k); s.first = "x"; console.log(s.first, Object.keys(s).join());`, "", QUIET),
 ];
 
 /** Node throws a TypeError for these, after the value has run. */

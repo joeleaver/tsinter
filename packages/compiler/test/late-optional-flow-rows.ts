@@ -1,7 +1,8 @@
 /* Programs for wasm-late-optional.test.ts: a record that is there on one way
  * through a function and missing on another, for each kind of control flow
  * (the cases on small IR are in late-optional-held-cases.ts). Each is lowered
- * again with `first` known and has to answer as Node. */
+ * again with `first` known and has to answer as Node. (`switch`, which does
+ * not get that lowering, is in late-optional-lost-rows.ts.) */
 import type { Row } from "./two-lane-rows.js";
 
 const row = (id: string, body: string): Row => ({ id: `flow-${id}`, src: `interface S { k: number; first: string | undefined }
@@ -40,9 +41,6 @@ const f = (): string => { let x: S = xs[0]!;
 const show = () => Object.keys({ ...x, k: 1 }).join(); const a = show(); x = xs[3]!; return a + show(); }; console.log(f());`),
   row("async-throws", `const xs: S[] = [{ k: 1, first: undefined }];
 async function no(): Promise<void> { throw new Error('x'); } function f(i: number): string { const x: S = xs[i]!; if (i > 0) { no().catch(() => console.log('c')); } return Object.keys({ ...x, k: 1 }).join(); } console.log(f(0), f(1));`),
-  row("switch", `const xs: S[] = [{ k: 1, first: undefined }];
-const f = (n: number): string => { let x: S = xs[0]!; x.k = n; switch (x.k) { case 1: x = xs[5]!; case 2: return Object.keys({ ...x, k: 1 }).join(); default: x = xs[6]!; } return 'd' + Object.keys({ ...x, k: 1 }).join(); };
-console.log(f(1), f(2), f(3));`),
   row("short", `const xs: S[] = [{ k: 1, first: undefined }];
 const f = (i: number, q: boolean): string => { const x: S = xs[i]!;
 const b = q && x.k > 0; return String(b) + Object.keys({ ...x, k: 1 }).join(); }; console.log(f(0, true), f(1, false));`),

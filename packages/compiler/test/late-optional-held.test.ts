@@ -6,8 +6,9 @@
 import { fileURLToPath } from "node:url";
 import ts from "typescript5";
 import { describe, expect, test } from "vitest";
+import { moduleChecksCanNote } from "../src/backend/wasm/assembler/ir-facts.js";
 import { heldRecords } from "../src/frontend/lowering/record-order/held.js";
-import { callChain, EFFECTS, HELD, nestedHelpers, THROWS, wideHelper } from "./late-optional-held-cases.js";
+import { callChain, CHECKS, EFFECTS, HELD, nestedHelpers, NOTES, THROWS, wideHelper } from "./late-optional-held-cases.js";
 
 describe("is the record there?", () => {
   test.each(HELD.map((c) => [c.proven ? "proven" : "not proven", c.id, c] as const))("%s: %s", (_p, _id, c) => {
@@ -19,6 +20,12 @@ describe("is the record there?", () => {
   test.each(EFFECTS.map((c) => [c.told ? "told" : "not told", c.id, c] as const))("what the program can tell runs: %s: %s", (_t, _id, c) => {
     const { effects } = heldRecords(c.mod, { throws: () => c.throws, checksCanNote: () => c.checksCanNote })!;
     expect([...effects.values()].some((e) => e.size > 0)).toBe(c.told);
+  });
+  test.each(NOTES.map((c) => [c.id, c.both ? "maybe" : "no", c] as const))("can the module note a missing key and an explicit undefined: %s: %s", (_id, _b, c) => {
+    expect(heldRecords(c.mod, { throws: () => false, checksCanNote: () => false })!.notes !== null).toBe(c.both);
+  });
+  test.each(CHECKS.map((c) => [c.id, c.can ? "yes" : "no", c] as const))("can a check of a dynamic value note one: %s: %s", (_id, _c, c) => {
+    expect(moduleChecksCanNote(c.mod)).toBe(c.can);
   });
   test("a printed value counts where the table of throws is not given", () => {
     const c = EFFECTS.find((c) => c.id === "a printed value")!;
