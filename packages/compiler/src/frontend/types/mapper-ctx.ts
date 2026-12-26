@@ -149,4 +149,8 @@ export interface TypeMapperCtx {
   /** Where the program keeps what a `() => void` function gave
    * (lowering/thenables/void-places.ts). */
   voidPlaces?: VoidPlaces;
+  /** Takes in each void parameter the mapping drops from the function type
+   * `fn`; see VoidParameters.drop (lowering/void-loss/void-parameters.ts).
+   * Only in a lowering with closed slots. */
+  droppedVoid?: (parameter: ts.Symbol, fn: ts.Type, inside: ts.Symbol | undefined, alone: boolean) => void;
 }

@@ -37,7 +37,7 @@ afterAll(() => {
 });
 const test = (name: string, body: () => void): void => plainTest(name, () => withSourceWorld(body));
 
-interface Loaded { l: Lowerer; main: ad.SourceFile; alias(name: string): ad.Type }
+interface Loaded { l: Lowerer; main: ad.SourceFile; slots: ClosedSlots; alias(name: string): ad.Type }
 
 /** A lowering of `text`, before it lowers anything; `check` turns the
  * checking mode on, `closed` the closed slots (SEMANTICS.md S173). */
@@ -50,10 +50,11 @@ function load(text: string, check = false, closed = false): Loaded {
   const p = host.createProgram([path, ambientDtsPath(), fallbackDtsPath()], options7());
   programs.push(p);
   const main = p.getSourceFile(path)!;
-  const l = new Lowerer(p, main, [main], false, { sharedDynamic: true, closedSlots: new ClosedSlots(closed) });
+  const slots = new ClosedSlots(closed);
+  const l = new Lowerer(p, main, [main], false, { sharedDynamic: true, closedSlots: slots });
   const alias = (name: string): ad.Type =>
     l.checker.getTypeAtLocation(main.statements.filter(ad.isTypeAliasDeclaration).find((a) => a.name.text === name)!.name);
-  return { l, main, alias };
+  return { l, main, slots, alias };
 }
 
 /** How many types `run` walks. */
@@ -384,6 +385,29 @@ type TA = Api; console.log(new Point().x, api.v); export {};
     expect(walked(l, () => given())).toBe(0);
   });
 }
+
+// A void parameter that the mapping drops goes on a list (SEMANTICS.md S172,
+// V1), which a remembered answer does not write: the first question has, and
+// every pass asks its own.
+test("a dropped void parameter is on the list of every pass, though its type is walked once", () => {
+  for (const pass of [1, 2]) {
+    const { l, main, slots, alias } = load("type F = (v: void) => void; type Holder = { g: (w: void) => number }; console.log(1); export {};\n", false, true);
+    const told = (): string[] => {
+      const reasons: string[] = [];
+      slots.voidParameters.losses([main], (_at, reason) => reasons.push(reason));
+      return reasons;
+    };
+    expect(told(), `pass ${pass}`).toEqual([]);
+    for (const [name, lost] of [["F", "'v' is void"], ["Holder", "'w' is void"]] as const) {
+      const first = mapType(alias(name), l.typeCtx);
+      expect(told().at(-1)).toContain(lost);
+      const before = told();
+      expect(walked(l, () => expect(mapType(alias(name), l.typeCtx)).toEqual(first))).toBe(0);
+      expect(told()).toEqual(before);
+    }
+    expect(told()).toHaveLength(2);
+  }
+});
 
 test("forgotten answers are walked again", () => {
   const { l, alias } = load("type T = { a: number }; export {};\n");

@@ -251,6 +251,7 @@ export const buildersAsyncPart = {
       thisPush: () => this.dyn.thisPush(),
       thisPop: () => this.dyn.thisPop(),
       callFn: () => this.dyn.callFn(),
+      vouchArgs: (c) => this.emitVouchArgs(c),
     });
     return this.eventsField;
   },

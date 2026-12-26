@@ -227,10 +227,10 @@ const VOID: Row[] = [
   lost("nonnull", NEVER, `${USE}function f(): void { return null!; }\nconst v: any = f();\nconsole.log(v);`),
   lost("predicate", /a type predicate may call any value void/, `${USE}function isVoid(x: unknown): x is void { return true; }\nfunction f(x: unknown): void { if (isVoid(x)) return x; }\nconst v: any = f(5);\nconsole.log(v);`),
   lost("constructor", /what a constructor returns is lost/, `${USE}class K { n = 1; constructor() { return { n: 5 }; } }\nconsole.log(new K().n);`),
-  lost("resolve", /an argument would be lost/, `import { EventEmitter } from "node:events";\n${USE}const em = new EventEmitter();\nconst p = new Promise<void>((r) => { em.once("x", r); });\nem.emit("x", 5);\nconst v: any = await p;\nconsole.log(v);`),
 ];
 
 const VOID_STOPS: Row[] = [
+  stop("resolve", `import { EventEmitter } from "node:events";\n${USE}const em = new EventEmitter();\nconst p = new Promise<void>((r) => { em.once("x", r); });\nem.emit("x", 5);\nconst v: any = await p;\nconsole.log(v);`, /the 'resolve' of a promise of nothing was called where an argument may be lost/),
   stop("result", `${USE}const f: any = () => 5;\nconst g: () => void = f;\nconst v: any = g();\nconsole.log(v);`, /a dynamic function called where nothing is expected back/),
   stop("parameter", `${USE}const call = (f: () => void): unknown => f();\nconst c: any = call;\nconsole.log(c(() => 5));`, /a dynamic function called where nothing is expected back/),
 ];

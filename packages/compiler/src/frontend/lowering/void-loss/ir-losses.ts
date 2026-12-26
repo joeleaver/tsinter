@@ -2,9 +2,10 @@
  * undefined that the lowering itself drops, whatever the source said. A
  * function of the compiler's own around one that returns something (L2), a
  * promise retyped to one of nothing (L7), a returned value no type explains
- * (G8), and a function whose void parameter the type mapping removed, put
- * where an argument reaches it: a promise's `resolve` (G4) or one of the
- * program's functions (G5). */
+ * (G8), and a function of the program whose void parameter the type mapping
+ * removed, put where an argument reaches it (G5). A promise's `resolve` is
+ * one of the last kind too, but looks after itself when the program runs
+ * (void-loss.ts). */
 import { type IrExpr, type IrFunction, type IrModule, type IrStmt, type IrType, typeKey } from "../../../ir/nodes.js";
 import { eachNode } from "../thenables/settle-points.js";
 import { locKey, type SourceLosses, type VoidLoss } from "./source-losses.js";
@@ -27,7 +28,7 @@ export function irLosses(mod: IrModule, source: Pick<SourceLosses, "excused" | "
   const records = new Map((mod.records ?? []).map((r) => [r.id, r]));
   const unions = new Map((mod.unions ?? []).map((u) => [u.id, u]));
   const classes = new Map((mod.classes ?? []).map((c) => [c.name, c]));
-  const declaredBy = (f: IrFunction): number | undefined => (VIEW_HELPER.test(f.name) ? undefined : source.declared.get(locKey(f.loc)));
+  const declaredBy = (f: IrFunction): number | undefined => (f.synthesized === true || VIEW_HELPER.test(f.name) ? undefined : source.declared.get(locKey(f.loc)));
   const isOwn = (f: IrFunction): boolean => declaredBy(f) !== undefined;
 
   /** Whether `at` answers yes for `t` or a type a value of it holds. */
@@ -57,28 +58,26 @@ export function irLosses(mod: IrModule, source: Pick<SourceLosses, "excused" | "
 
   // The types of the functions an argument can be lost in, and the closures
   // the bindings that are never written again hold.
-  const takers = new Map<string, "G4" | "G5">();
+  const takers = new Set<string>();
   const held = new Map<string, IrExpr>();
   const constant = new Set((mod.globals ?? []).filter((g) => !g.mutable).map((g) => g.id));
   for (const fn of mod.functions) {
     const locals = new Set(fn.locals.filter((l) => !l.mutable).map((l) => l.id));
     eachNode(fn.body, (n) => {
       const e = n as unknown as IrExpr | IrStmt;
-      if (e.kind === "closure" && lostParameter(e.fnName)) takers.set(typeKey(e.type), "G5");
-      if ((e.kind === "newPromise" && isVoidPromise(e.type)) || (e.kind === "promiseWithResolvers" && holds(e.type, isVoidPromise))) takers.set(typeKey({ kind: "func", params: [], ret: { kind: "void" } }), "G4");
+      if (e.kind === "closure" && lostParameter(e.fnName)) takers.add(typeKey(e.type));
       if (e.kind === "varDecl" && e.init !== null && locals.has(e.localId)) held.set(`${fn.name} ${e.localId}`, e.init);
       if (e.kind === "assign" && constant.has(e.localId)) held.set(e.localId, e.value);
     });
   }
-  /** The rule by which `f`, given an argument its type does not have, may
-   * lose it; undefined where it is known to lose nothing. */
-  const loses = (f: IrExpr, fn: IrFunction): "G4" | "G5" | undefined => {
+  /** Whether `f`, given an argument its type does not have, may lose it. */
+  const loses = (f: IrExpr, fn: IrFunction): boolean => {
     const from = f.kind === "varRef" ? (held.get(f.localId) ?? held.get(`${fn.name} ${f.localId}`) ?? f) : f;
     // A listener's guard against undefined: the listener, or Node's throw.
-    if (from.kind === "ternary") return loses(from.then, fn) ?? loses(from.else_, fn);
-    if (from.kind === "libCall" && from.fn.startsWith("error.")) return undefined;
-    if (from.kind === "closure") return lostParameter(from.fnName) ? "G5" : undefined;
-    return takers.get(typeKey(f.type));
+    if (from.kind === "ternary") return loses(from.then, fn) || loses(from.else_, fn);
+    if (from.kind === "libCall" && from.fn.startsWith("error.")) return false;
+    if (from.kind === "closure") return lostParameter(from.fnName);
+    return takers.has(typeKey(f.type));
   };
 
   for (const fn of mod.functions) {
@@ -88,7 +87,7 @@ export function irLosses(mod: IrModule, source: Pick<SourceLosses, "excused" | "
 
     const dropped = (s: IrStmt & { kind: "exprStmt" }): void => {
       const { expr } = s;
-      if (isNothing(expr.type)) return;
+      if (isNothing(expr.type) || s.drops === "job") return;
       const wraps = !own && fn.returnType.kind === "void" && captured.size > 0 && (expr.kind === "dynCall" || (expr.kind === "callValue" && expr.callee.kind === "varRef" && captured.has(expr.callee.localId)));
       if (wraps) lose("L2", s, "a function that returns something is used where '=> void' is expected, and its result would be lost");
       else if (s.gives !== true || source.excused.has(locKey(fn.loc))) return;
@@ -97,17 +96,12 @@ export function irLosses(mod: IrModule, source: Pick<SourceLosses, "excused" | "
     };
     /** `f` goes where it is called with an argument its type does not have. */
     const passed = (f: IrExpr): void => {
-      const rule = f.type.kind === "func" ? loses(f, fn) : undefined;
-      if (rule !== undefined) lose(rule, f, rule === "G4" ? "an argument would be lost: this may be the 'resolve' of a promise of nothing, called with a value" : "an argument would be lost: the parameter's type is void");
+      if (f.type.kind === "func" && loses(f, fn)) lose("G5", f, "an argument would be lost: the parameter's type is void");
     };
     const intoDynamic = (e: IrExpr, value: IrExpr): void => {
       if (isDynamic(value.type)) return;
       if (value.type.kind === "func") passed(value);
-      else {
-        let rule: "G4" | "G5" | undefined;
-        holds(value.type, (t) => t.kind === "func" && (rule ??= takers.get(typeKey(t))) !== undefined);
-        if (rule !== undefined) lose(rule, e, "a function that would lose an argument goes into dynamic code");
-      }
+      else if (holds(value.type, (t) => t.kind === "func" && takers.has(typeKey(t)))) lose("G5", e, "a function that would lose an argument goes into dynamic code");
     };
 
     const visit = (e: IrExpr): void => {

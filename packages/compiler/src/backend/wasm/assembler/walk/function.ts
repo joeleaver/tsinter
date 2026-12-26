@@ -192,6 +192,9 @@ export const walkFunctionPart = {
       this.releaseScratch({ kind: "ref", nullable: true, typeIndex: env }, envScratch);
     }
 
+    // An adapter hands its caller's word on (promise/void-resolve.ts).
+    if (fn.adapterOf !== undefined) this.emitHandsOn(this.fn.code, () => this.pushAdapted(this.fn.code, fn));
+
     // NOT this.walkBody(fn.body) — that generic helper is also what
     // nested if/for/while/block bodies call, and this loop's own
     // topStmtIndex tracking must count ONLY this function's own TOP-

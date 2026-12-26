@@ -71,6 +71,7 @@ export const omBindPart = {
       c.localGet(BC);
       c.structGet(B, 0);
       c.localGet(V);
+      this.d.deps.handsOnArgs?.(c, 1, V);
       this.lit(c, "bound function");
       c.call(this.d.callFn());
       c.localSet(R);

@@ -22,6 +22,7 @@ export const buildersDynPart = {
     this.dynField ??= new DynBuilder(this.mb, {
       idSlot: this.idKeys,
       undefSlots: this.undefSlots,
+      ...(this.vouching() ? { handsOnArgs: (c: Code, from: number, to: number) => this.emitHandsOnArgs(c, from, to) } : {}),
       // ctorPlaceholderHelper's boxes; run() builds what needs them last
       builtinCtorBoxes: true,
       ...(this.extrasLive.arrays.size > 0 || this.extrasLive.shapes.size > 0 ? { extras: { of: () => this.extrasOfHelper(), ensure: () => this.extrasEnsureHelper(), count: () => this.extrasCountHelper() } } : {}),

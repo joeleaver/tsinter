@@ -56,7 +56,7 @@ export const dynFnBoundaryPart = {
    * signature with no rest list and at most DIRECT_MAX parameters; null
    * for any other. */
   dynFnDirect(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): { type: number; thunk: number } | null {
-    if (t.rest === true || t.params.length > DIRECT_MAX || this.resolvesWithArg(t) !== undefined) return null;
+    if (t.rest === true || t.params.length > DIRECT_MAX || this.resolvesWithArg(t) !== undefined || this.vouchesByCount(t)) return null;
     const key = typeKey(t);
     const hit = this.dynFnDirects.get(key);
     if (hit !== undefined) return hit;
@@ -245,11 +245,27 @@ export const dynFnBoundaryPart = {
       c.return_();
       c.end();
     }
+    // SEMANTICS.md S172: a call with no argument vouches for a `resolve`
+    // where its list has the name (promise/void-resolve.ts).
+    const vouches = this.vouchesByCount(t);
+    if (vouches) {
+      c.localGet(n);
+      c.i32Eqz();
+      c.localGet(1);
+      c.globalGet(this.vouchedGlobal());
+      c.refEq();
+      c.i32And();
+      c.ifVoid();
+      c.localGet(cl);
+      c.globalSet(this.vouchedGlobal());
+      c.end();
+    }
     c.localGet(cl); // arg0: the closure itself (selfRef, env)
     for (const slot of slots) c.localGet(slot);
     c.localGet(cl);
     c.structGet(pair.clos, 0);
     c.callRef(pair.fn);
+    if (vouches) this.emitUnvouch(c);
     if (t.ret.kind === "void") {
       this.emitWalkerPending(c, dynRef);
       c.globalGet(dyn.undefinedGlobal());
@@ -291,6 +307,12 @@ export const dynFnBoundaryPart = {
    * dynamicResolve), where `t` is that. */
   resolvesWithArg(t: IrType & { kind: "func" }): string | undefined {
     return t.params.length === 0 && t.rest !== true && t.ret.kind === "void" ? this.mod.dynamicResolve : undefined;
+  },
+
+  /** Whether a dynamic call through `t` may be one of a `resolve`, which it
+   * vouches for where it has no argument (promise/void-resolve.ts). */
+  vouchesByCount(t: IrType & { kind: "func" }): boolean {
+    return this.mod.checksVoid === true && t.params.length === 0 && t.rest !== true && this.makesVoidResolve();
   },
 
   /** S020's approximation of `f.length` for a box with no known
@@ -520,6 +542,8 @@ export const dynFnBoundaryPart = {
       c.call(from);
       c.call(dyn.arrPush());
     }
+    // (Where it is vouched for itself, its list is all JavaScript passes.)
+    this.emitHandsOn(c, () => c.localGet(a));
     // The box's kind is FUNC by construction (the dynCheck that minted
     // this adapter tested it), so the not-a-function arm below is
     // unreachable — C spells its `what` "value" for the same reason.
@@ -568,6 +592,7 @@ declare module "../../emitter.js" {
     dynFnSigId: (typeof dynFnBoundaryPart)["dynFnSigId"];
     dynFnThunk: (typeof dynFnBoundaryPart)["dynFnThunk"];
     resolvesWithArg: (typeof dynFnBoundaryPart)["resolvesWithArg"];
+    vouchesByCount: (typeof dynFnBoundaryPart)["vouchesByCount"];
     dynFnDirect: (typeof dynFnBoundaryPart)["dynFnDirect"];
     emitDynFnThunkBody: (typeof dynFnBoundaryPart)["emitDynFnThunkBody"];
     declaredArity: (typeof dynFnBoundaryPart)["declaredArity"];

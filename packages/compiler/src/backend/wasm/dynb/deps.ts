@@ -72,6 +72,11 @@ export interface BytesMethodDeps {
 }
 
 export interface DynDeps {
+  /** The argument list on the stack, made from the one in the local `from`
+   * for the same call, says what that one says of what JavaScript passes
+   * (promise/void-resolve.ts); `to` is a local for it. Only where the module
+   * has a function that asks. */
+  handsOnArgs?: (c: Code, from: number, to: number) => void;
   /** Object keys (docs/design/object-keys.md): `$dynObj` carries the
    * identity-hash slot (OBJ_IDH). */
   idSlot?: boolean;

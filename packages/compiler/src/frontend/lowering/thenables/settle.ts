@@ -29,10 +29,15 @@ const resolveT = (inner: IrType): FuncT => ({ kind: "func", params: inner.kind =
 const rejectT = (slot: ThenableSlot): FuncT => ({ kind: "func", params: [slot.reason], ret: VOID });
 const executorT = (slot: ThenableSlot): FuncT => ({ kind: "func", params: [resolveT(slot.inner), rejectT(slot)], ret: VOID });
 
+/** Whether the lowering is one the void check looks at, which makes a
+ * `Promise<void>`'s `resolve` stop unless its call is `complete`. */
+export const asksResolves = (L: Lowerer): boolean => L.typeCtx.soleLiterals !== undefined;
+
 const run = (expr: IrExpr): IrStmt => ({ kind: "exprStmt", expr, loc: expr.loc });
-const callValue = (callee: IrExpr, args: IrExpr[]): IrExpr => {
+/** `complete`: callValue's. Said of a `resolve` given undefined. */
+const callValue = (callee: IrExpr, args: IrExpr[], complete = false): IrExpr => {
   if (callee.type.kind !== "func") throw new Error("thenable: a call of a non-function");
-  return { kind: "callValue", callee, args, type: callee.type.ret, loc: callee.loc };
+  return { kind: "callValue", callee, args, ...(complete ? { complete } : {}), type: callee.type.ret, loc: callee.loc };
 };
 const queued = (job: IrExpr): IrStmt => run({ kind: "libCall", fn: "async.queueJob", args: [job], type: VOID, loc: job.loc });
 export const undefinedLit = (loc: SrcLoc): IrExpr => ({ kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc });
@@ -63,14 +68,17 @@ export function whenArm(L: Lowerer, u: IrExpr, arm: IrType, then: (value: IrExpr
   return [{ kind: "if", cond: { kind: "unionIsTag", unionId, tag, negated: false, value: u, type: BOOL, loc }, then: then(value), else_: null, loc }];
 }
 
-/** The reactions `then` gets: each settles and gives undefined. */
+/** The reactions `then` gets: each settles and gives undefined. For a slot of
+ * nothing the first drops a value the program gives it all the same. Where
+ * the void check runs it is an adapter of the promise's `resolve`, so whoever
+ * calls it calls that (SEMANTICS.md S172). */
 function callbacks(L: Lowerer, fn: HelperFn, slot: ThenableSlot, resolve: VarRef, reject: VarRef): IrExpr[] {
   return ([[slot.done, resolve], [slot.failed, reject]] as const).map(([into, settler]) => {
     const t = L.unions.get(into.unionId)!.arms.find((a): a is FuncT => a.kind === "func")!;
     return wrapArm(L, fn.closure([settler], t, (_, ...args) => [
       run(callValue(settler, args)),
       { kind: "return", value: wrapArm(L, undefinedLit(fn.loc), t.ret), loc: fn.loc },
-    ]), into);
+    ], asksResolves(L) && settler === resolve && slot.inner.kind === "void" ? settler : undefined), into);
   });
 }
 
@@ -95,7 +103,7 @@ function promiseReaction(L: Lowerer, slot: ThenableSlot, promise: IrType, loc: S
         loc,
       },
       ...(drops ? [run(resolvedWith(L, fn.ref(v!)))] : []),
-      run(callValue(resolve!, v === null || drops ? [] : [fn.ref(v)])),
+      run(callValue(resolve!, v === null || drops ? [] : [fn.ref(v)], v === null)),
       { kind: "return", value: null, loc },
     ];
   });
@@ -117,7 +125,7 @@ function settleWith(L: Lowerer, slot: ThenableSlot, uT: IrType, loc: SrcLoc): st
       done,
     ];
   };
-  return defineHelper(L, `thenable.settle:${typeKey(uT)}`, loc, { params: [uT, resolveT(inner), rejectT(slot)], ret: VOID }, (fn, u, resolve, reject) => whereLate(L, { given: u!, none: [run(callValue(resolve!, [])), done], promise: (p) => adopt(fn, p, resolve!, reject!), stmts: [
+  return defineHelper(L, `thenable.settle:${typeKey(uT)}`, loc, { params: [uT, resolveT(inner), rejectT(slot)], ret: VOID }, (fn, u, resolve, reject) => whereLate(L, { given: u!, none: [run(callValue(resolve!, [], true)), done], promise: (p) => adopt(fn, p, resolve!, reject!), stmts: [
     ...whenArm(L, u!, slot.record, (r) => {
       const then = fn.local("then", slot.then);
       return [
@@ -126,7 +134,8 @@ function settleWith(L: Lowerer, slot: ThenableSlot, uT: IrType, loc: SrcLoc): st
           const e = job.local("e", CAUGHT);
           return [{
             kind: "tryCatch",
-            tryBody: [run(callValue(job.ref(then), callbacks(L, job, slot, resolve!, reject!)))],
+            // (NewPromiseResolveThenableJob gives this call's result to no one.)
+            tryBody: [{ kind: "exprStmt", expr: callValue(job.ref(then), callbacks(L, job, slot, resolve!, reject!)), drops: "job", loc }],
             catchBody: [run(callValue(reject!, [reasonOf(slot, job.ref(e))]))],
             catchLocalId: e.id,
             finallyBody: null,
@@ -139,7 +148,7 @@ function settleWith(L: Lowerer, slot: ThenableSlot, uT: IrType, loc: SrcLoc): st
     ...whenArm(L, u!, slot.promise, (p) => adopt(fn, p, resolve!, reject!)),
     // Neither: undefined, as an arm or as what a typed slot read past its
     // end holds (SEMANTICS.md S119).
-    run(callValue(resolve!, inner.kind === "void" ? [] : [{ kind: "slotUndef", type: inner, loc }])),
+    run(callValue(resolve!, inner.kind === "void" ? [] : [{ kind: "slotUndef", type: inner, loc }], true)),
   ] }));
 }
 

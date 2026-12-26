@@ -135,6 +135,13 @@ function describeRecordStack(ctx: TypeMapperCtx): string {
   return shown.length === 0 ? "no record type" : shown.join(" > ");
 }
 
+/** The type of the running top-level request. */
+let mapTypeRoot: ts.Type | null = null;
+
+/** Was `type` itself asked for, or a union it is a member of? */
+export const isMappingRoot = (type: ts.Type): boolean =>
+  mapTypeRoot === type || (mapTypeRoot?.isUnionType() === true && mapTypeRoot.getTypes().includes(type));
+
 /** The IR type of `type`, or null where nothing maps it.
  *
  * A top-level answer is remembered for the rest of the pass, and a
@@ -163,6 +170,7 @@ export function mapType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
 
 /** One top-level request, with a step budget and a record memo of its own. */
 function mapTopLevelType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
+  mapTypeRoot = type;
   mapTypeSteps = 0;
   mapRecordMemo.clear();
   recursiveGroupsOn = process.env.TSINTER_RECURSIVE_GROUPS !== "off";

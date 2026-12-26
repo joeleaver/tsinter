@@ -66,26 +66,26 @@ function promiseThen(L: Lowerer, slot: ThenableSlot, loc: SrcLoc): string {
     const e = fn.local("e", CAUGHT);
     const awaited: IrExpr = { kind: "awaitExpr", value: p!, type: inner, loc };
     const v = inner.kind === "void" ? null : fn.local("v", inner);
-    const called = (cb: IrExpr, args: IrExpr[]): IrStmt[] => callArm(L, fn, cb, args);
     return [
       {
         kind: "tryCatch",
         tryBody: [v === null ? { kind: "exprStmt", expr: awaited, loc } : { kind: "varDecl", localId: v.id, init: awaited, loc }],
         catchBody: [
-          ...called(failed!, [reasonOf(slot, fn.ref(e))]),
+          ...callArm(L, fn, failed!, [reasonOf(slot, fn.ref(e))]),
           { kind: "rethrow", localId: e.id, loc },
         ],
         catchLocalId: e.id,
         finallyBody: null,
         loc,
       },
-      ...called(done!, v === null ? [] : [fn.ref(v)]),
+      ...callArm(L, fn, done!, v === null ? [] : [fn.ref(v)]),
       { kind: "return", value: null, loc },
     ];
   });
 }
 
-/** `if (cb is a function) return cb(...args)`, the result adopted. */
+/** `if (cb is a function) return cb(...args)`, the result adopted. The slot's
+ * callback takes all that the promise gives. */
 function callArm(L: Lowerer, fn: HelperFn, cb: IrExpr, args: IrExpr[]): IrStmt[] {
   if (cb.type.kind !== "union") throw new Error("promise.then: a callback outside its slot");
   const t = L.unions.get(cb.type.unionId)!.arms.find((a) => a.kind === "func");
@@ -94,7 +94,7 @@ function callArm(L: Lowerer, fn: HelperFn, cb: IrExpr, args: IrExpr[]): IrStmt[]
     const given = fn.local("given", t.ret);
     const held = fn.ref(given);
     return [
-      { kind: "varDecl", localId: given.id, init: { kind: "callValue", callee: f, args, type: t.ret, loc: fn.loc }, loc: fn.loc },
+      { kind: "varDecl", localId: given.id, init: { kind: "callValue", callee: f, args, complete: true, type: t.ret, loc: fn.loc }, loc: fn.loc },
       ...whenArm(L, held, UNDEFINED_T, () => [{ kind: "return", value: null, loc: fn.loc }]),
       { kind: "return", value: delegateExpr(L, thenableSlotOf(L, t.ret)!, held), loc: fn.loc },
     ];

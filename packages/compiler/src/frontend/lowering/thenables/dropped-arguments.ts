@@ -22,11 +22,12 @@
  *
  * A module that makes no `Promise<void>` with a `resolve` is left alone. */
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, type IrExpr, type IrFunction, type IrStmt, type IrType, JSVAL, type SrcLoc, typeEquals, typeKey, VOID } from "../../../ir/nodes.js";
-import { asGiven, mayBeThenable } from "./given-value.js";
+import { BOOL, type IrExpr, type IrFunction, type IrStmt, type IrType, JSVAL, type SrcLoc, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
+import { asGiven, givenType, mayBeThenable } from "./given-value.js";
 import { defineHelper } from "./helper-fn.js";
+import { typeofIs } from "./late-given.js";
 import { eachNode, type Node } from "./settle-points.js";
-import { executorOver } from "./settle.js";
+import { asksResolves, executorOver, whenArm } from "./settle.js";
 import { thenableSlot } from "../../types/thenable-slot.js";
 
 type FuncT = IrType & { kind: "func" };
@@ -100,19 +101,31 @@ function callWith(L: Lowerer, f: IrExpr, arg: IrExpr): IrExpr {
 }
 
 function resolveWith(L: Lowerer, type: IrType, loc: SrcLoc): string {
-  return defineHelper(L, `thenable.resolveWith:${typeKey(type)}`, loc, { params: [VOID_FN, type], ret: VOID }, (_, fn, value) => [
-    {
-      kind: "if",
-      cond: isResolve(fn!),
-      then: [
-        { kind: "exprStmt", expr: { kind: "voidResolve", op: "with", fn: fn!, executor: executorOver(L, thenableSlot(L, VOID), asGiven(L, value!, "passed"), fn!), type: VOID, loc }, loc },
-        { kind: "return", value: null, loc },
-      ],
-      else_: null,
-      loc,
-    },
-    ...called({ kind: "callValue", callee: fn!, args: [], type: VOID, keepThis: true, loc }),
-  ]);
+  return defineHelper(L, `thenable.resolveWith:${typeKey(type)}`, loc, { params: [VOID_FN, type], ret: VOID }, (fn, f, value) => {
+    const call = (complete: boolean): IrStmt[] => called({ kind: "callValue", callee: f!, args: [], ...(complete ? { complete } : {}), type: VOID, keepThis: true, loc });
+    const adopts = (given: IrExpr): IrStmt[] => [
+      { kind: "exprStmt", expr: { kind: "voidResolve", op: "with", fn: f!, executor: executorOver(L, thenableSlot(L, VOID), given, f!), type: VOID, loc }, loc },
+      { kind: "return", value: null, loc },
+    ];
+    const whenResolve = (then: IrStmt[]): IrStmt => ({ kind: "if", cond: isResolve(f!), then, else_: null, loc });
+    if (!asksResolves(L)) return [whenResolve(adopts(asGiven(L, value!, "passed"))), ...call(false)];
+    // The call says so where nothing is lost: a `resolve` stops at any other
+    // (SEMANTICS.md S172). A dynamic promise may hold a value, so it is one.
+    if (type.kind === "dyn" || type.kind === "jsval") {
+      const v: IrExpr = type.kind === "jsval" ? value! : { kind: "jsMarshal", value: value!, type: JSVAL, loc };
+      return [{ kind: "if", cond: typeofIs(v, "undefined"), then: call(true), else_: null, loc }, ...call(false)];
+    }
+    const given = fn.local("given", givenType(L));
+    const none: IrExpr = { kind: "unionIsTag", unionId: givenType(L).unionId, tag: L.armTag(givenType(L).unionId, UNDEFINED_T), negated: true, value: fn.ref(given), type: BOOL, loc };
+    return [
+      ...whenArm(L, value!, UNDEFINED_T, () => call(true)),
+      whenResolve([
+        { kind: "varDecl", localId: given.id, init: asGiven(L, value!, "passed"), loc },
+        { kind: "if", cond: none, then: adopts(fn.ref(given)), else_: null, loc },
+      ]),
+      ...call(false),
+    ];
+  });
 }
 
 const isResolve = (fn: IrExpr): IrExpr => ({ kind: "voidResolve", op: "is", fn, type: BOOL, loc: fn.loc });

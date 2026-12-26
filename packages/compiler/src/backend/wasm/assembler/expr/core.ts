@@ -215,9 +215,15 @@ export const exprCorePart = {
           code.globalGet(this.dyn.undefinedGlobal());
           code.call(this.dyn.thisPush());
         }
+        const vouches = this.vouchesFor(e);
+        if (vouches) {
+          code.localGet(c);
+          code.globalSet(this.vouchedGlobal());
+        }
         code.localGet(c);
         code.structGet(pair.clos, 0);
         code.callRef(pair.fn);
+        if (vouches) this.emitUnvouch(code);
         if (plainThis) code.call(this.dyn.thisPop());
         this.releaseScratch(closRef, c);
         // The indirect callee is unknown; one closure target that may

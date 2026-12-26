@@ -90,6 +90,12 @@ const CTX_READS: Record<keyof TypeMapperCtx, Reads> = {
   // its result, and the record around it has a type all the same: that
   // reports (closed-result.ts slotPartType).
   soleLiterals: "reports",
+  // Answers nothing: it tells the lowering's own list of a void parameter the
+  // mapping dropped (void-loss/void-parameters.ts), a side effect which a
+  // remembered answer skips. None is lost: what it tells hangs on the question
+  // alone (the type asked for, and the parameters inside it), so the question
+  // that was not remembered has told it, and the list lasts for the lowering.
+  droppedVoid: "fixed",
   // The arms are the pass's; a literal method's own result reports.
   dynArmResultType: "reports",
   dynArmParamType: "fixed",
