@@ -259,6 +259,12 @@ export interface LowererMode {
   /** The record shapes (record-order/live.ts orderShapeKey) a previous
    * pass found to need each record's own key order. */
   orderLive?: ReadonlySet<string>;
+  /** The fields (types/known-optional.ts optionalFieldKey) that got their `?`
+   * in a previous pass only after code had taken them for keys of every
+   * record (record-order/undecided.ts): optional from the start in this one. */
+  optionalLive?: ReadonlySet<string>;
+  /** A pass before this one, in any arm round, was given such fields. */
+  lateOptional?: boolean;
   /** GH #307 (rest-keys.ts): the pass whose object rests asked for slots
    * for a subclass's keys, and the slots; this pass lowers with them. */
   restKeys?: RestKeys | null;

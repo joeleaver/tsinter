@@ -10,6 +10,7 @@ import { orderNoteKeyedWrite, orderNoteWrite } from "../record-order/writes.js";
 import type { IrRecordShape, SrcLoc } from "../../../ir/nodes.js";
 import { orderedShape } from "../record-order/shape.js";
 import { noteUndecided, valueMayBeUndef } from "../record-order/undecided.js";
+import { storesKeys } from "../record-order/makers.js";
 import {
   DYN,
   F64,
@@ -262,9 +263,9 @@ export interface ElementWriteSite {
           if (field) {
             const obj = L.lowerExpr(target.expression);
             const loc = locOf(expr.at);
-            const write = (o: IrExpr, name: string, value: IrExpr): IrStmt =>
-              orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: receiverIr.shapeId, field: name, value, loc }, false);
-            if (provenKey(L, target.argumentExpression, litKey)) return write(obj, litKey, L.lowerExprExpecting(expr.right, field.type));
+            const write = (o: IrExpr, name: string, value: IrExpr, receiverGuard = false): IrStmt =>
+              orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: receiverIr.shapeId, field: name, value, loc }, receiverGuard);
+            if (provenKey(L, target.argumentExpression, litKey)) return write(obj, litKey, L.lowerExprExpecting(expr.right, field.type), true);
             return unprovenKeyWrite(L, target.expression, keySetReceiver(L, obj, receiverIr, target), shape, target.argumentExpression, litKey, loc,
               () => L.lowerExprExpecting(expr.right, field.type), (o, v) => write(o, litKey, v), write);
           }
@@ -314,12 +315,14 @@ export interface ElementWriteSite {
           if (!typeEquals(value.type, common)) L.badType(expr.right, L.typeOf(expr.right));
           const keyed: IrStmt = { kind: "recordKeySet", obj, shapeId: receiverIr.shapeId, key, value, loc: locOf(expr.at) };
           if (valueMayBeUndef(L, value)) noteUndecided(L, receiverIr.shapeId, null, keyed.loc);
+          storesKeys(keyed, receiverIr.shapeId);
           // (#235 review) an ordered record gets a deleted key back
           if (orderedShape(L, receiverIr.shapeId) !== null) {
             const kloc = locOf(expr.at);
             const stmts: IrStmt[] = [];
             const [o2, k2, v2] = holdWriteOperands(L, [obj, key, value], "%kw", kloc, stmts) as [IrExpr, IrExpr, IrExpr];
-            stmts.push({ ...keyed, obj: o2, key: k2, value: v2 } as IrStmt, ...orderNoteKeyedWrite(L, o2, receiverIr.shapeId, k2, kloc));
+            // (the caller's guard does not look into a block)
+            stmts.push(undefWriteGuard(L, { ...keyed, obj: o2, key: k2, value: v2 } as IrStmt), ...orderNoteKeyedWrite(L, o2, receiverIr.shapeId, k2, kloc));
             return { kind: "block", body: stmts, loc: kloc };
           }
           return keyed;
@@ -467,6 +470,7 @@ export function keyWriteGuard(L: Lowerer, obj: IrExpr, o: IrExpr, k: IrExpr, loc
 export function orderedRecordWrite(L: Lowerer, write: IrStmt & { kind: "recordSet" }, receiverGuard: boolean): IrStmt {
   const wrap = (w: IrStmt): IrStmt => (receiverGuard ? undefWriteGuard(L, w) : w);
   if (valueMayBeUndef(L, write.value)) noteUndecided(L, write.shapeId, write.field, write.loc);
+  storesKeys(write, write.shapeId);
   const shape = orderedShape(L, write.shapeId);
   // (#235 review: a required field too — a `delete` can have removed its key)
   if (shape === null || !shape.fields.some((f) => f.name === write.field)) return wrap(write);

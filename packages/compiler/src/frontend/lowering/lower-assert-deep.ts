@@ -8,6 +8,7 @@ import type { Lowerer } from "./lowerer.js";
 import { typeReachesItself } from "./inspect/render-expr.js";
 import { recordFieldOwnTest } from "./calls/has-own.js";
 import { holeFenceStmt } from "./exprs/holes.js";
+import { isUndef } from "./record-order/ir.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, SrcLoc, VOID, accessorSlotProp, isOpaqueBuiltinShape, isUnitType, shapeHasIteratorSlot, typeEquals, typeKey } from "../../ir/nodes.js";
 
 /* ── deep equality (deepStrictEqual / notDeepStrictEqual) ──────────────── */
@@ -177,7 +178,12 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
         break;
       }
       const get = (obj: IrExpr, field: string, type: IrType): IrExpr => ({ kind: "recordGet", obj, shapeId: t.shapeId, field, type, loc });
-      body = [];
+      // A slot typed as a record can hold undefined (SEMANTICS.md S119),
+      // which equals only undefined.
+      body = [
+        { kind: "if", cond: isUndef(a(), loc), then: [ret(isUndef(b(), loc))], else_: null, loc },
+        bailIf(isUndef(b(), loc)),
+      ];
       // Strict mode compares own KEYS, not just values: an own key holding
       // undefined is not a missing key (`{ a: undefined }` vs `{}` is
       // false), so a field whose key can be absent compares its presence

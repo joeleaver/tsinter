@@ -23,6 +23,7 @@ import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { declaredFields, orderedShape } from "../record-order/shape.js";
+import { whenHeld } from "../record-order/ir.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { plainFieldPresent } from "../exprs/holes.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
@@ -144,7 +145,8 @@ import { accessorMemberOrder } from "../accessor-members.js";
    * over signature-free records (every source field lands on a same-named,
    * same-typed target field — the caller's gate): undefined-armed source
    * fields copy behind the not-undefined guard, everything else straight,
-   * and the TARGET returns (JS's aliasing). */
+   * and the TARGET returns (JS's aliasing). A missing source copies
+   * nothing. */
   export function recordAssignHelper(L: Lowerer, targetShapeId: string, srcShapeId: string, loc: SrcLoc): string {
     const key = `obj.assign:${targetShapeId}:${srcShapeId}`;
     const existing = L.arrHofHelpers.get(key);
@@ -194,11 +196,11 @@ import { accessorMemberOrder } from "../accessor-members.js";
           : set,
       );
     }
-    body.push(...orderedFieldStmts(L, sRef, srcShapeId, fast, (f) => [copyOf(f)], (name, type) => {
+    body.push(whenHeld(sRef, orderedFieldStmts(L, sRef, srcShapeId, fast, (f) => [copyOf(f)], (name, type) => {
       const id = `${name.slice(1)}.0`;
       extra.push({ id, name: name.slice(1), type, mutable: true });
       return id;
-    }, loc));
+    }, loc), loc));
     body.push({ kind: "return", value: tRef, loc });
     L.liftedFns.push({
       name: helper,
