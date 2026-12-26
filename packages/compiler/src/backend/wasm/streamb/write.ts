@@ -231,17 +231,11 @@ export const sbWritePart = {
         c.localGet(ROOT);
         c.call(this.doWriteCore());
         c.end();
-        // Node: `ret && !errored && !destroyed`. doWriteCore() above may just
-        // have set WS_ERRORED, if this write failed inside the call.
         c.localGet(ST);
         c.structGet(this.stateT(), WS_LENGTH);
         c.localGet(ST);
         c.structGet(this.stateT(), WS_HWM);
         c.f64Lt();
-        c.localGet(ST);
-        c.structGet(this.stateT(), WS_ERRORED);
-        c.i32Eqz();
-        c.i32And();
         c.localSet(RETB);
         // GATE FIX C3 (the needDrain BIT half — lifted from Node's real
         // internal/streams/writable.js, `writeOrBuffer`: "if (!ret)
@@ -258,7 +252,14 @@ export const sbWritePart = {
         c.i32Const(1);
         c.structSet(this.stateT(), WS_NEED_DRAIN);
         c.end();
+        // Node: `ret && !errored && !destroyed`, which marks nothing.
+        // doWriteCore() above may just have set WS_ERRORED, if this write
+        // failed inside the call.
         c.localGet(RETB);
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_ERRORED);
+        c.i32Eqz();
+        c.i32And();
         c.end(); // closes the RS_DESTROYED ifResult(I32)/else_
         c.end(); // closes the WS_ENDING ifResult(I32)/else_ opened at the top
         this.mb.setBody(idx, [this.stateRef(), this.wReqRef(), I32], c.bytes());

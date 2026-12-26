@@ -18,6 +18,7 @@ import {
   WS_FINAL_THUNK,
   WS_DISCARDED,
   WS_ERRORED,
+  WS_END_CLOS,
 } from "./state.js";
 import { WREQ_BYTES, WREQ_CB_CLOS, WREQ_NEXT, OP_FINISH, OP_FIRE_DISCARDED, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
@@ -321,8 +322,9 @@ export const sbAfterWritePart = {
   },
 
   /** Node's errorBuffer: take each waiting write off the queue and run its
-   * callback. The queue is read anew each time, so a write made by one of the
-   * callbacks has its turn in the same round. Overwrites the local `cb`. */
+   * callback, then the one that end() left, if any. The queue is read anew
+   * each time, so a write made by one of the callbacks has its turn in the
+   * same round. Overwrites the local `cb`. */
   emitErrorBuffer(c: Code, st: number, cb: number): void {
     const head = (): void => {
       c.localGet(st);
@@ -363,6 +365,13 @@ export const sbAfterWritePart = {
     c.br(0);
     c.end();
     c.end();
+    c.localGet(st);
+    c.structGet(this.stateT(), WS_END_CLOS);
+    c.localSet(cb);
+    c.localGet(st);
+    c.refNull(this.deps.voidClos().clos);
+    c.structSet(this.stateT(), WS_END_CLOS);
+    this.emitWriteCallback(c, cb);
   },
 
   /** Schedule the callbacks that a destroy() took off the queue, if any. */
