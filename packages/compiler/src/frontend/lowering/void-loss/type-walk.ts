@@ -86,26 +86,48 @@ export class Seen {
 
   giveUp(after: string): never {
     const names = [...new Set(this.asked.map((t) => `'${this.checker.typeToString(t)}'`))].join(" and ");
-    throw new GaveUp(`the check for values lost to void gave up on ${names}: it was not done after ${after}; use a type with fewer types inside it here, or, if a generic type refers to itself with ever larger type arguments ('next: List<T[]>' in 'List<T>'), take that reference out`);
+    throw new GaveUp(`the check for values lost to void gave up on ${names}: it was not done after ${after}; use a type with fewer types inside it here, or, if a generic type refers to itself with ever larger type arguments ('next: List<T[]>' in 'List<T>') or with a type parameter that has a constraint ('map<U extends object>(): List<U>'), take that reference or that constraint out`);
   }
 
   /** checker.isArrayLikeType. The checker compares `t` with an array for it and
    * goes through all of `t`'s type arguments first, also through one it has
    * been through: 2^n steps for the n-th type of `Twice<T> { n: Twice<[T, T]> }`,
    * in one request that nothing can interrupt. So for a type with that many
-   * arguments it is asked of the generic, whose own parameters stand there. */
+   * arguments, or one that is its own argument, it is asked of the generic,
+   * whose own parameters stand there. */
   isArrayLike(t: ts.Type): boolean {
     if (this.argumentsIn(t) <= MOST_ARGUMENTS) return this.checker.isArrayLikeType(t);
     return this.checker.isArrayLikeType((t as ts.TypeReference).getTarget());
   }
 
+  /** How many types `t` has in its arguments, counted as often as they stand
+   * there. Without end for a type that is one of its own arguments (`type Nest
+   * = Nest[]`), and so for any type that holds one: every type on such a circle
+   * gets the same answer wherever the count begins, so each can be remembered.
+   * Also taken to be without end, whatever they are: the types left when the
+   * question has counted MOST_TYPES (`type Up<T> = [T, Up<T[]>[]]` has a new
+   * argument at every step). Depth first on a list, as in `search`. */
   private argumentsIn(t: ts.Type): number {
-    let n = this.sizes.get(t);
-    if (n === undefined) {
-      n = this.checker.getTypeArguments(t as ts.TypeReference).reduce((sum, a) => sum + 1 + this.argumentsIn(a), 0);
-      this.sizes.set(t, n);
+    const open: { type: ts.Type; args: readonly ts.Type[]; next: number; size: number }[] = [];
+    const enter = (type: ts.Type): void => {
+      // Stands until the type is counted: who meets it before is inside it.
+      this.sizes.set(type, Infinity);
+      open.push({ type, args: this.checker.getTypeArguments(type as ts.TypeReference), next: 0, size: 0 });
+    };
+    if (!this.sizes.has(t)) enter(t);
+    while (open.length > 0) {
+      const top = open.at(-1)!;
+      const a = top.args[top.next];
+      if (a === undefined) {
+        this.sizes.set(top.type, top.size);
+        open.pop();
+      } else if (!this.sizes.has(a) && this.sizes.size < MOST_TYPES) enter(a);
+      else {
+        top.size += 1 + (this.sizes.get(a) ?? Infinity);
+        top.next++;
+      }
     }
-    return n;
+    return this.sizes.get(t)!;
   }
 
   /** `map<Y>(f: (x: X) => Y): Box<Y>` gives a new `Y`, and so a new `Box<Y>`,

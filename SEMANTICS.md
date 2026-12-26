@@ -16335,8 +16335,11 @@ For one question the check goes from a type to the types inside it up to
 that it gives up, and the program is refused with the type and the place,
 whether a value would be lost or not (**U1**). A generic type that refers to
 itself with ever larger type arguments (`interface Grow<T> { next?: Grow<T[]>
-}`, or a method `zip<U>(o: List<U>): List<[T, U]>`) gets there, a class with
-`map<Y>(f: (x: X) => Y): Box<Y>` does not.
+}`, or a method `zip<U>(o: List<U>): List<[T, U]>`) gets there. So does one
+that refers to itself with a type parameter that has a constraint (a method
+`map<Y extends object>(f: (x: X) => Y): Box<Y>`): each use of it counts as a
+new type. A class with `map<Y>(f: (x: X) => Y): Box<Y>` does not get there, and
+neither does an alias that contains itself (`type Tree = [string, Tree[]]`).
 
 In such a program three cases show only when it runs, and end it by name
 (S122, SC1090). Node goes on there, also where nothing reads the value:

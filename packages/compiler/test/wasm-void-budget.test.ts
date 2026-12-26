@@ -111,6 +111,18 @@ interface Made<X, Y> { same: P<Y, Y>; pair: P<X, Y>; one: P<Y, X>; other: Q<Y, X
   });
 });
 
+/** Aliases that contain themselves: a type argument of theirs leads back. */
+const SELF = `type Nest = Nest[];
+type Tree = [name: string, kids: Tree[]];
+type Ping = [n: number, pongs: Pong[]];
+type Pong = [s: string, pings: Ping[]];
+type Rose<T> = [value: T, kids: Rose<T>[]];
+type Fixed = readonly Fixed[];
+type FixedTree = readonly [name: string, kids: readonly FixedTree[]];
+type Chain = [n: number, next?: Chain];
+type Rest = [n: number, ...rest: Rest[]];`;
+const SELVES = ["Nest", "Tree", "Ping", "Pong", "Rose<number>", "Fixed", "FixedTree", "Chain", "Rest"];
+
 const chain = (name: string, n: number, last: string): string =>
   `${range(n - 1).map((i) => `interface ${name}${i} { n: ${name}${i + 1} }`).join("\n")}\ninterface ${name}${n - 1} { ${last} }`;
 const DECLARED = `
@@ -134,6 +146,11 @@ interface Wide8<T> { v: T }
 ${range(8).map((i) => `interface Wide${i}<T> { a: Wide${i + 1}<T[]>; b: Wide${i + 1}<[T]>; c: Wide${i + 1}<{ x: T }>; d: Wide${i + 1}<T | null> }`).join("\n")}
 interface Result<T, E> { value: T; error: E; map<U>(f: (x: T) => U): Result<U, E>; mapError<F>(f: (x: E) => F): Result<T, F>; swap(): Result<E, T> }
 class Fault {}
+${SELF}
+type Up<T> = [value: T, kids: Up<T[]>[]];
+interface Knot<T> { v: Tree; next?: Knot<[T, T, Tree]> }
+type Deep0 = [1];
+${range(20_000).map((i) => `type Deep${i + 1} = [Deep${i}];`).join("\n")}
 ${chain("Fits", MOST_DEEP, "")}
 ${chain("Over", MOST_DEEP + 1, "")}
 ${chain("Ends", MOST_DEEP - 1, "r: void")}
@@ -170,6 +187,11 @@ const HOLDS: readonly [string, Answer, Answer, Answer][] = [
   // Deeper than the stack goes.
   ["Ends0", true, false, false],
   ["Any0", false, true, false],
+  ...[...SELVES, "Set<Nest>", "Map<string, Set<Tree>>"].map((t): [string, Answer, Answer, Answer] => [t, false, false, false]),
+  ["Rose<void>", true, false, false],
+  ["Rose<any>", false, true, false],
+  ["Up<number>", "too deep", "too deep", "too deep"],
+  ["Knot<number>", "too deep", "too deep", "too deep"],
 ];
 /** [from, to, does an `any` of the first meet a void of the second] */
 const MEET: readonly [string, string, Answer][] = [
@@ -188,6 +210,14 @@ const MEET: readonly [string, string, Answer][] = [
   ["Left", "Right", false],
   // Few types, but too many steps.
   ["Forks<number>", "Forks<string>", "too many steps"],
+  ...SELVES.map((t): [string, string, Answer] => [t, t, false]),
+  ["Ping", "Pong", false],
+  ["Rose<any>", "Rose<number>", false],
+  ["Rose<any>", "Rose<void>", true],
+  // The first has no type arguments, so nothing has gone through the second's.
+  ["Fits0", "Tree", false],
+  ["Fits0", "Up<number>", false],
+  ["Fits0", "Deep20000", false],
 ];
 const isAny = (t: ts.Type): boolean => (t.flags & ts.TypeFlags.Any) !== 0;
 const answer = (ask: () => boolean): Answer => {
@@ -205,6 +235,25 @@ describe("what the walks answer", () => {
   }, 120_000);
   test.each(MEET)("%s used as %s", async (from, to, expected) => {
     expect(await typed(DECLARED, { from, to }, (checker, of) => answer(() => meets(checker, of("from"), of("to"), (a, b) => isAny(a) && !isAny(b) && holdsVoid(checker, b))))).toBe(expected);
+  }, 120_000);
+});
+
+describe("is it like an array", () => {
+  // Those with a circle in them are asked of their generic.
+  test.each([...SELVES.map((t) => [t, true] as const), ["Up<number>", true], ["Deep20000", true], ["Set<Nest>", false], ["Map<string, Set<Tree>>", false], ["Set<number>", false]] as const)("%s", async (type, expected) => {
+    expect(await typed(DECLARED, { t: type }, (checker, of) => [new Seen(checker, []).isArrayLike(of("t")), checker.isArrayLikeType(of("t"))])).toEqual([expected, expected]);
+  }, 120_000);
+  test("the same wherever a circle is entered", async () => {
+    const asked = (first: string, then: string): Promise<string[]> =>
+      typed(DECLARED, { ping: "Ping", pong: "Pong", big: "Pair<Ping>" }, (checker, of) => {
+        const targets: string[] = [];
+        const spy = Object.create(checker, { isArrayLikeType: { value: (t: ts.Type) => { targets.push([of("ping"), of("pong"), of("big")].includes(t) ? "itself" : "its generic"); return checker.isArrayLikeType(t); } } }) as ts.TypeChecker;
+        const seen = new Seen(spy, []);
+        for (const name of [first, then, "big"]) seen.isArrayLike(of(name));
+        return targets;
+      });
+    expect(await asked("ping", "pong")).toEqual(Array(3).fill("its generic"));
+    expect(await asked("pong", "ping")).toEqual(Array(3).fill("its generic"));
   }, 120_000);
 });
 
@@ -242,6 +291,8 @@ const PROGRAMS: Row[] = [
   refused("grow-argument", `${GROW}function f(x: Set<Grow<number>>): void {}\n${END}`, gaveUp("Grow<number>", 4)),
   refused("grow-in-type", `${GROW}function f(x: {\n  a: Set<Grow<number>>;\n}): void {}\n${END}`, gaveUp("Grow<number>", 5)),
   refused("grow-target", `${GROW}function f(x: Grow<number>[], j: any): void { [x[0]] = j; }\n${END}`, gaveUp("Grow<number>", 4)),
+  // Not larger, but new at every use: the message names this case too.
+  refused("constrained-map", `class Box<T> { constructor(public v: T) {} map<U extends object>(f: (v: T) => U): Box<U> { return new Box(f(this.v)); } }\nconst a = new Box(1);\nconst b: Box<number> = a;\nconsole.log(b.map((n) => ({ n })).v.n);\n${END}`, /gave up on 'Box<.*a type parameter that has a constraint \('map<U extends object>/),
   // A value lost, in a program with such a type.
   refused("lost-first", `${GROW}const g: () => void = () => 5;\nfunction f(x: Grow<number>): Grow<number> { return x; }\n${END}`, /this function's result would be lost/),
   refused("lost-inside", `interface Grow<T> { next?: Grow<T[]>; end: { r: void } }\nfunction f(j: any): Grow<number> { return j; }\n${END}`, /gave up on|would be lost/),

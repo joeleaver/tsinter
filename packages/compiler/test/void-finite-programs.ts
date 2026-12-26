@@ -45,6 +45,15 @@ export const FINITE: readonly Pick<Row, "id" | "src">[] = [
   { id: "wide-arrays", src: `interface Wide { ${range(520).map((i) => `a${i}?: W${i}[]`).join("; ")}; id: number }\n${range(520).map((i) => `interface W${i} { q${i}: number }`).join("\n")}\nfunction f(w: Wide): number { return w.id; }\nconst w: Wide = { id: 4 };\nconsole.log(f(w));` },
   { id: "events-23", src: events(23, mapped) },
   { id: "events-30", src: events(30, mapped) },
+  // Aliases that contain themselves, in functions the program does not run.
+  { id: "self-array", src: `type Nest = Nest[];\nfunction depth(t: Nest): number { let d = 0; for (const k of t) d = Math.max(d, depth(k)); return d + 1; }\nconsole.log("ok");` },
+  { id: "self-tuple", src: `type Tree = [name: string, kids: Tree[]];\nfunction depth(t: Tree): number { let d = 0; for (const k of t[1]) d = Math.max(d, depth(k)); return d + 1; }\nconsole.log("ok");` },
+  { id: "self-cast", src: `type Tree = [name: string, kids: Tree[]];\nfunction size(t: unknown): number { return (t as Tree)[1].length; }\nconsole.log("ok");` },
+  { id: "self-two", src: `type Ping = [n: number, pongs: Pong[]];\ntype Pong = [s: string, pings: Ping[]];\nfunction depth(t: Ping): number { let d = 0; for (const p of t[1]) for (const q of p[1]) d = Math.max(d, depth(q)); return d + 1; }\nconsole.log("ok");` },
+  { id: "self-generic", src: `type Rose<T> = [value: T, kids: Rose<T>[]];\nfunction depth(t: Rose<number>): number { let d = 0; for (const k of t[1]) d = Math.max(d, depth(k)); return d + 1; }\nconsole.log("ok");` },
+  { id: "self-readonly", src: `type Tree = readonly [name: string, kids: readonly Tree[]];\nfunction depth(t: Tree): number { let d = 0; for (const k of t[1]) d = Math.max(d, depth(k)); return d + 1; }\nconsole.log("ok");` },
+  { id: "self-optional", src: `type Chain = [n: number, next?: Chain];\nfunction last(c: Chain): number { return c[1] === undefined ? c[0] : last(c[1]); }\nconsole.log("ok");` },
+  { id: "self-rest", src: `type Rest = [n: number, ...rest: Rest[]];\nfunction first(r: Rest): number { return r[0]; }\nfunction pass(r: Rest): number { return first(r); }\nconsole.log("ok");` },
   { id: "events-narrow", src: events(26, (names) => names.map((k) => `Ev<"${k}">`).join(" | ")) },
 ];
 
