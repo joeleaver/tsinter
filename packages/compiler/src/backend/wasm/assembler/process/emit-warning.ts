@@ -116,9 +116,25 @@ export const processEmitWarningPart = {
       );
       this.emitUnwind();
     };
-    const mustBeString = (name: string, local: number): void => {
+    /** Without the shared checks a caller further out doesn't notice the
+     * error: it stays pending, and comes out of some later call. So such a
+     * module refuses only what was refused before the checks existed, namely
+     * a bad warning and, where `always` is given and holds, this argument.
+     * A bad code then goes unnoticed; a bad type traps in its cast. */
+    const mustBeString = (name: string, local: number, always?: () => void): void => {
       dynKindIs(local, DK.STR);
       code.i32Eqz();
+      if (!this.checksCalls) {
+        code.localGet(isPos0Str);
+        code.localGet(isPos0Err);
+        code.i32Or();
+        code.i32Eqz();
+        if (always !== undefined) {
+          always();
+          code.i32Or();
+        }
+        code.i32And();
+      }
       this.openIf();
       refuse(name, local);
       this.close();
@@ -134,6 +150,9 @@ export const processEmitWarningPart = {
       code.localSet(local);
       this.close();
     };
+    const typeUndefined = this.acquireScratch(I32);
+    dynKindIs(POS1, DK.UNDEF);
+    code.localSet(typeUndefined);
     dropped(POS1, DK.UNDEF);
     dropped(POS2, DK.UNDEF);
     dropped(POS2, DK.FUNC);
@@ -330,7 +349,12 @@ export const processEmitWarningPart = {
     code.i32Eqz();
     code.i32And();
     this.openIf();
-    mustBeString("code", POS2);
+    // A code that isn't given behind a type string was not looked at.
+    mustBeString("code", POS2, () => {
+      code.localGet(pos1IsStr);
+      code.localGet(typeUndefined);
+      code.i32Or();
+    });
     code.localGet(POS2);
     code.localSet(CODE);
     this.close();
@@ -431,6 +455,7 @@ export const processEmitWarningPart = {
     this.releaseScratch(I32, pos1IsObj);
     this.releaseScratch(I32, isPos0Err);
     this.releaseScratch(I32, isPos0Str);
+    this.releaseScratch(I32, typeUndefined);
     this.releaseScratch(dynRefT, POS2);
     this.releaseScratch(dynRefT, POS1);
     this.releaseScratch(dynRefT, POS0);

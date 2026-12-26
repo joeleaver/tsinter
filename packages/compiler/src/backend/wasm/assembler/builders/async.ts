@@ -367,7 +367,6 @@ export const buildersAsyncPart = {
         }
       },
       caughtT: () => this.exc().caughtT,
-      enqueueRawFirst: () => this.nextTick.enqueueRawFirst(),
       enqueueRaw: () => this.nextTick.enqueueRaw(),
       rawFnType: () => this.nextTick.rawFnType(),
       dynRef: () => this.dyn.dynRef(),

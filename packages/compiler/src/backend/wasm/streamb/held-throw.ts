@@ -23,8 +23,8 @@ export const sbHeldThrowPart = {
   },
 
   /** If a callback that Node runs later has just thrown inside a call of the
-   * program's, take the exception away from that call: it is raised before the
-   * next tick, once the program's functions have run to their end. */
+   * program's, take the exception away from that call: it is raised on a tick of
+   * its own behind those already waiting, where Node runs the callback. */
   holdThrown(c: Code): void {
     if (!this.deps.checked) return;
     c.globalGet(this.deps.excKind());
@@ -58,7 +58,7 @@ export const sbHeldThrowPart = {
       c.globalSet(held);
       this.mb.declareFuncRef(raise);
       c.refFunc(raise);
-      c.call(this.deps.enqueueRawFirst());
+      c.call(this.deps.enqueueRaw());
       c.end();
       this.mb.setBody(idx, [caught], c.bytes());
       return idx;

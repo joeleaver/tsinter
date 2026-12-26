@@ -38,10 +38,12 @@ export interface Row {
   fence?: { text: RegExp; stdout: string };
   /** A known gap: prints exactly `stdout`, where Node prints something else.
    * Whoever closes `issue` drops this from the row, which then equals Node. */
-  gap?: { issue: string; stdout: string; /** Ends with exit 1, saying this. */ raises?: RegExp };
+  gap?: { issue: string; stdout: string; /** Ends with exit 1, saying this. */ raises?: RegExp; /** Ends with this code, not 0. */ exit?: number };
   /** Node ends with this code, not 0. What stands on stderr is then only
    * asked for as such: an uncaught error is reported in other words. */
   exit?: number;
+  /** With exit: what both say on stderr, where it matters which error it is. */
+  says?: RegExp;
   /** The build stops with a diagnostic matching this. */
   refuses?: RegExp;
   /** With refuses: what the diagnostics' messages must say. */
@@ -138,9 +140,10 @@ export async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<
       expect(got.stderr, known).toMatch(row.gap.raises);
       return;
     }
-    expect(got, known).toEqual({ stdout: row.gap.stdout, stderr: "", exitCode: 0 });
+    expect(got, known).toEqual({ stdout: row.gap.stdout, stderr: "", exitCode: row.gap.exit ?? 0 });
     return;
   }
   const seen = (o: Out): Out => (row.exit === undefined ? o : { ...o, stderr: o.stderr === "" ? "" : "(something)" });
   expect(seen(got), row.id).toEqual(seen(node));
+  if (row.says !== undefined) for (const o of [node, got]) expect(o.stderr, row.id).toMatch(row.says);
 }

@@ -83,8 +83,6 @@ export interface StreamDeps {
   /** Put one that takeThrown pushed back into the cell. */
   raiseThrown: (c: Code, pushThrown: (c: Code) => void) => void;
   caughtT: () => number;
-  /** nexttick.ts's enqueueRaw, but ahead of all that wait. */
-  enqueueRawFirst: () => number;
   /** nexttick.ts's raw-marker seam — the stage-0 queue every deferred
    * stream emission rides (this file's own header). */
   enqueueRaw: () => number;

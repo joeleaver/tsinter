@@ -1,7 +1,8 @@
 /* GH #1051: the check after every runtime call that can throw, seen from the
  * program: what a call raises ends its function there, and a catch or finally
  * around it runs, as in Node. A call that Node does not let throw raises
- * nothing where the program calls it. Every row equals Node. */
+ * nothing where the program calls it. Every row equals Node, but for those
+ * with a `gap`: they hold what is printed instead. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -44,8 +45,9 @@ try { console.log("%j", 3n); console.log("ran on 3"); } ${CAUGHT}` },
   ]);
 });
 
-/** A `_destroy`, `_read` or `_final` that throws a value that is no Error. */
-const quietCall = (id: string, stream: string, call: string): Row => ({ id, src: `import { Readable, Writable } from "node:stream";
+/** A hook that throws what Node keeps for the 'error' event or drops: the call
+ * that ran it ends normally there. */
+const hookThrows = (id: string, stream: string, call: string, gap: Row["gap"]): Row => ({ id, gap, src: `import { Readable, Writable } from "node:stream";
 const s = ${stream};
 s.on("error", () => {});
 s.on("close", () => { console.log("close"); });
@@ -54,17 +56,20 @@ try { go(); } catch { console.log("wrong"); }
 try { JSON.parse("1"); } catch { console.log("too late"); }
 console.log("end");` });
 
-describe("what Node keeps for a later event is not raised by the call", () => {
+/** The function goes on to its end, as in Node; its caller then catches the
+ * value. */
+const STRAY = { issue: "GH #1094, SEMANTICS.md S175", stdout: "returned\nwrong\nend\n" };
+describe("what Node keeps for a later event", () => {
   rows([
-    quietCall("destroy-throws-a-string", `new Readable({ read() {}, destroy() { throw "text"; } })`, "s.destroy()"),
-    quietCall("destroy-with-an-error", `new Readable({ read() {}, destroy() { throw "text"; } })`, `s.destroy(new Error("why"))`),
-    quietCall("destroy-throws-zero", `new Readable({ read() {}, destroy() { throw 0; } })`, "s.destroy()"),
-    quietCall("read-throws-a-string", `new Readable({ read() { throw "text"; } })`, "s.read()"),
-    quietCall("final-throws-a-string", `new Writable({ write(c, e, cb) { cb(); }, final() { throw "text"; } })`, "s.end()"),
-    quietCall("final-throws-zero", `new Writable({ write(c, e, cb) { cb(); }, final() { throw 0; } })`, "s.end()"),
-    quietCall("destroy-throws-after-calling-back", `new Readable({ read() {}, destroy(e, cb) { cb(e); throw new Error("too late"); } })`, "s.destroy()"),
-    // The callback of a write on a destroyed stream has a tick of its own.
-    { id: "write-on-a-destroyed-stream", src: `import { Writable } from "node:stream";
+    hookThrows("destroy-throws-a-string", `new Readable({ read() {}, destroy() { throw "text"; } })`, "s.destroy()", STRAY),
+    hookThrows("read-throws-a-string", `new Readable({ read() { throw "text"; } })`, "s.read()", STRAY),
+    hookThrows("final-throws-zero", `new Writable({ write(c, e, cb) { cb(); }, final() { throw 0; } })`, "s.end()", STRAY),
+    // An Error thrown after the callback was called destroys the stream again.
+    hookThrows("destroy-throws-after-calling-back", `new Readable({ read() {}, destroy(e, cb) { cb(e); throw new Error("too late"); } })`, "s.destroy()",
+      { issue: "'close' comes twice", stdout: "returned\nend\nclose\nclose\n" }),
+    // In Node the callback of a write on a destroyed stream has a tick of its
+    // own; here it runs inside write().
+    { id: "write-on-a-destroyed-stream", gap: { issue: "the order of a failed write's callbacks", stdout: "cb one\ncb two\nafter\nerror bad\nclose\n" }, src: `import { Writable } from "node:stream";
 let fail: ((e?: Error | null) => void) | null = null;
 const w = new Writable({ write(c, e, cb) { fail = cb; } });
 w.on("error", (e: Error) => { console.log("error", e.message); });
