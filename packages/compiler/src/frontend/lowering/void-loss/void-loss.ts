@@ -37,7 +37,7 @@ export function voidLosses(files: readonly ts.SourceFile[], checker: ts.TypeChec
 export function voidLoss(files: readonly ts.SourceFile[], checker: ts.TypeChecker, mod: IrModule, parameters: VoidParameters): VoidLoss | null {
   const source = sourceLosses(files, checker);
   const { losses, checks } = irLosses(mod, source);
-  const loss = parameterLoss((lose) => parameters.losses(files, checker, lose)) ?? source.losses[0] ?? losses[0];
+  const loss = parameterLoss((lose) => parameters.losses(files, lose)) ?? source.losses[0] ?? losses[0];
   if (loss !== undefined) return loss;
   mod.checksVoid = true;
   for (const s of checks) s.checked = true;
