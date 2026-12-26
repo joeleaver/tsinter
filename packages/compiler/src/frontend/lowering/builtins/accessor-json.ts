@@ -32,52 +32,54 @@ function reachesAccessors(L: Lowerer, t: IrType, seen: Set<string>): boolean {
 
 /** The plain type `t`'s value serializes as, or null when the accessor
  * form has no lowering for it (`t` is returned unchanged when it reaches
- * no accessor). `active` holds the shapes being converted (a cycle). */
-function plainOf(L: Lowerer, t: IrType, active: Set<string>): IrType | null {
+ * no accessor). `known` holds the shapes met in this question: the plain type
+ * of each, or null while it is being converted (a cycle). So each is converted
+ * once, however many places name it. */
+function plainOf(L: Lowerer, t: IrType, known: Map<string, IrType | null>): IrType | null {
   if (!reachesAccessors(L, t, new Set())) return t;
-  if (t.kind !== "record" || active.has(t.shapeId)) return null;
+  if (t.kind !== "record") return null;
+  const before = known.get(t.shapeId);
+  if (before !== undefined) return before;
   const shape = L.shapes.get(t.shapeId)!;
   if (shapeHasAccessorSlots(shape) ? accessorEnumBlocker(shape) !== null : shape.indexValue !== undefined || shape.fields.some((f) => f.optional === true)) return null;
-  const reads = memberReads(L, t, active);
+  const reads = memberReads(L, t, known);
   if (reads === null) return null;
   const fields = reads.map((r) => ({ name: r.name, type: r.plain }));
   const order = fields.map((f) => f.name);
   fields.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return { kind: "record", shapeId: L.shapes.intern(fields, false, undefined, order) };
+  const plain: IrType = { kind: "record", shapeId: L.shapes.intern(fields, false, undefined, order) };
+  known.set(t.shapeId, plain);
+  return plain;
 }
 
 /** The members of record `t` the plain record keeps, in key order. */
-function memberReads(L: Lowerer, t: IrType & { kind: "record" }, active: Set<string>): MemberRead[] | null {
+function memberReads(L: Lowerer, t: IrType & { kind: "record" }, known: Map<string, IrType | null>): MemberRead[] | null {
   const shape = L.shapes.get(t.shapeId)!;
   const typeOf = new Map(shape.fields.map((f) => [f.name, f.type] as const));
   const order = shapeHasAccessorSlots(shape) ? accessorMemberOrder(shape) : shape.declaredOrder ?? shape.fields.map((f) => f.name);
-  active.add(t.shapeId);
+  known.set(t.shapeId, null);
   const out: MemberRead[] = [];
-  try {
-    for (const name of order) {
-      if (accessorSlotProp(name) !== null || shape.fields.some((f) => f.name === name && f.internal === true)) continue;
-      const getT = typeOf.get(`%get:${name}`);
-      const dataT = typeOf.get(name);
-      let read: MemberRead;
-      if (dataT !== undefined) {
-        // A data field, a dual member's read included (the dispatch).
-        if (dataT.kind === "func") continue; // Node drops a function value
-        const plain = plainOf(L, dataT, active);
-        if (plain === null) return null;
-        read = { name, from: "field", plain, inner: dataT };
-      } else if (getT !== undefined && getT.kind === "func") {
-        const inner = getT.ret;
-        if (inner.kind === "func") continue;
-        const plain = plainOf(L, inner, active);
-        if (plain === null) return null;
-        read = { name, from: "getter", slotT: getT, plain, inner };
-      } else {
-        continue; // a setter-only accessor reads undefined: dropped
-      }
-      out.push(read);
+  for (const name of order) {
+    if (accessorSlotProp(name) !== null || shape.fields.some((f) => f.name === name && f.internal === true)) continue;
+    const getT = typeOf.get(`%get:${name}`);
+    const dataT = typeOf.get(name);
+    let read: MemberRead;
+    if (dataT !== undefined) {
+      // A data field, a dual member's read included (the dispatch).
+      if (dataT.kind === "func") continue; // Node drops a function value
+      const plain = plainOf(L, dataT, known);
+      if (plain === null) return null;
+      read = { name, from: "field", plain, inner: dataT };
+    } else if (getT !== undefined && getT.kind === "func") {
+      const inner = getT.ret;
+      if (inner.kind === "func") continue;
+      const plain = plainOf(L, inner, known);
+      if (plain === null) return null;
+      read = { name, from: "getter", slotT: getT, plain, inner };
+    } else {
+      continue; // a setter-only accessor reads undefined: dropped
     }
-  } finally {
-    active.delete(t.shapeId);
+    out.push(read);
   }
   return out;
 }
@@ -89,7 +91,7 @@ function snapshotHelper(L: Lowerer, t: IrType & { kind: "record" }, plain: IrTyp
   if (hit !== undefined) return hit;
   const name = `%accjson.${L.retagHelpers.size}`;
   L.retagHelpers.set(key, name);
-  const reads = memberReads(L, t, new Set())!;
+  const reads = memberReads(L, t, new Map())!;
   const o: IrExpr = { kind: "varRef", localId: "o.0", type: t, loc };
   const locals: { id: string; name: string; type: IrType; mutable: boolean }[] = [{ id: "o.0", name: "o", type: t, mutable: true }];
   const body: IrStmt[] = [];
@@ -120,7 +122,7 @@ function convert(L: Lowerer, value: IrExpr, plain: IrType, loc: SrcLoc): IrExpr 
  * `value` itself (the serializer's own fence then answers). */
 export function accessorJsonValue(L: Lowerer, value: IrExpr, loc: SrcLoc): IrExpr {
   if (value.type.kind !== "record" || !reachesAccessors(L, value.type, new Set())) return value;
-  const plain = plainOf(L, value.type, new Set());
+  const plain = plainOf(L, value.type, new Map());
   if (plain === null || plain.kind !== "record" || !L.jsonSafe(plain)) return value;
   return convert(L, value, plain, loc);
 }

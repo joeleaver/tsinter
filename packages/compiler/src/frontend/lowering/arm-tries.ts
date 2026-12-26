@@ -35,6 +35,8 @@ class ArmQuestions {
    * inside itself is in doubt: yes. */
   private readonly meets = new Map<string, boolean>();
   private readonly fit = new Map<string, boolean>();
+  /** The answers of `keeps` for two records that hold in any question. */
+  private readonly kept = new Map<string, boolean>();
 
   constructor(private readonly R: Registries) {}
 
@@ -106,28 +108,44 @@ class ArmQuestions {
   }
 
   /** Does a copy into `a` keep all a copy into `b` would, for each value that
-   * passes both checks? `seen`: the pairs of records asked about already in
-   * this question, whose own answer decides them. */
-  keeps(a: IrType, b: IrType, seen = new Set<string>()): boolean {
+   * passes both checks? */
+  keeps(a: IrType, b: IrType): boolean {
+    const seen = new Set<string>();
+    const kept = this.keepsAll(a, b, seen);
+    if (kept) for (const key of seen) this.kept.set(key, true);
+    return kept;
+  }
+
+  /** `seen`: the pairs of records asked about already in this question. Each
+   * has to keep all, so a yes for the question is a yes for all of them, and a
+   * no for one of them holds in any other question. */
+  private keepsAll(a: IrType, b: IrType, seen: Set<string>): boolean {
     if (typeKey(a) === typeKey(b)) return true;
     if (a.kind === "union" || b.kind === "union") {
-      return this.armsOf(a).every((x) => this.armsOf(b).every((y) => !this.meet(x, y) || this.keeps(x, y, seen)));
+      return this.armsOf(a).every((x) => this.armsOf(b).every((y) => !this.meet(x, y) || this.keepsAll(x, y, seen)));
     }
     if (isDynamic(a) || !this.meet(a, b)) return true;
     if (isScalar(a)) return true; // (whatever `b` is, the value is the scalar)
     if (isDynamic(b)) return false;
-    if (a.kind === "array" && b.kind === "array") return this.keeps(a.elem, b.elem, seen);
+    if (a.kind === "array" && b.kind === "array") return this.keepsAll(a.elem, b.elem, seen);
     const [mine, other] = [this.shapeOf(a), this.shapeOf(b)];
-    if (a.kind === "array" && other !== null) return other.fields.every((f) => this.keeps(a.elem, f.type, seen));
-    if (mine !== null && b.kind === "array") return mine.fields.every((f) => this.keeps(f.type, b.elem, seen));
+    if (a.kind === "array" && other !== null) return other.fields.every((f) => this.keepsAll(a.elem, f.type, seen));
+    if (mine !== null && b.kind === "array") return mine.fields.every((f) => this.keepsAll(f.type, b.elem, seen));
     if (mine === null || other === null) return false;
     const key = `${mine.id} ${other.id}`;
-    if (seen.has(key)) return true;
+    const known = this.kept.get(key);
+    if (known !== undefined || seen.has(key)) return known ?? true;
     seen.add(key);
-    if (other.indexValue !== undefined && (mine.indexValue === undefined || !this.keeps(mine.indexValue, other.indexValue, seen))) return false;
+    const all = this.membersKept(mine, other, seen);
+    if (!all) this.kept.set(key, false);
+    return all;
+  }
+
+  private membersKept(mine: IrRecordShape, other: IrRecordShape, seen: Set<string>): boolean {
+    if (other.indexValue !== undefined && (mine.indexValue === undefined || !this.keepsAll(mine.indexValue, other.indexValue, seen))) return false;
     return other.fields.every((f) => {
       const type = memberOf(mine, f.name)?.type ?? mine.indexValue;
-      return f.internal === true || (type !== undefined && this.keeps(type, f.type, seen));
+      return f.internal === true || (type !== undefined && this.keepsAll(type, f.type, seen));
     });
   }
 }

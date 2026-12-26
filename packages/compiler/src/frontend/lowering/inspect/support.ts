@@ -28,9 +28,12 @@ export function isErrorClass(L: Lowerer, className: string): boolean {
 }
 
 /** inspUnsupportedReason: the deepUnsupportedReason twin. Fences name the
- * FIRST unsupported constituent. `visiting` terminates recursive shapes
- * and records their existence (the depth-null gate). */
-export function inspectSupport(L: Lowerer, t: IrType, visiting: Set<string>, out: { recursive: boolean }): string | null {
+ * FIRST unsupported constituent. `seen` holds the types asked about already in
+ * this question. Each is asked once: the first reason found ends the walk, so
+ * one met again has none, or is the one being asked about (a recursive type).
+ * (Asked again at each place it occurs, types that name each other took time
+ * exponential in their number.) */
+export function inspectSupport(L: Lowerer, t: IrType, seen: Set<string> = new Set()): string | null {
   switch (t.kind) {
     case "f64":
     case "string":
@@ -45,15 +48,12 @@ export function inspectSupport(L: Lowerer, t: IrType, visiting: Set<string>, out
     case "arraybuffer":
       return null;
     case "array":
-      return inspectSupport(L, t.elem, visiting, out);
+      return inspectSupport(L, t.elem, seen);
     case "bytes":
       return "typed arrays inside composites have no inspect lowering yet (Buffer's <Buffer ..> form vs Uint8Array's is not recorded in the static type here)";
     case "record": {
-      if (visiting.has(t.shapeId)) {
-        out.recursive = true;
-        return null;
-      }
-      visiting.add(t.shapeId);
+      if (seen.has(`record ${t.shapeId}`)) return null;
+      seen.add(`record ${t.shapeId}`);
       const shape = L.shapes.get(t.shapeId);
       if (!shape) return "this record shape has no inspect lowering";
       const nodeClass = nodeClassLabel(shape);
@@ -71,10 +71,9 @@ export function inspectSupport(L: Lowerer, t: IrType, visiting: Set<string>, out
         const blocker = accessorInspectBlocker(shape);
         if (blocker !== null) return blocker;
         for (const f of accessorInspectedFields(shape)) {
-          const why = inspectSupport(L, f.type, visiting, out);
+          const why = inspectSupport(L, f.type, seen);
           if (why !== null) return why;
         }
-        visiting.delete(t.shapeId);
         return null;
       }
       if (shape.indexValue !== undefined) {
@@ -91,42 +90,36 @@ export function inspectSupport(L: Lowerer, t: IrType, visiting: Set<string>, out
         if (shape.fields.some((f) => /^(0|[1-9][0-9]{0,9})$/.test(f.name) && Number(f.name) <= 4294967294)) {
           return "index-signature records with an integer-like declared field name have no inspect lowering yet (JS orders integer keys first, across declared and overflow keys)";
         }
-        const why = inspectSupport(L, shape.indexValue, visiting, out);
+        const why = inspectSupport(L, shape.indexValue, seen);
         if (why !== null) return why;
         for (const f of shape.fields) {
-          const fwhy = inspectSupport(L, f.type, visiting, out);
+          const fwhy = inspectSupport(L, f.type, seen);
           if (fwhy !== null) return fwhy;
         }
-        visiting.delete(t.shapeId);
         return null;
       }
       for (const f of shape.fields) {
-        const why = inspectSupport(L, f.type, visiting, out);
+        const why = inspectSupport(L, f.type, seen);
         if (why !== null) return why;
       }
-      visiting.delete(t.shapeId);
       return null;
     }
     case "map": {
-      const keyWhy = inspectSupport(L, t.key, visiting, out);
+      const keyWhy = inspectSupport(L, t.key, seen);
       if (keyWhy !== null) return keyWhy;
-      return inspectSupport(L, t.value, visiting, out);
+      return inspectSupport(L, t.value, seen);
     }
     case "set":
-      return inspectSupport(L, t.elem, visiting, out);
+      return inspectSupport(L, t.elem, seen);
     case "union": {
       const def = L.unions.get(t.unionId);
       if (!def) return "this union has no inspect lowering";
-      if (visiting.has(t.unionId)) {
-        out.recursive = true;
-        return null;
-      }
-      visiting.add(t.unionId);
+      if (seen.has(`union ${t.unionId}`)) return null;
+      seen.add(`union ${t.unionId}`);
       for (const arm of def.arms) {
-        const why = inspectSupport(L, arm, visiting, out);
+        const why = inspectSupport(L, arm, seen);
         if (why !== null) return why;
       }
-      visiting.delete(t.unionId);
       return null;
     }
     case "func":
@@ -142,19 +135,15 @@ export function inspectSupport(L: Lowerer, t: IrType, visiting: Set<string>, out
       if (info.subclasses.length > 0) {
         return `inspect of '${t.className}' values is not lowered (the class has subclasses — the runtime value's constructor name and fields are dynamic)`;
       }
-      if (visiting.has(t.className)) {
-        out.recursive = true;
-        return null;
-      }
-      visiting.add(t.className);
+      if (seen.has(`class ${t.className}`)) return null;
+      seen.add(`class ${t.className}`);
       // #private fields never print (Node omits them — not own
       // properties), so their types don't gate support.
       for (const f of info.def.fields) {
         if (f.name.startsWith("#")) continue;
-        const why = inspectSupport(L, f.type, visiting, out);
+        const why = inspectSupport(L, f.type, seen);
         if (why !== null) return why;
       }
-      visiting.delete(t.className);
       return null;
     }
     default:
