@@ -39,7 +39,11 @@ export function throwsStrays(mod: IrModule, engine: boolean): boolean {
       return;
     }
     const rec = v as Rec;
-    if (rec["kind"] === "throw") thrown(rec["value"]);
+    // `throws`: the type doesn't show that the value is an Error, or that the
+    // statement is never reached (lowering writes such throws itself).
+    if (rec["kind"] === "throw") {
+      if (rec["throws"] === undefined) thrown(rec["value"]);
+    }
     else if (rec["kind"] === "genResume" && rec["mode"] === "throw") thrown(rec["arg"]);
     else if (rec["kind"] === "libCall") streams ||= GIVES_HOOKS.test(rec["fn"] as string);
     for (const [key, x] of Object.entries(rec)) if (key !== "type" && key !== "loc") walk(x);

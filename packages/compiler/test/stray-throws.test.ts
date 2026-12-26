@@ -50,6 +50,10 @@ s.on("error", () => {}); function go(): void { s.read(); console.log("after"); }
   { id: "into-a-generator", src: `${IMPORT}function* g(): Generator<number, void, void> { yield 1; }
 const s = new Readable({ read() { const it = g(); it.next(); it.throw("plain"); } });
 s.on("error", () => {}); function go(): void { s.read(); console.log("after"); } try { go(); } catch {}` },
+  // Typed as an Error, but the slot holds nothing.
+  { id: "an-empty-slot", src: `${IMPORT}const errs: Error[] = [];
+const s = new Readable({ read() { throw errs[0]!; } });
+s.on("error", () => {}); function go(): void { s.read(); console.log("after"); } try { go(); } catch {}` },
   { id: "a-hook-given-later", src: `${IMPORT}const s = Readable.from(["a"]); s._destroy = () => { throw "text"; };
 s.on("error", () => {}); function go(): void { s.destroy(); console.log("after"); } try { go(); } catch {}` },
   // Node has no __island_eval: there the hook throws a ReferenceError, and go() runs on as well.
@@ -71,17 +75,40 @@ describe("a hook throws a value that is no Error", () => {
   describe.each(LANES)("the function that ran it goes on (%s)", (lane) => {
     test.each([...ranOn, ...HOOKS])("$id", (row) => check(row, lane), 60_000);
   });
-  test.each(LANES)("its other calls go unchecked too (%s)", (lane) => check({ id: "weak-set-unchecked", src: `${IMPORT}const ws = new WeakSet<object>(); const bad: any = JSON.parse("1");
-try { ws.add(bad); console.log("ran on"); } catch { console.log("caught"); }
-if (process.argv.length > 9) new Readable({ read() { throw "plain"; } });`,
-    gap: { issue: "SEMANTICS.md S175", stdout: "ran on\n", raises: /Invalid value used in weak set/ } }, lane), 60_000);
+  // WeakSet.add has a check of its own beside the shared one, so a `try` in the
+  // same function catches its error in any module. The callers of a function
+  // that adds don't know of it without the shared checks.
+  const WEAK = `${IMPORT}const ws = new WeakSet<object>(); const bad: any = JSON.parse("1");
+function add(): void { ws.add(bad); console.log("ran on"); }
+if (process.argv.length > 9) new Readable({ read() { throw "plain"; } });
+`;
+  test.each(LANES)("a refused key is caught where it is added (%s)", (lane) => check({ id: "weak-set-in-place", src: `${WEAK}try { ws.add(bad); console.log("ran on"); } catch { console.log("caught"); }` }, lane), 60_000);
+  test.each(LANES)("its other calls go unchecked too (%s)", (lane) => check({ id: "weak-set-unchecked", src: `${WEAK}try { add(); } catch { console.log("caught"); }`,
+    gap: { issue: "SEMANTICS.md S175", stdout: "", raises: /Invalid value used in weak set/ } }, lane), 60_000);
   test.each([...ranOn, ...HOOKS])("no shared check in the module: $id", async (row) => {
     expect(await bytes(row, true)).toBe(await bytes(row, false));
   }, 60_000);
 });
 
+/** Throws that lowering writes itself, or beside the program's: none can
+ * throw a value that is no Error, though the type doesn't show it. */
+const PAUSED = `const s = new Readable({ read() {} }); s.on("data", () => {}); s.pause();`;
+const LOWERED: Row[] = [
+  ...["Error", "TypeError", "RangeError", "SyntaxError", "DOMException"].map((c): Row => ({ id: `new ${c}`, src: `${IMPORT}${PAUSED}
+try { throw new ${c}("m"); } catch {}` })),
+  { id: "a generator is drained", src: `${IMPORT}${PAUSED}
+function* g(): Generator<number> { yield 1; } console.log([...g()].length);` },
+  { id: "an iterator is drained", src: `${IMPORT}${PAUSED}
+class Two { [Symbol.iterator](): Iterator<number> { let n = 0; return { next: () => ({ value: n++, done: n > 2 }) }; } } console.log([...new Two()].length);` },
+  { id: "an emitter's event has a name of any type", dynamic: true, src: `${IMPORT}import { EventEmitter } from "node:events";
+${PAUSED}
+const names: string[] = ["error"]; const what: any = new Error("m");
+try { new EventEmitter().emit(names[0]!, what); } catch (e) { console.log((e as Error).message); }` },
+];
+
 describe("the shared checks stay", () => {
   test.each<Row>([
+    ...LOWERED,
     { id: "every throw is an Error", src: `${IMPORT}class Mine extends TypeError {}
 const s = new Readable({ read() { throw new Mine("m"); } }); s.on("error", () => {}); s.on("data", () => {}); s.pause();` },
     // What is thrown on was thrown before: by a `throw` that counts, or by the
