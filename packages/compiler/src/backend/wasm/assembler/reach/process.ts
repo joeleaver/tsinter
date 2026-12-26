@@ -55,6 +55,8 @@ export function hostStrReachable(mod: WModule): boolean {
       fn === "process.versionsNode" ||
       fn === "process.versionsOpenssl" ||
       fn === "process.chdir" ||
+      // The settings that switch warnings off (processb/warn-settings.ts).
+      fn === "process.emitWarning" ||
       // INC-29 U3: pathToFileURL resolves against the cwd snapshot.
       fn === "url.pathToFileURL" ||
       // S118: the host-dispatched pathToFileURL and bare path members

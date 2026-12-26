@@ -5,6 +5,7 @@
  * function; wasm-install-part-assembler.test.ts checks that a real
  * Assembler has every one set (ASSEMBLER_INIT_FIELDS). */
 import type { IrWasmLib } from "../../../../ir/nodes.js";
+import type { ThrownToStreams } from "../../thrown-consumers.js";
 import { Ropes } from "../../ropes.js";
 import type { BytesDyn } from "../../dynb/bytes-dyn.js";
 import type { IntegrityLive } from "../integrity/live.js";
@@ -109,6 +110,9 @@ export class AssemblerConstructed {
   /** The module holds a symbol (nodes.ts moduleUsesSymbol): dyn.ts boxes
    * symbols (DK.SYMBOL) and keys properties by them. */
   readonly symModule!: boolean;
+  /** What becomes of a thrown value that is no Error and comes out of a
+   * stream's hook (thrown-consumers.ts). */
+  readonly thrownToStreams!: ThrownToStreams;
   /** A property key can be a symbol's reserved string here (a symbol, or
    * a well-known symbol's reserved key such as U3's Symbol.hasInstance):
    * every runtime key of a dynamic keyed read, write, `in` and delete is

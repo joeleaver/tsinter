@@ -264,21 +264,6 @@ export const RS_DESTROY_THUNK = 49; // destroyThunkSig ref, nullable
  * shape entirely, refused by name before ever reaching this queue
  * (writable.write's own dyn-callback-value guard, gate fix C5). */
 export const WS_DISCARDED = 50; // $wReq ref, nullable
-/** GATE FIX F2: which of the two ways a stream became destroyed governs
- * where a LATER write() call's own callback lands relative to 'close' —
- * measured, not assumed (three consistent probes: c-err-queue3.ts vs
- * f-write-after-destroy.ts vs f-mech-explicit-vs-autoDestroy.ts, the last
- * pair identical except for the trigger). TRUE only when an in-flight
- * write's OWN error is what destroyed the stream (afterWriteCore's F1
- * branch sets it, nowhere else) — Node fires a LATER same-shape write's
- * callback SYNCHRONOUSLY then, before 'error'/'close' (matches F1's own
- * queue-drain, which is already synchronous). FALSE (the default, and
- * every EXPLICIT `.destroy()` call whether or not it carries an error)
- * means a later write's callback DEFERS past 'close' — writeCore's own
- * F2 branch schedules it via WS_DISCARDED/OP_FIRE_DISCARDED instead of
- * firing inline. One-way like RS_DESTROYED itself: set at most once, at
- * the same moment, never reset. */
-export const WS_DESTROY_SYNC = 51; // i32 bool
 /** STAGE C PASS 2, pipe(): ONE active pipe relationship per source — no
  * list (S050, registered before this landed: a second simultaneous
  * `.pipe()` call TRAPS rather than silently overwriting or fanning out).
@@ -288,10 +273,10 @@ export const WS_DESTROY_SYNC = 51; // i32 bool
  * findable later by IDENTITY, exactly Node's own removeListener
  * mechanism), non-null together with RS_PIPE_DEST and null together
  * without it. unpipeCore nulls all four back out after removing them. */
-export const RS_PIPE_DEST = 52; // root ref, nullable
-export const RS_PIPE_ONDATA = 53; // eq, nullable — the 'data' listener on THIS (the source)
-export const RS_PIPE_ONDRAIN = 54; // eq, nullable — the 'drain' listener on RS_PIPE_DEST
-export const RS_PIPE_ONEND = 55; // eq, nullable — the 'end' listener on THIS, once=true
+export const RS_PIPE_DEST = 51; // root ref, nullable
+export const RS_PIPE_ONDATA = 52; // eq, nullable — the 'data' listener on THIS (the source)
+export const RS_PIPE_ONDRAIN = 53; // eq, nullable — the 'drain' listener on RS_PIPE_DEST
+export const RS_PIPE_ONEND = 54; // eq, nullable — the 'end' listener on THIS, once=true
 /** STAGE C PASS 2, Transform, GATE FIX C2S-1 (remedy iteration 3 — the
  * FINAL truth, after two remedies that came back out): the
  * `allowHalfOpen` OPTION's value (duplex.new/transform.new/
@@ -329,7 +314,7 @@ export const RS_PIPE_ONEND = 55; // eq, nullable — the 'end' listener on THIS,
  * completion-callback truthiness gap, `dynDoneClosFor`'s own trap)
  * needed an entry. SEMANTICS.md S051 is live, just for something else
  * entirely than what this comment used to point at. */
-export const WS_ALLOW_HALF_OPEN = 56; // i32 bool
+export const WS_ALLOW_HALF_OPEN = 55; // i32 bool
 /** CORRECTION (1690, both-sides autoDestroy): TRUE only for a stream
  * constructed via duplex.new/transform.new/passthrough.new (set
  * alongside WS_ALLOW_HALF_OPEN at those three construction sites, same
@@ -345,7 +330,7 @@ export const WS_ALLOW_HALF_OPEN = 56; // i32 bool
  * side completes) — this flag is what lets opFinish/opEnd tell the two
  * cases apart at runtime, since all five classes share one struct with
  * no other type tag. */
-export const WS_DUPLEX_SHAPED = 57; // i32 bool
+export const WS_DUPLEX_SHAPED = 56; // i32 bool
 /** STAGE D (finished()/eos(), board #77). Which side(s) a finished()/
  * eos() watcher on THIS instance should watch for premature-close —
  * Node's own `readable`/`writable` eos() option booleans, defaulted from
@@ -405,7 +390,7 @@ export const WS_DUPLEX_SHAPED = 57; // i32 bool
  * all correct for the identical reason (RS_SIDES tracks the
  * CONSTRUCTED OBJECT, never the binding's static type, no matter which
  * root or how many subclass layers sit in between). */
-export const RS_SIDES = 58; // i32: FIN_SIDE_R/W/RW
+export const RS_SIDES = 57; // i32: FIN_SIDE_R/W/RW
 /** The watcher LIST head — every `stream.finished`/`finishedDyn`/
  * `sp.finished` registration on this instance appends one
  * `$w.rs.finEntry` node here (a real list, not a single slot like
@@ -421,46 +406,14 @@ export const RS_SIDES = 58; // i32: FIN_SIDE_R/W/RW
  * true schedules OP_FIN instead of waiting for a 'close' that already
  * happened (mirrors Node's own always-schedule-never-sync eos()
  * contract, probe01/probe12). */
-export const FIN_HEAD = 59; // ref $w.rs.finEntry, nullable
-/** FIX ROUND (P2-1, gate finding) — a TRANSIENT, per-write bit: did the
- * write that JUST landed (inside THIS `write()` call, via `doWriteCore`)
- * error SYNCHRONOUSLY? Node's real `write()` return-value formula
- * reflects `state.errored`/`state.writable` becoming false the INSTANT
- * a synchronous `_write` callback errors (measured directly: `const ret
- * = w.write('x')` over a synchronously-erroring `_write` gives `ret ===
- * false` and `w.errored` a real Error, both readable immediately after
- * `write()` returns — well before `destroy()`'s own deferred `destroyed
- * = true` / 'error' / 'close'). `writeCore`'s own formula (GATE FIX C3's
- * `WS_LENGTH < WS_HWM`, otherwise unchanged) needs this ONE extra
- * signal to match — nothing else.
- *
- * DELIBERATELY NOT `RS_ERROR` (set early): Node's `state.errored` really
- * IS synchronous, and stamping RS_ERROR early would be the CLOSER port —
- * but RS_ERROR already has readers (checkWaiterCore's consumer-settle
- * path, opError's own dispatch, finComputeErr) built and gate-tested
- * against the LATE (deferred-destroy) stamp; moving its own timing would
- * be an unaudited-sibling hazard across all of them for a fix this
- * narrow. This flag is a proxy for `state.errored`'s role in `write()`'s
- * return formula ONLY — no other reader may ever consult it. If some
- * FUTURE divergence traces to a reader genuinely needing early
- * errored-state, that is the signal for a full RS_ERROR-timing audit,
- * not for widening this flag's use.
- *
- * RESET DISCIPLINE: `writeCore`'s own entry resets this to false before
- * dispatching (never carried across calls — a stale true would force
- * every SUBSEQUENT healthy write's return to false, a spurious-pause/
- * hang-class bug of exactly the kind this whole round is about).
- * `writeDoneLandingCore` sets it true, unconditionally, whenever `err`
- * is non-null — BEFORE the WS_SYNC-gated defer decision, so it is
- * visible the instant `doWriteCore()` returns back into `writeCore`,
- * regardless of whether the callback landed synchronously or not (an
- * async-landing error is caught by the SAME check just as correctly —
- * `writeCore` has already returned its OWN answer for THAT call by
- * then, so the flag is simply unread until the NEXT `write()` resets
- * it). No claim exercises write-after-a-sync-error-without-destroy (a
- * synchronous error always routes to `destroyErrCore` on the SAME
- * stream), so this pass does not pin that combination separately. */
-export const WS_SYNC_ERRORED = 60; // i32 bool, transient
+export const FIN_HEAD = 58; // ref $w.rs.finEntry, nullable
+/** A write has failed (Node's kErrored for the writable side): set the moment
+ * its callback reports the error, never reset. Until the stream is destroyed
+ * for it, write() answers false and its request waits in WS_HEAD;
+ * afterWriteCore then answers all that wait, in one round.
+ * RS_ERROR is set only by the destroy: its readers (checkWaiterCore's
+ * consumer settle among them) rely on that. */
+export const WS_ERRORED = 59; // i32 bool
 /** STAGE D P4 (rider #72): set by `destroyAbortedCore` right before the
  * synthesized AbortError it builds reaches `opError` — Node's real
  * async-iterator break-destroy stores that AbortError as the stream's
@@ -483,5 +436,12 @@ export const WS_SYNC_ERRORED = 60; // i32 bool, transient
  * per destroyErrCore's own RS_DESTROYED gate, so in practice this only
  * ever fires once per stream — the explicit clear is defensive, not
  * load-bearing, and documented as such). */
-export const RS_ERROR_ABORT_SILENT = 61; // i32 bool, transient
-export const WS_FIELD_COUNT = 62;
+export const RS_ERROR_ABORT_SILENT = 60; // i32 bool, transient
+/** The destroy is over: `_destroy` called back, or threw. Node ignores what
+ * comes after that. */
+export const RS_DESTROY_DONE = 61; // i32 bool
+/** clearBufferCore is handing out the waiting writes (Node's
+ * kBufferProcessing): a write answered inside its call doesn't start another
+ * round. */
+export const WS_PROCESSING = 62; // i32 bool
+export const WS_FIELD_COUNT = 63;

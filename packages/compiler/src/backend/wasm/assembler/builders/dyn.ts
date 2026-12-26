@@ -352,6 +352,7 @@ export const buildersDynPart = {
         this.emitSetCellError(c, className, name, pushMessage, null),
       fence: (c, pushMessage, code) => this.emitFenceFatal(c, pushMessage, code ?? null),
       excKind: () => this.exc().kindG,
+      clearExc: (c) => this.emitCellClearInto(c),
       bytesRefU8: () => this.bytesB.bytesRef(),
       bytesLen: () => this.bytesB.length(),
       bytesGet: () => this.bytesB.get("u8"),

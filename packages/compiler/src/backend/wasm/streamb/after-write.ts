@@ -3,7 +3,6 @@
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
-import { I32 } from "../module.js";
 import {
   RS_DESTROYED,
   WS_LENGTH,
@@ -18,7 +17,8 @@ import {
   WS_FINAL_CLOS,
   WS_FINAL_THUNK,
   WS_DISCARDED,
-  WS_DESTROY_SYNC,
+  WS_ERRORED,
+  WS_END_CLOS,
 } from "./state.js";
 import { WREQ_BYTES, WREQ_CB_CLOS, WREQ_NEXT, OP_FINISH, OP_FIRE_DISCARDED, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
@@ -59,8 +59,8 @@ export const sbAfterWritePart = {
    *
    * `writeDoneLandingCore`, below, is what implements this split now:
    * it calls `afterWriteHeadCore` — the ALWAYS-IMMEDIATE half (pop head,
-   * decrement length, clear WS_WRITING, and for a NON-fresh-error
-   * completion, dispatch the next queued entry via `doWriteCore()`) —
+   * decrement length, clear WS_WRITING, and unless it is an error,
+   * dispatch what is queued via `clearBufferCore()`) —
    * unconditionally, BEFORE making any defer decision at all. Only the
    * REMAINING tail (this function, `afterWriteCore`, now taking the
    * ALREADY-POPPED entry's own callback closure as a parameter instead
@@ -78,22 +78,19 @@ export const sbAfterWritePart = {
    * dispatching immediately — introducing an extra deferred hop that
    * lost a race it should have won. Nothing here is a new ordering RULE:
    * the corrected order is what falls out of clearing `WS_WRITING`
-   * (and dispatching the next entry, if the completion wasn't a fresh
+   * (and dispatching the next entry, if the completion wasn't an
    * error) at the SAME point in the call graph Node does. */
 
   /** `(root, errRef|null) -> cbClosRef|null` — ALWAYS IMMEDIATE, never
    * gated on WS_SYNC (this section's own header has the measured
    * mechanism): pops WS_HEAD, updates WS_TAIL/WS_LENGTH/WS_WRITING, and
-   * — unless this completion is a FRESH error (mirrors `afterWriteCore`'s
-   * OWN F1 fresh-vs-collision test exactly: RS_DESTROYED is read here,
-   * not written, so its value is identical to what F1's later check
-   * would see) — dispatches the next queued entry via `doWriteCore()` if
-   * one exists (Node's `clearBuffer`). Returns the popped entry's own
+   * — unless this completion is an error — hands out what waits
+   * (`clearBufferCore`). Returns the popped entry's own
    * per-write callback closure so the caller can carry it into whichever
    * `afterWriteCore` call eventually fires (immediate or, via
    * `scheduleWriteCompletion`'s own WCT_CB_CLOS field, deferred) — a
    * captured VALUE, not a shared state field, exactly so a NESTED
-   * completion this function's own `doWriteCore()` call may trigger
+   * completion this function's own `clearBufferCore()` call may trigger
    * (the next entry ALSO completing synchronously) can never clobber
    * it before the outer completion's own tail reads it back. */
   afterWriteHeadCore(): number {
@@ -109,7 +106,7 @@ export const sbAfterWritePart = {
         ),
       (idx) => {
         const c = new Code();
-        const ROOT = 0, ERR = 1, ST = 2, HEAD = 3, CBCLOS = 4, FRESH = 5;
+        const ROOT = 0, ERR = 1, ST = 2, HEAD = 3, CBCLOS = 4;
         c.localGet(ROOT);
         c.call(this.stateEnsure());
         c.localSet(ST);
@@ -148,38 +145,17 @@ export const sbAfterWritePart = {
         c.localGet(HEAD);
         c.structGet(this.wReqT(), WREQ_CB_CLOS);
         c.localSet(CBCLOS);
-        // FRESH = (err != null) && (RS_DESTROYED == false) — the SAME
-        // clause afterWriteCore's own F1 branch tests; a fresh error
-        // discards the queue instead of draining it (Node's
-        // onwriteError, not clearBuffer), so this skips the dispatch —
-        // a collision (err != null but already destroyed) falls through
-        // to dispatch exactly like a clean success, matching the
-        // ORIGINAL undivided function's own fall-through shape (the
-        // collision case never returned early there either).
+        // Node's onwrite: only a write that went well starts a round.
         c.localGet(ERR);
         c.refIsNull();
-        c.i32Eqz();
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_DESTROYED);
-        c.i32Eqz();
-        c.i32And();
-        c.localSet(FRESH);
-        c.localGet(FRESH);
-        c.i32Eqz();
-        c.ifVoid();
-        c.localGet(ST);
-        c.structGet(this.stateT(), WS_HEAD);
-        c.refIsNull();
-        c.i32Eqz();
         c.ifVoid();
         c.localGet(ROOT);
-        c.call(this.doWriteCore());
-        c.end();
+        c.call(this.clearBufferCore());
         c.end();
         c.localGet(CBCLOS);
         this.mb.setBody(
           idx,
-          [this.stateRef(), this.wReqRef(), { kind: "ref", nullable: true, typeIndex: this.deps.voidClos().clos }, I32],
+          [this.stateRef(), this.wReqRef(), { kind: "ref", nullable: true, typeIndex: this.deps.voidClos().clos }],
           c.bytes(),
         );
       },
@@ -215,66 +191,27 @@ export const sbAfterWritePart = {
         c.refIsNull();
         c.i32Eqz();
         c.ifVoid();
-        // GATE FIX F1 (BLOCKING, C2's lost-continuation class — measured:
-        // c-err-queue2.ts async, c-err-queue3.ts sync). Two shapes reach
-        // here with ERR non-null, and they need OPPOSITE tail behavior:
-        //
-        //  - A FRESH error (RS_DESTROYED still false — nothing has
-        //    destroyed this stream yet, so THIS is what does it): Node's
-        //    measured order is every already-queued write's callback —
-        //    this entry's own, then each queued one in order, NONE
-        //    dispatched to `_write` — BEFORE 'error'/'close'. Fire them
-        //    SYNCHRONOUSLY (this entry's own callback, then
-        //    discardQueueCore + a DIRECT opFireDiscarded call, not a
-        //    scheduled one), THEN call destroyErrCore — by the time its
-        //    OP_ERROR/OP_CLOSE ticks actually run (the next checkpoint),
-        //    everything above has already printed. The exact opposite
-        //    of C4's own shape below, and correctly so: C4 is an
-        //    EXTERNAL destroy() landing while a write is in flight
-        //    (afterWriteCore never observes an error there — the real
-        //    completion's own ERR is null), never this branch.
-        //
-        //  - A COLLISION (RS_DESTROYED already true — measured:
-        //    c-err-destroy-collide.ts, an explicit destroy() already won
-        //    the race before this stale error arrived): Node discards
-        //    the stale error entirely (only the explicit destroy's own
-        //    message ever reaches 'error') and this completion behaves
-        //    EXACTLY like a normal one for ordering — close first, this
-        //    entry's callback after, matching C4's shape exactly (the
-        //    explicit destroy already did C4's own discardQueueCore +
-        //    deferred-OP_FIRE_DISCARDED half). Do NOT return here — fall
-        //    through to the shared tail below unchanged, and do NOT call
-        //    destroyErrCore again (its own idempotency guard would
-        //    no-op it, but the point is this branch never touches it).
+        // Node's onwriteError: this write's callback, then errorBuffer (every
+        // write that waits, and those their callbacks make meanwhile), then
+        // errorOrDestroy: so all of them run before 'error' and 'close'.
+        c.localGet(ST);
+        c.i32Const(1);
+        c.structSet(this.stateT(), WS_ERRORED);
+        this.emitWriteCallback(c, CBCLOS);
+        this.emitErrorBuffer(c, ST, CBCLOS);
+        // Destroyed already (a destroy() won the race, or a callback above
+        // called it): that one's error stands, and this one is dropped.
         c.localGet(ST);
         c.structGet(this.stateT(), RS_DESTROYED);
         c.i32Eqz();
         c.ifVoid();
-        c.localGet(CBCLOS);
-        c.refIsNull();
-        c.i32Eqz();
-        c.ifVoid();
-        c.localGet(CBCLOS); // arg0 (call_ref wants args, THEN the funcref)
-        c.localGet(CBCLOS);
-        c.structGet(this.deps.voidClos().clos, 0);
-        c.callRef(this.deps.voidClos().fn);
-        c.end();
-        // GATE FIX F2: record that THIS destroy is the "in-flight write's
-        // own error" kind — writeCore's own RS_DESTROYED branch reads
-        // this back to pick synchronous-fire (this shape) vs deferred
-        // (an explicit `.destroy()` call, WS_DESTROY_SYNC's own header).
-        c.localGet(ST);
-        c.i32Const(1);
-        c.structSet(this.stateT(), WS_DESTROY_SYNC);
-        c.localGet(ROOT);
-        c.call(this.discardQueueCore());
-        c.localGet(ROOT);
-        c.call(this.opFireDiscarded());
         c.localGet(ROOT);
         c.localGet(ERR);
         c.call(this.destroyErrCore());
-        c.return_();
+        c.else_();
+        this.emitFireDiscardedLater(c, ROOT, ST);
         c.end();
+        c.return_();
         c.end();
         // Node's REAL order (measured against 1689: completing a queued
         // write DISPATCHES the next one, or fires 'drain', BEFORE the
@@ -353,18 +290,101 @@ export const sbAfterWritePart = {
         // then "cb two"). A destroy() that never caught anything in
         // flight leaves WS_DISCARDED null here — nothing to do; the
         // OTHER half already fired it immediately in that case.
+        this.emitFireDiscardedLater(c, ROOT, ST);
+        // Node's afterWrite: on a destroyed stream it answers what still
+        // waits. Only after a failed write is that anything (destroy.ts).
         c.localGet(ST);
-        c.structGet(this.stateT(), WS_DISCARDED);
-        c.refIsNull();
-        c.i32Eqz();
+        c.structGet(this.stateT(), RS_DESTROYED);
         c.ifVoid();
-        c.localGet(ROOT);
-        c.i32Const(OP_FIRE_DISCARDED);
-        c.call(this.scheduleTick());
+        this.emitErrorBuffer(c, ST, CBCLOS);
         c.end();
         this.mb.setBody(idx, [this.stateRef(), this.deps.dynArrRef()], c.bytes());
       },
     );
+  },
+
+  /** Run a write's callback (none if null). What it throws ends the function
+   * here: Node stops at that callback. */
+  emitWriteCallback(c: Code, cb: number): void {
+    c.localGet(cb);
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(cb); // arg0 (call_ref wants args, THEN the funcref)
+    c.localGet(cb);
+    c.structGet(this.deps.voidClos().clos, 0);
+    c.callRef(this.deps.voidClos().fn);
+    c.globalGet(this.deps.excKind());
+    c.ifVoid();
+    c.return_();
+    c.end();
+    c.end();
+  },
+
+  /** Node's errorBuffer: take each waiting write off the queue and run its
+   * callback, then the one that end() left, if any. The queue is read anew
+   * each time, so a write made by one of the callbacks has its turn in the
+   * same round. Overwrites the local `cb`. */
+  emitErrorBuffer(c: Code, st: number, cb: number): void {
+    const head = (): void => {
+      c.localGet(st);
+      c.structGet(this.stateT(), WS_HEAD);
+    };
+    c.block();
+    c.loop();
+    head();
+    c.refIsNull();
+    c.localGet(st);
+    c.structGet(this.stateT(), WS_WRITING);
+    c.i32Or();
+    c.brIf(1);
+    head();
+    c.structGet(this.wReqT(), WREQ_CB_CLOS);
+    c.localSet(cb);
+    c.localGet(st);
+    c.localGet(st);
+    c.structGet(this.stateT(), WS_LENGTH);
+    head();
+    c.structGet(this.wReqT(), WREQ_BYTES);
+    c.structGet(this.deps.bytesStructType(), BYTES_LEN);
+    c.f64ConvertI32S();
+    c.f64Sub();
+    c.structSet(this.stateT(), WS_LENGTH);
+    c.localGet(st);
+    head();
+    c.structGet(this.wReqT(), WREQ_NEXT);
+    c.structSet(this.stateT(), WS_HEAD);
+    head();
+    c.refIsNull();
+    c.ifVoid();
+    c.localGet(st);
+    c.refNull(this.wReqT());
+    c.structSet(this.stateT(), WS_TAIL);
+    c.end();
+    this.emitWriteCallback(c, cb);
+    c.br(0);
+    c.end();
+    c.end();
+    c.localGet(st);
+    c.structGet(this.stateT(), WS_END_CLOS);
+    c.localSet(cb);
+    c.localGet(st);
+    c.refNull(this.deps.voidClos().clos);
+    c.structSet(this.stateT(), WS_END_CLOS);
+    this.emitWriteCallback(c, cb);
+  },
+
+  /** Schedule the callbacks that a destroy() took off the queue, if any. */
+  emitFireDiscardedLater(c: Code, root: number, st: number): void {
+    c.localGet(st);
+    c.structGet(this.stateT(), WS_DISCARDED);
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(root);
+    c.i32Const(OP_FIRE_DISCARDED);
+    c.call(this.scheduleTick());
+    c.end();
   },
 
   /** `(root) -> void` — Node's real `finishMaybe`: nothing to finish
@@ -397,6 +417,9 @@ export const sbAfterWritePart = {
         c.i32Or();
         c.localGet(ST);
         c.structGet(this.stateT(), RS_DESTROYED);
+        c.i32Or();
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_ERRORED);
         c.i32Or();
         c.ifVoid();
         c.return_();
@@ -451,6 +474,28 @@ export const sbAfterWritePart = {
         c.localGet(ERR);
         c.call(this.finalDoneCore());
         c.end();
+        if (this.deps.thrownToStreams) {
+          c.globalGet(this.deps.excKind());
+          c.ifVoid();
+          c.call(this.deps.carryThrown());
+          c.localSet(ERR);
+          // Node's callFinal: a false value is no error, and the stream
+          // finishes, unless the callback ran before the throw.
+          c.localGet(ERR);
+          c.refIsNull();
+          c.localGet(ST);
+          c.structGet(this.stateT(), WS_PREFINISHED);
+          c.i32Eqz();
+          c.i32And();
+          c.ifVoid();
+          c.localGet(ROOT);
+          c.refNull(this.errType());
+          c.call(this.finalDoneCore());
+          c.else_();
+          this.emitErrorOrDestroy(c, ROOT, ERR, false);
+          c.end();
+          c.end();
+        }
         c.end();
         this.mb.setBody(idx, [this.stateRef(), this.deps.errRef()], c.bytes());
       },
@@ -501,6 +546,9 @@ export const sbAfterWritePart = {
 declare module "../stream.js" {
   interface StreamBuilder {
     afterWriteHeadCore: (typeof sbAfterWritePart)["afterWriteHeadCore"];
+    emitWriteCallback: (typeof sbAfterWritePart)["emitWriteCallback"];
+    emitErrorBuffer: (typeof sbAfterWritePart)["emitErrorBuffer"];
+    emitFireDiscardedLater: (typeof sbAfterWritePart)["emitFireDiscardedLater"];
     afterWriteCore: (typeof sbAfterWritePart)["afterWriteCore"];
     maybeFinishCore: (typeof sbAfterWritePart)["maybeFinishCore"];
     finalDoneCore: (typeof sbAfterWritePart)["finalDoneCore"];

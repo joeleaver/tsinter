@@ -361,4 +361,7 @@ export class AssemblerHostState extends AssemblerCoreState {
    * cache, a thrown dyn value as itself, S022's named stop for the rest.
    * The cell is left as it is. */
   dcCellToDynField: number | null = null;
+  /** A thrown value that is no Error, inside one (assembler/stream/carried-error.ts). */
+  carryThrownFunc: number | null = null;
+  raiseCarriedFunc: number | null = null;
 }

@@ -287,6 +287,7 @@ export const exprClassesPart = {
         code.call(helper);
         this.releaseScratch(val, v);
         code.call(this.json.jbFinish());
+        // A BigInt always throws (GH #967).
         // Any COMPOSITE root gets the check, deliberately without asking
         // whether this particular one can throw. The finer question —
         // "can the walk reach a cycle-capable container?" — is not
@@ -300,7 +301,7 @@ export const exprClassesPart = {
         // may-throw.ts seeds this node at KIND level for the same reason
         // — a never-taken check costs one flag read.
         const rootKind = e.value.type.kind;
-        if (rootKind === "record" || rootKind === "array" || rootKind === "union") {
+        if (rootKind === "record" || rootKind === "array" || rootKind === "union" || rootKind === "bigint") {
           this.emitPendingCheck();
         }
         this.emitJsonIndent(e);

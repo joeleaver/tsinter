@@ -98,7 +98,6 @@ export const sbTickPart = {
       c.refNull(EQ_HEAP); // rs_destroy_clos
       c.refNull(this.destroyThunkSig()); // rs_destroy_thunk
       c.refNull(this.wReqT()); // ws_discarded
-      c.i32Const(0); // ws_destroy_sync
       c.refNull(this.deps.rootStruct()); // rs_pipe_dest
       c.refNull(EQ_HEAP); // rs_pipe_ondata
       c.refNull(EQ_HEAP); // rs_pipe_ondrain
@@ -107,8 +106,10 @@ export const sbTickPart = {
       c.i32Const(0); // ws_duplex_shaped — default false (overwritten by construction, duplex/transform/passthrough only)
       c.i32Const(FIN_SIDE_UNSET); // rs_sides — the sentinel (FIN_SIDE_UNSET's own header): every real construction path MUST overwrite this explicitly; finComputeErr refuses by name if it ever observes UNSET
       c.refNull(this.finEntryT()); // fin_head — the finished()/eos() watcher list, empty at construction
-      c.i32Const(0); // ws_sync_errored — FIX ROUND (P2-1): reset false at construction; write()'s own entry resets it again per-call (its own header)
+      c.i32Const(0); // ws_errored
       c.i32Const(0); // rs_error_abort_silent — STAGE D P4: reset false at construction; destroyAbortedCore sets it, opError clears it (RS_ERROR_ABORT_SILENT's own header)
+      c.i32Const(0); // rs_destroy_done
+      c.i32Const(0); // ws_processing
       c.structNew(this.stateT());
       c.localSet(N);
       c.localGet(R);
@@ -329,6 +330,7 @@ export const sbTickPart = {
         c.end();
         c.end();
         c.end();
+        if (this.deps.thrownToStreams) c.call(this.deps.raiseCarried());
         this.mb.setBody(idx, [this.tickRef(), this.deps.rootRef(), I32], c.bytes());
       },
     );

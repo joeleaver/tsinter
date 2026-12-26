@@ -16,13 +16,14 @@ import {
   WS_CORKED,
   WS_WRITING,
   WS_ENDING,
+  WS_ERRORED,
   WS_ENDED,
   WS_FINISHED,
   WS_END_CLOS,
   WS_DISCARDED,
   WS_DUPLEX_SHAPED,
 } from "./state.js";
-import { WREQ_CB_CLOS, WREQ_NEXT } from "./layout.js";
+import { WREQ_CB_CLOS, WREQ_NEXT, OP_FIRE_DISCARDED } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -384,7 +385,7 @@ export const sbWritableOpsPart = {
         c.f64Eq();
         c.ifVoid();
         c.localGet(ROOT);
-        c.call(this.doWriteCore());
+        c.call(this.clearBufferCore());
         c.end();
         c.end();
         this.mb.setBody(idx, [this.stateRef()], c.bytes());
@@ -428,6 +429,26 @@ export const sbWritableOpsPart = {
         c.localGet(ROOT);
         c.call(this.stateEnsure());
         c.localSet(ST);
+        // Node's end() on an errored stream ends nothing: a later write still
+        // waits for errorBuffer and is no write after the end. Its callback
+        // runs on a tick of its own.
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_ERRORED);
+        c.ifVoid();
+        c.localGet(HAS_CB);
+        c.ifVoid();
+        c.localGet(ST);
+        c.localGet(CHUNK);
+        c.localGet(CB);
+        c.refNull(this.wReqT());
+        c.structNew(this.wReqT());
+        c.call(this.wsDiscardAppend());
+        c.localGet(ROOT);
+        c.i32Const(OP_FIRE_DISCARDED);
+        c.call(this.scheduleTick());
+        c.end();
+        c.return_();
+        c.end();
         c.localGet(HAS_CB);
         c.ifVoid();
         c.localGet(ST);

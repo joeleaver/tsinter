@@ -49,6 +49,8 @@ export interface InspectDeps {
    * recursive step of the walker tests it, so a fence deep in a tree
    * unwinds instead of rendering the rest into a string nobody reads. */
   excKind: () => number;
+  /** Empty the exception cell. */
+  clearExc: (c: Code) => void;
   /** The `$bytes` struct's wasm ref type, and its element accessors —
    * `bufferForm`'s hex render and the dyn walker's BYTES arm need both,
    * the same helpers typedarrays.ts's own accessors and jsonb/put-dyn.ts's putDyn

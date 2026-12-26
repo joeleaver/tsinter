@@ -1,11 +1,11 @@
 /* Assembler part: process.emitWarning (INC-26 P3): the warning built
- * and dispatched, the plain Error value it builds, and Node's default
- * report with its once-per-process trace-warnings hint.
+ * and dispatched, and the plain Error value it builds. The default report:
+ * warning-report.ts.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
-import { FD_STDERR, HOST_NUM_KIND_PID } from "../../abi.js";
 import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
+import { WARN_NO_DEPRECATION } from "../../processb/warn-settings.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
@@ -14,19 +14,6 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const processEmitWarningPart = {
-  /** "once per process" flag for the trace-warnings hint line — INC-26
-   * P3, B-7 (measured, warnreport.mjs sha256 ca67b280b0dfce6567a0ccf2a27
-   * b312622615cccff170786592120c6e86ffad6, this session): the hint
-   * follows ONLY the FIRST default-reported warning, coded or not, and
-   * never repeats. */
-  warnHintPrintedG(): number {
-    this.warnHintPrintedGlobal ??= this.mb.addGlobal(I32, true, (w) => {
-      w.u8(0x41);
-      w.sleb(0);
-    });
-    return this.warnHintPrintedGlobal;
-  },
-
   /** `process.emitWarning`'s FULL arm — INC-26 P3 (design §3.2/§3D, R-10,
    * B-7). DISPATCH IS SYNCHRONOUS, A REPORTED FALLBACK FROM THE NODE-
    * EXACT nextTick DEFERRAL brief §3D/A-2 designed (STOP AND REPORT,
@@ -101,6 +88,56 @@ export const processEmitWarningPart = {
       this.close();
     };
 
+    const truthy = (local: number): void => {
+      code.localGet(local);
+      code.refIsNull();
+      this.openIfResult(I32);
+      code.i32Const(0);
+      code.else_();
+      code.localGet(local);
+      code.call(this.dyn.truthy());
+      this.close();
+    };
+
+    /** Throws Node's TypeError for the argument `name`, whose value is in
+     * `local`. */
+    const refuse = (name: string, local: number, expected = "of type string"): void => {
+      this.emitSetCellError(
+        code,
+        "%TypeError",
+        "TypeError",
+        (c) => {
+          this.pushStrLitInto(c, `The "${name}" argument must be ${expected}. Received `);
+          c.localGet(local);
+          c.call(this.dyn.specificType());
+          c.call(this.concatHelper());
+        },
+        "ERR_INVALID_ARG_TYPE",
+      );
+      this.emitUnwind();
+    };
+    const mustBeString = (name: string, local: number): void => {
+      dynKindIs(local, DK.STR);
+      code.i32Eqz();
+      this.openIf();
+      refuse(name, local);
+      this.close();
+    };
+
+    // Node takes an explicit undefined as an argument not given, and a
+    // function in the code's place as the constructor, which counts for
+    // nothing here.
+    const dropped = (local: number, kind: number): void => {
+      dynKindIs(local, kind);
+      this.openIf();
+      code.refNull(dynT);
+      code.localSet(local);
+      this.close();
+    };
+    dropped(POS1, DK.UNDEF);
+    dropped(POS2, DK.UNDEF);
+    dropped(POS2, DK.FUNC);
+
     // Position 0 ("warning"): string OR an Error instance.
     dynKindIs(POS0, DK.STR);
     const isPos0Str = this.acquireScratch(I32);
@@ -116,29 +153,29 @@ export const processEmitWarningPart = {
     this.close();
     const isPos0Err = this.acquireScratch(I32);
     code.localSet(isPos0Err);
-    code.localGet(isPos0Str);
-    code.localGet(isPos0Err);
-    code.i32Or();
-    code.i32Eqz();
-    this.openIf();
-    this.emitSetCellError(
-      code,
-      "%TypeError",
-      "TypeError",
-      (c) => {
-        this.pushStrLitInto(c, 'The "warning" argument must be of type string or an instance of Error. Received ');
-        c.localGet(POS0);
-        c.call(this.dyn.specificType());
-        c.call(this.concatHelper());
-      },
-      "ERR_INVALID_ARG_TYPE",
-    );
-    this.emitUnwind();
-    this.close();
+
+    // Node ignores a code and detail given beside an Error. Here they are
+    // written onto it as they came, whatever their kind and before they are
+    // checked: a value that Node shows for the Error may be one this tier
+    // doesn't see, or sees wrongly, and then the argument stands in for it
+    // (S174, GH #1082).
+    const ontoError = (key: "code" | "detail", given: number): void => {
+      code.localGet(given);
+      code.refIsNull();
+      code.i32Eqz();
+      this.openIf();
+      this.dyn.objPayload(code, (c) => c.localGet(POS0));
+      this.pushStrLit(key);
+      code.localGet(given);
+      code.call(this.dyn.objPut());
+      this.close();
+    };
 
     // Decode type/code/detail from POS1 (R-10): OBJECT = options bag;
-    // STRING = type (position 2 may then supply code); FUNCTION = the
-    // ctor position, ignored; anything else (when present) throws.
+    // STRING or absent = type (position 2 may then supply code); FUNCTION =
+    // the ctor position, ignored; a primitive, null or an array throws; any
+    // other object (bytes, a promise) is an options bag that holds none of
+    // the three. Node checks the type, then the code, then the warning.
     const TYPE = this.acquireScratch(this.strRef);
     this.pushStrLit("Warning");
     code.localSet(TYPE);
@@ -155,34 +192,45 @@ export const processEmitWarningPart = {
     dynKindIs(POS1, DK.STR);
     const pos1IsStr = this.acquireScratch(I32);
     code.localSet(pos1IsStr);
-    dynKindIs(POS1, DK.FUNC);
-    const pos1IsFunc = this.acquireScratch(I32);
-    code.localSet(pos1IsFunc);
-
-    code.localGet(POS1);
-    code.refIsNull();
-    code.i32Eqz();
-    code.localGet(pos1IsObj);
+    code.localGet(isPos0Err);
     code.localGet(pos1IsStr);
-    code.i32Or();
-    code.localGet(pos1IsFunc);
-    code.i32Or();
-    code.i32Eqz();
+    code.i32And();
+    dynKindIs(POS2, DK.STR);
     code.i32And();
     this.openIf();
-    this.emitSetCellError(
-      code,
-      "%TypeError",
-      "TypeError",
-      (c) => {
-        this.pushStrLitInto(c, 'The "type" argument must be of type string. Received ');
-        c.localGet(POS1);
-        c.call(this.dyn.specificType());
-        c.call(this.concatHelper());
-      },
-      "ERR_INVALID_ARG_TYPE",
-    );
-    this.emitUnwind();
+    ontoError("code", POS2);
+    this.close();
+
+    // With --no-deprecation Node returns here, before it checks anything.
+    const noDeprecation = (): void => {
+      code.call(this.proc.warnFlags());
+      code.i32Const(WARN_NO_DEPRECATION);
+      code.i32And();
+      code.i32Const(0);
+      code.i32Ne();
+    };
+    code.localGet(pos1IsStr);
+    this.openIfResult(I32);
+    code.localGet(POS1);
+    code.structGet(dynT, DYN_REF);
+    emitFlatCast(code, this.strType);
+    this.pushStrLit("DeprecationWarning");
+    code.call(this.strEqHelper());
+    code.else_();
+    code.i32Const(0);
+    this.close();
+    noDeprecation();
+    code.i32And();
+    code.i32Eqz();
+    this.openIf();
+
+    // Each of these is false for an absent argument.
+    [DK.NULL, DK.BOOL, DK.NUM, DK.ARR, DK.BIGINT, DK.SYMBOL].forEach((kind, i) => {
+      dynKindIs(POS1, kind);
+      if (i > 0) code.i32Or();
+    });
+    this.openIf();
+    refuse("type", POS1);
     this.close();
 
     code.localGet(pos1IsObj);
@@ -196,10 +244,18 @@ export const processEmitWarningPart = {
       this.pushStrLit("type");
       code.call(this.dyn.objGet());
       code.localSet(OTYPE);
+      // Is each written as it came? Only where the type is absent or a
+      // string: with any other the call does as in Node.
+      const AS_GIVEN = this.acquireScratch(I32);
       code.localGet(OTYPE);
       code.refIsNull();
-      code.i32Eqz();
+      dynKindIs(OTYPE, DK.STR);
+      code.i32Or();
+      code.localSet(AS_GIVEN);
+      // A type that is falsy counts as "Warning", whatever its kind.
+      truthy(OTYPE);
       this.openIf();
+      mustBeString("type", OTYPE);
       code.localGet(OTYPE);
       code.structGet(dynT, DYN_REF);
       emitFlatCast(code, this.strType);
@@ -214,6 +270,33 @@ export const processEmitWarningPart = {
       this.pushStrLit("detail");
       code.call(this.dyn.objGet());
       code.localSet(DETAIL);
+      code.localGet(AS_GIVEN);
+      code.localGet(isPos0Err);
+      code.i32And();
+      this.openIf();
+      ontoError("code", CODE);
+      ontoError("detail", DETAIL);
+      this.close();
+      dropped(CODE, DK.UNDEF);
+      dropped(CODE, DK.FUNC);
+      // Node keeps a detail only when it is a string. Any other is written
+      // onto the warning here, where Node may show an equal one that it
+      // inherits from Object.prototype (S174); the report shows neither.
+      dynKindIs(DETAIL, DK.STR);
+      code.localGet(AS_GIVEN);
+      code.i32Or();
+      code.i32Eqz();
+      this.openIf();
+      code.refNull(dynT);
+      code.localSet(DETAIL);
+      this.close();
+      this.releaseScratch(I32, AS_GIVEN);
+      code.localGet(CODE);
+      code.refIsNull();
+      code.i32Eqz();
+      this.openIf();
+      mustBeString("code", CODE);
+      this.close();
       this.releaseScratch(objRefT, OBJPAY);
     }
     this.close();
@@ -226,34 +309,38 @@ export const processEmitWarningPart = {
     code.localSet(TYPE);
     this.close();
 
+    // An empty type is Node's default name.
+    code.localGet(TYPE);
+    code.arrayLen();
+    code.i32Eqz();
+    this.openIf();
+    this.pushStrLit("Warning");
+    code.localSet(TYPE);
+    this.close();
+
     // The code position (POS2) only applies when POS1 was a plain type
-    // string (the 3-ary positional form); the options bag already read
-    // its own "code" field above, and the ctor/absent shapes take none.
+    // string or absent; the options bag already read its own "code" field
+    // above, and the ctor shape takes none.
     code.localGet(pos1IsStr);
+    code.localGet(POS1);
+    code.refIsNull();
+    code.i32Or();
     code.localGet(POS2);
     code.refIsNull();
     code.i32Eqz();
     code.i32And();
     this.openIf();
-    dynKindIs(POS2, DK.STR);
-    code.i32Eqz();
-    this.openIf();
-    this.emitSetCellError(
-      code,
-      "%TypeError",
-      "TypeError",
-      (c) => {
-        this.pushStrLitInto(c, 'The "code" argument must be of type string. Received ');
-        c.localGet(POS2);
-        c.call(this.dyn.specificType());
-        c.call(this.concatHelper());
-      },
-      "ERR_INVALID_ARG_TYPE",
-    );
-    this.emitUnwind();
-    this.close();
+    mustBeString("code", POS2);
     code.localGet(POS2);
     code.localSet(CODE);
+    this.close();
+
+    code.localGet(isPos0Str);
+    code.localGet(isPos0Err);
+    code.i32Or();
+    code.i32Eqz();
+    this.openIf();
+    refuse("warning", POS0, "of type string or an instance of Error");
     this.close();
 
     // Build the warning's dyn value — L6 (DECISIONS.md 416a45a1): a REAL
@@ -264,13 +351,14 @@ export const processEmitWarningPart = {
     // C runtime's shape). An Error warning (isPos0Err) IS ALREADY that
     // encoding (POS0 arrived boxed by `dcMessageArg`'s own error-rooted
     // `dynFrom`) — reused AS-IS, keeping its own identity and name,
-    // TYPE ignored entirely (R-10). A string warning builds a FRESH
-    // %Error instance (name = TYPE, message = POS0's string) via
+    // TYPE ignored entirely (R-10); code and detail are on it already
+    // (ontoError). A string warning builds a FRESH %Error instance
+    // (name = TYPE, message = POS0's string) via
     // `emitBuildPlainError` (this file's own "construct, don't cell-
     // write" twin of `emitSetCellError`), then wraps it with
     // `fromError()` the same way a real `new Error()` would cross into
-    // `unknown`. `code`/`detail`, when given, are ADDED onto whichever
-    // box results — `fromError()`'s own cache keeps a fresh instance's
+    // `unknown`. `code`/`detail`, when given, are ADDED onto that fresh
+    // box — `fromError()`'s own cache keeps a fresh instance's
     // identity stable, so mutating its OBJ payload here is safe and
     // matches `caughtToDyn`'s "one error, one box" invariant.
     const WARNDYN = this.acquireScratch(dynRefT);
@@ -300,24 +388,19 @@ export const processEmitWarningPart = {
     this.close();
     code.localSet(WARNDYN);
 
-    code.localGet(CODE);
-    code.refIsNull();
-    code.i32Eqz();
+    code.localGet(isPos0Str);
     this.openIf();
-    this.dyn.objPayload(code, (c) => c.localGet(WARNDYN));
-    this.pushStrLit("code");
-    code.localGet(CODE);
-    code.call(this.dyn.objPut());
-    this.close();
-
-    code.localGet(DETAIL);
-    code.refIsNull();
-    code.i32Eqz();
-    this.openIf();
-    this.dyn.objPayload(code, (c) => c.localGet(WARNDYN));
-    this.pushStrLit("detail");
-    code.localGet(DETAIL);
-    code.call(this.dyn.objPut());
+    for (const [key, given] of [["code", CODE], ["detail", DETAIL]] as const) {
+      code.localGet(given);
+      code.refIsNull();
+      code.i32Eqz();
+      this.openIf();
+      this.dyn.objPayload(code, (c) => c.localGet(WARNDYN));
+      this.pushStrLit(key);
+      code.localGet(given);
+      code.call(this.dyn.objPut());
+      this.close();
+    }
     this.close();
 
     // DEFER via the tier's OWN nextTick queue (L5, DECISIONS.md
@@ -328,14 +411,22 @@ export const processEmitWarningPart = {
     // each. The eager `this.nextTick` touch (`emitWarningReachable`,
     // this file's own prescan) already guarantees the queue exists by
     // the time any checkpoint is emitted.
+    // With --no-deprecation a DeprecationWarning is not emitted at all.
+    code.localGet(WARNDYN);
+    code.call(this.warnIsDeprecation());
+    noDeprecation();
+    code.i32And();
+    code.i32Eqz();
+    this.openIf();
     code.localGet(WARNDYN);
     code.call(this.proc.enqueueWarning());
+    this.close();
+    this.close();
 
     this.releaseScratch(dynRefT, WARNDYN);
     this.releaseScratch(dynRefT, DETAIL);
     this.releaseScratch(dynRefT, CODE);
     this.releaseScratch(this.strRef, TYPE);
-    this.releaseScratch(I32, pos1IsFunc);
     this.releaseScratch(I32, pos1IsStr);
     this.releaseScratch(I32, pos1IsObj);
     this.releaseScratch(I32, isPos0Err);
@@ -367,140 +458,11 @@ export const processEmitWarningPart = {
     code.refNull(EQ_HEAP); // ERR_BOX (GH #146)
     code.structNew(exc.errT);
   },
-
-  /** `%w.proc.defaultWarningReport(warning: dyn) -> void` (L5: the SECOND
-   * half of what `process.emitWarning`'s deferred marker does, after
-   * dispatching to listeners) — reads name/message/code/detail off the
-   * warning value the SAME way a listener would (`objGet`, never
-   * assuming how the box was built) and prints Node's own default report
-   * shape (B-7, measured this session, warnreport.mjs sha256 ca67b280
-   * b0dfce6567a0ccf2a27b312622615cccff170786592120c6e86ffad6): brackets
-   * ONLY when a code was given, a string `detail` on its own line, and
-   * the trace-warnings hint exactly once per process. A STANDALONE
-   * function (own numbered locals, not `this.fn`/`acquireScratch`) since
-   * `process.ts`'s `dispatchWarnings` calls it by index from ITS OWN
-   * body, not inline at any one call site. */
-  defaultWarningReportHelper(): number {
-    if (this.defaultWarningReportFunc !== null) return this.defaultWarningReportFunc;
-    const dynRefT = this.dyn.dynRef();
-    const dynT = this.dyn.dynT();
-    const objRefT = this.dyn.objRef();
-    const idx = this.mb.declareFunc(this.mb.funcType([dynRefT], []), "%w.proc.defaultWarningReport");
-    this.defaultWarningReportFunc = idx;
-    const c = new Code();
-    const W = 0;
-    const PAYLOAD = 1;
-    const NAMED = 2;
-    const MSGD = 3;
-    const CODED = 4;
-    const DETAILD = 5;
-    const REPORT = 6;
-    this.dyn.objPayload(c, (x) => x.localGet(W));
-    c.localSet(PAYLOAD);
-    c.localGet(PAYLOAD);
-    this.pushStrLitInto(c, "name");
-    c.call(this.dyn.objGet());
-    c.localSet(NAMED);
-    c.localGet(PAYLOAD);
-    this.pushStrLitInto(c, "message");
-    c.call(this.dyn.objGet());
-    c.localSet(MSGD);
-    c.localGet(PAYLOAD);
-    this.pushStrLitInto(c, "code");
-    c.call(this.dyn.objGet());
-    c.localSet(CODED);
-    c.localGet(PAYLOAD);
-    this.pushStrLitInto(c, "detail");
-    c.call(this.dyn.objGet());
-    c.localSet(DETAILD);
-
-    this.pushStrLitInto(c, "(node:");
-    c.i32Const(HOST_NUM_KIND_PID);
-    c.i32Const(0);
-    c.call(this.hostNumFuncOrThrow());
-    c.call(this.f64ToStrHelper());
-    c.call(this.concatHelper());
-    this.pushStrLitInto(c, ") ");
-    c.call(this.concatHelper());
-    c.localSet(REPORT);
-
-    c.localGet(CODED);
-    c.refIsNull();
-    c.i32Eqz();
-    c.ifVoid();
-    c.localGet(REPORT);
-    this.pushStrLitInto(c, "[");
-    c.call(this.concatHelper());
-    c.localGet(CODED);
-    c.structGet(dynT, DYN_REF);
-    emitFlatCast(c, this.strType);
-    c.call(this.concatHelper());
-    this.pushStrLitInto(c, "] ");
-    c.call(this.concatHelper());
-    c.localSet(REPORT);
-    c.end();
-
-    c.localGet(REPORT);
-    c.localGet(NAMED);
-    c.structGet(dynT, DYN_REF);
-    emitFlatCast(c, this.strType);
-    c.call(this.concatHelper());
-    this.pushStrLitInto(c, ": ");
-    c.call(this.concatHelper());
-    c.localGet(MSGD);
-    c.structGet(dynT, DYN_REF);
-    emitFlatCast(c, this.strType);
-    c.call(this.concatHelper());
-    this.pushStrLitInto(c, "\n");
-    c.call(this.concatHelper());
-    c.localSet(REPORT);
-
-    c.localGet(DETAILD);
-    c.refIsNull();
-    c.i32Eqz();
-    c.ifVoid();
-    c.localGet(DETAILD);
-    c.structGet(dynT, DYN_KIND);
-    c.i32Const(DK.STR);
-    c.i32Eq();
-    c.ifVoid();
-    c.localGet(REPORT);
-    c.localGet(DETAILD);
-    c.structGet(dynT, DYN_REF);
-    emitFlatCast(c, this.strType);
-    c.call(this.concatHelper());
-    this.pushStrLitInto(c, "\n");
-    c.call(this.concatHelper());
-    c.localSet(REPORT);
-    c.end();
-    c.end();
-
-    c.globalGet(this.warnHintPrintedG());
-    c.i32Eqz();
-    c.ifVoid();
-    c.localGet(REPORT);
-    this.pushStrLitInto(c, "(Use `node --trace-warnings ...` to show where the warning was created)\n");
-    c.call(this.concatHelper());
-    c.localSet(REPORT);
-    c.i32Const(1);
-    c.globalSet(this.warnHintPrintedG());
-    c.end();
-
-    c.localGet(REPORT);
-    c.call(this.ensureHelpers().stage);
-    c.i32Const(FD_STDERR);
-    c.call(this.ensureHelpers().flush);
-
-    this.mb.setBody(idx, [objRefT, dynRefT, dynRefT, dynRefT, dynRefT, this.strRef], c.bytes());
-    return this.defaultWarningReportFunc;
-  },
 } satisfies ThisType<Assembler> & PartMethods;
 
 declare module "../../emitter.js" {
   interface Assembler {
-    warnHintPrintedG: (typeof processEmitWarningPart)["warnHintPrintedG"];
     emitProcessEmitWarning: (typeof processEmitWarningPart)["emitProcessEmitWarning"];
     emitBuildPlainError: (typeof processEmitWarningPart)["emitBuildPlainError"];
-    defaultWarningReportHelper: (typeof processEmitWarningPart)["defaultWarningReportHelper"];
   }
 }

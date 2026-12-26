@@ -1,9 +1,10 @@
 /* The runtime calls of IrLibFnTimersStdin (ir/nodes/lib-fn/timers-stdin.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnTimersStdin } from "../../../ir/nodes/lib-fn/timers-stdin.js";
-import { THROWS, cannot, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
 
-const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
+/** Declared throwing because nobody has read it: no program of the corpus uses it. */
+const UNREAD = THROWS;
 
 export const TIMERS_STDIN_THROWS = {
   "timers.setTimeout": cannot("puts the callback in a queue, and the event loop runs it later"),

@@ -85,6 +85,7 @@ import { httpDynHandlePart } from "../src/backend/wasm/assembler/http/dyn-handle
 import { processOutputStreamsPart } from "../src/backend/wasm/assembler/process/output-streams.js";
 import { processKillPart } from "../src/backend/wasm/assembler/process/kill.js";
 import { processEmitWarningPart } from "../src/backend/wasm/assembler/process/emit-warning.js";
+import { processWarningReportPart } from "../src/backend/wasm/assembler/process/warning-report.js";
 import { stringsPooledLiteralsPart } from "../src/backend/wasm/assembler/strings/pooled-literals.js";
 import { dynWalkerKitPart } from "../src/backend/wasm/assembler/dyn/walker-kit.js";
 import { dynEnvRecordPart } from "../src/backend/wasm/assembler/dyn/env-record.js";
@@ -114,6 +115,7 @@ import { structuredClonePart } from "../src/backend/wasm/assembler/structured-cl
 import { islandShimsPart } from "../src/backend/wasm/assembler/island/shims.js";
 import { islandEnginePart } from "../src/backend/wasm/assembler/island/engine.js";
 import { islandSitesPart } from "../src/backend/wasm/assembler/island/sites.js";
+import { streamCarriedErrorPart } from "../src/backend/wasm/assembler/stream/carried-error.js";
 import { streamReadThunksPart } from "../src/backend/wasm/assembler/stream/read-thunks.js";
 import { streamDoneClosPart } from "../src/backend/wasm/assembler/stream/done-clos.js";
 import { streamWriteThunksPart } from "../src/backend/wasm/assembler/stream/write-thunks.js";
@@ -284,6 +286,7 @@ describe("the Assembler's parts", () => {
     ["processOutputStreamsPart", processOutputStreamsPart],
     ["processKillPart", processKillPart],
     ["processEmitWarningPart", processEmitWarningPart],
+    ["processWarningReportPart", processWarningReportPart],
     ["stringsPooledLiteralsPart", stringsPooledLiteralsPart],
     ["dynWalkerKitPart", dynWalkerKitPart],
     ["dynEnvRecordPart", dynEnvRecordPart],
@@ -313,6 +316,7 @@ describe("the Assembler's parts", () => {
     ["islandShimsPart", islandShimsPart],
     ["islandEnginePart", islandEnginePart],
     ["islandSitesPart", islandSitesPart],
+    ["streamCarriedErrorPart", streamCarriedErrorPart],
     ["streamReadThunksPart", streamReadThunksPart],
     ["streamDoneClosPart", streamDoneClosPart],
     ["streamWriteThunksPart", streamWriteThunksPart],

@@ -16322,3 +16322,103 @@ console.log(m.x);                        // Node: 1    tsinter: undefined
 
 **Tested by:** `packages/compiler/test/wasm-gh968-missing-members.test.ts`,
 which pins tsinter's answers with Node's beside them.
+
+## S174 — process.emitWarning: the warning settings that are not read, and a code or detail given beside an Error *(wasm and wasm-native)*
+
+`NODE_NO_WARNINGS=1`, and `--no-warnings`, `--no-deprecation` and
+`--disable-warning` in `NODE_OPTIONS`, switch the report of a warning off as
+in Node. The settings that change it otherwise are not read (GH #1082):
+
+| Setting | Node | tsinter |
+|---|---|---|
+| `NODE_REDIRECT_WARNINGS=<file>`, or `--redirect-warnings` in `NODE_OPTIONS` | the report goes to the file, and to stderr only if that can't be opened | stderr, no file |
+| `--trace-warnings`, `--trace-deprecation` | the stack trace in place of the hint | the usual report |
+| `--throw-deprecation` | a deprecation is thrown and ends the program with exit code 1 | reported, exit code 0 |
+
+`--diagnostic-dir` alone redirects nothing in Node either, and
+`--pending-deprecation` changes nothing for a program's own warnings.
+
+Node ignores a code or detail given beside an Error. Here each is written onto
+the Error, over its own one, as an assignment would, whatever its kind: an
+option that is `undefined` too, and a code for which the call then throws. So
+the program sees it there, and the report shows it:
+
+```ts
+process.emitWarning(new Error("m"), "T", "C");
+// Node:     (node:1) Error: m
+// tsinter:  (node:1) [C] Error: m
+const e: any = new Error("m");
+e.code = "OWN";
+process.emitWarning(e, "T", "D");
+// Node:     (node:1) [OWN] Error: m, and e.code stays "OWN"
+// tsinter:  (node:1) [D] Error: m, and e.code is "D"
+```
+
+The argument stands in for a value that Node shows and tsinter doesn't see or
+reads wrongly: one inherited from `Object.prototype`, through
+`e.__proto__ = …` or from a getter of its class, or a copy of such a one.
+Nothing is written when the type is an explicit `undefined`, or an option that
+is there and no string.
+
+In the same way a `detail` that is no string is written onto the warning made
+from a text, where Node drops it. A `'warning'` listener sees it; the report is
+the same.
+
+The report of an Error with a `toString` of its own shows name and message;
+Node calls it.
+
+**Tested by:** `packages/compiler/test/emit-warning-options.test.ts` (the
+settings that are read, and a redirected report) and
+`packages/compiler/test/emit-warning-report.test.ts` (the Errors).
+
+## S175 — A value that is no Error, thrown by a stream's hook, where the program could read it as an Error: it ends the function that called the hook *(wasm and wasm-native)*
+
+Node destroys the stream with whatever `_read`, `_final` or `_destroy` threw,
+and gives it to the `'error'` listeners. A stream's error and a listener's
+parameter hold an Error only (S051 has the same limit for a completion
+callback's argument), so a string typed as one could only be misread. Such a
+value therefore stays out of the streams of a program in which something could
+read it. The function that called the hook runs on to its end, or to its next
+check for an error, and the value is raised there: as an uncaught exception,
+unless a caller of that function catches it. A `try` written directly around
+the call may miss it:
+
+```ts
+const r = new Readable({ read() { throw "plain"; } });
+r.on("error", (e) => { console.log(e.message); });
+r.read();
+console.log("end");
+// Node:     end, undefined; exit 0
+// tsinter:  end, Uncaught plain; exit 1
+```
+
+Running on needs the runtime calls unchecked, so in such a program the shared
+checks (`errors/runtime-calls.ts`) are off for every call: any error a runtime
+call raises is only noticed where a check is written by hand.
+
+The whole program counts, whichever stream the reader belongs to. It is such a
+program if it gives a stream functions of its own, has a `throw` (or a
+generator's `.throw()`) of something that is typed neither as an Error class nor
+as `undefined` or `null` (Node takes those for no error, and so does tsinter),
+and has a reader. A reader is
+- an `'error'` listener that does anything with its parameter but throw it on,
+  that throws it on inside a `try`, is `async`, or is not a function written or
+  named at the call. A dynamic listener (`(e: any) => …`), for whatever event,
+  is one too;
+- a `destroy` hook or the callback of a `write` or `end` that uses its error;
+- `finished`, `pipeline`, their promise forms, `stream/consumers`, `for await`
+  over a stream, and `errored`;
+- a stream made from dynamic options.
+
+In every other program the value goes where Node's goes: the listeners run, a
+listener that throws it on ends the program with it, and without a listener it
+is reported as uncaught once the running code is done (in the call itself, if
+`_read` threw and the stream has `autoDestroy: false`). An Error that is thrown
+always does.
+
+Node wraps a value that nobody listens for in an Error with the code
+`ERR_UNHANDLED_ERROR`. Here a `catch`, or the report of the uncaught exception,
+gets the value itself.
+
+**Tested by:** `packages/compiler/test/stream-thrown-values.test.ts`. Tracked
+in GH #1094.

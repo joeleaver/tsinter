@@ -10,6 +10,9 @@ import {
   WS_WRITING,
   RS_DESTROY_CLOS,
   RS_DESTROY_THUNK,
+  RS_DESTROY_DONE,
+  RS_AUTO_DESTROY,
+  WS_ERRORED,
   RS_ERROR_ABORT_SILENT,
 } from "./state.js";
 import { OP_ERROR, OP_CLOSE, OP_FIRE_DISCARDED } from "./layout.js";
@@ -91,6 +94,14 @@ export const sbDestroyPart = {
     // and hand it to `destroyErrDefaultCore`, the exact function the
     // done-closure's own landing already calls (this function's own
     // header comment on that function, above).
+    // What it throws after calling back is ignored (Node's `called`).
+    c.localGet(ST);
+    c.structGet(this.stateT(), RS_DESTROY_DONE);
+    c.ifVoid();
+    this.deps.takeThrown(c);
+    c.drop();
+    c.return_();
+    c.end();
     this.deps.tryCatchAsError(c);
     c.localSet(NEWERR);
     c.localGet(NEWERR);
@@ -101,8 +112,53 @@ export const sbDestroyPart = {
     c.localGet(NEWERR);
     c.call(this.destroyErrDefaultCore());
     c.end();
+    if (this.deps.thrownToStreams) {
+      c.globalGet(this.deps.excKind());
+      c.ifVoid();
+      c.localGet(ROOT);
+      c.call(this.deps.carryThrown()); // null for a false value: no error
+      c.call(this.destroyErrDefaultCore());
+      c.end();
+    }
     c.end();
     this.mb.setBody(idx, [this.stateRef(), this.deps.errRef()], c.bytes());
+  },
+
+  /** Node's errorOrDestroy with the local `err`, a carried value or null (a
+   * false value was thrown: no 'error'). A stream that doesn't destroy itself
+   * only emits: `now`, or in a tick (Node's `sync`). */
+  emitErrorOrDestroy(c: Code, root: number, err: number, now: boolean): void {
+    const field = (slot: number): void => {
+      c.localGet(root);
+      c.call(this.stateEnsure());
+      c.structGet(this.stateT(), slot);
+    };
+    field(RS_AUTO_DESTROY);
+    c.ifVoid();
+    c.localGet(root);
+    c.localGet(err);
+    c.call(this.destroyErrCore());
+    c.else_();
+    c.localGet(err);
+    c.refIsNull();
+    field(RS_DESTROYED);
+    c.i32Or();
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(root);
+    c.call(this.stateEnsure());
+    c.localGet(err);
+    c.structSet(this.stateT(), RS_ERROR);
+    c.localGet(root);
+    if (now) {
+      c.call(this.opError());
+      c.call(this.deps.raiseCarried());
+    } else {
+      c.i32Const(OP_ERROR);
+      c.call(this.scheduleTick());
+    }
+    c.end();
+    c.end();
   },
 
   /** `(root, err: errRef|null) -> void` — the NO-USER-`_destroy`-OVERRIDE
@@ -127,6 +183,14 @@ export const sbDestroyPart = {
         c.localGet(ROOT);
         c.call(this.stateEnsure());
         c.localSet(ST);
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_DESTROY_DONE);
+        c.ifVoid();
+        c.return_();
+        c.end();
+        c.localGet(ST);
+        c.i32Const(1);
+        c.structSet(this.stateT(), RS_DESTROY_DONE);
         c.localGet(ERR);
         c.refIsNull();
         c.i32Eqz();
@@ -152,8 +216,16 @@ export const sbDestroyPart = {
         // here calls it), and discard the queue STRUCTURALLY now
         // (synchronous — nothing may reach `_write` for a discarded
         // entry even one turn later).
+        // Not after a failed write: its afterWriteCore, due or running,
+        // answers the whole queue before 'error' and 'close' (Node's
+        // onwriteError calls errorBuffer, destroyed or not).
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_ERRORED);
+        c.i32Eqz();
+        c.ifVoid();
         c.localGet(ROOT);
         c.call(this.discardQueueCore());
+        c.end();
         // GATE FIX C4 v2 (BLOCKING, measured: c-destroy-cbfate.ts — Node's
         // real order is "cb one" THEN "cb two", the genuinely in-flight
         // entry's OWN eventual completion callback BEFORE the discarded
@@ -259,6 +331,7 @@ declare module "../stream.js" {
   interface StreamBuilder {
     destroyErrCore: (typeof sbDestroyPart)["destroyErrCore"];
     buildDestroyErrCore: (typeof sbDestroyPart)["buildDestroyErrCore"];
+    emitErrorOrDestroy: (typeof sbDestroyPart)["emitErrorOrDestroy"];
     destroyErrDefaultCore: (typeof sbDestroyPart)["destroyErrDefaultCore"];
     destroyCore: (typeof sbDestroyPart)["destroyCore"];
     destroyAbortedCore: (typeof sbDestroyPart)["destroyAbortedCore"];

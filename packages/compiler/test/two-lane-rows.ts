@@ -38,7 +38,10 @@ export interface Row {
   fence?: { text: RegExp; stdout: string };
   /** A known gap: prints exactly `stdout`, where Node prints something else.
    * Whoever closes `issue` drops this from the row, which then equals Node. */
-  gap?: { issue: string; stdout: string };
+  gap?: { issue: string; stdout: string; /** Ends with exit 1, saying this. */ raises?: RegExp };
+  /** Node ends with this code, not 0. What stands on stderr is then only
+   * asked for as such: an uncaught error is reported in other words. */
+  exit?: number;
   /** The build stops with a diagnostic matching this. */
   refuses?: RegExp;
   /** With refuses: what the diagnostics' messages must say. */
@@ -108,7 +111,7 @@ export async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<
   }
   if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
   const node = nodeRun(entry);
-  expect(node.exitCode).toBe(0);
+  expect(node.exitCode).toBe(row.exit ?? 0);
   if (row.fence !== undefined) {
     const got: Out = backend === "wasm"
       ? await runWasmToTrap(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 }))
@@ -130,8 +133,14 @@ export async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<
   if (row.gap !== undefined) {
     const known = `${row.id}: a known gap, ${row.gap.issue}; once that is closed, drop the row's \`gap\``;
     expect(node.stdout, known).not.toBe(row.gap.stdout);
+    if (row.gap.raises !== undefined) {
+      expect({ ...got, stderr: "" }, known).toEqual({ stdout: row.gap.stdout, stderr: "", exitCode: 1 });
+      expect(got.stderr, known).toMatch(row.gap.raises);
+      return;
+    }
     expect(got, known).toEqual({ stdout: row.gap.stdout, stderr: "", exitCode: 0 });
     return;
   }
-  expect(got, row.id).toEqual(node);
+  const seen = (o: Out): Out => (row.exit === undefined ? o : { ...o, stderr: o.stderr === "" ? "" : "(something)" });
+  expect(seen(got), row.id).toEqual(seen(node));
 }

@@ -63,6 +63,7 @@ export const buildersHostPart = {
         this.vecs.pushOne(this.vecInfoFor(arrayOf(STRING) as IrType & { kind: "array" }, undefined)!),
       stringVecSplice: () =>
         this.vecs.splice(this.vecInfoFor(arrayOf(STRING) as IrType & { kind: "array" }, undefined)!),
+      concat: () => this.concatHelper(),
       closPairFor: (params, results) => this.closPairFor(params, results),
       dynRef: () => this.dyn.dynRef(),
       dynPathT: () => this.dyn.pathT(),

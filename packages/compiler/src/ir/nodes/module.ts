@@ -276,6 +276,10 @@ export interface IrParam {
   localId: string;
   name: string;
   type: IrType;
+  /** It may hold an Error, and the source does more with it than `throw` it,
+   * even if the body no longer shows that (a `typeof` answered from the
+   * type). Asked by backend/wasm/thrown-consumers.ts. */
+  readsError?: true;
 }
 
 export interface IrGlobal {

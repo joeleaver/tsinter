@@ -41,6 +41,7 @@ import { usesClassUnions } from "../../../ir/class-unions.js";
 import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "../codeb/state.js";
 import { F64, I32, I64, type ValType } from "../module.js";
 import { asIrModule, type WModule } from "../smb/wir.js";
+import { thrownToStreams } from "../thrown-consumers.js";
 import { planI32 } from "../i32.js";
 import { NO_I32 } from "./consts/env-flags.js";
 import { LIB_STAGE_BASE, wasmLibValTypes } from "./consts/library.js";
@@ -105,7 +106,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "libWriteFunc", "writeFunc", "hevSignals", "hevWatch", "fhLive", "hevStdin", "hevModule",
   "nowFunc", "seedFunc", "wallClockFunc", "hostStrFunc", "hostNumFunc", "exitFunc", "killFunc",
   "chdirFunc", "umaskFunc", "fsCallFunc", "cpCallFunc", "cpEventModule", "netModule",
-  "procStreamModule", "bigModule", "symModule", "reservedKeysLive", "closeOverride", "httpModule",
+  "procStreamModule", "bigModule", "symModule", "reservedKeysLive", "thrownToStreams", "closeOverride", "httpModule",
   "fetchModule", "fetchEvents", "fetchBlocked", "eventModule", "pipeModule", "evPollFunc",
   "netCallFunc", "tlsModule", "caSetModule", "dgramModule", "tlsCallFunc", "randomFunc",
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
@@ -336,6 +337,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.bigModule = moduleUsesBigint(asIrModule(mod));
   asm.symModule = moduleUsesSymbol(asIrModule(mod));
   asm.reservedKeysLive = asm.symModule || irHasReservedKeyLit(mod);
+  asm.thrownToStreams = thrownToStreams(asIrModule(mod));
   asm.closeOverride = closeOverrideReachable(mod);
   asm.httpModule = httpModuleReachable(mod);
   // INC-29 U1: a net module is an event module too; units G1-G3: so is a
@@ -589,8 +591,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   // IR — reused verbatim to place the pending-exception checks. It runs
   // on the LOWERED module and walks it generically, so the `%async.*`
   // kinds recurse through it like any node it has no case for.
-  const view = mayThrowView(mod);
-  const mt = computeMayThrow(asIrModule(view.mod), view.copied);
+  const mt = computeMayThrow(asIrModule(mayThrowView(mod)));
   asm.mayThrow = mt.fns;
   asm.mayThrowIndirect = mt.indirect;
   // GH #133: the functions whose own body reads the ambient receiver

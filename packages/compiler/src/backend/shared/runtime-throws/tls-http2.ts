@@ -1,13 +1,14 @@
 /* The runtime calls of IrLibFnTlsHttp2 (ir/nodes/lib-fn/tls-http2.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnTlsHttp2 } from "../../../ir/nodes/lib-fn/tls-http2.js";
-import { THROWS, THROWS_NET, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, type RuntimeThrow } from "./entry.js";
 
-const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
+/** Declared throwing because nobody has read it: no program of the corpus uses it. */
+const UNREAD = THROWS;
 
 export const TLS_HTTP2_THROWS = {
-  "tls.createServer": THROWS_NET,
-  "tls.createServerCb": THROWS_NET,
+  "tls.createServer": THROWS,
+  "tls.createServerCb": THROWS,
   // runtime options records: a member out of bounds or a non-PEM value is refused by a catchable
   // error
   "tls.pemDyn": THROWS,
@@ -17,20 +18,20 @@ export const TLS_HTTP2_THROWS = {
   "https.createServerDynCb": THROWS,
   "tls.connect": THROWS,
   "tls.connectCb": THROWS,
-  "tls.sockAuthorized": THROWS_NET,
-  "tls.sockAuthError": THROWS_NET,
-  "tls.sockOnSecureConnect": THROWS_NET,
-  "tls.sockOnSession": THROWS_NET,
-  "tls.createSecureContext": THROWS_NET,
+  "tls.sockAuthorized": THROWS,
+  "tls.sockAuthError": THROWS,
+  "tls.sockOnSecureConnect": THROWS,
+  "tls.sockOnSession": THROWS,
+  "tls.createSecureContext": THROWS,
   "tls.createSecureContextDyn": THROWS,
   "tls.caCertsChk": THROWS,
   // The CA-store surface: an unknown getCACertificates type throws Node's ERR_INVALID_ARG_VALUE
   // TypeError; setDefaultCACertificates throws Node's ERR_CRYPTO_OPERATION_FAILED on a
   // certificate-free array.
   "tlsca.get": THROWS,
-  "tlsca.root": THROWS_NET,
+  "tlsca.root": THROWS,
   "tlsca.set": THROWS,
-  "https.createServer": THROWS_NET,
+  "https.createServer": THROWS,
   "https.request": THROWS,
   "https.requestCb": THROWS,
   // The URL-string form's parse, exactly http.requestUrl's (an unparsable input, or a scheme
@@ -46,7 +47,7 @@ export const TLS_HTTP2_THROWS = {
   "http2.createSecureServerDynCb": THROWS,
   "http2.createSecureServerSni": UNREAD,
   "http2.createSecureServerH2": UNREAD,
-  "http.serverOnRequest": THROWS_NET,
+  "http.serverOnRequest": THROWS,
   "http2.serverOnSessionError": UNREAD,
   "http2.streamNoop": UNREAD,
   // The unguarded h2-only stream call: always throws Node's TypeError.
@@ -113,21 +114,21 @@ export const TLS_HTTP2_THROWS = {
   "http2.streamPending": UNREAD,
   "http2.streamSession": UNREAD,
   "net.sockEncrypted": UNREAD,
-  "http.clientWrite": THROWS_NET,
-  "http.clientWriteBytes": THROWS_NET,
-  "http.clientEnd": THROWS_NET,
-  "http.clientEndStr": THROWS_NET,
-  "http.clientEndBytes": THROWS_NET,
+  "http.clientWrite": THROWS,
+  "http.clientWriteBytes": THROWS,
+  "http.clientEnd": THROWS,
+  "http.clientEndStr": THROWS,
+  "http.clientEndBytes": THROWS,
   "http.clientWriteDyn": THROWS,
   "http.clientEndDyn": THROWS,
   // The URL-string client form throws catchably on an unparsable input ("Invalid URL") or a
   // non-http scheme (ERR_INVALID_PROTOCOL).
   "http.requestUrl": THROWS,
   "http.requestUrlCb": THROWS,
-  "http.clientDestroy": THROWS_NET,
-  "http.clientDestroyed": THROWS_NET,
-  "http.clientOnResponse": THROWS_NET,
-  "http.clientOnError": THROWS_NET,
-  "http.clientOnTimeout": THROWS_NET,
-  "http.clientOnClose": THROWS_NET,
+  "http.clientDestroy": THROWS,
+  "http.clientDestroyed": THROWS,
+  "http.clientOnResponse": THROWS,
+  "http.clientOnError": THROWS,
+  "http.clientOnTimeout": THROWS,
+  "http.clientOnClose": THROWS,
 } satisfies Readonly<Record<IrLibFnTlsHttp2, RuntimeThrow>>;

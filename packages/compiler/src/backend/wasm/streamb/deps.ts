@@ -72,9 +72,23 @@ export interface StreamDeps {
    * equivalent, inlined since `_read`'s call site has no AST try/catch
    * node to hang a catch block off of. Otherwise pushes null and leaves
    * the cell untouched (a non-Error throw keeps propagating through the
-   * ordinary pending-check path — named, not silently dropped: D2 pins
-   * only the Error-shaped case, pb/f7's shape). */
+   * ordinary pending-check path unless the caller takes it with
+   * carryThrown). */
   tryCatchAsError: (c: Code) => void;
+  /** Does a thrown value that is no Error go to the stream's 'error'
+   * listeners (thrown-consumers.ts)? Else no hook throws one, or it stays
+   * pending, and the next two are unused. */
+  thrownToStreams: boolean;
+  /** `() -> errRef`: take the pending exception, which is no Error, carried
+   * inside one; null for a false value (assembler/stream/carried-error.ts). */
+  carryThrown: () => number;
+  /** `() -> ()`: a pending carried value becomes the value it carries. */
+  raiseCarried: () => number;
+  /** Take the pending exception, whatever it is, out of the cell; pushes it
+   * (eq ref), or null if it is a false value. */
+  takeThrown: (c: Code) => void;
+  /** Put one that takeThrown pushed back into the cell. */
+  raiseThrown: (c: Code, pushThrown: (c: Code) => void) => void;
   /** nexttick.ts's raw-marker seam — the stage-0 queue every deferred
    * stream emission rides (this file's own header). */
   enqueueRaw: () => number;

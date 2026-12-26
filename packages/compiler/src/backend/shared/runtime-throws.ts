@@ -1,18 +1,18 @@
 /* Which runtime calls can leave an exception pending (GH #1051): the one
  * answer that the may-throw analysis (may-throw.ts) and the emitter's shared
  * check (wasm/assembler/errors/runtime-calls.ts) both read. Every call
- * (IrLibFn) has an entry: `throws`, why it cannot, or "throws, not yet
- * checked". A call without one, or with two, does not compile.
+ * (IrLibFn) has an entry: `throws`, or why it cannot. A call without one, or
+ * with two, does not compile.
  *
- * A new call that can throw is a THROWS, with an emitPendingCheck() where it
- * is emitted. When in doubt it throws: a needless check costs a few bytes, a
+ * A new call that can throw is a THROWS: the shared check then stands after
+ * it. When in doubt it throws: a needless check costs a few bytes, a
  * missing one lets the program run on and raises the exception somewhere else.
  *
  * test/pending-calls.test.ts follows the calls in finished modules and holds
  * the table to them. A new call needs a program there that makes it, or, if it
  * is not declared `cannot`, its name in test/pending-calls/unreached.ts. */
 import type { IrLibFn } from "../../ir/nodes.js";
-import { joined, THROWS, THROWS_COPIED, THROWS_NET, type RuntimeThrow } from "./runtime-throws/entry.js";
+import { joined, THROWS, type RuntimeThrow } from "./runtime-throws/entry.js";
 import { ASSERT_INSPECT_THROWS } from "./runtime-throws/assert-inspect.js";
 import { BIGINT_THROWS } from "./runtime-throws/bigint.js";
 import { BUFFER_PROCESS_THROWS } from "./runtime-throws/buffer-process.js";
@@ -47,11 +47,11 @@ export const RUNTIME_THROWS = joined<IrLibFn>()([
   URL_SYMBOL_THROWS,
 ]);
 
-/** Are the checks written in the one shared place (runtime-calls.ts)? Off
- * until every family can be switched on together (#1051): one call left
- * unchecked, and a check added after another call raises its exception there.
- * Only a test sets it. */
-export const SHARED_CHECKS: { on: boolean } = { on: false };
+/** Are the checks written in the one shared place (runtime-calls.ts)? On for
+ * every family together: with one call left unchecked, a check after another
+ * call would raise its exception there. Only a test turns it off, to see what
+ * the checks written by hand leave open. */
+export const SHARED_CHECKS: { on: boolean } = { on: true };
 
 /** The call's entry. The table is complete for IrLibFn, so a name outside it
  * was built as a string and cast. */
@@ -61,13 +61,9 @@ function entryOf(fn: IrLibFn): RuntimeThrow {
   return entry;
 }
 
-/** Do the callers of a function that makes this call have to check? `copied`:
- * see THROWS_NET. */
-export function libFnThrows(fn: IrLibFn, copied: boolean): boolean {
-  const entry = entryOf(fn);
-  if (entry === THROWS || entry === THROWS_COPIED) return true;
-  if (entry === THROWS_NET) return copied || SHARED_CHECKS.on;
-  return "notYetChecked" in entry && (entry.callersKnow || SHARED_CHECKS.on);
+/** Do the callers of a function that makes this call have to check? */
+export function libFnThrows(fn: IrLibFn): boolean {
+  return entryOf(fn) === THROWS;
 }
 
 /** Can the runtime call that this node makes itself, not one of its operands,
@@ -75,11 +71,11 @@ export function libFnThrows(fn: IrLibFn, copied: boolean): boolean {
 export function nodeThrows(node: { kind: string }): boolean {
   switch (node.kind) {
     case "libCall":
-      return !("cannot" in Object(entryOf((node as unknown as { fn: IrLibFn }).fn)));
+      return libFnThrows((node as unknown as { fn: IrLibFn }).fn);
     case "mapIntrinsic":
     case "setIntrinsic": {
       // A weak collection refuses a key that is no object, which only a key
-      // of a dynamic type can be. Not on the analysis's list either (#1051).
+      // of a dynamic type can be.
       const n = node as unknown as { method: string; receiver: { type: { kind: string; weak?: true; key?: { kind: string }; elem?: { kind: string } } } };
       const t = n.receiver.type;
       const key = (t.kind === "map" ? t.key : t.elem)?.kind;

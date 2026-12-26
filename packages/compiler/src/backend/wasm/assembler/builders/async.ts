@@ -16,9 +16,10 @@ import { EventsBuilder } from "../../events.js";
 import { StreamBuilder } from "../../stream.js";
 import { ENC_NAMES } from "../../streamb/layout.js";
 import { Code } from "../../code.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
-import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ANY_REF, EQ_HEAP } from "../consts/layout.js";
+import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ANY_REF, EQ_HEAP, EQ_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartAccessors } from "../../../../partial-class/install-part.js";
 
@@ -350,6 +351,69 @@ export const buildersAsyncPart = {
         c.refNull(exc.errT);
         c.end();
       },
+      takeThrown: (c) => {
+        const { kindG, f64G, refG, preG, caughtT } = this.exc();
+        const kindIs = (kind: number): void => {
+          c.globalGet(kindG);
+          c.i32Const(kind);
+          c.i32Eq();
+        };
+        // Is it a false value? A number or a boolean stands in f64G.
+        kindIs(EXC_F64);
+        kindIs(EXC_BOOL);
+        c.i32Or();
+        c.ifResult(I32);
+        c.globalGet(f64G);
+        c.f64Const(0);
+        c.f64Eq();
+        c.globalGet(f64G);
+        c.globalGet(f64G);
+        c.f64Ne();
+        c.i32Or();
+        c.else_();
+        c.globalGet(refG);
+        c.refIsNull();
+        c.ifResult(I32);
+        c.i32Const(1);
+        c.else_();
+        kindIs(EXC_STR);
+        c.ifResult(I32);
+        c.globalGet(refG);
+        emitFlatCast(c, this.strType);
+        c.arrayLen();
+        c.i32Eqz();
+        c.else_();
+        c.globalGet(refG);
+        c.refTest(this.dyn.dynT());
+        c.ifResult(I32);
+        c.globalGet(refG);
+        c.refCast(this.dyn.dynT());
+        c.call(this.dyn.truthy());
+        c.i32Eqz();
+        c.else_();
+        c.i32Const(0);
+        c.end();
+        c.end();
+        c.end();
+        c.end();
+        c.ifResult(EQ_REF);
+        c.refNull(EQ_HEAP);
+        c.else_();
+        for (const g of [kindG, f64G, refG, preG]) c.globalGet(g);
+        c.structNew(caughtT);
+        c.end();
+        this.emitCellClearInto(c);
+      },
+      raiseThrown: (c, pushThrown) => {
+        const { kindG, f64G, refG, preG, caughtT } = this.exc();
+        // The kind last: with it the exception is pending.
+        for (const [field, g] of [[1, f64G], [2, refG], [3, preG], [0, kindG]] as const) {
+          pushThrown(c);
+          c.refCast(caughtT);
+          c.structGet(caughtT, field);
+          c.globalSet(g);
+        }
+      },
       enqueueRaw: () => this.nextTick.enqueueRaw(),
       rawFnType: () => this.nextTick.rawFnType(),
       dynRef: () => this.dyn.dynRef(),
@@ -360,6 +424,9 @@ export const buildersAsyncPart = {
       promRef: () => this.proms.promRef(),
       promMint: () => this.proms.mint(),
       promSettle: () => this.proms.settle(),
+      thrownToStreams: this.thrownToStreams === "listeners",
+      carryThrown: () => this.carryThrownHelper(),
+      raiseCarried: () => this.raiseCarriedHelper(),
       excTag: { f64: EXC_F64, bool: EXC_BOOL, str: EXC_STR, ref: EXC_REF, obj: EXC_OBJ },
       errPreOf: (c, pushErr) => {
         // The SAME generic vtable read setUncaughtError's inline body

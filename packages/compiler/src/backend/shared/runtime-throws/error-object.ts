@@ -1,9 +1,10 @@
 /* The runtime calls of IrLibFnErrorObject (ir/nodes/lib-fn/error-object.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnErrorObject } from "../../../ir/nodes/lib-fn/error-object.js";
-import { THROWS, cannot, fault, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
 
-const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
+/** Declared throwing because nobody has read it: no program of the corpus uses it. */
+const UNREAD = THROWS;
 
 export const ERROR_OBJECT_THROWS = {
   "error.new": cannot("fills a new error struct with strings it is given"),
@@ -19,18 +20,18 @@ export const ERROR_OBJECT_THROWS = {
   "global.tdzCheck": THROWS,
   "class.name": cannot("reads the name stored in the class object"),
   "error.ctor": cannot("stores the name and message strings on the receiver"),
-  "error.toString": unsure("callers don't know", "a view of a typed value is read through its compiled accessors, and one of them may refuse"),
-  "error.newDom": unsure("callers don't know", "an options object that is a view of a typed value is read through its compiled accessors, and one of them may refuse"),
+  "error.toString": THROWS, // a view of a typed value is read through its compiled accessors, and one of them may refuse
+  "error.newDom": THROWS, // an options object that is a view of a typed value is read through its compiled accessors, and one of them may refuse
   "error.domCode": cannot("looks the name up in a fixed table of codes"),
   "error.domHasCause": cannot("reads one field of the DOMException struct"),
   "error.domCause": cannot("reads one field of the DOMException struct"),
   "error.domClone": THROWS,
-  "dyn.errInstanceof": unsure("callers don't know", "a view of a typed value is read through its compiled accessors, and one of them may refuse"),
+  "dyn.errInstanceof": THROWS, // a view of a typed value is read through its compiled accessors, and one of them may refuse
   "dyn.errInstanceofClass": UNREAD,
   "sym.keyStr": cannot("builds the key string from the number of the symbol"),
   "dyn.keyGuard": UNREAD,
   "dyn.keyText": cannot("turns a stored key into text, and symbol keys use their stored description"),
-  "dyn.ownSymbols": fault("callers don't know", "undefined or null: Cannot convert undefined or null to object"),
+  "dyn.ownSymbols": THROWS, // undefined or null: Cannot convert undefined or null to object
   "error.stackReset": UNREAD,
   // the dyn Object walks throw on null/undefined receivers
   "dyn.objKeys": THROWS,
@@ -66,9 +67,9 @@ export const ERROR_OBJECT_THROWS = {
   "om.bind": THROWS,
   "om.sloppy": UNREAD,
   "om.builtinValue": cannot("defines members on objects it has just made, and no definition there is refused"),
-  "console.swapped": unsure("callers don't know", "a view of a typed value is read through its compiled accessors, and one of them may refuse"),
-  "console.receiver": fault("callers don't know", "`console` deleted, or its getter throws: checked here, but the caller of the function does not check"),
-  "console.call": fault("callers don't know", "a member that is not callable, or that throws: checked here, but the caller of the function does not check"),
+  "console.swapped": THROWS, // a view of a typed value is read through its compiled accessors, and one of them may refuse
+  "console.receiver": THROWS, // `console` deleted, or its getter throws
+  "console.call": THROWS, // a member that is not callable, or that throws
   "console.builtin": cannot("only picks a branch, and the call inside does its own checks"),
   "console.stop": UNREAD,
   "console.voidResult": cannot("compares the kind with undefined, and any other result stops the program"),

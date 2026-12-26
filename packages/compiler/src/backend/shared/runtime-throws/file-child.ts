@@ -1,9 +1,10 @@
 /* The runtime calls of IrLibFnFileChild (ir/nodes/lib-fn/file-child.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnFileChild } from "../../../ir/nodes/lib-fn/file-child.js";
-import { THROWS, THROWS_COPIED, cannot, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, cannot, type RuntimeThrow } from "./entry.js";
 
-const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
+/** Declared throwing because nobody has read it: no program of the corpus uses it. */
+const UNREAD = THROWS;
 
 export const FILE_CHILD_THROWS = {
   "fs.statSync": THROWS,
@@ -33,12 +34,12 @@ export const FILE_CHILD_THROWS = {
   "stats.size": cannot("reads a field of the stats record"),
   // Node's argument validation, before the child runs (INC-28 U1); spawn also throws a spawn
   // failure
-  "cp.spawnSync": THROWS_COPIED,
+  "cp.spawnSync": THROWS,
   "spawnRes.status": cannot("reads a field of the finished child's result record"),
   "spawnRes.stdout": cannot("reads a field of the finished child's result record"),
   "spawnRes.stderr": cannot("reads a field of the finished child's result record"),
   "spawnRes.error": cannot("builds an Error from the result record and returns it as a value, or gives undefined"),
-  "cp.spawn": THROWS_COPIED,
+  "cp.spawn": THROWS,
   "child.onExit": cannot("only stores the listener on the child, to be called later"),
   "child.onError": cannot("only stores the listener on the child, to be called later"),
   "child.pid": cannot("reads fields of the child record"),
@@ -47,7 +48,7 @@ export const FILE_CHILD_THROWS = {
   "child.killed": cannot("reads fields of the child record"),
   "child.kill": THROWS,
   // a number naming no signal: ERR_UNKNOWN_SIGNAL
-  "child.killNum": THROWS_COPIED,
+  "child.killNum": THROWS,
   "child.unref": cannot("clears a flag, lowers a count and tells the host; a host failure is a trap"),
   "child.stdout": cannot("reads fields of the child record"),
   "child.stderr": cannot("reads fields of the child record"),
