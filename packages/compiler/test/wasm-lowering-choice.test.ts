@@ -260,8 +260,7 @@ describe("the lowerings", () => {
         const tried: string[] = [];
         let first: LowerResult | null = null;
         let voids = false;
-        const slotsOf = (r: LowerResult, copies: TupleArms): ClosedSlotChoice => {
-          const slots = new ClosedSlotChoice(load.program, r, copies);
+        const slotsOf = (r: LowerResult, copies: TupleArms): ClosedSlotChoice[] => ClosedSlotChoice.levels(load.program, r, copies).map((slots) => {
           const isWhole = slots.isWhole.bind(slots);
           slots.isWhole = (...of) => {
             if (!voids) return isWhole(...of);
@@ -269,7 +268,7 @@ describe("the lowerings", () => {
             return false;
           };
           return slots;
-        };
+        });
         const lower = ({ ambientUnions, tupleArms, closedSlots }: LowerSettings): LowerResult => {
           // Closed slots always come with shared tuples.
           if (closedSlots.on) expect(tupleArms.share).toBe(true);

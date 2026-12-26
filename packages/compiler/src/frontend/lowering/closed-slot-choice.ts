@@ -17,6 +17,7 @@
  * never asked of a lowering without closed slots: there they would refuse
  * programs that build today, where the loss is a known gap (GH #686, S091 (b)). */
 import type * as ts from "../ts7/adapter.js";
+import type { ClosedLevel, SlotLevel } from "../types/sole-literal.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { isJsSourceFile } from "../program.js";
 import type { LowerResult } from "./lower-api.js";
@@ -40,10 +41,16 @@ export class ClosedSlots {
   /** What the type mapping dropped from the function types (S172, V1). */
   readonly voidParameters = new VoidParameters();
 
-  /** `on`: does a covered member have a slot? */
-  constructor(readonly on: boolean) {}
+  /** `level`: which members have a slot. */
+  constructor(readonly level: SlotLevel) {}
+
+  /** Does a covered member have a slot? */
+  get on(): boolean {
+    return this.level !== "none";
+  }
 }
 
+/** What the slots of one level can do. */
 export class ClosedSlotChoice {
   /** Is a covered member itself refused, which nothing but a closed slot
    * lowers? */
@@ -59,11 +66,18 @@ export class ClosedSlotChoice {
 
   /** `plain`: the lowering that refused the program; `copies`: what it found
    * of its tuples. */
-  constructor(private readonly program: ts.Program, private readonly plain: LowerResult, copies: TupleArms) {
+  constructor(private readonly program: ts.Program, private readonly plain: LowerResult, copies: TupleArms, readonly level: ClosedLevel) {
     this.files = program.getSourceFiles().filter((sf) => !sf.isDeclarationFile && !isJsSourceFile(sf));
-    this.sites = closedSlotSites(program.getTypeChecker(), (sf) => program.isSourceFileDefaultLibrary(sf), this.files);
+    this.sites = closedSlotSites(program.getTypeChecker(), (sf) => program.isSourceFileDefaultLibrary(sf), this.files, level);
     this.needed = plain.diagnostics.some((d) => this.sites.refuses(d) && !copies.places.has(atKey(d.loc)));
     this.note(plain, copies, false);
+  }
+
+  /** The levels that may do something for the program, in the order they are
+   * tried: "member" only where it covers a member that "generic" does not. */
+  static levels(program: ts.Program, plain: LowerResult, copies: TupleArms): ClosedSlotChoice[] {
+    const all = (["generic", "member"] as const).map((level) => new ClosedSlotChoice(program, plain, copies, level));
+    return all.filter((c) => c.level === "generic" || c.sites.more);
   }
 
   /** Takes in what a lowering without closed slots refuses. */
@@ -105,7 +119,7 @@ export class ClosedSlotChoice {
     if (loss === null) return null;
     const { file, start } = loss.loc;
     const line = this.files.find((f) => f.fileName === file)?.text.slice(0, start).split("\n").length ?? 1;
-    return `the generic member could compile, but at ${file.slice(file.lastIndexOf("/") + 1)}:${line} ${loss.reason}`;
+    return `the ${this.level === "generic" ? "generic" : "interface"} member could compile, but at ${file.slice(file.lastIndexOf("/") + 1)}:${line} ${loss.reason}`;
   }
 }
 

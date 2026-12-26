@@ -5,7 +5,8 @@ import * as ts from "../../ts7/adapter.js";
 import type { IrExpr, IrType } from "../../../ir/nodes.js";
 import { funcOf, typeEquals } from "../../../ir/nodes.js";
 import { ReturnedLiterals, sameResult } from "../../types/closed-result.js";
-import { type SoleFn, soleName, writtenResult } from "../../types/sole-literal.js";
+import { type SoleFn, writtenResult } from "../../types/sole-literal.js";
+import { soleName } from "../../types/sole-member.js";
 import type { Lowerer } from "../lowerer.js";
 
 /** The value `prop` puts into a field of type `slot`, or null when that is

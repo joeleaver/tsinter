@@ -90,7 +90,7 @@ export function lowerToIr(
     options,
     () => hasJs(program, moduleOrder, options),
     (settings) => lowerValues(program, entry, moduleOrder, options, cycles, settings),
-    (plain, copies) => new ClosedSlotChoice(program, plain, copies),
+    (plain, copies) => ClosedSlotChoice.levels(program, plain, copies),
   );
 }
 
