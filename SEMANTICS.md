@@ -16317,6 +16317,18 @@ one Node does not throw away itself:
   argument (`[5].forEach(f)` behind a type that hides the parameter).
 - **G7, G8:** a constructor's returned value, and any other returned value
   whose type says there is none.
+- **V1:** a type with a void parameter, `(v: void) => T`, whatever function is
+  put there: tsinter drops the parameter, so a caller through that type passes
+  nothing on. The message names the type, its place and what to write instead:
+  `() => T`, or `unknown` where another parameter follows. A type of a library's
+  declarations counts too, and the message says so. Two types keep their void
+  parameter, each only in its own place and not where another one borrows its
+  type (`typeof resolve`, `[resolve]`): the `resolve` of a promise, which
+  asks when it is called (below), and the callback of a `then`, the standard
+  library's or that of a literal written as a `PromiseLike`. What the program
+  gives a thenable's `then` has to be a function without parameters, written
+  there, declared by name or bound to a `const`; a real promise's `then` takes
+  any, since a `Promise<void>` that gets through these checks holds undefined.
 
 In such a program three cases show only when it runs, and end it by name
 (S122, SC1090). Node goes on there, also where nothing reads the value:
