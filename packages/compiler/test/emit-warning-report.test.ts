@@ -119,10 +119,15 @@ const SETTINGS: [string, Env, string?][] = [
   ["--no_warnings among others", options(" --max-old-space-size=2048  --no_warnings --stack-trace-limit=5")],
   ["--no-warnings in quotes", options(`"--no-\\warnings"`)],
   ["--no-warnings, then --warnings", options("--no-warnings --warnings")],
+  // A value is taken and ignored.
+  ["--no-warnings=false", options("--no-warnings=false")],
+  ["--warnings=false after --no-warnings", options("--no-warnings --warnings=false")],
+  ["--no-deprecation=0", options("--no-deprecation=0")],
   ["--no-deprecation", options("--no-deprecation")],
   ["--no-deprecation, then --deprecation", options("--no-deprecation --deprecation")],
   ["--disable-warning", options("--disable-warning=C --disable-warning DeprecationWarning")],
   ["--disable-warning of another", options("--disable-warning=Tt --disable-warning=c")],
+  ["--disable-warning of a name with a dash", options("--disable-warning \\-T"), `process.emitWarning("dash", "-T");\nprocess.emitWarning("backslash", "\\\\-T");\n`],
   // Node has read the settings by the time the program runs.
   ["set by the program", {}, `process.env.NODE_NO_WARNINGS = "1";\nprocess.env.NODE_OPTIONS = "--no-warnings";\n`],
   ["unset by the program", { NODE_NO_WARNINGS: "1" }, `delete process.env.NODE_NO_WARNINGS;\n`],

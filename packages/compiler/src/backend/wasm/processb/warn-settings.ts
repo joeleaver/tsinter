@@ -233,6 +233,52 @@ export const processWarnSettingsPart = {
     c.call(this.deps.stringVecGet());
   },
 
+  /** `%w.proc.optionIs(tok, name) -> i32`: is `tok` the option `name`, which
+   * takes no value? Node takes one behind "=" and ignores it, `false` too. */
+  optionIs(): number {
+    return this.cached("optionIs", [this.strRef(), this.strRef()], [I32], (idx) => {
+      const strT = this.strType();
+      const c = new Code();
+      const TOK = 0;
+      const NAME = 1;
+      const HEAD = 2;
+      c.localGet(TOK);
+      c.arrayLen();
+      c.localGet(NAME);
+      c.arrayLen();
+      c.i32GtS();
+      c.ifResult(I32);
+      c.localGet(TOK);
+      c.localGet(NAME);
+      c.arrayLen();
+      c.arrayGetU(strT);
+      c.i32Const("=".charCodeAt(0));
+      c.i32Eq();
+      c.else_();
+      c.i32Const(0);
+      c.end();
+      c.ifVoid();
+      c.localGet(NAME);
+      c.arrayLen();
+      c.arrayNewDefault(strT);
+      c.localSet(HEAD);
+      c.localGet(HEAD);
+      c.i32Const(0);
+      c.localGet(TOK);
+      c.i32Const(0);
+      c.localGet(NAME);
+      c.arrayLen();
+      c.arrayCopy(strT, strT);
+      c.localGet(HEAD);
+      c.localSet(TOK);
+      c.end();
+      c.localGet(TOK);
+      c.localGet(NAME);
+      c.call(this.deps.strEq());
+      this.mb.setBody(idx, [this.strRef()], c.bytes());
+    });
+  },
+
   /** `%w.proc.warnFlags()`: WARN_REPORT_OFF and WARN_NO_DEPRECATION, worked
    * out once. Of an option and its opposite the last one counts. */
   warnFlags(): number {
@@ -260,7 +306,7 @@ export const processWarnSettingsPart = {
           for (const option of [on, off]) {
             c.localGet(TOK);
             this.deps.pushStrLit(c, option);
-            c.call(this.deps.strEq());
+            c.call(this.optionIs());
             c.ifVoid();
             c.localGet(F);
             c.i32Const(option === off ? bit : ~bit);
@@ -296,13 +342,15 @@ export const processWarnSettingsPart = {
   },
 
   /** `%w.proc.warnDisabled(s) -> i32`: does `--disable-warning` name `s`, a
-   * warning's code or name? Its value follows "=" or is the next option. */
+   * warning's code or name? Its value follows "=" or is the next option,
+   * where a leading dash is written `\-`. */
   warnDisabled(): number {
     return this.cached("warnDisabled", [this.strRef()], [I32], (idx) => {
       const c = new Code();
       const TOK = 1;
       const I = 2;
       const WITH = 3;
+      const NEXT = 4;
       const hit = (): void => {
         c.ifVoid();
         c.i32Const(1);
@@ -313,6 +361,23 @@ export const processWarnSettingsPart = {
       c.localGet(0);
       c.call(this.deps.concat());
       c.localSet(WITH);
+      c.localGet(0);
+      c.localSet(NEXT);
+      c.localGet(0);
+      c.arrayLen();
+      c.ifVoid();
+      c.localGet(0);
+      c.i32Const(0);
+      c.arrayGetU(this.strType());
+      c.i32Const("-".charCodeAt(0));
+      c.i32Eq();
+      c.ifVoid();
+      this.deps.pushStrLit(c, "\\");
+      c.localGet(0);
+      c.call(this.deps.concat());
+      c.localSet(NEXT);
+      c.end();
+      c.end();
       this.eachNodeOption(c, TOK, I, () => {
         c.localGet(TOK);
         c.localGet(WITH);
@@ -321,7 +386,7 @@ export const processWarnSettingsPart = {
         c.localGet(I);
         c.ifVoid();
         c.localGet(TOK);
-        c.localGet(0);
+        c.localGet(NEXT);
         c.call(this.deps.strEq());
         c.ifVoid();
         this.nodeOptionAt(c, () => {
@@ -336,7 +401,7 @@ export const processWarnSettingsPart = {
         c.end();
       });
       c.i32Const(0);
-      this.mb.setBody(idx, [this.strRef(), I32, this.strRef()], c.bytes());
+      this.mb.setBody(idx, [this.strRef(), I32, this.strRef(), this.strRef()], c.bytes());
     });
   },
 } satisfies ThisType<ProcessBuilder> & PartMethods;
@@ -347,6 +412,7 @@ declare module "../process.js" {
     nodeOptions: (typeof processWarnSettingsPart)["nodeOptions"];
     eachNodeOption: (typeof processWarnSettingsPart)["eachNodeOption"];
     nodeOptionAt: (typeof processWarnSettingsPart)["nodeOptionAt"];
+    optionIs: (typeof processWarnSettingsPart)["optionIs"];
     warnFlags: (typeof processWarnSettingsPart)["warnFlags"];
     warnDisabled: (typeof processWarnSettingsPart)["warnDisabled"];
   }
