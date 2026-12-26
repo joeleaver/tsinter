@@ -3,6 +3,7 @@
  * `interface Grow<T> { next?: Grow<T[]> }` holds a new type at every step, and
  * a walk that never meets what it looks for would never end there. */
 import * as ts from "../../ts7/adapter.js";
+import { ArrayLikes, MANY_ARGUMENTS } from "./array-like.js";
 
 /** So deep a question goes: from a type to one inside it, and on. This is what
  * ends a type that never ends. When the walks were recursions they overflowed
@@ -15,25 +16,30 @@ export const MOST_TYPES = 50_000;
  * two unions that both grow meet in few types, but over and over. */
 export const MOST_STEPS = 10_000_000;
 
-/** So many types a type may have in its arguments, counted as often as they
- * stand there, for the checker to compare it with an array (isArrayLike). */
-export const MOST_ARGUMENTS = 100_000;
-
 /** A walk was cut short, so its question has no answer: neither yes nor no.
  * Thrown, because each caller reads the two its own way. */
 export class GaveUp extends Error {}
 
+/** What a walk goes through one by one: a type, or two compared. */
+type Item = readonly (ts.Type | boolean)[];
+
 /** Does `at` answer yes for `first` or anything `inside` it? Asked in the
  * order of a recursion: an item, then what is inside it, one by one, each
  * looked up only when its turn comes. */
-export function search<T>(seen: Seen, first: T, at: (item: T) => boolean, inside: (item: T) => Iterator<T>): boolean {
+export function search<T extends Item>(seen: Seen, first: T, at: (item: T) => boolean, inside: (item: T) => Iterator<T>): boolean {
   if (at(first)) return true;
   const open = [inside(first)];
+  seen.path.push(first);
   while (open.length > 0) {
     const next = open.at(-1)!.next();
-    if (next.done === true) open.pop();
-    else if (at(next.value)) return true;
-    else if (open.push(inside(next.value)) > MOST_DEEP) seen.giveUp(`${MOST_DEEP} types, each inside the one before`);
+    if (next.done === true) {
+      open.pop();
+      seen.path.pop();
+    } else if (at(next.value)) return true;
+    else {
+      seen.path.push(next.value);
+      if (open.push(inside(next.value)) > MOST_DEEP) seen.giveUp(`${MOST_DEEP} types, each inside the one before`);
+    }
   }
   return false;
 }
@@ -45,11 +51,15 @@ export class Seen {
   private readonly keys = new Map<ts.Type, Key>();
   private readonly types = new Set<Key>();
   private readonly pairs = new Map<Key, Set<Key>>();
-  private readonly sizes = new Map<ts.Type, number>();
+  private readonly arrays: ArrayLikes;
   private steps = 0;
+  /** What the walk is in now (search), each item inside the one before. */
+  readonly path: Item[] = [];
 
   /** `asked`: the types the question is about, for the message. */
-  constructor(private readonly checker: ts.TypeChecker, private readonly asked: readonly ts.Type[]) {}
+  constructor(private readonly checker: ts.TypeChecker, private readonly asked: readonly ts.Type[]) {
+    this.arrays = new ArrayLikes(checker);
+  }
 
   /** Is this the first time `t` is looked at? */
   isNew(t: ts.Type): boolean {
@@ -89,45 +99,10 @@ export class Seen {
     throw new GaveUp(`the check for values lost to void gave up on ${names}: it was not done after ${after}; use a type with fewer types inside it here, or, if a generic type refers to itself with ever larger type arguments ('next: List<T[]>' in 'List<T>') or with a type parameter that has a constraint ('map<U extends object>(): List<U>'), take that reference or that constraint out`);
   }
 
-  /** checker.isArrayLikeType. The checker compares `t` with an array for it and
-   * goes through all of `t`'s type arguments first, also through one it has
-   * been through: 2^n steps for the n-th type of `Twice<T> { n: Twice<[T, T]> }`,
-   * in one request that nothing can interrupt. So for a type with that many
-   * arguments, or one that is its own argument, it is asked of the generic,
-   * whose own parameters stand there. */
+  /** checker.isArrayLikeType, of the last type on `path`. */
   isArrayLike(t: ts.Type): boolean {
-    if (this.argumentsIn(t) <= MOST_ARGUMENTS) return this.checker.isArrayLikeType(t);
-    return this.checker.isArrayLikeType((t as ts.TypeReference).getTarget());
-  }
-
-  /** How many types `t` has in its arguments, counted as often as they stand
-   * there. Without end for a type that is one of its own arguments (`type Nest
-   * = Nest[]`), and so for any type that holds one: every type on such a circle
-   * gets the same answer wherever the count begins, so each can be remembered.
-   * Also taken to be without end, whatever they are: the types left when the
-   * question has counted MOST_TYPES (`type Up<T> = [T, Up<T[]>[]]` has a new
-   * argument at every step). Depth first on a list, as in `search`. */
-  private argumentsIn(t: ts.Type): number {
-    const open: { type: ts.Type; args: readonly ts.Type[]; next: number; size: number }[] = [];
-    const enter = (type: ts.Type): void => {
-      // Stands until the type is counted: who meets it before is inside it.
-      this.sizes.set(type, Infinity);
-      open.push({ type, args: this.checker.getTypeArguments(type as ts.TypeReference), next: 0, size: 0 });
-    };
-    if (!this.sizes.has(t)) enter(t);
-    while (open.length > 0) {
-      const top = open.at(-1)!;
-      const a = top.args[top.next];
-      if (a === undefined) {
-        this.sizes.set(top.type, top.size);
-        open.pop();
-      } else if (!this.sizes.has(a) && this.sizes.size < MOST_TYPES) enter(a);
-      else {
-        top.size += 1 + (this.sizes.get(a) ?? Infinity);
-        top.next++;
-      }
-    }
-    return this.sizes.get(t)!;
+    const answer = this.arrays.isArrayLike(t, () => this.path.flat().filter((p) => typeof p !== "boolean"));
+    return answer === "endless" ? this.giveUp(`${MANY_ARGUMENTS} type arguments inside one type`) : answer;
   }
 
   /** `map<Y>(f: (x: X) => Y): Box<Y>` gives a new `Y`, and so a new `Box<Y>`,

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "vitest";
 import { sourceLosses } from "../src/frontend/lowering/void-loss/source-losses.js";
+import { MANY_ARGUMENTS } from "../src/frontend/lowering/void-loss/array-like.js";
 import { GaveUp, MOST_DEEP, MOST_STEPS, MOST_TYPES, Seen } from "../src/frontend/lowering/void-loss/type-walk.js";
 import { holdsAny, holdsOpen, holdsVoid, meets } from "../src/frontend/lowering/void-loss/void-types.js";
 import { loadProgram } from "../src/frontend/program.js";
@@ -20,7 +21,7 @@ const scratch = mkdtempSync(join(tmpdir(), "tsinter-budget-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /* A request to the checker blocks this process, vitest's timeout with it, and
- * one can take longer than anyone waits (type-walk.ts, isArrayLike). So another
+ * one can take longer than anyone waits (array-like.ts). So another
  * process ends the checker, this one's child, when a test takes too long: the
  * request then throws and the test fails. */
 let guard: ChildProcess;
@@ -142,6 +143,14 @@ interface Turned<T> { b?: Turns<[T, T]>; v: T }
 interface Maps<T> { v: T; next: Maps<Map<T, T>> }
 interface Listed<T> extends Array<T> { gone: void }
 interface Lists<T> { list: Listed<T>; next?: Lists<[T, T]> }
+interface Like<L, X> extends Omit<readonly number[], "length"> { length: L; gap: void; kid?: X }
+interface Likes<T> { list: Like<number, T>; next?: Likes<[T, T]> }
+interface Texts<T> extends Omit<readonly number[], "length"> { length: string; next?: Texts<[T, T]> }
+interface Counted<T, N extends 0[]> { list: Like<number, T>; next: N["length"] extends 22 ? null : Counted<[T, T], [...N, 0]> }
+type Same<T> = T;
+type Unnamed<T> = T extends unknown ? [value: T, kids: Unnamed<Same<T>[]>[]] : never;
+${range(27).map((i) => `interface Step${i}<T> { list?: Like<number, T>; next: Step${i + 1}<[T, T]> }`).join("\n")}
+interface Step27<T> { list: Like<number, T> }
 interface Wide8<T> { v: T }
 ${range(8).map((i) => `interface Wide${i}<T> { a: Wide${i + 1}<T[]>; b: Wide${i + 1}<[T]>; c: Wide${i + 1}<{ x: T }>; d: Wide${i + 1}<T | null> }`).join("\n")}
 interface Result<T, E> { value: T; error: E; map<U>(f: (x: T) => U): Result<U, E>; mapError<F>(f: (x: E) => F): Result<T, F>; swap(): Result<E, T> }
@@ -159,7 +168,7 @@ ${range(400).map((i) => `interface L${i} { l${i}: 1 }\ninterface R${i} { r${i}: 
 type Left = ${range(400).map((i) => `L${i}`).join(" | ")};
 type Right = ${range(400).map((i) => `R${i}`).join(" | ")};
 `;
-type Answer = boolean | "too deep" | "too many types" | "too many steps";
+type Answer = boolean | "too many arguments" | "too deep" | "too many types" | "too many steps";
 /** [type, holds a void, holds an any, holds a type parameter] */
 const HOLDS: readonly [string, Answer, Answer, Answer][] = [
   ["Grow<number>", "too deep", "too deep", "too deep"],
@@ -174,7 +183,16 @@ const HOLDS: readonly [string, Answer, Answer, Answer][] = [
   ["Maps<number>", "too deep", "too deep", "too deep"],
   // An array's own members are not looked at, however large its type is.
   ["Listed<number>", false, false, false],
-  ["Lists<number>", "too deep", "too deep", "too deep"],
+  // An array to the checker, or not one, at every step.
+  ["Lists<number>", "too many arguments", "too many arguments", "too many arguments"],
+  ["Likes<number>", "too many arguments", "too many arguments", "too many arguments"],
+  ["Texts<number>", "too many arguments", "too many arguments", "too many arguments"],
+  // These double too, but end: also where one request takes a second or more.
+  ["Counted<number, []>", false, false, false],
+  ["Step0<number>", false, false, false],
+  // An array only through its argument, so its `gap: void` is not looked at.
+  ...["Nest", "Tree", "1"].map((t): [string, Answer, Answer, Answer] => [`Like<number, ${t}>`, false, false, false]),
+  ["Like<string, Nest>", true, false, false],
   // Not deep.
   ["Wide0<number>", "too many types", "too many types", "too many types"],
   // Behind the types that never end.
@@ -218,13 +236,17 @@ const MEET: readonly [string, string, Answer][] = [
   ["Fits0", "Tree", false],
   ["Fits0", "Up<number>", false],
   ["Fits0", "Deep20000", false],
+  // The same, and nothing ends the count of the last two's arguments.
+  ["Any0", "Like<number, Nest>", false],
+  ["Any0", "Like<number, Up<number>>", false],
+  ["Any0", "Like<number, Unnamed<number>>", false],
 ];
 const isAny = (t: ts.Type): boolean => (t.flags & ts.TypeFlags.Any) !== 0;
 const answer = (ask: () => boolean): Answer => {
   try {
     return ask();
   } catch (e) {
-    if (e instanceof GaveUp) return e.message.includes(`after ${MOST_STEPS} steps;`) ? "too many steps" : e.message.includes(`after ${MOST_TYPES} types;`) ? "too many types" : "too deep";
+    if (e instanceof GaveUp) return e.message.includes(`after ${MOST_STEPS} steps;`) ? "too many steps" : e.message.includes(`after ${MOST_TYPES} types;`) ? "too many types" : e.message.includes(`after ${MANY_ARGUMENTS} type arguments`) ? "too many arguments" : "too deep";
     throw e;
   }
 };
@@ -238,22 +260,42 @@ describe("what the walks answer", () => {
   }, 120_000);
 });
 
+/* The answer must be the checker's own, whatever makes a type an array or keeps
+ * it from being one: these are the ones a rule could get wrong. */
+const ARRAYS = `${DECLARED}
+interface Sub<T> extends Listed<T[]> { more: T }
+class Own<T> extends Array<T> { own = 1 }
+class Hidden<T> { private concat = 1; length = 0; constructor(readonly t: T) {} }
+interface Concat<C, X> extends Omit<readonly number[], "concat"> { concat: C; kid?: X }
+/* The checker takes the generic for an array, but not every use of it is one. */
+interface Bound<T extends string> extends Omit<readonly number[], "length"> { length: T extends "a" ? string : number }
+interface Keyed<T> extends Omit<readonly number[], "length"> { length: keyof T extends "a" ? string : number }
+interface Optional<T> extends Omit<readonly T[], "map"> { map?: (readonly T[])["map"] }
+interface Unindexed<T> extends Pick<readonly T[], Exclude<keyof (readonly T[]), number>> { t: T }
+interface Textual<T> { length: number; readonly [n: number]: string; concat(...s: string[]): string; indexOf(s: string): number; lastIndexOf(s: string): number; slice(a?: number, b?: number): string; t: T }
+type Loose<T> = { [K in keyof (readonly T[])]: any };
+interface Loosened<T> extends Loose<T> { t: T }
+type Nulled<T> = { [K in keyof T]: T[K] | null };
+type E1<T> = [[T, T], [T, T]];
+type E3<T> = E1<E1<E1<T>>>;
+`;
+const LIKE: readonly [string, boolean][] = [
+  ...SELVES.map((t): [string, boolean] => [t, true]),
+  ["Up<number>", true], ["Deep20000", true], ["Set<Nest>", false], ["Map<string, Set<Tree>>", false], ["Set<number>", false],
+  ["number[]", true], ["readonly Nest[]", true], ["[]", true], ["[number, string?]", true], ["readonly [a: 1, ...b: string[]]", true], ["[...string[], 1]", true],
+  ["Listed<number>", true], ["Sub<Tree>", true], ["Own<Nest>", true], ["Hidden<number>", false], ["ReadonlySet<Nest>", false], ["ArrayLike<Nest>", false], ["ConcatArray<Nest>", false],
+  ...["1", "Nest", "Tree", "Up<number>", "Unnamed<number>", "E3<E3<number>>"].flatMap((x): [string, boolean][] => [[`Like<number, ${x}>`, true], [`Like<string, ${x}>`, false]]),
+  ["Like<any, 1>", true], ["Like<never, 1>", true], ["Like<5 | 6, 1>", true], ["Like<number & { b: 1 }, 1>", true], ["Like<number | string, 1>", false], ["Like<number | undefined, 1>", false], ["Like<unknown, 1>", false],
+  ["Concat<any, Nest>", true], ["Concat<() => string, Nest>", false], ["Concat<(...x: any[]) => number[], Nest>", true],
+  ['Bound<"a">', false], ['Bound<"b">', true], ["Keyed<{ a: 1 }>", false], ["Keyed<{ b: 1 }>", true],
+  ["Optional<number>", false], ["Unindexed<number>", false], ["Textual<Nest>", false], ["Loosened<Nest>", true],
+  ["Omit<number[], 'length'>", false], ["Partial<number[]>", true], ["Partial<Listed<number>>", false], ["Nulled<[1, 2]>", true],
+];
 describe("is it like an array", () => {
-  // Those with a circle in them are asked of their generic.
-  test.each([...SELVES.map((t) => [t, true] as const), ["Up<number>", true], ["Deep20000", true], ["Set<Nest>", false], ["Map<string, Set<Tree>>", false], ["Set<number>", false]] as const)("%s", async (type, expected) => {
-    expect(await typed(DECLARED, { t: type }, (checker, of) => [new Seen(checker, []).isArrayLike(of("t")), checker.isArrayLikeType(of("t"))])).toEqual([expected, expected]);
-  }, 120_000);
-  test("the same wherever a circle is entered", async () => {
-    const asked = (first: string, then: string): Promise<string[]> =>
-      typed(DECLARED, { ping: "Ping", pong: "Pong", big: "Pair<Ping>" }, (checker, of) => {
-        const targets: string[] = [];
-        const spy = Object.create(checker, { isArrayLikeType: { value: (t: ts.Type) => { targets.push([of("ping"), of("pong"), of("big")].includes(t) ? "itself" : "its generic"); return checker.isArrayLikeType(t); } } }) as ts.TypeChecker;
-        const seen = new Seen(spy, []);
-        for (const name of [first, then, "big"]) seen.isArrayLike(of(name));
-        return targets;
-      });
-    expect(await asked("ping", "pong")).toEqual(Array(3).fill("its generic"));
-    expect(await asked("pong", "ping")).toEqual(Array(3).fill("its generic"));
+  test("as the checker says", async () => {
+    const types = Object.fromEntries(LIKE.map(([t], i) => [`t${i}`, t]));
+    const answers = await typed(ARRAYS, types, (checker, of) => LIKE.map(([t], i) => [t, new Seen(checker, []).isArrayLike(of(`t${i}`)), checker.isArrayLikeType(of(`t${i}`))]));
+    expect(answers).toEqual(LIKE.map(([t, like]) => [t, like, like]));
   }, 120_000);
 });
 

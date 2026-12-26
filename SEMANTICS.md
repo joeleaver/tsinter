@@ -16338,8 +16338,15 @@ itself with ever larger type arguments (`interface Grow<T> { next?: Grow<T[]>
 }`, or a method `zip<U>(o: List<U>): List<[T, U]>`) gets there. So does one
 that refers to itself with a type parameter that has a constraint (a method
 `map<Y extends object>(f: (x: X) => Y): Box<Y>`): each use of it counts as a
-new type. A class with `map<Y>(f: (x: X) => Y): Box<Y>` does not get there, and
-neither does an alias that contains itself (`type Tree = [string, Tree[]]`).
+new type. A class with `map<Y>(f: (x: X) => Y): Box<Y>` does not get there, nor
+does an alias that contains itself with the same type arguments (`type Tree =
+[string, Tree[]]`); one with ever larger ones does (`type Up<T> = [T,
+Up<T[]>[]]`).
+
+It also gives up at a type with more than 134,217,728 type arguments inside it,
+counted as often as they stand there, that has the members of an array, but
+only inside a generic type that has doubled its type arguments four times on the
+way there (`interface Lists<T> { list: MyArray<T>; next?: Lists<[T, T]> }`).
 
 In such a program three cases show only when it runs, and end it by name
 (S122, SC1090). Node goes on there, also where nothing reads the value:

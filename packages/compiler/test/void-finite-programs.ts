@@ -37,6 +37,8 @@ console.log(top({ type: "e1", data: { e1x: 1 } }), top({ type: "e0", data: { e0x
 };
 const mapped = (): string => "{ [K in keyof Events]: Ev<K> }[keyof Events]";
 
+const ODD = `interface Odd<L, X> extends Omit<readonly number[], "length"> { length: L; gap: undefined; kid?: X }\n`;
+
 export const FINITE: readonly Pick<Row, "id" | "src">[] = [
   { id: "app-pass", src: APP },
   { id: "arr11-pass", src: `${chain(12)}const d: N1 = { id: 1, kids: [] };\nfunction f(n: N1): number { return n.id; }\nconsole.log(f(d));` },
@@ -54,6 +56,10 @@ export const FINITE: readonly Pick<Row, "id" | "src">[] = [
   { id: "self-readonly", src: `type Tree = readonly [name: string, kids: readonly Tree[]];\nfunction depth(t: Tree): number { let d = 0; for (const k of t[1]) d = Math.max(d, depth(k)); return d + 1; }\nconsole.log("ok");` },
   { id: "self-optional", src: `type Chain = [n: number, next?: Chain];\nfunction last(c: Chain): number { return c[1] === undefined ? c[0] : last(c[1]); }\nconsole.log("ok");` },
   { id: "self-rest", src: `type Rest = [n: number, ...rest: Rest[]];\nfunction first(r: Rest): number { return r[0]; }\nfunction pass(r: Rest): number { return first(r); }\nconsole.log("ok");` },
+  // An array only through its first argument; what is in the others doesn't matter.
+  { id: "odd-self", src: `type Nest = Nest[];\n${ODD}function f(j: any): Odd<number, Nest> { return j; }\nconsole.log("ok");` },
+  { id: "odd-self-tuple", src: `type Tree = [name: string, kids: Tree[]];\n${ODD}function f(j: any): Odd<number, Tree> { return j; }\nconsole.log("ok");` },
+  { id: "odd-doubled", src: `type D0 = [1];\n${range(18).map((i) => `type D${i + 1} = [D${i}, D${i}];`).join("\n")}\n${ODD}function f(j: any): Odd<number, D18> { return j; }\nconsole.log("ok");` },
   { id: "events-narrow", src: events(26, (names) => names.map((k) => `Ev<"${k}">`).join(" | ")) },
 ];
 
