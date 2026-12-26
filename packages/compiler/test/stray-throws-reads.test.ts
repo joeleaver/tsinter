@@ -16,13 +16,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, test } from "vitest";
 import { Assembler } from "../src/backend/wasm/emitter.js";
-import { decodeModule, Reader, skipImmediates } from "../src/backend/wasm-decode.js";
+import { decodeModule, readBlockType, Reader, skipImmediates } from "../src/backend/wasm-decode.js";
 import { compile } from "../src/index.js";
 
 const dir = mkdtempSync(join(tmpdir(), "tsinter-reads-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const GLOBAL_GET = 0x23;
+/** block, loop, if: skipImmediates leaves their type to the reader. */
+const OPENS = new Set([0x02, 0x03, 0x04]);
 
 /** How often each function of the module reads the kind of the pending
  * exception, by name; one that never does is left out. */
@@ -52,7 +54,8 @@ async function reads(src: string, of: (name: string) => boolean): Promise<Record
     const r = new Reader(code);
     while (r.pos < code.length) {
       const op = r.u8();
-      if (op !== GLOBAL_GET) skipImmediates(op, r);
+      if (OPENS.has(op)) readBlockType(r);
+      else if (op !== GLOBAL_GET) skipImmediates(op, r);
       else if (r.uleb() === kindG) found[name] = (found[name] ?? 0) + 1;
     }
   });
@@ -84,7 +87,7 @@ test("the stream runtime's functions", async () => {
 const r = new Readable({ read() { throw "plain"; }, destroy(e, cb) { cb(e); } });
 const w = new Writable({ write(c, e, cb) { cb(); }, final(cb) { cb(); }, destroy(e, cb) { cb(e); } });
 const t = new Transform({ transform(c, e, cb) { cb(null, c); } });
-for (const s of [r, w, t]) s.on("error", () => {});
+r.on("error", () => {}); w.on("error", () => {}); t.on("error", () => {});
 r.on("data", () => {}); r.on("end", () => {}); w.on("drain", () => {}); w.on("finish", () => {}); w.on("prefinish", () => {});
 r.push("a"); r.unshift("b"); r.setEncoding("utf8"); r.read(); r.pause(); r.resume(); r.pipe(t).pipe(w);
 w.cork(); w.write("a", () => {}); w.uncork(); w.end("b", () => {}); r.destroy(); w.destroy();

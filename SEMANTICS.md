@@ -16400,17 +16400,27 @@ written by hand, and code after the call may still run.
 
 ```ts
 const ws = new WeakSet<object>(); const bad: any = 1;
-try { ws.add(bad); console.log("ran on"); } catch { console.log("caught"); }
-// Node:     caught
-// tsinter:  caught; in a program with the stream above: ran on
+function add(): void { ws.add(bad); console.log("ran on"); }
+try { add(); } catch { console.log("caught"); }
+console.log("end");
+// Node:     caught, end; exit 0
+// tsinter:  the same; in a program with the stream above:
+//           end, Uncaught TypeError: Invalid value used in weak set; exit 1
 ```
 
 The whole program counts, whichever stream and whoever catches the value. It is
 such a program if it makes a stream, or gives one a function of its own, and
-- has a `throw`, or a generator's `.throw()`, of something that isn't typed as
-  an Error class (`undefined`, `null` and the `e: unknown` of a `catch` are
-  such things), or
+- has a `throw` of something that is no Error or may be none, or a generator's
+  `.throw()` of something that isn't typed as an Error, or
 - runs code in the island engine (`--dynamic`).
+
+An Error made in the `throw` itself is sure to be one: `throw new Error("m")`,
+with any Error class, the program's own too. A variable, a parameter or a
+call's result may hold `undefined`, whatever its type, so
+`const err = new Error("m"); throw err` counts as well. `throw e` with the
+variable of a `catch` doesn't: it only passes on what was thrown before.
+
+A program avoids all this by throwing only Errors, each made in its `throw`.
 
 **Tested by:** `packages/compiler/test/stray-throws.test.ts`. Tracked in GH
 #1094.
