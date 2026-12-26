@@ -16408,7 +16408,7 @@ The member must be required, have one signature, and be declared once, in an
 interface of the program that is not generic. The function must be written in
 the literal, and be neither async nor a generator, nor stand in generic code
 or in a class expression. Everything else is refused as before, among it a
-function that is generic too, rest parameters, an interface with an index
+function with type parameters of its own, rest parameters, an interface with an index
 signature, `a["get"]`, and reading the member as a value.
 
 **Which programs.** Only a program that is refused without the rule, with
@@ -16481,11 +16481,11 @@ named by a type that leaves a field out, where the function's parameter has
 that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
 without a word, as with a plain method: a known gap (GH #1030).
 
-**Two more kinds of member** (`frontend/types/sole-member.ts`) have a closed
+**Three more kinds of member** (`frontend/types/sole-member.ts`) have a closed
 slot where the program is refused with the slots above too. Like a generic
 member they are required, declared in one interface that is not generic, and
-given by exactly one object literal of the program. Neither is generic, and
-the function may not be async or a generator, use its own `this` or
+given by exactly one object literal of the program. The first two are not
+generic, and their function may not be async or a generator, use its own `this` or
 `arguments`, or have rest parameters:
 
 - **An overloaded member** (`blueprint(name: string): One; blueprint(comp:
@@ -16519,6 +16519,38 @@ of another arm ends the program by name at the call (S122, SC1090), and no
 Read as a value, such a member is that function (`api.blueprint === f`). Read
 as a function of another type it is refused. So are, as before: a second
 literal or a class that implements the interface, and an optional member.
+
+**A function that keeps the interface's type parameters**
+(`frontend/types/kept-member.ts`, `frontend/lowering/calls/kept-member.ts`):
+
+```ts
+interface Save { get<T>(name: string, fallback: T): T }
+const save: Save = { get(name, fallback) { return find(name) ?? fallback; } };
+```
+
+The literal writes no type parameters, so TypeScript gives the function the
+interface's. It has a closed slot under the same conditions as the two kinds
+above, and is compiled once for each set of types that the program's calls
+have. The object's field holds all of these over the same variables, and a
+call takes its own, so every object still runs its own function and an
+argument or a result is the very object it is in Node. A call passes its
+arguments as above. The function must give the result type the interface
+declares, both compiled, or return object literals as "What a call reads" says.
+
+- Refused is a call whose types are not known where it is written: in generic
+  code, unless another call has the same types; as `save["get"](...)`; or for a
+  `T` without a value (`undefined`, `void`). So are `save.get?.(...)`, a result
+  that depends on the one key a call names (`T[K]`, where the fields differ in
+  type), and a function with a class or another generic function in it.
+- `arguments.length` is the number of parameters: where the function uses
+  `arguments`, a call that leaves one out is refused.
+- Called from dynamic code (`const a: any = save; a.get("x", 1)`) the member
+  ends the program by name (S122, SC1090), and no `catch` sees it: nothing says
+  which types such a call has. Node goes on.
+- A cast to `T` in the function is checked, as in any generic function:
+  `JSON.parse(text) as T` ends the program by name (SC1100) where the text
+  holds something else than the call's type, and a key that the type does not
+  have is dropped (S115). Node gives the value back as it is.
 
 **How often a program is compiled.** At most eight times: plain, with the
 crossing, with shared tuples and with both; then twice with the slots of the
@@ -16568,5 +16600,6 @@ The third is GH #1030, above.
 `packages/compiler/test/wasm-sole-literal-any.test.ts`,
 `packages/compiler/test/wasm-closed-slot-checks.test.ts`,
 `packages/compiler/test/wasm-closed-result.test.ts`,
-`packages/compiler/test/wasm-closed-member.test.ts`; the library row
+`packages/compiler/test/wasm-closed-member.test.ts`,
+`packages/compiler/test/wasm-closed-kept.test.ts`; the library row
 `p5-ambient-union-closed-slot`.

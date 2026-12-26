@@ -8,6 +8,7 @@ import { ReturnedLiterals, sameResult } from "../../types/closed-result.js";
 import { type SoleFn, writtenResult } from "../../types/sole-literal.js";
 import { soleName } from "../../types/sole-member.js";
 import type { Lowerer } from "../lowerer.js";
+import { keptMemberOf, keptValue } from "./kept-member.js";
 
 /** The value `prop` puts into a field of type `slot`, or null when that is
  * no closed slot. Any function but the slot's own is refused. */
@@ -23,6 +24,8 @@ export function closedSlotValue(L: Lowerer, prop: ts.ObjectLiteralElementLike, s
   if ((!ts.isMethodDeclaration(fn) && !ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) || soleName(fn) !== slot.sole) {
     L.unsupported("SC1090", prop, "another function than the one object literal's in a generic interface member (its slot takes that literal's function alone)");
   }
+  const kept = keptMemberOf(L, slot);
+  if (kept !== null) return keptValue(L, kept, slot);
   L.lambdaRetOverrides.set(fn, slot.ret);
   const value = L.lowerLambda(fn);
   const lifted = value.kind === "closure" ? L.liftedFns.find((f) => f.name === value.fnName) : undefined;

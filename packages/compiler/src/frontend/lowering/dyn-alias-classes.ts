@@ -133,6 +133,12 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
         walk(r, fn, null, true);
         n = `\0fn:${e.fnName}`;
         break;
+      case "closureCapture": {
+        walk(e.closure, fn, null);
+        const local = cx.byName.get(e.fnName)?.captures?.[e.index]?.localId;
+        n = local === undefined ? UNKNOWN : bkey(cx, e.fnName, local);
+        break;
+      }
       case "callValue": {
         n = `\0f${fresh++}`;
         valueCallSite(r, fn, n);

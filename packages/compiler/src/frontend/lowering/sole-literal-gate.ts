@@ -34,7 +34,7 @@ export function closedSlotSites(checker: ts.TypeChecker, isStdlib: IsStdlibFile,
       walkPreorder(sf, (n) => {
         if (!ts.isPropertyAccessExpression(n)) return;
         const member = checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(n.expression)), n.name.text);
-        const isGeneric = member !== undefined && index.implementationOf(member) !== null;
+        const isGeneric = member !== undefined && (index.implementationOf(member) ?? index.own.keptBy(member)) !== null;
         if (member === undefined || !(isGeneric || index.own.of(member) !== null)) return;
         const access = ts.isCallExpression(n.parent) && n.parent.expression === n ? n.parent : n;
         accesses.push(access);
