@@ -9,11 +9,19 @@
  * the same call through a constant. The constant itself has no storage; any
  * use of it but a call is refused by name (lowering/calls/static-alias.ts).
  *
+ * The rule: a spelling is recognized only if, without this, the build is
+ * refused whatever the program does with the constant. So no program that
+ * builds without it can change. Whoever adds a spelling measures that first
+ * (unused, `typeof`, printed, passed on, called, after an exit, imported).
+ *
  * Recognized: a `const` statement at the top level of a module, whose
  * initializer is `Object.<member>` of the library's own `Object` (type
- * annotation and casts allowed), a destructuring of that `Object`, or an
- * earlier such constant; and any import or re-export of it, as a
- * default export too. A constant inside a function, a block or a namespace
+ * annotation and casts of the member allowed), a destructuring of that
+ * `Object` without an annotation, or an earlier such constant; and any
+ * import or re-export of it, as a default export too. `Object` itself must
+ * stand without a cast: `(Object as any).freeze` is a dynamic value that can
+ * be printed, compared and replaced, and `Object as { freeze?: unknown }`
+ * is one too. A constant inside a function, a block or a namespace
  * is not, and none that a JavaScript module declares: JavaScript that holds
  * one builds, and stops by name only where the constant's line is reached.
  * Recognizing it would let a call that never runs (the program exits first)
@@ -61,9 +69,12 @@ function strip(e: ts.Expression): ts.Expression {
   return n;
 }
 
-/** The library object `e` names, when it has a row in MEMBERS. */
+/** The library object `e` names, when it has a row in MEMBERS. Only
+ * parentheses may stand around it: a cast can make its members dynamic
+ * values (see above). */
 function ownerOf(checker: ts.TypeChecker, isStdlib: IsStdlibFile, e: ts.Expression): string | null {
-  const id = strip(e);
+  let id = e;
+  while (ts.isParenthesizedExpression(id)) id = id.expression;
   if (!ts.isIdentifier(id) || !Object.hasOwn(MEMBERS, id.text)) return null;
   const symbol = checker.getSymbolAtLocation(id);
   const decls = symbol === undefined ? [] : checker.rawDeclarationsOf(symbol);
@@ -108,7 +119,7 @@ export function buildStaticAliasIndex(checker: ts.TypeChecker, isStdlib: IsStdli
         if (decl.initializer === undefined) continue;
         const init = strip(decl.initializer);
         if (ts.isObjectBindingPattern(decl.name)) {
-          const owner = ownerOf(checker, isStdlib, init);
+          const owner = decl.type === undefined ? ownerOf(checker, isStdlib, decl.initializer) : null;
           const bound = owner === null ? null : patternMembers(decl.name, owner);
           for (const { name, member } of bound ?? []) bind(name, { owner: owner!, member, decl });
         } else if (ts.isIdentifier(decl.name)) {

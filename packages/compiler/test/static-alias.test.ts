@@ -165,6 +165,8 @@ function never() { const fr = Object.freeze; fr(o); fr(p); return fr; }
 p.k = 5; o.a = 6; console.log(o.f(), JSON.stringify(p), p, typeof never);` },
   { id: "js-optional-call control", entry: "main.js", src: `const o = { a: 1 }; function never() { Object.freeze?.(o); }
 console.log(o.hasOwnProperty("a"), o.toString(), typeof never); o.f = function () { return this.a; }; console.log(o.f());` },
+  { id: "js-optional-object control", entry: "main.js", src: `const o = { a: 1 }; function never() { Object?.freeze(o); }
+console.log(o.hasOwnProperty("a"), o.toString(), typeof never); o.f = function () { return this.a; }; console.log(o.f());` },
   { id: "js-reached control", entry: "main.js", src: `console.log("a"); const fr = Object.freeze; const o = { a: 1 }; fr(o); console.log(o);`,
     fence: { text: /the generic method/, stdout: "a\n" } },
   { id: "js-reached-destructured control", entry: "main.js", src: `console.log("a"); const { freeze } = Object; const o = { a: 1 }; freeze(o); console.log(o);`,
@@ -175,6 +177,32 @@ console.log(o.hasOwnProperty("a"), o.toString(), typeof never); o.f = function (
 console.log("a"); const mine = seal; const o = { n: 1 }; mine(o); console.log(o.n);`,
     files: { "lib.js": `export const seal = Object.seal;\n`, "lib.d.ts": "export declare const seal: <T>(o: T) => T;\n", "package.json": '{"type":"module"}' },
     refuses: /SC2005/, refusesText: /values of type '<T>\(o: T\) => T'/ },
+  // `Object` under a cast: its members are dynamic values, which a program can
+  // print, compare, pass on and replace. Such a constant is no static's name.
+  { id: "any-object-typeof", src: `const f = (Object as any).freeze; console.log(f === undefined, f ? "has" : "no", typeof f === "function", typeof f);` },
+  { id: "any-object-printed", src: `const f = (Object as any).isFrozen; console.log(f.name, f.length); console.log(f);` },
+  { id: "any-object-angle", src: `const f = (<any>Object).seal; const show = (x: any) => typeof x; const r = { f, n: 1 }; console.log(show(f), r.n);` },
+  { id: "any-object-keys-patched", src: `(Object as any).keys = (x: any) => ["p"]; const k = (Object as any).keys; console.log(k({ a: 1 }).join());` },
+  { id: "any-object-freeze-patched", src: `(Object as any).freeze = (x: any) => { console.log("mine"); return x; }; const f = (Object as any).freeze;
+const o = { a: 1 }; f(o); o.a = 2; console.log(o.a);` },
+  { id: "any-object-destructured", src: `const { freeze, keys: k } = Object as any; console.log(typeof freeze, typeof k);` },
+  { id: "any-object-record", src: `const f = (Object as unknown as { freeze?: unknown }).freeze; console.log(typeof f, f !== undefined);` },
+  { id: "any-object-js-importer", entry: "main.js", src: `import { fz } from "./l.ts"; console.log(typeof fz);`, files: { "l.ts": "export const fz = (Object as any).freeze;\n" } },
+  { id: "any-object-called", src: `console.log("a"); const f = (Object as any).freeze; const o = { a: 1 }; f(o); console.log(Object.isFrozen(o));`,
+    fence: { text: /Object\.freeze called through the Object constructor held as a dynamic value/, stdout: "a\n" } },
+  // Casts of the member itself, and of the constant where it is called.
+  { id: "member-casts", src: `const a = Object.freeze as any, b = Object.seal as (o: { n: number }) => unknown, c: any = Object.preventExtensions, { freeze: d } = (Object);
+const o = { n: 1 }, p = { n: 1 }, q = { n: 1 }, r = { n: 1 }, s = { n: 1 }; a(o); b(p); c(q); d(r); (d as any)(s);
+for (const x of [o, p, q, r, s]) console.log(Object.isExtensible(x), Object.isSealed(x), Object.isFrozen(x));` },
+  // Beside a called-only Math constant, which has no storage either.
+  { id: "beside-math", src: `const o = { n: 1 };
+function go() {
+  const r: string[] = [];
+  try { fr(o); r.push("done"); } catch (e) { r.push(String(e)); }
+  try { r.push(String(big(3, 7, 5))); } catch (e) { r.push(String(e)); }
+  console.log(r.join(), Object.isFrozen(o));
+}
+go(); const fr = Object.freeze; go(); const big = Math.max; go();` },
   { id: "keys-any", src: `const keys = Object.keys; const a: any = JSON.parse('{"x":1,"y":2}');
 const ks: string[] = keys(a); ks.push("z"); console.log(ks.join());` },
   // Any use but a call, and the calls the static has no lowering for.
@@ -194,6 +222,11 @@ const ks: string[] = keys(a); ks.push("z"); console.log(ks.join());` },
     ["wider-result", `const f: (o: { n: number }) => { n: number } = Object.freeze; const q = f({ n: 1, m: 2 } as { n: number; m: number }); console.log(q.n);`, /declared result type is not the argument's/],
     ["let", `let f = Object.freeze; f({ n: 1 });`, /freeze/],
     ["in-function", `function g() { const f = Object.freeze; f({ n: 1 }); } g();`, /freeze/],
+    ["object-as-record", `const f = (Object as { freeze: (o: { n: number }) => unknown }).freeze; f({ n: 1 });`, /freeze/],
+    ["object-as-itself", `const f = (Object as ObjectConstructor).freeze; f({ n: 1 });`, /freeze/],
+    ["object-non-null", `const f = Object!.freeze; f({ n: 1 });`, /freeze/],
+    ["object-satisfies", `const f = (Object satisfies ObjectConstructor).freeze; f({ n: 1 });`, /freeze/],
+    ["annotated-pattern", `const { freeze }: { freeze: (o: { n: number }) => unknown } = Object; freeze({ n: 1 });`, /freeze/],
     ["other-static", `const f = Object.getPrototypeOf; console.log(f({}) === Object.prototype);`, /getPrototypeOf/],
   ] as [string, string, RegExp, Record<string, string>?][]).map(([id, src, refusesText, files]): Row => ({ id: `refused-${id}`, src, refuses: /SC\d+/, refusesText, ...(files === undefined ? {} : { files }) })),
 ];
