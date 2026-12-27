@@ -13,6 +13,7 @@ import { probeLowerDyn } from "./probes.js";
 import { ensureConcatString } from "./to-string.js";
 import { anyIncDecSteps, asDynOperand } from "./unary.js";
 import { undefPlusGuard } from "./undef-values.js";
+import { isIndexTargetRecord } from "../index-targets.js";
 import { lowerUnionFieldWrite } from "./union-field-write.js";
 import { fitsIndexValue, isDataProperty } from "../../types/keyed-index.js";
 
@@ -509,10 +510,11 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
     // the same checked arm, and the result goes back as the island value.
     const islandField = L.sharedDynamic && target.fieldType.kind === "jsval";
     const read0 = L.fieldGetExpr(target, locOf(access), access);
-    // noUncheckedIndexedAccess gives the key of an index record `undefined`
-    // too, where the program sees a field (index-targets.ts): the arithmetic
-    // below takes the bare value.
-    if (target.container === "recordOvf" && read0.type.kind === "union" && target.fieldType.kind !== "union") {
+    // A field that is a key of the layout (index-targets.ts) reads as `T |
+    // undefined` under noUncheckedIndexedAccess, and the arithmetic below takes
+    // the bare value. Only for the layout: in a JavaScript file a refusal is a
+    // stop at run time, and what a plain Record gets here is not this form's.
+    if (target.container === "recordOvf" && read0.type.kind === "union" && target.fieldType.kind !== "union" && isIndexTargetRecord(L, L.shapes.get(target.shapeId)!)) {
       L.unsupported("SC1090", access, "compound assignment to a key of an index-signature record under noUncheckedIndexedAccess (read and write separately)");
     }
     const value = compoundValue(L, access, op, rhsNode, target.fieldType, read0, islandField, loc);

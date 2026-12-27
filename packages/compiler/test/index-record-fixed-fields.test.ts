@@ -256,6 +256,23 @@ const jsRow = ([id, files, dynamic]: (typeof JS_LIBS)[number], cast: boolean): R
   ...(cast ? { refuses: /SC2002/ } : {}),
 });
 
+/** `x.a += 1` on a plain Record under noUncheckedIndexedAccess, with no cast in
+ * the program: what the layout refuses by name there ("unchecked-compound") is
+ * no business of a Record, least of all in a JavaScript file, where it would be
+ * a stop in a program the compiler refuses. */
+const plainCompound = (id: string, of: string, value: string, step: string, rest: Partial<Row>): Row => ({
+  id: `plain-record-${id}`,
+  src: `import { f } from "./lib.js"; const v: Record<string, ${of}> = { a: ${value} }; console.log("before"); f(v); console.log(v);`,
+  tsconfig: JSON.stringify({ compilerOptions: { ...JSON.parse(JS_CONFIG).compilerOptions, noUncheckedIndexedAccess: true } }),
+  files: { "package.json": '{"type":"module"}', "lib.js": `/** @param {Record<string, ${of}>} x */\nexport const f = (x) => { ${step} };` },
+  ...rest,
+});
+const PLAIN_COMPOUND: Row[] = [
+  plainCompound("number", "number", "1", "x.a += 1;", { refuses: /SC9001/, refusesText: /expected f64, got union/ }),
+  plainCompound("increment", "number", "1", "x.a++;", { refuses: /SC9001/, refusesText: /expected f64, got union/ }),
+  plainCompound("bigint", "bigint", "5n", "x.a += 1n;", { fence: { text: /union types must match exactly/, stdout: "before\n" } }),
+];
+
 /** A list spread into another one's push(), the elements converted
  * (wasm-push-spread-convert.test.ts), beside a shape with the layout. */
 const PUSHED: Row[] = [
@@ -292,5 +309,6 @@ for (const lane of ["wasm", "wasm-native"] as const) {
     test.each(REFUSED)("refused: $id", (row) => check(row, lane), 120_000);
     test.each(PUSHED)("with a spread push: $id", (row) => check(row, lane), 120_000);
     test.each(JS_LIBS.flatMap((lib) => [jsRow(lib, true), jsRow(lib, false)]))("with JavaScript: $id", (row) => check(row, lane), 120_000);
+    test.each(PLAIN_COMPOUND)("without the layout: $id", (row) => check(row, lane), 120_000);
   });
 }

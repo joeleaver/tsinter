@@ -18,7 +18,8 @@
  * TO TAKE IT OUT: this file, index-target-shape.ts, `indexTargets` wherever it
  * is named, and the lift's name. Its callers: lowererb/boundary.ts notes a
  * refusal; containers/index-capture.ts, lowererb/width.ts, fn-adapters.ts and
- * union-retag.ts refuse a copy; stmts/destructuring-assign.ts reads a key. */
+ * union-retag.ts refuse a copy; stmts/destructuring-assign.ts reads a key,
+ * and exprs/field-target.ts refuses a compound assignment to one. */
 import { type IrRecordShape, type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
 import { programHasJsFile } from "../program.js";
 import { indexTargetKey, isIndexTargetValue, oneFieldType } from "../types/index-target-shape.js";
