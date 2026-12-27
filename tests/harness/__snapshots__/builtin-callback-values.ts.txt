@@ -16,16 +16,16 @@ builtin-callback-values.ts:9:23 - error SC2011: values of type '(number: unknown
 
   hint: the construct runs only in the embedded dynamic engine (--dynamic); narrow or validate the value to a static type first ('typeof', 'Array.isArray', or a checked cast 'x as T')
 
-builtin-callback-values.ts:13:19 - error SC1090: Math methods as values (call 'abs' directly) are not supported yet
+builtin-callback-values.ts:13:19 - error SC1090: Math methods as values (call 'max' directly) are not supported yet
 
   12 | }
-  13 | console.log(apply(Math.abs));
+  13 | console.log(apply(Math.max));
      |                   ^~~~~~~~
   14 | console.log(Number.isNaN === Number.isNaN);
 
 builtin-callback-values.ts:14:13 - error SC2020: 'Number.isNaN' is part of the standard library types but has no tsinter lowering yet
 
-  13 | console.log(apply(Math.abs));
+  13 | console.log(apply(Math.max));
   14 | console.log(Number.isNaN === Number.isNaN);
      |             ^~~~~~~~~~~~
   15 | console.log([parseFloat].length);
@@ -44,18 +44,18 @@ builtin-callback-values.ts:16:28 - error SC1090: Math methods as values (call 'm
   15 | console.log([parseFloat].length);
   16 | console.log([3, 1, 2].sort(Math.max as unknown as (a: number, b: number) => number));
      |                            ^~~~~~~~
-  17 | new Map([[1, 2]]).forEach(Math.abs);
+  17 | new Map([[1, 2]]).forEach(Math.min as unknown as () => void);
 
-builtin-callback-values.ts:17:27 - error SC1090: Math methods as values (call 'abs' directly) are not supported yet
+builtin-callback-values.ts:17:27 - error SC1090: Math methods as values (call 'min' directly) are not supported yet
 
   16 | console.log([3, 1, 2].sort(Math.max as unknown as (a: number, b: number) => number));
-  17 | new Map([[1, 2]]).forEach(Math.abs);
+  17 | new Map([[1, 2]]).forEach(Math.min as unknown as () => void);
      |                           ^~~~~~~~
   18 | console.log(["1"].map(parseInt, null));
 
 builtin-callback-values.ts:18:13 - error SC2020: '.map with 2 arguments' is part of the standard library types but has no tsinter lowering yet
 
-  17 | new Map([[1, 2]]).forEach(Math.abs);
+  17 | new Map([[1, 2]]).forEach(Math.min as unknown as () => void);
   18 | console.log(["1"].map(parseInt, null));
      |             ^~~~~~~~~~~~~~~~~~~~~~~~~
   19 | console.log([{ a: 1 }].map(Number.isFinite));

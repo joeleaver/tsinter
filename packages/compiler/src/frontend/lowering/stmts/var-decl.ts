@@ -8,6 +8,7 @@ import { dynFallbackType, dynUndefinedExpr, importCallHandleType, neverTaintedJs
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, UNDEFINED_T, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { onlyStubTouches } from "../stub-builtins.js";
 import { isJsSourceFile, locOf } from "../../program.js";
+import { lowerMathConstDecl } from "../builtins/math-consts.js";
 import { stdlibGlobalAliasDecl, bindingNeverWritten } from "../surfaces/provenance.js";
 import { nsUndefRead, trapDeclRootOf } from "../namespaces/ambient-reads.js";
 import { bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingGenericFnInfoOf, bindingGenericFnNodeOf, bindingRestFnInfoOf, bindingRestFnNodeOf } from "../calls/generic-fn-bindings.js";
@@ -198,6 +199,13 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
         bindingRestFnInfoOf(L, decl, restNode);
         return null;
       }
+    }
+
+    // `const hypot = Math.hypot`, only ever called: each call is the direct
+    // one (builtins/math-consts.ts), and the const holds nothing.
+    {
+      const math = lowerMathConstDecl(L, decl);
+      if (math !== undefined) return math;
     }
 
     // `const h = id` — an ALIAS of a generic function: the alias's symbol
