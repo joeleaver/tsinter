@@ -8,10 +8,21 @@ import type { BigBuilder } from "../bigint.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bigComparePart = {
-  /** a === b -> i32 (by value: the canonical form). */
+  /** a === b -> i32 (by value: the canonical form); a missing value equals
+   * only another. */
   eq(): number {
     const B = this.bigRef();
     return this.def("eq", [B, B], [I32], [], (c) => {
+      this.missing(c, 0);
+      c.ifVoid();
+      this.missing(c, 1);
+      c.return_();
+      c.end();
+      this.missing(c, 1);
+      c.ifVoid();
+      c.i32Const(0);
+      c.return_();
+      c.end();
       this.isSmall(c, 0);
       c.ifVoid();
       this.isSmall(c, 1);
@@ -39,10 +50,18 @@ export const bigComparePart = {
     });
   },
 
-  /** The order of a against b -> i32 -1/0/1. */
+  /** The order of a against b -> i32 -1/0/1, or 2 when one is missing
+   * (every relation is false). */
   cmp(): number {
     const B = this.bigRef();
     return this.def("cmp", [B, B], [I32], [], (c) => {
+      this.missing(c, 0);
+      this.missing(c, 1);
+      c.i32Or();
+      c.ifVoid();
+      c.i32Const(2);
+      c.return_();
+      c.end();
       this.bothSmall(c, 0, 1);
       c.ifVoid();
       c.localGet(0);
@@ -67,7 +86,7 @@ export const bigComparePart = {
   },
 
   /** The order of a against the double d -> i32 -1/0/1, or 2 when d is NaN
-   * (every relation is false). */
+   * or a is missing (every relation is false). */
   cmpF64(): number {
     const B = this.bigRef();
     return this.def("cmpF64", [B, F64], [I32], [F64], (c) => {
@@ -75,6 +94,8 @@ export const bigComparePart = {
       c.localGet(1);
       c.localGet(1);
       c.f64Ne();
+      this.missing(c, 0);
+      c.i32Or();
       c.ifVoid();
       c.i32Const(2);
       c.return_();
@@ -109,10 +130,15 @@ export const bigComparePart = {
     });
   },
 
-  /** Number(a): the nearest double, ties to even. */
+  /** Number(a): the nearest double, ties to even; NaN for a missing a. */
   toF64(): number {
     const B = this.bigRef();
     return this.def("toF64", [B], [F64], [], (c) => {
+      this.missing(c, 0);
+      c.ifVoid();
+      c.f64Const(NaN);
+      c.return_();
+      c.end();
       this.isSmall(c, 0);
       c.ifResult(F64);
       c.localGet(0);

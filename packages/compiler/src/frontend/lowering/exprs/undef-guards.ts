@@ -8,6 +8,7 @@ import { nodeThrowExpr } from "../lower-errors.js";
 import { tupleRecvCopy } from "../containers/tuple-receivers.js";
 import { tupleUnderArrayType } from "../tuple-array-casts.js";
 import { v8Source } from "../calls/call-printer.js";
+import { hasSuspension } from "../../../ir/suspension.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
 import { holdOperands } from "./operand-hold.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
@@ -156,13 +157,34 @@ export function undefRecvGuardFor(L: Lowerer, access: ts.PropertyAccessExpressio
   return undefRecvGuard(L, receiver, access.name.text, locOf(access));
 }
 
+/** GH #1199 (SEMANTICS.md S119 (a)): the receiver of the Map or Set
+ * operation `access` names, over `args`, as the fields of its intrinsic.
+ * The backend tests a receiver that may hold its slot's undefined
+ * (`recvMember`), after it runs and before the arguments do. An argument
+ * that suspends moves the receiver into a local before it runs, so there
+ * an interned guard tests it instead. */
+export function collectionRecv(L: Lowerer, access: ts.PropertyAccessExpression, receiver: IrExpr, args: IrExpr[]): { receiver: IrExpr; recvMember?: string } {
+  if (access.questionDotToken || !mayHoldSlotUndef(receiver)) return { receiver };
+  if (hasSuspension(args)) return { receiver: memberRecvGuard(L, access, receiver) };
+  return { receiver, recvMember: access.name.text };
+}
+
+/** The receiver of `access` behind an interned guard: for a member that is
+ * a helper's call, a loop or a runtime call. */
+export function memberRecvGuard(L: Lowerer, access: ts.PropertyAccessExpression, receiver: IrExpr): IrExpr {
+  return access.questionDotToken ? receiver : undefRecvGuard(L, receiver, access.name.text, locOf(access));
+}
+
+/** The kinds undefIterGuard tests. */
+const ITER_GUARDED: ReadonlySet<string> = new Set(["array", "string", "func", "map", "set"]);
+
 /** Unit U (SEMANTICS.md S119 (a)): a spread source (`[...xs]`) that may
  * hold its slot's undefined: Node throws `TypeError: <xs> is not iterable`
  * (`message`: v8ArraySpreadMessage's V8 text) — through an interned check helper (the
  * spread copies anyway, so the call costs nothing in complexity); a source
  * V8's spelling does not cover meets a named fence. */
 export function undefIterGuard(L: Lowerer, src: IrExpr, spelling: string | null /* the whole V8 message */, loc: SrcLoc): IrExpr {
-  if (!mayHoldSlotUndef(src) || (src.type.kind !== "array" && src.type.kind !== "string" && src.type.kind !== "func")) return src;
+  if (!mayHoldSlotUndef(src) || !ITER_GUARDED.has(src.type.kind)) return src;
   if (src.kind === "closure") return src;
   const t = src.type;
   const isFn = t.kind === "func";

@@ -21,6 +21,8 @@ export function mayHoldSlotUndef(e: IrExpr): boolean {
       return e.dropped !== true; // (evaluated first, its receiver may)
     case "lengthHeld":
       return mayHoldSlotUndef(e.value);
+    case "libCall":
+      return !e.fn.startsWith("big."); // (every bigint operation answers a value)
     case "numLit":
     case "strLit":
     case "boolLit":
@@ -48,6 +50,12 @@ export function mayHoldSlotUndef(e: IrExpr): boolean {
 /** GH #101: reads undefElse hands its continuation — known to hold a
  * value, so nothing under them re-tests for undefined. */
 const definedReads = new WeakSet<IrExpr>();
+
+/** `e`, known to hold a value: nothing tests it for undefined. */
+export function knownDefined(e: IrExpr): IrExpr {
+  definedReads.add(e);
+  return e;
+}
 
 /** GH #101 (SEMANTICS.md S119): an observer of `e` that answers otherwise
  * where `e` holds its slot's undefined — `onUndef` there (its result type

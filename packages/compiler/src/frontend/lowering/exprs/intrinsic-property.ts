@@ -24,7 +24,7 @@ import { own } from "../own.js";
 import { typedCtorOfStatic } from "../typed-ctor-value.js";
 import { lowerRegexMemberRead } from "../regex/members.js";
 import { lowerBigIntStatsProperty } from "../lower-bigint.js";
-import { undefRecvGuardFor } from "./undef-guards.js";
+import { collectionRecv, memberRecvGuard, undefRecvGuardFor } from "./undef-guards.js";
 
 /** Property access on a string or array receiver: `.length` lowers to the
    * matching intrinsic; a bare method reference (`const f = s.slice` — a
@@ -183,7 +183,7 @@ import { undefRecvGuardFor } from "./undef-guards.js";
       if (name === "description") {
         const receiver = L.lowerExpr(expr.expression);
         const type: IrType = { kind: "union", unionId: L.unions.intern([STRING, UNDEFINED_T]) };
-        return { kind: "libCall", fn: "sym.desc", args: [receiver], type, loc };
+        return { kind: "libCall", fn: "sym.desc", args: [memberRecvGuard(L, expr, receiver)], type, loc };
       }
       if (name === "toString" || name === "valueOf") {
         L.unsupported("SC1090", expr, `symbol methods as values (call '${name}' directly)`);
@@ -362,7 +362,7 @@ import { undefRecvGuardFor } from "./undef-guards.js";
     if (kind === "map") {
       if (name === "size") {
         const receiver = L.lowerExpr(expr.expression);
-        return { kind: "mapIntrinsic", method: "size", receiver, args: [], type: F64, loc: locOf(expr) };
+        return { kind: "mapIntrinsic", method: "size", ...collectionRecv(L, expr, receiver, []), args: [], type: F64, loc: locOf(expr) };
       }
       if (MAP_METHODS.has(name) || name === "forEach") {
         L.unsupported("SC1090", expr, `Map methods as values (call '${name}' directly)`);
@@ -372,7 +372,7 @@ import { undefRecvGuardFor } from "./undef-guards.js";
     if (kind === "set") {
       if (name === "size") {
         const receiver = L.lowerExpr(expr.expression);
-        return { kind: "setIntrinsic", method: "size", receiver, args: [], type: F64, loc: locOf(expr) };
+        return { kind: "setIntrinsic", method: "size", ...collectionRecv(L, expr, receiver, []), args: [], type: F64, loc: locOf(expr) };
       }
       if (SET_METHODS.has(name)) {
         L.unsupported("SC1090", expr, `Set methods as values (call '${name}' directly)`);

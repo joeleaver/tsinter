@@ -2,9 +2,10 @@
  * then the helper.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { F64, I64 } from "../../module.js";
+import { F64, I32, I64 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { emitBigRel } from "../code-helpers.js";
+import { MISSING_TO_BIGINT_MSG, MIXED_BIGINT_MSG } from "../../bigintb/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -27,6 +28,10 @@ export const opsBigintLibcallPart = {
       code.call(idx);
       if (throws) this.emitPendingCheck();
       return true;
+    };
+    const throwType = (message: string): void => {
+      this.emitSetCellError(code, "%TypeError", "TypeError", (c) => this.pushStrLitInto(c, message), null);
+      this.emitUnwind();
     };
     switch (e.fn) {
       case "big.lit":
@@ -58,8 +63,7 @@ export const opsBigintLibcallPart = {
         args();
         code.drop();
         code.drop();
-        this.emitSetCellError(code, "%TypeError", "TypeError", (c) => this.pushStrLitInto(c, "BigInts have no unsigned right shift, use >> instead"), null);
-        this.emitUnwind();
+        throwType("BigInts have no unsigned right shift, use >> instead");
         code.refNull(big.bigType);
         return true;
       case "big.neg":
@@ -142,16 +146,30 @@ export const opsBigintLibcallPart = {
       }
       case "big.bufWrite": {
         // (bytes, value, offset, kind): both arguments evaluate, then the
-        // value's range (Node's checkInt), then the bounds
+        // value's range (Node's checkInt), then the bounds. A missing value
+        // passes the range check, and throws after the bounds.
         const kind = strArg(3);
         const recv = this.acquireScratch(this.bytesB.bytesRef());
         const off = this.acquireScratch(F64);
+        const value = this.acquireScratch(big.bigRef());
         const bits = this.acquireScratch(I64);
         this.walkExpr(e.args[0]!);
         code.localSet(recv);
         this.walkExpr(e.args[1]!);
+        code.localSet(value);
         this.walkExpr(e.args[2]!);
         code.localSet(off);
+        code.localGet(value);
+        code.refIsNull();
+        this.openIf();
+        code.localGet(recv);
+        code.localGet(off);
+        code.call(this.bytesB.readNumFloatHelper(kind.endsWith("le") ? "f64le" : "f64be", true));
+        code.drop();
+        this.emitPendingCheck();
+        throwType(MIXED_BIGINT_MSG);
+        this.close();
+        code.localGet(value);
         code.call(big.toBitsChecked(kind.startsWith("i")));
         code.localSet(bits);
         this.emitPendingCheck();
@@ -160,6 +178,7 @@ export const opsBigintLibcallPart = {
         code.localGet(off);
         code.call(this.bytesB.writeNumFloatHelper(kind.endsWith("le") ? "f64le" : "f64be", true));
         this.releaseScratch(I64, bits);
+        this.releaseScratch(big.bigRef(), value);
         this.releaseScratch(F64, off);
         this.releaseScratch(this.bytesB.bytesRef(), recv);
         this.emitPendingCheck();
@@ -176,12 +195,47 @@ export const opsBigintLibcallPart = {
         return call(big.fromBits(signed), false);
       }
       case "big.dvSet": {
-        // (bytes, offset, value, le): ToBigUint64 wraps, then setFloat64's ladder
+        // (bytes, offset, value, le): ToIndex(offset), ToBigUint64 (which
+        // wraps), then setFloat64's ladder. A missing value throws after
+        // ToIndex, whose RangeError is the ladder's own.
+        const off = this.acquireScratch(F64);
+        const value = this.acquireScratch(big.bigRef());
+        const le = this.acquireScratch(I32);
         this.walkExpr(e.args[0]!);
         this.walkExpr(e.args[1]!);
+        code.localSet(off);
         this.walkExpr(e.args[2]!);
-        code.call(big.toBitsWrap());
+        code.localSet(value);
         this.walkExpr(e.args[3]!);
+        code.localSet(le);
+        code.localGet(value);
+        code.refIsNull();
+        this.openIfResult(I64);
+        code.localGet(off);
+        code.f64Const(-1);
+        code.f64Le();
+        code.localGet(off);
+        code.f64Const(2 ** 53 - 1);
+        code.f64Gt();
+        code.i32Or();
+        code.i32Eqz();
+        this.openIf();
+        throwType(MISSING_TO_BIGINT_MSG);
+        this.close();
+        code.i64Const(0n);
+        code.else_();
+        code.localGet(value);
+        code.call(big.toBitsWrap());
+        this.close();
+        const bits = this.acquireScratch(I64);
+        code.localSet(bits);
+        code.localGet(off);
+        code.localGet(bits);
+        code.localGet(le);
+        this.releaseScratch(I64, bits);
+        this.releaseScratch(I32, le);
+        this.releaseScratch(big.bigRef(), value);
+        this.releaseScratch(F64, off);
         code.call(this.bytesB.dvSetFloatHelper("dvSetFloat64", true));
         this.emitPendingCheck();
         return true;

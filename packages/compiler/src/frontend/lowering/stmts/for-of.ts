@@ -14,6 +14,7 @@ import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
 import { streamSidesOf } from "../stream/shared.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { mayRunGetter } from "../exprs/operands.js";
+import { memberRecvGuard } from "../exprs/undef-guards.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { probeLower } from "../exprs/probes.js";
 import { undefDestrCheck, destructurePatternMessage } from "./destructure-nullish.js";
@@ -211,7 +212,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         const proj = src.expression.name.text as ForOfIterProjection;
         const recv = L.mapTypeOf(L.typeOf(src.expression.expression));
         if (recv?.kind === "map" || recv?.kind === "set") {
-          const container = L.lowerExpr(src.expression.expression);
+          const container = memberRecvGuard(L, src.expression, L.lowerExpr(src.expression.expression));
           if (container.type.kind === "map") {
             return lowerForOfMap(L, stmt, container, container.type, proj);
           }

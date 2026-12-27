@@ -205,12 +205,16 @@ export type IrExprBuiltin =
    * are visited), `iterLive` (f64 index → bool), `iterKey` (f64 index → K,
    * +1 for strings), `iterValue` (f64 index → V, +1 for ref kinds),
    * `iterEnter`/`iterExit` (→ void, bracket a forEach loop: no compaction
-   * while the depth is nonzero). The receiver is borrowed. */
+   * while the depth is nonzero). The receiver is borrowed. `recvMember`:
+   * the member the program named, where the receiver may hold its slot's
+   * undefined; the backend then tests it before the arguments run and throws
+   * Node's TypeError (SEMANTICS.md S119 (a)). */
   | {
       kind: "mapIntrinsic";
       method: IrMapIntrinsicMethod;
       receiver: IrExpr;
       args: IrExpr[];
+      recvMember?: string;
       type: IrType;
       loc: SrcLoc;
     }
@@ -230,12 +234,14 @@ export type IrExprBuiltin =
    * bool, SameValueZero), `size` (→ f64 live count), `clear` (→ void), and
    * the desugar-internal iteration primitives with mapIntrinsic's exact
    * contract — `iterKey` reads the ELEMENT (f64 index → T, +1 for
-   * strings); there is no iterValue. The receiver is borrowed. */
+   * strings); there is no iterValue. The receiver is borrowed, and
+   * `recvMember` is mapIntrinsic's. */
   | {
       kind: "setIntrinsic";
       method: IrSetIntrinsicMethod;
       receiver: IrExpr;
       args: IrExpr[];
+      recvMember?: string;
       type: IrType;
       loc: SrcLoc;
     };

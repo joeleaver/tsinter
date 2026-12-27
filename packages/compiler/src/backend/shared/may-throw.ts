@@ -19,6 +19,8 @@ export function provenPresent(obj: unknown, present: ReadonlySet<string>): boole
     case "new":
     case "recordLit":
     case "arrayLit":
+    case "mapNew":
+    case "setNew":
     case "closure":
       return true;
     case "varRef":
@@ -123,6 +125,7 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           (rec["kind"] === "recordGet" && rec["spreadCopy"] !== true) || rec["kind"] === "fieldGet" ? rec["obj"]
             : rec["kind"] === "unionDisc" || rec["kind"] === "unionKeyGet" ? rec["value"]
             : rec["kind"] === "arrayGet" ? rec["arr"]
+              : (rec["kind"] === "mapIntrinsic" || rec["kind"] === "setIntrinsic") && rec["recvMember"] !== undefined ? rec["receiver"]
               : rec["kind"] === "virtualCall" ? (rec["args"] as unknown[])[0]
                 : rec["kind"] === "call" && fnByName.get(rec["callee"] as string)?.params[0]?.localId === "this.0" && !(rec["callee"] as string).endsWith(".constructor") ? (rec["args"] as unknown[])[0]
                   : undefined;

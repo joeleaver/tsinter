@@ -17,7 +17,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { SET_COMBINE_METHODS, SET_METHODS } from "../surfaces/methods.js";
-import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
+import { collectionRecv, memberRecvGuard, undefFnArgGuard, lowerMemberRecv, undefThrowGuard } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
@@ -65,21 +65,21 @@ import { receiverResult } from "./map.js";
       );
     }
     if (SET_COMBINE_METHODS.has(name)) {
-      return lowerSetCombineCall(L, call, name, receiver, setT);
+      return lowerSetCombineCall(L, call, name, memberRecvGuard(L, access, receiver), setT);
     }
     if (name === "add") {
       const v = L.lowerExprExpecting(call.arguments[0]!, setT.elem);
-      return receiverResult(L, call, receiver, loc, (r) => ({ kind: "setIntrinsic", method: "add", receiver: r, args: [v], type: VOID, loc }));
+      return receiverResult(L, call, receiver, loc, (r) => ({ kind: "setIntrinsic", method: "add", ...collectionRecv(L, access, r, [v]), args: [v], type: VOID, loc }));
     }
     if (name === "has" || name === "delete") {
       const v = L.lowerExprExpecting(call.arguments[0]!, setT.elem);
-      return { kind: "setIntrinsic", method: name, receiver, args: [v], type: BOOL, loc };
+      return { kind: "setIntrinsic", method: name, ...collectionRecv(L, access, receiver, [v]), args: [v], type: BOOL, loc };
     }
     if (name === "clear") {
-      return { kind: "setIntrinsic", method: "clear", receiver, args: [], type: VOID, loc };
+      return { kind: "setIntrinsic", method: "clear", ...collectionRecv(L, access, receiver, []), args: [], type: VOID, loc };
     }
     // forEach
-    return L.lowerSetForEachCall(call, receiver, setT);
+    return L.lowerSetForEachCall(call, memberRecvGuard(L, access, receiver), setT);
   }
 
 /** `s.forEach(fn)` — Map's desugar shape over the set primitives. JS
@@ -262,7 +262,9 @@ import { receiverResult } from "./map.js";
       L.setHofHelpers.set(key, helper);
       L.liftedFns.push(buildSetCombineFn(helper, name, setT, loc));
     }
-    return { kind: "call", callee: helper, args: [receiver, other], type: resultT, loc };
+    // GH #1199 (SEMANTICS.md S119): V8's check of the argument.
+    const arg = undefThrowGuard(L, other, `Set.prototype.${name} argument must be an object`, loc);
+    return { kind: "call", callee: helper, args: [receiver, arg], type: resultT, loc };
   }
 
 /** The two-set helper bodies. No user code runs mid-walk (has/add are

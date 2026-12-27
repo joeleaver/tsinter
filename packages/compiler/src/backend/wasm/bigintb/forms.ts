@@ -3,12 +3,20 @@
  * the hash.
  *
  * Installed on BigBuilder.prototype by installPart (bigint.ts). */
+import type { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { MAG, MIN_I64 } from "./layout.js";
 import type { BigBuilder } from "../bigint.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bigFormsPart = {
+  /** Is the value in `local` missing (the slot's undefined: SEMANTICS.md
+   * S119)? */
+  missing(c: Code, local: number): void {
+    c.localGet(local);
+    c.refIsNull();
+  },
+
   /** The literal `<value>n`: an immutable global, built once per module per
    * value (a constant expression: struct.new / array.new_fixed). */
   literal(value: bigint): number {
@@ -102,9 +110,15 @@ export const bigFormsPart = {
     });
   },
 
-  /** A hash of the value (equal values hash equal: the canonical form). */
+  /** A hash of the value (equal values hash equal: the canonical form). A
+   * missing one hashes as 0. */
   hash(): number {
     return this.def("hash", [this.bigRef()], [I32], [], (c) => {
+      this.missing(c, 0);
+      c.ifVoid();
+      c.i32Const(0);
+      c.return_();
+      c.end();
       this.isSmall(c, 0);
       c.ifResult(I32);
       c.localGet(0);
@@ -128,6 +142,7 @@ export const bigFormsPart = {
 
 declare module "../bigint.js" {
   interface BigBuilder {
+    missing: (typeof bigFormsPart)["missing"];
     literal: (typeof bigFormsPart)["literal"];
     toIa: (typeof bigFormsPart)["toIa"];
     fromIa: (typeof bigFormsPart)["fromIa"];
