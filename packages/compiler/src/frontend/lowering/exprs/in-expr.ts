@@ -424,14 +424,16 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         if (trues.length === 1) return isTag(trues[0]!.tag, false);
         const falses = answers.filter((a) => !a.has);
         if (falses.length === 1) return isTag(falses[0]!.tag, true);
-        // Several arms on each side: the OR chain reads the receiver again,
-        // and a field of a computed value (`next().tok`) from a local.
+        // Several arms on each side: the OR chain re-reads the receiver,
+        // so only side-effect-free reads qualify. Beside a primitive arm a
+        // field of a computed value (`next().tok`) is read from a local.
         if (pureRecv) {
           const chain = (first: IrExpr, again: IrExpr): IrExpr => trues.slice(1).reduce(
             (out: IrExpr, t): IrExpr => ({ kind: "logical", op: "||", left: out, right: isTag(t.tag, false, again), type: BOOL, loc }),
             isTag(trues[0]!.tag, false, first),
           );
-          return pureRecvNode || pureReemittable(recv) ? chain(guarded, recv) : bindOnce(L, guarded, loc, (r) => chain(r, r));
+          const reread = primitives.length === 0 || pureRecvNode || pureReemittable(recv);
+          return reread ? chain(guarded, recv) : bindOnce(L, guarded, loc, (r) => chain(r, r));
         }
         L.unsupported("SC1090", expr, "statically-decided 'in' on computed receivers (bind the value to a variable first)");
       }
@@ -493,13 +495,6 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
       // side-effect-free receiver read.
       if (recv.kind === "varRef" || recv.kind === "recordGet" || recv.kind === "fieldGet" || pureRecvNode) {
         const present = plainFieldPresent({ kind: "recordGet", obj: recv, shapeId: recv.type.shapeId, field: key, type: field.type, loc }, loc);
-        // A field of a computed value (`next().rec`) is held for that read.
-        if (present !== null && inGuard !== recv && !pureRecvNode && !pureReemittable(recv)) {
-          return bindOnce(L, inGuard, loc, (r) => {
-            const has = plainFieldPresent({ kind: "recordGet", obj: r, shapeId: shape.id, field: key, type: field.type, loc }, loc)!;
-            return shape.tuple === true ? { kind: "seqExpr", stmts: [tupleCheckStmt(r, loc)], result: has, type: BOOL, loc } : has;
-          });
-        }
         const base: IrExpr = present ?? { kind: "boolLit", value: true, type: BOOL, loc };
         // (#235 review) an ordered record's key can have been deleted
         return guardedIn(pureReemittable(recv) ? orderedPresence(L, recv, recv.type.shapeId, key, base, loc) : base);

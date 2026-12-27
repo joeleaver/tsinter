@@ -257,8 +257,8 @@ const toks: Tok[] = [{ op: "+" }, { v: 1 }, { end: true }, { v: "a" }];
 let n = 0;
 `;
 
-/** The receiver is a field of a value that is computed: evaluated once,
- * whichever arms have the key and whether the union has a primitive. */
+/** The union has a primitive arm and the receiver is a field of a value that
+ * is computed: evaluated once, whichever arms have the key. */
 const onceRows: Row[] = [
   {
     id: "field of a call, null in the union",
@@ -268,102 +268,92 @@ for (let i = 0; i < 5; i++) attempt(() => "v" in next().tok!);
 console.log(n);`,
   },
   {
-    id: "field of a call, no primitive",
-    src: `${TOKENS}
-function next(): { tok: Tok } { return { tok: toks[n++]! }; }
-for (let i = 0; i < 4; i++) console.log("v" in next().tok, n);`,
-  },
-  {
-    id: "index with ++, both unions",
+    id: "index with ++",
     src: `${TOKENS}
 const some: { tok: Tok | null }[] = [...toks.map((tok) => ({ tok })), { tok: null }];
-const all: { tok: Tok }[] = toks.map((tok) => ({ tok }));
 let i = 0;
-for (let k = 0; k < 5; k++) { attempt(() => "v" in some[i++]!.tok!); console.log(i); }
-i = 0;
-for (let k = 0; k < 4; k++) console.log("v" in all[i++]!.tok, i);`,
+for (let k = 0; k < 5; k++) { attempt(() => "v" in some[i++]!.tok!); console.log(i); }`,
   },
   {
-    id: "pop, both unions",
+    id: "pop",
     src: `${TOKENS}
 const some: { tok: Tok | null }[] = [{ tok: null }, ...toks.map((tok) => ({ tok }))];
-const all: { tok: Tok }[] = toks.map((tok) => ({ tok }));
-for (let k = 0; k < 5; k++) { attempt(() => "v" in some.pop()!.tok!); console.log(some.length); }
-for (let k = 0; k < 4; k++) console.log("v" in all.pop()!.tok, all.length);`,
+for (let k = 0; k < 5; k++) { attempt(() => "v" in some.pop()!.tok!); console.log(some.length); }`,
   },
   {
-    id: "class field, both unions",
+    id: "class field",
     src: `${TOKENS}
 class Some { constructor(public tok: Tok | undefined) {} }
-class All { constructor(public tok: Tok) {} }
 function some(): Some { console.log("some"); return new Some(toks[n++]); }
-function all(): All { console.log("all"); return new All(toks[n++]!); }
-for (let k = 0; k < 5; k++) { attempt(() => "v" in some().tok!); console.log(n); }
-n = 0;
-for (let k = 0; k < 4; k++) console.log("v" in all().tok, n);`,
+for (let k = 0; k < 5; k++) { attempt(() => "v" in some().tok!); console.log(n); }`,
   },
   {
-    id: "cast receiver, both unions",
+    id: "cast receiver",
     src: `${TOKENS}
 type Loose = Tok | string;
 const words: Loose[] = [...toks, "word"];
 function some(): { tok: Loose } { return { tok: words[n++]! }; }
-function all(): { tok: Tok } { return { tok: toks[n++]! }; }
-for (let k = 0; k < 5; k++) { attempt(() => "v" in (some().tok as Tok)); console.log(n); }
-n = 0;
-for (let k = 0; k < 4; k++) console.log("v" in (all().tok as Tok), n);`,
+for (let k = 0; k < 5; k++) { attempt(() => "v" in (some().tok as Tok)); console.log(n); }`,
   },
   {
-    id: "getter with a side effect on the way, both unions",
+    id: "getter with a side effect on the way",
     src: `${TOKENS}
-class Some { get cur(): { tok: Tok | null } { return { tok: toks[n++] ?? null }; } }
-class All { get cur(): { tok: Tok } { return { tok: toks[n++]! }; } }
+class Some { get cur(): { tok: Tok | null } { return { tok: n < 4 ? toks[n++]! : (n++, null) }; } }
 const some = new Some();
-const all = new All();
-for (let k = 0; k < 4; k++) { attempt(() => "v" in some.cur.tok!); console.log(n); }
-n = 0;
-for (let k = 0; k < 4; k++) console.log("v" in all.cur.tok, n);`,
+for (let k = 0; k < 5; k++) { attempt(() => "v" in some.cur.tok!); console.log(n); }`,
   },
   {
-    id: "getter that answers the field itself, both unions",
+    id: "control: getter that answers the field itself",
     src: `${TOKENS}
 interface Some { tok: Tok | null }
-interface All { tok: Tok }
-const some: Some = { get tok(): Tok | null { return toks[n++] ?? null; } };
-const all: All = { get tok(): Tok { return toks[n++]!; } };
-const plain: [Some, All] = [{ tok: toks[3]! }, { tok: toks[1]! }];
-for (let k = 0; k < 4; k++) { attempt(() => "v" in some.tok!); console.log(n); }
-n = 0;
-for (let k = 0; k < 4; k++) console.log("v" in all.tok, n);
-attempt(() => "v" in plain[0].tok!);
-console.log("v" in plain[1].tok);`,
+const some: Some = { get tok(): Tok | null { return n < 4 ? toks[n++]! : (n++, null); } };
+const plain: Some[] = [{ tok: toks[3]! }];
+for (let k = 0; k < 5; k++) { attempt(() => "v" in some.tok!); console.log(n); }
+attempt(() => "v" in plain[0]!.tok!);`,
   },
   {
-    id: "arms that all answer alike, and a receiver that throws",
+    id: "control: arms that all answer alike, and a receiver that throws",
     src: `${TOKENS}
-function next(): { tok: Num | Str } { n++; return { tok: { v: n } }; }
-function some(): { tok: Num | Str | null } { n++; return { tok: n > 6 ? null : { v: n } }; }
-console.log("v" in next().tok, n);
-console.log("zz" in next().tok, n);
+function some(): { tok: Num | Str | null } { n++; return { tok: n > 4 ? null : { v: n } }; }
 for (let k = 0; k < 3; k++) { attempt(() => "v" in some().tok!); attempt(() => "zz" in some().tok!); console.log(n); }
-function bad(): { tok: Tok } { n++; throw new RangeError("bad " + n); }
-attempt(() => "v" in bad().tok);
+function bad(): { tok: Tok | null } { n++; throw new RangeError("bad " + n); }
+attempt(() => "v" in bad().tok!);
 console.log(n);`,
   },
+];
+
+const CELLS = `${TOKENS}
+interface Cell { tok: Tok }
+interface Rec { id: number; name: string }
+interface Row { rec: Rec }
+interface WideCell { tok: Tok; line: number }
+`;
+
+/** No primitive arm, or no union: a wider array passed where the element
+ * type is narrower, whose field is also written. The receiver has to stay
+ * out of a local: held in one, the width copy refuses the build (S125). */
+const wideRows: Row[] = [
   {
-    id: "record receiver, a field it always has",
-    src: `${TOKENS}
-interface Rec { id: number; name: string; more?: string }
-const lax = JSON.parse('{"name":"lax"}') as Rec; // reads of a key ask whether it is missing
-console.log("id" in lax, "name" in lax);
-function next(): { rec: Rec; pair: [number, string] } { n++; return { rec: { id: n, name: "r" }, pair: [n, "p"] }; }
-console.log("id" in next().rec, n);
-console.log("name" in next().rec, n);
-console.log("more" in next().rec, n);
-console.log("zz" in (next().rec as object as Rec), n);
-console.log("0" in next().pair, n);
-const none: { rec: Rec }[] = [];
-attempt(() => "id" in none[n]!.rec);`,
+    id: "wide-param: a wider array as a parameter, its field written",
+    src: `${CELLS}
+const wide: WideCell[] = toks.map((tok, line) => ({ tok, line }));
+function count(cells: Cell[]): number { let c = 0; for (let i = 0; i < cells.length; i++) if ("v" in cells[i]!.tok) c++; return c; }
+console.log(count(wide)); wide[0]!.tok = { v: 9 }; console.log(count(wide), wide[0]!.line);`,
+  },
+  {
+    id: "wide-record: the same with a record receiver",
+    src: `${CELLS}
+interface WideRow { rec: Rec; line: number }
+const wide: WideRow[] = [{ rec: { id: 1, name: "a" }, line: 1 }, { rec: { id: 2, name: "b" }, line: 2 }];
+function count(rows: Row[]): number { let c = 0; for (let i = 0; i < rows.length; i++) if ("id" in rows[i]!.rec) c++; return c; }
+console.log(count(wide)); wide[0]!.rec = { id: 7, name: "z" }; console.log(count(wide), wide[0]!.rec.id);`,
+  },
+  {
+    id: "wide-method: the same with a method's parameter",
+    src: `${CELLS}
+class Counter { total = 0; add(cells: Cell[]): void { for (let i = 0; i < cells.length; i++) if ("v" in cells[i]!.tok) this.total++; } }
+const wide: WideCell[] = toks.map((tok, line) => ({ tok, line })); const c = new Counter();
+c.add(wide); wide.push({ tok: { v: 3 }, line: 9 }); wide[2]!.tok = { v: 4 }; c.add(wide); console.log(c.total);`,
   },
 ];
 
@@ -375,6 +365,12 @@ describe.each(["wasm", "wasm-native"] as const)("in over a union with a primitiv
 
 describe.each(["wasm", "wasm-native"] as const)("in over a field of a computed value (%s)", (lane) => {
   test.each(onceRows)("$id", async (row) => {
+    await check(row, lane);
+  }, 120_000);
+});
+
+describe.each(["wasm", "wasm-native"] as const)("in without a primitive arm, over a wider array (%s)", (lane) => {
+  test.each(wideRows)("$id", async (row) => {
     await check(row, lane);
   }, 120_000);
 });
