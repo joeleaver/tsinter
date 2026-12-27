@@ -5,6 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
 import { builtinMemberRequireDecl, builtinNamespaceDestructureModuleOf } from "../builtins/imports.js";
+import { calledMathConst } from "../builtins/math-consts.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl } from "../builtins/create-require.js";
 import { isPromisifyCall } from "../builtins/exec-file.js";
 import {
@@ -153,6 +154,10 @@ export function collectStoragelessDecl(
       return true;
     }
   }
+  // `const hypot = Math.hypot` at file scope, only ever called: each call
+  // is the direct one (builtins/math-consts.ts); the statement lowering
+  // skips by the same test.
+  if (calledMathConst(L, decl) !== null) return true;
   // `const h = id` at file scope — an ALIAS of a generic function:
   // registers the target's info under the alias's symbol (no global
   // exists; the binding is never read). Aliases resolve in
