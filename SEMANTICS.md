@@ -16724,14 +16724,24 @@ compiles the program at most four times: plain, with the crossing, with shared
 tuples and with both. Where every round is refused, the step with the slots goes
 through the rounds again, and in one it compiles the program at most twice with
 the slots of the generic members, twice with these too, and twice with those of
-the members that name a generic function. It compiles nothing for a round that
-refuses something no slot lifts. A program that builds plain is
+the members that name a generic function. Then come the record families (S179),
+at most two compilations in a round. For a round that refuses something no slot
+lifts it compiles nothing with slots, and nothing with families where no two
+types make one or something else is refused besides. A program that builds plain is
 compiled at most twice, as before, and once more where a `??` lost its default
 (S164). Each of these may be repeated with fields known as optional early
 (S091 (b)), which is not counted here. A function that keeps the interface's type
 parameters has a slot only if the program calls one, or if something could
 notice that its object lacks it (lists, copies or passes on the object). A
 program without either keeps its code.
+
+**Known limit.** Slots and families never follow a round that gave a program.
+If one of the rounds after the first gives one that then fails in the backend, the
+rounds left are tried, if any (after one of the second to the fourth none is), and
+then the program is refused, also where a slot or a family would have built it.
+Only a program that failed with the crossing (S115) is compiled again without
+it, and can reach them where every round then refuses it. No program is known
+that meets the limit.
 
 **Another function** in the slot (an object of the same shape, a class
 instance, a cast) is refused. From dynamic code it ends the program by name
@@ -16981,6 +16991,13 @@ wherever the plain compilation is refused. The program is refused as before, wit
 same text, where something may make a record of a family without a note of its
 keys (S091), or checks a dynamic value into a union of a family and another
 record type (`JSON.parse(text) as S | Other`).
+
+A field read after a `typeof` test that leaves only records of a union (GH #1133)
+is one of these other compilations, so it comes before the families. For
+`number | A | B`, where `B` has an optional key that `A` lacks, the program then has
+two older faults of such unions that a family would not have, and Node has neither: a
+clone of a `B` can lose the key (GH #701), and a guard that says `A` can end the
+program by name for a `B` (GH #1196). Both programs are in `wasm-last-step.test.ts`.
 
 **The difference from Node.** One of the types may require a field that
 another has as optional:

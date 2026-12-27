@@ -8,7 +8,12 @@
  *
  * Around both, a module that fails after the lowering may name a round of the
  * lowering to go on from (frontend/lowering/lowering-rounds.ts says which do):
- * while there is such a round, the program is built again from it on. */
+ * while there is such a round, the program is built again from it on.
+ *
+ * The build again without the crossing starts at the first round, and can be
+ * refused in every one, while the failed module left a round to go on from.
+ * The step after the last round (lowering/last-step.ts) then waits: it comes
+ * once the rounds that are left have failed too, in one more build. */
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
@@ -48,7 +53,18 @@ interface RoundsBuild {
   /** What a failure of the last module is to say in place of its own
    * (LowerResult.refusedBefore). */
   refused: CompileResult | null;
+  /** May the step after the last round come before the rounds in `next`? */
+  readonly stepNow: boolean;
+  /** Was a lowering refused that had to leave the step out? */
+  stepLeft: boolean;
 }
+
+const newRounds = (from: number | undefined, stepNow = false): RoundsBuild => ({ from, next: 0, refused: null, stepNow, stepLeft: false });
+
+const roundsLeft = (r: RoundsBuild): boolean => r.next > 0 && r.next <= ROUNDS.length;
+
+/** Does the step wait for the rounds an earlier lowering of the build left? */
+const stepWaits = (r: RoundsBuild): boolean => r.from === undefined && !r.stepNow && roundsLeft(r);
 
 export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>): Promise<CompileResult> {
   /** What a build came to: its result, or the exception it ended in. */
@@ -63,12 +79,19 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
     }
     return succeeded(end) || rounds.refused === null ? end : { result: rounds.refused };
   };
-  let rounds: RoundsBuild = { from: undefined, next: 0, refused: null };
+  const fromFirst = newRounds(undefined);
+  let rounds = fromFirst;
   const first = await buildFrom(rounds);
   let end = first;
-  while (!succeeded(end) && rounds.next > 0 && rounds.next <= ROUNDS.length) {
-    rounds = { from: rounds.next, next: 0, refused: null };
+  while (!succeeded(end) && roundsLeft(rounds)) {
+    rounds = newRounds(rounds.next);
     end = await buildFrom(rounds);
+  }
+  // It goes as the first build did, and then has the step. Refused there too,
+  // the program says the same, with the step's hint.
+  if (!succeeded(end) && fromFirst.stepLeft) {
+    const withStep = await buildFrom(newRounds(undefined, true));
+    if ("result" in withStep) return withStep.result;
   }
   // Failed every way: as the first build did.
   if (!succeeded(end)) end = first;
@@ -77,13 +100,14 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number } =>
-  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}) });
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; lastStep?: false } =>
+  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}), ...(stepWaits(a.rounds) ? { lastStep: false } : {}) });
 
 /** Notes which of them the lowering has. */
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
   a.unions.crossed = lowered.ambientUnions === true;
   a.defaults.crossed = lowered.keptDefaults === true;
+  if (lowered.module === null && stepWaits(a.rounds)) a.rounds.stepLeft = true;
   const next = lowered.nextRound ?? 0;
   if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
   a.rounds.refused = lowered.refusedBefore !== undefined ? { ok: false, diagnostics: lowered.refusedBefore, sourceTexts: sourceTexts() } : null;

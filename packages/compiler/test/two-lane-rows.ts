@@ -38,7 +38,7 @@ export interface Row {
   fence?: { text: RegExp; stdout: string };
   /** A known gap: prints exactly `stdout`, where Node prints something else.
    * Whoever closes `issue` drops this from the row, which then equals Node. */
-  gap?: { issue: string; stdout: string; /** Ends with exit 1, saying this. */ raises?: RegExp; /** Ends with this code, not 0. */ exit?: number };
+  gap?: { issue: string; stdout: string; /** Exactly what Node prints, where the row is to show it. */ node?: string; /** Ends with exit 1, saying this. */ raises?: RegExp; /** Ends with this code, not 0. */ exit?: number };
   /** Node ends with this code, not 0. What stands on stderr is then only
    * asked for as such: an uncaught error is reported in other words. */
   exit?: number;
@@ -138,6 +138,7 @@ export async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<
   if (row.gap !== undefined) {
     const known = `${row.id}: a known gap, ${row.gap.issue}; once that is closed, drop the row's \`gap\``;
     expect(node.stdout, known).not.toBe(row.gap.stdout);
+    if (row.gap.node !== undefined) expect(node.stdout, row.id).toBe(row.gap.node);
     if (row.gap.raises !== undefined) {
       expect({ ...got, stderr: "" }, known).toEqual({ stdout: row.gap.stdout, stderr: "", exitCode: 1 });
       expect(got.stderr, known).toMatch(row.gap.raises);

@@ -24,6 +24,8 @@ import { lastStep, RefusedRound, withHint } from "../src/frontend/lowering/last-
 import { chooseLowering, type LowerSettings } from "../src/frontend/lowering/lowering-choice.js";
 import { atKey, TupleArms } from "../src/frontend/lowering/tuple-arms.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
+import { RecordFamilies } from "../src/frontend/types/record-families.js";
+import type { IrRecordShape } from "../src/ir/nodes.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -398,6 +400,27 @@ describe("the lowerings", () => {
 
   test("a build that may not cross keeps the closed slots", async () => {
     expect(await run({ refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "builds" }, false)).toEqual({ tried: ["plain", "tuples", "slots"], kept: "slots", crossed: false });
+  });
+
+  test("two types of one shape that only a lowering with a module noted, one that is not whole, still make a family", () => {
+    const shapes = new Map<string, IrRecordShape>([["r0", { id: "r0", fields: [{ name: "w", type: { kind: "f64" } }] }],
+      ["r1", { id: "r1", fields: [{ name: "s", type: { kind: "string" }, optional: true }, { name: "w", type: { kind: "f64" } }] }]]);
+    const refused = { module: null, diagnostics: [] } as unknown as LowerResult;
+    const families = (noted: boolean): boolean[] => {
+      const round = new RefusedRound();
+      round.open = true;
+      round.note(refused, round.copies, false, new RecordFamilies(null));
+      const pairs = new RecordFamilies(null);
+      if (noted) pairs.note([["r0", "r1"]], { file: "main.ts", start: 0, end: 1 }, { shape: (id) => shapes.get(id) ?? null, arms: () => null });
+      round.note({ ...refused, module: {} } as LowerResult, new TupleArms(true), false, pairs);
+      const tried: boolean[] = [];
+      lastStep({}, round, ({ recordFamilies }) => {
+        tried.push(recordFamilies.on);
+        return refused;
+      }, () => []);
+      return tried;
+    };
+    expect([families(true), families(false)]).toEqual([[true], []]);
   });
 
   // Around them all, keep-default.ts asks for a second lowering that keeps the

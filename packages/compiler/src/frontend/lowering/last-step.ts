@@ -46,13 +46,14 @@ export class RefusedRound {
   readonly uncrossed = new AmbientUnions(false);
   readonly copies = new TupleArms(false);
   readonly noSlots = new ClosedSlots("none");
-  /** The refused lowerings, the plain one first, each with the record pairs it
-   * noted. */
-  readonly refused: (RefusedLowering & { readonly families: RecordFamilies })[] = [];
+  /** The lowerings that are not the program, the plain one first, each with the
+   * record pairs it noted. One with a module that is not whole can have some
+   * too, of a pass before its last; `refusal` is null there. */
+  readonly made: { readonly refusal: RefusedLowering | null; readonly crossing: boolean; readonly families: RecordFamilies }[] = [];
 
   /** Takes in a lowering of the round. */
   note(result: LowerResult, tupleArms: TupleArms, crossing: boolean, families: RecordFamilies): void {
-    if (result.module === null) this.refused.push({ result, tupleArms, crossing, families });
+    this.made.push({ refusal: result.module === null ? { result, tupleArms, crossing } : null, crossing, families });
   }
 }
 
@@ -73,14 +74,15 @@ export function lastStep(
   lower: (settings: LowerSettings) => LowerResult,
   slotsOf: (plain: LowerResult, copies: TupleArms, leftOut: ClosedSlots["leftOut"]) => ClosedSlotChoice[],
 ): Stepped {
-  const [first, ...others] = round.refused;
-  if (!round.open || first === undefined) return { built: null, hint: null };
+  const [first, ...others] = round.made;
+  const refusal = first?.refusal ?? null;
+  if (!round.open || first === undefined || refusal === null) return { built: null, hint: null };
   const { uncrossed: off, copies, noSlots } = round;
-  const plain = first.result;
+  const plain = refusal.result;
   const slots = slotsOf(plain, copies, noSlots.leftOut);
   const noted = new RecordFamilies(null);
   noted.absorb(first.families);
-  const refused: RefusedLowering[] = [first];
+  const refused: RefusedLowering[] = [refusal];
 
   // Where the plain lowering is refused at a covered member itself, none
   // without closed slots builds, and what another one says is no measure of
@@ -90,9 +92,10 @@ export function lastStep(
   let crossed: boolean | null = null;
   for (const r of others) {
     if (!(r.crossing ? (crossed ??= counts(true)) : counts(false))) continue;
-    for (const s of slots) s.note(r.result, r.tupleArms, r.crossing);
     noted.absorb(r.families);
-    refused.push(r);
+    if (r.refusal === null) continue;
+    for (const s of slots) s.note(r.refusal.result, r.refusal.tupleArms, r.crossing);
+    refused.push(r.refusal);
   }
 
   const mayCross = (): boolean => options.ambientUnions !== false && off.used;

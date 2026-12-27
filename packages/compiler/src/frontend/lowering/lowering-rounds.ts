@@ -62,10 +62,19 @@
  * stop or --dynamic left out. A use its own lowerings ask for is taken with
  * the switches of the first round here that has them. What throws in the step
  * counts as refused.
- * The step takes no program from a round: a module that fails after the
- * lowering is followed by the next round, and by nothing after the last. So the
- * step is made only by a lowering that starts at the first round. If its own
- * module fails, the program says what it says refused every way.
+ * The step never comes before a round: a module that fails after the lowering
+ * is followed by the next round, and by nothing after the last. So the step is
+ * made only by a lowering that starts at the first round. A module with the
+ * crossing that fails is first built again without it, from the first round
+ * (driver/kept-defaults-build.ts). If every round refuses that one, the step is
+ * next, but only after the rounds the failed module left
+ * (LowerOptions.lastStep).
+ * KNOWN LIMIT: a program that closed slots or record families would build, but
+ * for which one of the rounds 2 to 6 gives a module that then fails, is refused
+ * where no round after it builds. (Unless only the crossing gave that module: the
+ * build without it can reach the step.) None is known.
+ * If the step's own module fails, the program says what it says refused every
+ * way.
  *
  * Within a round nothing is known of the others: its lowering makes all of its
  * own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
@@ -315,7 +324,7 @@ export function lowerInRounds(
   }, options.dynamic === true);
   if (tried.built !== null) return tried.built;
   // Here every round is refused, and none has run again for what to say.
-  if (step === undefined || from > 1) return tried.refusal();
+  if (step === undefined || from > 1 || options.lastStep === false) return tried.refusal();
   const { built, hints } = stepAfter(ROUNDS, tried.ended, (on, as) => {
     const own = settingsBy.get(as.result)!;
     const settings = on === as.on ? own : settingsOf(on);

@@ -387,6 +387,8 @@ describe("the step after the last round", () => {
       const { r, steps } = whole({ built: MODULE, hint: null }, { fromRound });
       expect([r.module, steps]).toEqual([null, 0]);
     }
+    const { r, steps } = whole({ built: MODULE, hint: null }, { lastStep: false });
+    expect([r.module, steps]).toEqual([null, 0]);
   });
 });
 
@@ -432,6 +434,44 @@ describe("a build that fails after the lowering", () => {
     expect(await one.result).toEqual(says(false, "1"));
     expect(one.tried).toEqual([undefined]);
     await expect(building(1, 5, { throws: true }).result).rejects.toThrow("failed 1");
+  });
+
+  /** The real lowerings of a program whose round 5 (both lifts, no types) gives a module
+   * with the crossing only, and that fails; `six`: what round 6 comes to
+   * without the crossing and with it; `step`: what the step does. */
+  const crossingFails = async (six: "builds" | "fails" | "refused", step: "builds" | "fails" | "refused"): Promise<{ log: string[]; result: CompileResult }> => {
+    const log: string[] = [];
+    const result = await buildProgram(async (added) => {
+      const o = addedOptions(added);
+      const lowered = lowerInRounds({} as ts.Program, o, () => false, ({ ownModules, refusalLifts }) => {
+        refusalLifts.takes(F);
+        const both = refusalLifts.takes(G);
+        ownModules.found = true;
+        const name = ownModules.on ? "6" : "5";
+        const built = both && o.ambientUnions && (name === "5" || six !== "refused");
+        return { module: built ? fibModule : null, diagnostics: [{ code: name }], ...(built ? { ambientUnions: true, name } : {}) } as unknown as LowerResult;
+      }, () => ({ built: step === "refused" ? null : { module: fibModule, diagnostics: [], name: "step" } as unknown as LowerResult, hint: "hint" }));
+      noteAdded(added, lowered, () => new Map());
+      const { name = "refused" } = lowered as { name?: string };
+      log.push(name);
+      const ok = (name === "6" && six === "builds") || (name === "step" && step === "builds");
+      return (ok ? { ok, what: name } : { ok, diagnostics: lowered.refusedAs ?? lowered.diagnostics }) as unknown as CompileResult;
+    });
+    return { log, result };
+  };
+
+  test("the build without the crossing does not reach the step while a round is left", async () => {
+    expect(await crossingFails("builds", "builds")).toEqual({ log: ["5", "refused", "6"], result: says(true, "6") });
+  });
+
+  test("it does once no round builds", async () => {
+    expect(await crossingFails("refused", "builds")).toEqual({ log: ["5", "refused", "refused", "5", "step"], result: says(true, "step") });
+    expect(await crossingFails("fails", "builds")).toEqual({ log: ["5", "refused", "6", "refused", "5", "step"], result: says(true, "step") });
+  });
+
+  test("and where the step does not build either, the program is refused as the rounds say", async () => {
+    expect((await crossingFails("refused", "refused")).result).toEqual({ ok: false, diagnostics: [{ code: "6", hint: "hint" }] });
+    expect((await crossingFails("refused", "fails")).result).toEqual({ ok: false, diagnostics: [{ code: "6" }] });
   });
 
   test("none builds: the first failure, or for a newer round's the refusal without it", async () => {

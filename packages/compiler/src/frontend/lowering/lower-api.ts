@@ -193,6 +193,9 @@ export interface LowerOptions {
   /** The number of the first round to try (lowering-rounds.ts), for a program
    * whose module of an earlier round failed; left out, 1. */
   fromRound?: number;
+  /** False where the step after the last round (last-step.ts) has to wait: an
+   * earlier module failed after the lowering and left rounds to go on from. */
+  lastStep?: false;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */
