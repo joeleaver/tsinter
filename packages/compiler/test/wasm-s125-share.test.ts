@@ -54,9 +54,10 @@ const ZDEP = `export function refine(fn, input) {
 }`;
 /** fb73ae21 review: a width copy widened into an `object`-typed slot (a
  * Set<object> element, a WeakMap<object, …> key, an `object` variable
- * compared by identity) — one object, as in Node. The `tags` keeps the two
- * types from being one shape (S176; without it: wasm-record-families.test.ts). */
-const IT = `export type A = { enabled?: boolean; n?: number; tags?: string[] };
+ * compared by identity) — one object, as in Node. The `tags`, an
+ * array of records, keeps the two types from being one shape (S179; without
+ * it: wasm-record-families.test.ts). */
+const IT = `export type A = { enabled?: boolean; n?: number; tags?: { t: string }[] };
 export type W = A & { max?: number };`;
 const IM = (body: string, imp: string): string => `${imp}
 import type { A } from "./types.ts";
@@ -64,7 +65,7 @@ const o: A = { enabled: false, n: 1 };
 ${body}
 console.log(o, JSON.stringify(o));`;
 const IW = (code: string) => ({ "types.ts": IT, "w.ts": `import type { A, W } from "./types.ts";\n${code}` });
-const IH = `type A = { enabled?: boolean; n?: number; tags?: string[] };\ntype W = A & { max?: number };\n`;
+const IH = `type A = { enabled?: boolean; n?: number; tags?: { t: string }[] };\ntype W = A & { max?: number };\n`;
 
 defineRows("S125 share-vs-copy", [
   {

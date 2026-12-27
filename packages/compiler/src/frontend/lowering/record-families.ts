@@ -1,5 +1,5 @@
 /* What a lowering with record families (types/record-families.ts, SEMANTICS.md
- * S176) owes its records. Which lowering that is: record-family-choice.ts.
+ * S179) owes its records. Which lowering that is: record-family-choice.ts.
  *
  * A record of a family may lack a field that the program's type of it calls
  * required: a type guard or a cast that lies let it through. Node reads
@@ -97,7 +97,7 @@ export function checkedRead(L: Lowerer, value: IrExpr, target: IrType, loc: SrcL
 /** The end of the program where a record of a family holds undefined and its
  * type there has none. */
 export function familyStop(loc: SrcLoc): IrStmt {
-  return { kind: "runtimeFence", code: "SC1090", message: "a record gives undefined where its type says a value: a type guard, a cast or a write through another type let it through (SEMANTICS.md S176) [SC1090 at a read of the field]", loc };
+  return { kind: "runtimeFence", code: "SC1090", message: "a record gives undefined where its type says a value: a type guard, a cast or a write through another type let it through (SEMANTICS.md S179) [SC1090 at a read of the field]", loc };
 }
 
 /** `value`, of the union `unionId` with undefined, as its arm `target` or as it
@@ -144,9 +144,11 @@ export function familySpread(L: Lowerer, read: IrExpr & { kind: "recordGet" }, t
   return { present, value: holds ? read : neverUndefined(L, read, type.unionId, type, loc) };
 }
 
-/** `read`, the value of a field that the code around it has tested. */
+/** `read`, the value of a field that the code around it has tested. Kept by
+ * the field's own node: a receiver (`x.held.push(…)`) is a marked copy of
+ * `read` that shares it (exprs/undef-guards.ts). */
 export function testedRead(L: Lowerer, read: IrExpr): IrExpr {
-  L.shapes.families?.tested.add(read);
+  L.shapes.families?.tested.add(read.kind === "unionNarrow" ? read.value : read);
   return read;
 }
 
@@ -190,7 +192,7 @@ export function unsafeFamilies(L: Lowerer, mod: IrModule): string | null {
   for (let v = left.pop(); left.length > 0 || v !== undefined; v = left.pop()) {
     if (v === null || typeof v !== "object") continue;
     const e = v as IrExpr;
-    if (e.kind === "unionNarrow" && readsLoose(L, e.value) && !families.tested.has(e)) found = "a field read without a check";
+    if (e.kind === "unionNarrow" && readsLoose(L, e.value) && !families.tested.has(e.value)) found = "a field read without a check";
     if ((e.kind === "dynCheck" || e.kind === "jsExit" || e.kind === "jsFits") && reaches(L, e.kind === "jsFits" ? e.target : e.type, mixed)) found = "a dynamic value checked into a union";
     for (const [k, x] of Object.entries(v)) if (k !== "type" && k !== "loc") left.push(x);
   }

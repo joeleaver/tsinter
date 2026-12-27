@@ -261,7 +261,7 @@ export function lowerObjectKeysValuesEntries(L: Lowerer, call: ts.CallExpression
       }
       // GH #132: off the fast path a listed key is present, holding
       // undefined or not. (In a record family undefined may have no place in
-      // the result: SEMANTICS.md S176.)
+      // the result: SEMANTICS.md S179.)
       const slowElse = undefPush ?? (shape.family === true ? familyStop(loc) : null);
       slowOf.set(
         f.name,

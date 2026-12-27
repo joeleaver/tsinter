@@ -8501,7 +8501,7 @@ with SC1090).
      name; the cell remains for the other conversions (a return, a field, an element);
   2. the dynamic conversion, where one still happens, keeps this entry's printing rule for a record on
      the fast path: `querystring.stringify` of `{ a: "1" }` typed `{ a: string; w?: string }` gives
-     `a=1&w=` where Node gives `a=1` (not in a record family, S176: there an undefined
+     `a=1&w=` where Node gives `a=1` (not in a record family, S179: there an undefined
      without a note of its key is a key that is not there);
   3. a field REQUIRED in its own type but undefined-armed, of a shape a checked conversion builds, still
      prints `undefined` when the source lacked it (the (c) mechanism: `{ a: undefined, b: 1 }` where Node
@@ -16774,7 +16774,7 @@ The third is GH #1030, above.
 `packages/compiler/test/wasm-closed-forwarded.test.ts`; the library row
 `p5-ambient-union-closed-slot`.
 
-## S176 — Record types that differ only in optional fields are one shape in a program that is refused otherwise; there, reading undefined from a field whose type has none ends the program *(wasm and wasm-native)*
+## S179 — Record types that differ only in optional fields are one shape in a program that is refused otherwise; there, reading undefined from a field whose type has none ends the program *(wasm and wasm-native)*
 
 ```ts
 interface A { w: number }
@@ -16797,11 +16797,15 @@ them are lifted the same way.
 for one used as the other, they have a field in common, each field of both has
 the same type in both, and a field that only one has is optional there. Pairs
 with a type in common make one family, if all of its types fit together so. Each
-field must be a number, a string, a boolean or a bigint, alone or beside
-`null`; one that may be `null` makes no pair where one type requires it and
-the other has it as optional. No family has an index signature, an accessor, a required field that
-may be undefined, or a field with a name that `Object.prototype` has too, such
-as `toString`.
+field must be a number, a string, a boolean, a bigint or an array of one of
+these, nested to any depth, alone or beside `null`; one that may be `null` makes
+no pair where one type requires it and the other has it as optional. The same
+type means the same element type too: `number[]` and `(number | null)[]`, or an
+array and a tuple, make no pair, and an array of records is no field of a
+family. The array stays one object, whichever type it is reached through. No
+family has an index signature, an accessor, a required field that may be
+undefined, or a field with a name that `Object.prototype` has too, such as
+`toString`.
 
 **Which programs.** Only one that every other compilation refuses
 (`frontend/lowering/record-family-choice.ts`), so a program that built before
@@ -16841,4 +16845,15 @@ earlier value (GH #176), in a program with families too: the rest `r` of
 `({ w, ...r }: W)` and a copy `{ ...u, k: 1 }` are records of their own types,
 which are in no family.
 
-**Tested by:** `packages/compiler/test/wasm-record-families.test.ts`.
+**Older gaps that such a program can now reach.** They are no part of families:
+a program with one record type has them too, and one refused before can now run
+into them.
+
+- An optional array that is tested, then cleared, then used by `x.a.length = 0`,
+  `x.a.sort()`, `x.a.find(…)` or `0 in x.a` ends the program with a null
+  dereference, where Node throws a TypeError that `try` catches (GH #1160).
+- `"a" in { ...u }`, with the spread itself as the right side, is `false` for a
+  key that is there and holds undefined (S091, GH #1161).
+
+**Tested by:** `packages/compiler/test/wasm-record-families.test.ts` and
+`wasm-record-families-arrays.test.ts`; the older gaps are measured, not pinned.

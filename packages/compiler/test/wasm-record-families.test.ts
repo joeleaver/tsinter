@@ -1,6 +1,7 @@
-/* Record families (SEMANTICS.md S176, GH #993, #994): flat record types that
- * differ only in optional fields are one shape, in a program every other
- * lowering refuses (frontend/lowering/record-family-choice.ts). */
+/* Record families (SEMANTICS.md S179, GH #993, #994): record types of scalars
+ * and arrays of scalars that differ only in optional fields are one shape, in a
+ * program every other lowering refuses (frontend/lowering/record-family-choice.ts).
+ * Those with an array: wasm-record-families-arrays.test.ts. */
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -282,6 +283,13 @@ const u: W = { a: "2", s: undefined };
 const bare: W = { a: "3" };
 const count = (m: Record<string, string | undefined>): number => Object.keys(m).length;
 console.log(out[0] === e, count(e), count(u), count(bare));`),
+  row("guarded", `${REQUIRED}const bare: W = { w: 7 };
+const len = (x: W): number => { if (x.s === undefined) x.s = "new"; return x.s.length; };
+const up = (x: W): string => (x.s !== undefined ? x.s.toUpperCase() : "none");
+const fill = (x: W): number => { x.s ??= "filled"; return x.s.length; };
+console.log(up(bare), up(e), len(bare), len(e), fill({ w: 1 }), fill(e), bare);
+const clear = (x: W): void => { x.s = undefined; };
+try { if (bare.s !== undefined) { clear(bare); console.log(bare.s.length); } } catch (x) { console.log((x as Error).message); }`),
   row("forwarded-too", `${TWO}interface Api { m<T>(x: T): T; readonly version: number }
 const m = <T,>(x: T): T => x;
 const api: Api = { get m() { return m; }, version: 1 };
@@ -351,16 +359,16 @@ cs.push(b);
 b.w = 6;
 console.log(as[0] === a, cs[0] === b, bs.length);`, { refuses: S125, refusesText: /would hold a COPY/ }),
   // The same where both types have the field as optional.
-  row("two-types-in-two-pairs", `interface C { w: number }
-interface D { w: number; s?: number }
-interface A { w: number; s?: string }
+  ...[["", "number", "string"], ["-of-arrays", "number[]", "string[]"], ["-of-nested", "number[]", "number[][]"]].map(([id, one, other]) => row(`two-types-in-two-pairs${id}`, `interface C { w: number }
+interface D { w: number; s?: ${one} }
+interface A { w: number; s?: ${other} }
 const c: C = { w: 1 };
 const ds: D[] = [];
 const as: A[] = [];
 ds.push(c);
 as.push(c);
 c.w = 5;
-console.log(as[0] === c, ds[0] === c, c, as.length, ds[0]!.w);`, { refuses: S125 }),
+console.log(as[0] === c, ds[0] === c, c, as.length, ds[0]!.w);`, { refuses: S125 })),
   row("record-in-a-field", `interface A { w: number; in: { x: number } }
 interface B { w: number; in: { x: number }; s?: string }
 const a: A = { w: 1, in: { x: 1 } };
@@ -368,6 +376,30 @@ const list: B[] = [];
 list.push(a);
 a.w = 5;
 console.log(list[0] === a);`, { refuses: S125, refusesText: /would hold a COPY/ }),
+  // A field that may be null, required in one type and optional in the other.
+  ...([["null-where-required", "string", "\"x\""], ["null-array-where-required", "number[]", "[1]"]] as const).map(([id, type, value]) => row(id, `interface A { w: number; n: ${type} | null }
+interface B { w: number; n?: ${type} | null }
+const a: A = { w: 1, n: ${value} };
+const list: B[] = [];
+list.push(a);
+a.w = 5;
+console.log(list[0] === a);`, { refuses: S125, refusesText: /would hold a COPY/ })),
+  // Array fields whose elements are not of one scalar type, the same in both.
+  ...([
+    ["elements-of-two-types", "number[]", "(number | null)[]", "[1]"],
+    ["array-and-tuple", "[number, number]", "number[]", "[1, 2]"],
+    ["nested-of-two-types", "number[][]", "(number | null)[][]", "[[1]]"],
+    ["array-of-records", "{ x: number }[]", "{ x: number }[]", "[{ x: 1 }]"],
+    ["array-of-unions", "(number | string)[]", "(number | string)[]", "[1]"],
+    ["two-arrays", "number[] | string[]", "number[] | string[]", "[1]"],
+    ["two-tuples", "[number, string]", "[number, string]", "[1, \"a\"]"],
+  ] as const).map(([id, one, other, value]) => row(id, `interface A { w: number; n: ${one} }
+interface B { w: number; n: ${other}; s?: string }
+const a: A = { w: 1, n: ${value} };
+const list: B[] = [];
+list.push(a);
+a.w = 5;
+console.log(list[0] === a);`, { refuses: S125, refusesText: /would hold a COPY/ })),
   // Gap 3: a value that was the other arm's could be taken for the family's.
   row("json-into-a-union", `${REQUIRED}interface O { w: number; o: number }
 const x = JSON.parse('{"w":1,"o":2}') as S | O;
@@ -400,6 +432,9 @@ const ENTERS = "const h = pick(get(process.argv.length) ?? [3], raw) as U;";
 const LOGS = "console.log(typeof h === \"number\" ? h : h.n, h === raw);";
 const KEPT: { id: string; src: string }[] = [
   { id: "a-copy-nobody-sees", src: "interface A { w: number }\ninterface B { w: number; s?: string }\nconst a: A = { w: 1 };\nconst b: B = a;\nconsole.log(b.w);" },
+  { id: "an-array-nobody-tells-apart", src: "interface S { w: number; held: boolean[] }\ninterface W { w: number; held?: boolean[] }\nconst e: S = { w: 1, held: [true] };\nconst out: W[] = [];\nout.push(e);\ne.held.push(false);\nconsole.log(out, out[0]!.held === e.held);" },
+  // (an `any[]` is no field of a family, and this program needs none)
+  { id: "an-array-of-any", src: "interface A { w: number; n: any[] }\ninterface B { w: number; n: any[]; s?: string }\nconst a: A = { w: 1, n: [1] };\nconst list: B[] = [];\nlist.push(a);\na.w = 5;\nconsole.log(list[0] === a);" },
   { id: "a-result-that-stops", src: `${CHOICE}interface Api { choice(name: string): Choice; readonly version: number }
 const cache = new Map<string, Handle>();
 const handle = (name: string): Handle => {
@@ -535,7 +570,10 @@ describe("which lowering a program gets", () => {
     } as unknown as Lowerer;
     const mod = { functions: [{ name: "f", body: [{ kind: "return", value: read, loc: HERE }] }] } as unknown as IrModule;
     expect(unsafeFamilies(L, mod)).toBe("a field read without a check");
-    tested.add(read);
+    tested.add(read.value);
+    expect(unsafeFamilies(L, mod)).toBeNull();
+    // (a receiver is a copy, with a mark)
+    Object.assign(mod.functions[0]!.body[0]!, { value: { ...read, undefRecv: "length" } });
     expect(unsafeFamilies(L, mod)).toBeNull();
   });
 

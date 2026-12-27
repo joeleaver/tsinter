@@ -1,5 +1,6 @@
-/* Record families: flat record types that differ only in optional fields and
- * that flow into one another get ONE shape (GH #993, #994).
+/* Record families: record types of scalars and arrays of scalars that differ
+ * only in optional fields and that flow into one another get ONE shape
+ * (GH #993, #994).
  *
  * `{ w: number }` where `{ w: number; s?: string }` is expected is a copy, and
  * a program that could tell the copy from the object is refused (SEMANTICS.md
@@ -28,13 +29,20 @@ interface Member {
   readonly fields: readonly FamilyField[];
 }
 
+/** A number, a string, a boolean, a bigint, or an array of such, to any depth.
+ * It holds no id, so its name is complete at once and the same in every
+ * lowering. Two types share an array only where its elements are of one type:
+ * the array is one object, and each may write to it. */
+const isFieldData = (t: IrType): boolean =>
+  t.kind === "array" ? isFieldData(t.elem) : ["f64", "string", "bool", "bigint"].includes(t.kind);
+
 /** The type of a record's field as its arms, without undefined, or null
  * where a field of a family may not have it. The one place that says which
- * types may: a scalar, alone or beside null. */
+ * types may: a scalar or an array of them, alone or beside null. */
 function fieldArms(t: IrType, types: CompleteTypes): readonly IrType[] | null {
   const arms = t.kind === "union" ? types.arms(t.unionId) : [t];
   const data = arms?.filter((a) => !isUnitType(a)) ?? [];
-  if (data.length !== 1 || !["f64", "string", "bool", "bigint"].includes(data[0]!.kind)) return null;
+  if (data.length !== 1 || !isFieldData(data[0]!)) return null;
   return arms!.filter((a) => a.kind !== "undefinedT");
 }
 
