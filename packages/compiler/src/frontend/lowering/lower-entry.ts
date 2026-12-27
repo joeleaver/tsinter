@@ -26,7 +26,7 @@ import { wholeProgramOf } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { chooseLowering } from "./lowering-choice.js";
-import { unsafeFamilies } from "./record-families.js";
+import { familyConversions, stampLostKeys, unsafeFamilies } from "./record-families.js";
 import { ClosedSlotChoice } from "./closed-slot-choice.js";
 import { chooseKeepingDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
@@ -283,9 +283,11 @@ function lowerSetUp(
     let restRounds = 0;
     // The fields whose `?` came after code that took them for keys of every
     // record (GH #1066). Each arm round finds its own, from a pass without
-    // them. A pass that has them is compared with that one, except the pass
-    // that restKeyRound asks for below (GH #1140).
-    const late = new LateRounds(settings.closedSlots.on);
+    // them, and so does each round of restKeyRound below (GH #1140): a pass that
+    // has them is compared with that one. Not where develop's lowerings build a
+    // program: there the key stays lost.
+    const checksLate = settings.closedSlots.on || settings.recordFamilies.on;
+    let late = new LateRounds(checksLate);
     let beforeLate: LatePass | null = null;
     for (;;) {
       let l = new Lowerer(program, entry, moduleOrder, dynamic, {
@@ -315,6 +317,7 @@ function lowerSetUp(
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       let r = l.run();
+      l.shapes.recallOptional();
       // A family dynamic only through unproven event names whose dynamic
       // mode refused a use the family rule could not judge before lowering
       // (events/dyn-family.ts): lower again with it static. Whether the
@@ -398,11 +401,13 @@ function lowerSetUp(
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
       const ok = r.module !== null && (!took || passValid(r));
       const built: ArmPass = { emit: l, result: r, ok };
-      const step: RestKeyStep = restKeyRound(l, r, restKeys, restBase?.result ?? null, restRounds);
+      if (r.module !== null) familyConversions(l, r.module);
+      const step: RestKeyStep = restKeyRound(l, r, restKeys, restBase?.result ?? null, restRounds, checksLate);
       if ("again" in step) {
         restBase ??= built;
         restKeys = step.again;
         restRounds++;
+        late = new LateRounds(checksLate);
         continue;
       }
       return step.done === "base" ? restBase! : built;
@@ -425,7 +430,8 @@ function lowerSetUp(
   const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : lowered;
   settings.closedSlots.late = lateFields(emit)[0] ?? null;
   if (result.module !== null) {
-    settings.recordFamilies.unsafe ??= unsafeFamilies(emit, result.module);
+    settings.recordFamilies.unsafe ??= unsafeFamilies(emit, result.module, settings.closedSlots.late !== null);
+    stampLostKeys(emit, result.module);
     dropMarks(result.module);
   }
   testedInterfaces.conflicts.clear();

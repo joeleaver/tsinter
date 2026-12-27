@@ -16560,6 +16560,9 @@ other:
 
   All this holds for the function's own result type and the slot's too.
 
+Where neither holds and the two are record types that differ only in optional
+fields, the program can still compile with both as one shape (S179).
+
 **A `?` that comes late.** `{ first: X | undefined }` and `{ first?: X }` are
 one shape, which gets the `?` when the second type is first compiled, often
 the call's own result type. Code compiled before that took `first` for a key
@@ -16571,13 +16574,13 @@ the one difference allowed is that a dynamic value converted to such a record
 keeps its own key order). If any of the code differs, or if the runtime might
 make such a record without storing its keys (`record-order/makers.ts`), the
 program is refused, as it is without closed slots; the hint says "the key
-'first' of a record could be lost or out of place". One pass is not compared:
-if an object rest of a class instance needs one more (GH #307), that pass knows
-the field from the start and is used as it is. There a key can still be lost,
-and nothing says so (GH #1140). Naming the type with the
+'first' of a record could be lost or out of place". Where an object rest of a
+class instance (GH #307) or a copy of a family's record (S179) needs a further
+compilation, that one is checked in the same way, from its own start (GH #1140).
+Naming the type with the
 `?` above the literal, as the type of a value, lets such a program compile.
-Programs that need no closed slot are not lowered again, and may lose the key
-(S091 (b), GH #1066).
+Programs that need neither a closed slot nor a record family are not lowered
+again, and may lose the key (S091 (b), GH #1066).
 
 `choice(name): Field { return { kind, name }; }` shows that `names` is not
 there. Refused are, among others: a function that gives an `any` where the call
@@ -16794,7 +16797,9 @@ copied. `===` between the two types and the read of a field of a union of
 them are lifted the same way.
 
 **Which types.** Two record types make a pair where the program is refused
-for one used as the other, they have a field in common, each field of both has
+for one used as the other (a copy, a union of the two, or the result of a
+generic interface member, S173, that its one function gives as the one type and
+a call reads as the other, alone or beside `null`), they have a field in common, each field of both has
 the same type in both, and a field that only one has is optional there. Pairs
 with a type in common make one family, if all of its types fit together so. Each
 field must be a number, a string, a boolean, a bigint or an array of one of
@@ -16806,6 +16811,12 @@ family. The array stays one object, whichever type it is reached through. No
 family has an index signature, an accessor, a required field that may be
 undefined, or a field with a name that `Object.prototype` has too, such as
 `toString`.
+
+No family has an integer key either, required or optional: a name from `"0"` to
+`"4294967294"` as Node writes the number, so not `"01"` or `"-1"`. Node lists such
+a key before all others, in ascending order, whenever it was made, and a family's
+shape or a copy of its record listed one that it added last (GH #1165). A program
+that needs such a family is refused as without families.
 
 **Which programs.** Only one that every other compilation refuses
 (`frontend/lowering/record-family-choice.ts`), so a program that built before
@@ -16839,11 +16850,41 @@ passed on, printed, serialized or listed, the answer is Node's.
 
 **Spreads.** `{ ...d, ...e }` copies each key that `e` has, as Node does: one
 that holds undefined replaces `d`'s value, and one that is not there keeps
-it. This is so for records of a family only, whose keys are always noted. For
-all others an optional field that holds undefined still does not replace the
-earlier value (GH #176), in a program with families too: the rest `r` of
-`({ w, ...r }: W)` and a copy `{ ...u, k: 1 }` are records of their own types,
-which are in no family.
+it. This is so for records of a family only, whose keys are always noted, and
+for a key that a copy of one has from another type of the family (next
+paragraph). For all others an optional field that holds undefined still does
+not replace the earlier value (GH #176), in a program with families too.
+
+**Copies.** The rest `r` of `({ w, ...r }: A)`, a literal `{ ...a, k: 1 }` and
+`Object.assign({ k: 1 }, a)` are new records of their own types, and those name
+the fields of one type of the family only. The copy has the fields that the
+other types declare as well, where `a` has them: `r` prints, lists, serializes
+and copies on `s`, in Node's order, one that holds undefined included. For this
+the copy's type gets a slot for each such field, as for a key added to a rest
+(S091), in one more round of the compilation. `Object.assign` makes a dynamic object,
+which becomes a record of a type where it is declared, passed, returned or
+stored as one: it is that type that gets the slot. A program where such a slot
+cannot be given is refused as before, never compiled with a copy that has lost
+a field.
+
+A dynamic object can also reach a type on a way that asks for no slot: a clone,
+`JSON.parse`, an `any`, a value nested in another. If it then has a key that some
+type of a family declares as optional and that the record type does not declare,
+the program ends with "Dynamic code handing typed code a value that has the key
+'s', as a record whose type does not declare it (the typed copy would lose it),
+is not supported yet (SEMANTICS.md S179)", which `try` does not catch. In a
+program without families such a key is lost, as before.
+
+The stop goes by the name of the key, since a dynamic object does not say where it
+comes from. So it also ends programs that Node runs to their end and that would
+lose nothing they read:
+
+- JSON text, or any dynamic object, that has nothing to do with a family but has a
+  key named like an optional one of a family, read as a general type:
+  `id(JSON.parse('{"id":1,"s":"x"}'))` with `id(t: { id: number })` stops where some
+  family has `s?`, though only `id` is read.
+- `structuredClone(Object.assign({ z: 1 }, a))`, where the clone's type has no slot
+  for `s`.
 
 **Older gaps that such a program can now reach.** They are no part of families:
 a program with one record type has them too, and one refused before can now run
@@ -16854,6 +16895,12 @@ into them.
   dereference, where Node throws a TypeError that `try` catches (GH #1160).
 - `"a" in { ...u }`, with the spread itself as the right side, is `false` for a
   key that is there and holds undefined (S091, GH #1161).
+- A dynamic object that becomes a record of a type without one of its keys loses
+  that key, if no type of a family has it as optional: `const q: { z: number } =
+  Object.assign({ z: 1 }, a)` prints no `w`, unless `a` is of a family.
 
-**Tested by:** `packages/compiler/test/wasm-record-families.test.ts` and
-`wasm-record-families-arrays.test.ts`; the older gaps are measured, not pinned.
+**Tested by:** `packages/compiler/test/wasm-record-families.test.ts`,
+`wasm-record-families-arrays.test.ts`, `wasm-record-families-results.test.ts`,
+`wasm-record-families-copies.test.ts`, `wasm-record-families-lost-keys.test.ts`,
+`wasm-record-families-integer-keys.test.ts` and `wasm-late-rest-rounds.test.ts`; the
+older gaps are measured, not pinned.

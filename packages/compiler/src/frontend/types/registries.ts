@@ -29,6 +29,12 @@ export class ShapeRegistry {
    * record of the shape built in another order cannot answer by it
    * (record-order/live.ts noteContestedOrder). */
   readonly spreadOrdered = new Set<string>();
+  /** The fields, by shape, whose `?` a type mapped after the shape's first
+   * brought (mergeOptional). */
+  private readonly merged = new Map<string, Set<string>>();
+  /** The fields whose `?` the adopted registry had and this pass has not met
+   * (forgetOptional). */
+  private forgotten: { shape: IrRecordShape; name: string }[] = [];
   /** All interned shapes in first-seen (`r0`, `r1`, ...) order. */
   readonly shapes: IrRecordShape[] = [];
   /** ts.Types currently being mapped — a BACK-REFERENCE to one of these is
@@ -202,8 +208,9 @@ export class ShapeRegistry {
   /** Starts this (empty) registry as a copy of `from`, so that its shape ids
    * and checker-type knots hold in a further lowering pass over the same
    * program. `from` keeps its own shapes: a change to a copy's fields never
-   * reaches the module built from it. */
-  adopt(from: ShapeRegistry): void {
+   * reaches the module built from it. With `unmet`, it starts without the `?`s
+   * that a type of the program has to bring (forgetOptional). */
+  adopt(from: ShapeRegistry, unmet = false): void {
     if (this.shapes.length > 0) throw new Error("shape registry bug: adopt into a registry in use");
     for (const s of from.shapes) {
       const copy: IrRecordShape = { ...s, fields: s.fields.map((f) => ({ ...f })) };
@@ -217,6 +224,36 @@ export class ShapeRegistry {
     for (const id of from.pendingRec) this.pendingRec.add(id);
     for (const id of from.spreadOrdered) this.spreadOrdered.add(id);
     if (from.families !== null) this.families?.adopt(from.families);
+    if (unmet) this.forgetOptional(from);
+  }
+
+  /** Takes the `?` off each adopted field that has it from a type of the
+   * program: it comes back when this pass maps such a type (mergeOptional), as
+   * in a first pass, so that code lowered before is seen to have taken the field
+   * for a key of every record (GH #1140, record-order/late-rounds.ts). A family
+   * has its `?`s from its start, an added key is none of the program's, and a
+   * recursive type is not mapped again, so those keep their own. A shape that
+   * stores its records' key order (literalKeys) goes on doing so: that only
+   * keeps more of the record. */
+  private forgetOptional(from: ShapeRegistry): void {
+    const recursive = new Set(this.recIds.values());
+    for (const shape of this.shapes) {
+      if (shape.family === true) continue;
+      const known = from.knownOptional?.given.get(shape.id);
+      for (const f of shape.fields) {
+        if (f.optional !== true || f.added === true) continue;
+        if (recursive.has(shape.id) && known?.has(f.name) !== true && from.merged.get(shape.id)?.has(f.name) !== true) continue;
+        delete f.optional;
+        this.forgotten.push({ shape, name: f.name });
+      }
+    }
+  }
+
+  /** The pass is over: a forgotten `?` that no type brought back is there after
+   * all, late (record-order/undecided.ts). */
+  recallOptional(): void {
+    for (const { shape, name } of this.forgotten) this.mergeOptional(shape.id, [{ name, optional: true }]);
+    this.forgotten = [];
   }
 
   /** Gives the order slot to every settled shape `orderLive` names. A shape
@@ -239,7 +276,9 @@ export class ShapeRegistry {
     for (const f of fields) {
       if (f.optional !== true) continue;
       const mine = shape.fields.find((x) => x.name === f.name);
-      if (mine !== undefined && mine.optional !== true) mine.optional = true;
+      if (mine === undefined || mine.optional === true) continue;
+      mine.optional = true;
+      this.merged.set(id, (this.merged.get(id) ?? new Set()).add(f.name));
     }
   }
 }

@@ -155,6 +155,31 @@ export const dynCheckPart = {
           const r = this.wlocal(w, val);
           dyn.objPayload(c, (x) => x.localGet(0));
           c.localSet(o);
+          // SEMANTICS.md S179: a key of a family's record that the shape has
+          // no slot for, or whose value does not fit the slot, would be lost.
+          for (const name of shape.lostKeys ?? []) {
+            const slot = shape.fields.find((f) => f.name === name);
+            const fits = slot === undefined ? undefined : this.dynMatchHelper(slot.type, loc);
+            if (fits === null) return false;
+            c.localGet(o);
+            this.pushStrLitInto(c, name);
+            c.call(dyn.objGet());
+            c.localTee(m);
+            c.refIsNull();
+            c.i32Eqz();
+            if (fits !== undefined) {
+              c.ifResult(I32);
+              c.localGet(m);
+              c.call(fits);
+              c.i32Eqz();
+              c.else_();
+              c.i32Const(0);
+              c.end();
+            }
+            c.ifVoid();
+            this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, `Dynamic code handing typed code a value that has the key '${name}', as a record whose type does not declare it (the typed copy would lose it), is not supported yet (SEMANTICS.md S179)`), "SC1090");
+            c.end();
+          }
           c.structNewDefault(info.struct);
           c.localSet(r);
           if (info.overflow !== null) {

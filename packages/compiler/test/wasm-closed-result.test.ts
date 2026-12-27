@@ -54,6 +54,9 @@ console.log(kept.kind);
 export {};`,
   ...more,
 });
+/** With an array of records in the interface's type: without it the two are one
+ * shape (S179), and these rows equal Node: wasm-record-families-results.test.ts. */
+const noFamily = (r: Row): Row => ({ ...r, src: r.src.replace("readonly names?: N }", "readonly names?: N; readonly tags?: { t: string }[] }") });
 
 const MATCH: Row[] = [
   // The type of the function's result is the one the call reads.
@@ -142,7 +145,7 @@ const c: any = new C();
 const s: Store = { m(t: string) { return { v: c }; }, n: 1 };
 console.log(s.m<Item>("a").v.label);
 export {};`, ...refused },
-  store("item-partial", "Partial<T>", "m(t: string) { return it; }", `console.log(s.m<Item>("").label ?? "none");`, refused),
+  store("item-partial", "Partial<T> & { tags?: { t: string }[] }", "m(t: string) { return it; }", `console.log(s.m<Item>("").label ?? "none");`, refused),
   store("any-number", "{ v: number; w?: T }", `m(t: string) { return { v: JSON.parse("3") }; }`, `console.log(s.m<Item>("").v + 1);`, refused),
   store("fn-union", "(q: string) => T | undefined", "m(t: string) { return table[t]; }", `const f = s.m<Item>("f"); console.log(f("7")?.label ?? "none", f("8")?.label ?? "none");`, refused),
   store("fn-array", "() => T[]", "m(t: string) { return table[t]; }", `console.log(s.m<Item>("l")()[0]!.id);`, refused),
@@ -157,8 +160,8 @@ export {};`, ...refused },
   store("page-nested", `{ in: ${PAGE} }`, "m(t: string): { in: { k: number } } { return { in: JSON.parse(t) }; }", `console.log(s.m<Item>('{"k":1,"first":{"id":"x"}}').in.first?.id ?? "none");`, refused),
   store("page-recursive-any", PAGE, `m: function g(t: string): { k: number } { return t.length > 90 ? JSON.parse(t) : g(t + " "); }`, PAGE_ANY, refused),
   store("page-inherited", "{ k: number; toString?: () => string }", "m(t: string) { return { k: 1 }; }", `console.log(typeof s.m<Item>("").toString);`, refused),
-  choice("choice-any", `choice(name: string): Field { return JSON.parse(name); }`, refused, `console.log(api.choice<"red">('{"kind":"k","name":"n","names":"red"}').names ?? "none");`),
-  choice("choice-kept", `choice(name: string): Field { return kept; }`, refused, `console.log(api.choice<"red">("").names ?? "none");`),
+  noFamily(choice("choice-any", `choice(name: string): Field { return JSON.parse(name); }`, refused, `console.log(api.choice<"red">('{"kind":"k","name":"n","names":"red"}').names ?? "none");`)),
+  noFamily(choice("choice-kept", `choice(name: string): Field { return kept; }`, refused, `console.log(api.choice<"red">("").names ?? "none");`)),
   // A typed value in a smaller type, inside other types.
   store("base-tuple", "(T | number)[]", "m(t: string) { const p: [number, Base] = [1, it]; return p; }", `const r = s.m<Item>("")[1]!; console.log(typeof r === "number" ? r : r.label ?? "none");`, refused),
   store("base-fn", "(q: string) => T | undefined", "m(t: string) { const b: Base = it; return (q: string) => (q === t ? b : undefined); }", `console.log(s.m<Item>("7")("7")?.label ?? "none");`, refused),
@@ -177,9 +180,9 @@ export {};`, ...refused },
   store("literal-conditional", PAGE, `m(t: string): { k: number } { return t === "" ? { k: 0 } : { k: t.length }; }`, `console.log(s.m<Item>("ab").k, s.m<Item>("").first?.label ?? "none");`, refused),
   store("literal-mapped", `${PAGE}[]`, "m(t: string) { return [1, 2].map((k) => ({ k })); }", `const r = s.m<Item>(""); console.log(r[1]!.k, r[1]!.first?.label ?? "none");`, refused),
   store("literal-recursive", PAGE, `m: function g(t: string): { k: number } { return t.length > 3 ? { k: t.length } : g(t + "x"); }`, `console.log(s.m<Item>("a").k, s.m<Item>("a").first ?? "none");`, refused),
-  choice("choice-const", `choice(name: string) { const f = { kind: "choice", name }; return f; }`, refused),
-  choice("choice-const-given", `choice(name: string): Field { const f = { kind: "choice", name }; Object.assign(f, { names: "red" }); return f; }`, refused, `console.log(api.choice<"red">("").names ?? "none");`),
-  choice("choice-const-kept", `choice(name: string): Field { const f = { kind: "choice", name }; put({ f }); return f; }`, refused, `function put(o: any): void { o.f.names = "red"; }\nconsole.log(api.choice<"red">("").names ?? "none");`),
+  noFamily(choice("choice-const", `choice(name: string) { const f = { kind: "choice", name }; return f; }`, refused)),
+  noFamily(choice("choice-const-given", `choice(name: string): Field { const f = { kind: "choice", name }; Object.assign(f, { names: "red" }); return f; }`, refused, `console.log(api.choice<"red">("").names ?? "none");`)),
+  noFamily(choice("choice-const-kept", `choice(name: string): Field { const f = { kind: "choice", name }; put({ f }); return f; }`, refused, `function put(o: any): void { o.f.names = "red"; }\nconsole.log(api.choice<"red">("").names ?? "none");`)),
   store("const-written", `{ in: ${PAGE} }`, "m(t: string) { const o = { in: { k: 1 } }; o.in = JSON.parse(t); return o; }", `console.log(s.m<Item>('{"k":1,"first":{"id":"x"}}').in.first?.id ?? "none");`, refused),
   store("literal-finally", PAGE, `m(t: string) { try { return { k: 7 }; } finally { console.log("f"); } }`, SHOW, refused),
   store("falls-off", "{ k: number; first?: T } | undefined", `m(t: string): { k: number } | undefined { if (t === "") return { k: 1 }; }`, `console.log(s.m<Item>("a")?.k);`, refused),

@@ -232,6 +232,11 @@ export interface IrRecordShape {
    * of its records that holds undefined in an optional field has a note of its
    * keys if it has that key, so without a note the key is not there. */
   family?: true;
+  /** In a program with record families: the keys that a record of one may have
+   * and this shape has no slot for, or only an `added` one. A dynamic object
+   * checked into the shape that has such a key and would lose it stops by name
+   * (SEMANTICS.md S179). Metadata; set once, on the finished module. */
+  lostKeys?: string[];
 }
 
 /** Object-literal ACCESSOR properties (`{ get x() {...}, set x(v) {...} }`)

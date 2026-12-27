@@ -10,7 +10,7 @@
  *
  * Ids are numbered per lowering, so members are named by their structure
  * (ShapeNames), and a field's type is kept as its arms, which hold no id. */
-import { accessorSlotProp, isUnitType, typeEquals, typeKey, UNDEFINED_T, type IrRecordShape, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { accessorSlotProp, isArrayIndexKey, isUnitType, typeEquals, typeKey, UNDEFINED_T, type IrRecordShape, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import type * as ts from "../ts7/adapter.js";
 import { type CompleteTypes, ShapeNames } from "./known-optional.js";
 
@@ -59,6 +59,9 @@ function memberOf(shape: IrRecordShape | null, types: CompleteTypes, names: Shap
     const arms = fieldArms(f.type, types);
     // (A name Object.prototype has is found on a record without the key.)
     if (arms === null || f.internal === true || f.added === true || f.name.startsWith("%") || accessorSlotProp(f.name) !== null || f.name in Object.prototype) return null;
+    // Node lists an integer key before all others, whenever it was made; a copy
+    // or a family's shape would list one it adds last (GH #1165).
+    if (isArrayIndexKey(f.name)) return null;
     // A field that must be there and may hold undefined has its key always.
     if (f.optional !== true && holdsUndefined(f.type, types)) return null;
     fields.push({ name: f.name, arms, optional: f.optional === true });
@@ -163,6 +166,9 @@ export class ShapeFamilies {
   /** Reads of a field a record may lack that need no check: the program tests
    * the field, or calls it optional. */
   readonly tested = new WeakSet<object>();
+  /** Did this pass lower a copy of a record that has no slot for one of the
+   * record's fields? (lowering/record-families.ts copyFamilyKeys) */
+  lost = false;
   private readonly numbers = new Map<ts.Type, number>();
 
   /** `union` interns the arms of a union. */
