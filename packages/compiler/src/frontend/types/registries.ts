@@ -232,13 +232,14 @@ export class ShapeRegistry {
    * in a first pass, so that code lowered before is seen to have taken the field
    * for a key of every record (GH #1140, record-order/late-rounds.ts). A family
    * has its `?`s from its start, an added key is none of the program's, and a
-   * recursive type is not mapped again, so those keep their own. */
+   * recursive type is not mapped again, so those keep their own. A shape that
+   * stores its records' key order (literalKeys) goes on doing so: that only
+   * keeps more of the record. */
   private forgetOptional(from: ShapeRegistry): void {
     const recursive = new Set(this.recIds.values());
     for (const shape of this.shapes) {
       if (shape.family === true) continue;
       const known = from.knownOptional?.given.get(shape.id);
-      if (from.knownOptional?.keyed.has(shape.id) === true) delete shape.literalKeys;
       for (const f of shape.fields) {
         if (f.optional !== true || f.added === true) continue;
         if (recursive.has(shape.id) && known?.has(f.name) !== true && from.merged.get(shape.id)?.has(f.name) !== true) continue;

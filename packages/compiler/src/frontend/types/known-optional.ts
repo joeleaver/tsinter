@@ -118,8 +118,6 @@ export class KnownOptional {
   private waiting: IrRecordShape[] = [];
   /** The fields made optional so far, by the id of their shape. */
   readonly given = new Map<string, Set<string>>();
-  /** The shapes that keep their key order (literalKeys) for these fields only. */
-  readonly keyed = new Set<string>();
 
   constructor(private readonly live: ReadonlySet<string>, types: CompleteTypes) {
     this.names = new ShapeNames(types);
@@ -148,10 +146,7 @@ export class KnownOptional {
       this.given.get(shape.id)!.add(f.name);
       // A dynamic value checked into the record keeps its keys too, those
       // that hold undefined included (backend dyn/check-order.ts).
-      if (shape.indexValue === undefined && shape.literalKeys !== true) {
-        shape.literalKeys = true;
-        this.keyed.add(shape.id);
-      }
+      if (shape.indexValue === undefined) shape.literalKeys = true;
     }
     return true;
   }
