@@ -4,6 +4,7 @@
  * calls, and frozen JavaScript globals. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { objectStaticMember } from "../../types/static-alias.js";
 import { isJsSourceFile } from "../../program.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
 import { dynFallbackType } from "../binding-types.js";
@@ -124,11 +125,11 @@ export function jsDynHoldableInitializer(L: Lowerer, init: ts.Expression | undef
  * its global holds the dynamic object from the first pass (the object
  * itself, frozen, one identity), as the dynamic arm would after S125 (c)
  * refused its checked copy. TypeScript reads see that object. */
-export function jsFrozenGlobal(sf: ts.SourceFile, decl: ts.VariableDeclaration): boolean {
+export function jsFrozenGlobal(L: Lowerer, sf: ts.SourceFile, decl: ts.VariableDeclaration): boolean {
   if (!isJsSourceFile(sf) || !ts.isIdentifier(decl.name) || decl.initializer === undefined) return false;
   let init: ts.Expression = decl.initializer;
   while (ts.isParenthesizedExpression(init)) init = init.expression;
-  return ts.isCallExpression(init) && ts.isPropertyAccessExpression(init.expression) &&
-    ts.isIdentifier(init.expression.expression) && init.expression.expression.text === "Object" &&
-    ["freeze", "seal", "preventExtensions"].includes(init.expression.name.text) && init.arguments.length === 1;
+  if (!ts.isCallExpression(init) || init.arguments.length !== 1) return false;
+  const member = objectStaticMember(L.staticAliases, init, (e) => ts.isIdentifier(e) && e.text === "Object");
+  return member !== null && ["freeze", "seal", "preventExtensions"].includes(member);
 }

@@ -24,6 +24,7 @@ import * as ts from "../ts7/adapter.js";
 import { walkPreorder } from "../ts7/ast.js";
 import { funcOf, VOID, type IrType } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
+import type { StaticAliasIndex } from "./static-alias.js";
 import { freshLiteralSlotType, type IsStdlibFile } from "./fresh-literal-slot.js";
 
 /** Which data members are dual (see the file comment). */
@@ -58,7 +59,7 @@ function declaredDataMember(checker: ts.TypeChecker, p: ts.Symbol): readonly ts.
 }
 
 /** Builds the index over the program's source files. */
-export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[]): DualMemberIndex {
+export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, aliases: StaticAliasIndex, files: readonly ts.SourceFile[]): DualMemberIndex {
   const dual = new Set<ts.Node>();
   for (const sf of files) {
     if (sf.isDeclarationFile || isJsSourceFile(sf)) continue;
@@ -66,7 +67,7 @@ export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlib
       if (!ts.isObjectLiteralExpression(n)) return;
       const names = n.properties.map(accessorName).filter((x): x is string => x !== null);
       if (names.length === 0) return;
-      const target = freshLiteralSlotType(checker, isStdlib, n) ?? checker.getContextualType(n);
+      const target = freshLiteralSlotType(checker, isStdlib, aliases, n) ?? checker.getContextualType(n);
       if (target === undefined) return;
       for (const part of objectParts(target)) {
         for (const name of names) {
