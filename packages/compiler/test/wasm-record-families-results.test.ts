@@ -166,10 +166,12 @@ const REFUSED: Row[] = [
   // `C` is `never`: the field can hold undefined alone.
   row("no-names", `${API}console.log(c.name, api.choice("x", []).name);`, refused),
   // Two record types on each side: which goes with which is not looked for.
+  // (`other` is last, so that the pair of the first two would do.)
   row("two-records", `interface Handle { name: string; width: number }
 interface Other { deep: boolean; name: string }
 interface Api { choice<const C extends string>(name: string, choices: readonly C[]): { name: string; width: number; names?: C } | Other; version: number }
-const kept: Handle = { name: "k", width: 1 }, other: Other = { deep: true, name: "o" };
+const kept: Handle = { name: "k", width: 1 }, named: { name: string; width: number; names?: "x" } = { name: "n", width: 2 }, other: Other = { deep: true, name: "o" };
+console.log(kept, named, other);
 const api: Api = { choice(name: string, choices: readonly string[]): Handle | Other { return name === "o" ? other : kept; }, version: 1 };
 console.log(api.choice("a", ["x"]) === api.choice("b", ["x"]), api.choice("o", ["x"]));`, refused),
   // Its record is inside another value.
