@@ -20,6 +20,9 @@
  * round without comes first, as the oldest four have it. Never insert or move a
  * round, and lower no program again from outside or inside this list for it:
  * either would put the new lift in front of an older round.
+ * A program that asks for one lift only gets the older ones with it: a use of
+ * theirs that its other rounds leave out silently is compiled there, and can
+ * come to a stop of its own at run time (S122).
  *
  * WITH --dynamic no round has the types: they are the engine's there. The
  * rounds that have them are left out, whatever another came to.
