@@ -20,8 +20,8 @@
  * comment names the condition that alone refuses the program: without it
  * the program builds. STOPS rows build and end by name: without the stop in
  * `resolve` each prints undefined where Node prints a value, or goes on.
- * OTHER and MEMBER rows are ways out that other rules refuse too. The one
- * program without such a member is the HINT row. */
+ * OTHER and MEMBER rows are ways out that other rules refuse too. The
+ * programs without such a member are the HINT row and the first MAPPED rows. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -348,7 +348,64 @@ const HINT: Row[] = [
   { id: "none", src: `const ready: Promise<void> = Promise.resolve();\nready.then((v) => { console.log("ready"); });\nconsole.log(new Intl.Segmenter("en"));\nexport {};`, refuses: /SC/, refusesHint: /^(?![\s\S]*the generic member could compile)/ },
 ];
 
-const SUITES: [string, Row[]][] = [["match", MATCH], ...GUARDS.map(([name, rows]): [string, Row[]] => [`guard-${name}`, rows]), ["stops", STOPS], ["callers", CALLERS], ["reaction", REACTION], ["other", OTHER], ["member", MEMBER], ["hint", HINT]];
+/* A mapped type under a top-level name is an open type parameter only where
+ * an argument of the name holds one (GH #1169). Without that, the first four
+ * programs' `Fields` took the `any` of `list[i]` for a value that goes into a
+ * type parameter, which `run<void>` makes void somewhere. These four are
+ * compiled for their overloads, not a generic member; m4 and m5 with record
+ * families. The last three are refused for a value
+ * behind a mapped type, which only the arguments of its name, the place of its
+ * name or a function's result among them shows. */
+const OVERLOADS = `interface One { readonly blueprint: string }
+interface Row { readonly comp: string; readonly row: string }
+function f(name: string): One;
+function f(comp: string, row: string): Row;
+function f(name: string, row?: string): One | Row { return row !== undefined ? { comp: name, row } : { blueprint: name }; }
+interface Over { get(name: string): One; get(comp: string, row: string): Row }
+const over: Over = { get get() { return f; } };
+console.log(over.get("a").blueprint);
+`;
+const FAMILIES = `interface A { w: number; k: number }
+interface B { w: number; k: number; s?: string }
+const a: A = { w: 1, k: 2 };
+const bs: B[] = [];
+bs.push(a);
+bs[0]!.s = "S";
+console.log(a.w, bs[0]!.s);
+`;
+const names = (fields: string): string => `${OVERLOADS}type Fields = ${fields};
+interface Ev { readonly event: string; readonly fields?: Fields }
+type Hearable = Ev | "times";
+const names = (list: readonly Hearable[] | undefined): string[] => {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) throw new TypeError("no list");
+  const out: string[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const one: Hearable | null | undefined = list[i];
+    out.push(typeof one === "string" ? one : one ? one.event : "gap");
+  }
+  return out;
+};
+const run = <T>(g: () => T): T => g();
+run<void>(() => { console.log(names([{ event: "a" }, "times"]), names(undefined)); });
+export {};`;
+const MAPPED_FIELDS = "Readonly<Record<string, number>>";
+const PLAIN_FIELDS = "{ readonly [k: string]: number }";
+const LOST_BEHIND = /an 'any' goes into a type parameter that is void in some use/;
+const lost = (id: string, body: string): Row => guard(id, `${API}${body}\nconsole.log(v);\nexport {};`, LOST_BEHIND);
+const MAPPED: Row[] = [
+  { id: "named", src: names(MAPPED_FIELDS) },
+  { id: "plain", src: names(PLAIN_FIELDS) },
+  { id: "families-named", src: `${FAMILIES}${names(MAPPED_FIELDS)}` },
+  { id: "families-plain", src: `${FAMILIES}${names(PLAIN_FIELDS)}` },
+  lost("argument", `type Box<T> = Partial<T>;\nfunction box<T extends object>(x: any): Box<T> { return x; }\nconst v: any = box<{ r: undefined; s: number }>({ r: 5, s: 1 }).r;`),
+  // The name is inside the generic: `T` is no argument of it.
+  lost("inner-name", `function box<T extends object>(x: any) { type Box = { [K in keyof T]?: T[K] }; const b: Box = x; return b; }\nconst v: any = box<{ r: undefined; s: number }>({ r: 5, s: 1 }).r;`),
+  // `T` is only what a function of the argument gives.
+  lost("function", `function make<T>(): Readonly<{ f: () => T }> { return null as never; }\nconst run = <U>(g: () => U): U => g();\nrun<void>(() => {});\nconst v = typeof make<number>;`),
+];
+
+const SUITES: [string, Row[]][] = [["match", MATCH], ...GUARDS.map(([name, rows]): [string, Row[]] => [`guard-${name}`, rows]), ["stops", STOPS], ["callers", CALLERS], ["reaction", REACTION], ["other", OTHER], ["member", MEMBER], ["hint", HINT], ["mapped", MAPPED]];
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
   for (const [kind, rows] of SUITES) test.each(rows.map((r) => ({ ...r, id: `checks-${kind}-${r.id}` })))("$id", (r) => check(r, backend));
 });

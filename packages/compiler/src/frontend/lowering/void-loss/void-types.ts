@@ -10,12 +10,13 @@ const partsOf = (t: ts.Type): readonly ts.Type[] => (t.isUnionType() || t.isInte
 /** Whether `t` becomes void: nothing but undefined, void or never. */
 export const isVoidish = (t: ts.Type): boolean => partsOf(t).every((p) => (p.flags & UNITS) !== 0);
 
-/** Whether `at` answers yes for `t` or a type inside it: a type argument, or
- * a property a program's own declaration (or a literal) gives it. `at` sees
+/** Whether `at` answers yes for `t` or a type inside it: a type argument, a
+ * property a program's own declaration (or a literal) gives it, or one of
+ * those `more` gives for it. `at` sees
  * a union whole and then its members, told apart by `member`. A function's
  * parameters and result are not inside it. Throws GaveUp (type-walk.ts) on a
  * type with too many types in it, as `meets` does. */
-export function within(checker: ts.TypeChecker, t: ts.Type, at: (t: ts.Type, member: boolean) => boolean): boolean {
+export function within(checker: ts.TypeChecker, t: ts.Type, at: (t: ts.Type, member: boolean) => boolean, more?: (t: ts.Type) => readonly ts.Type[]): boolean {
   const seen = new Seen(checker, [t]);
   type Item = readonly [type: ts.Type, member: boolean];
   return search<Item>(seen, [t, false], ([type, member]) => at(type, member), function* ([type]) {
@@ -23,6 +24,7 @@ export function within(checker: ts.TypeChecker, t: ts.Type, at: (t: ts.Type, mem
     const parts = partsOf(type);
     if (parts.length > 1) for (const p of parts) yield [p, true];
     if (parts.length > 1 || (type.flags & ts.TypeFlags.Object) === 0) return;
+    for (const a of more?.(type) ?? []) yield [a, false];
     for (const a of checker.getTypeArguments(type as ts.TypeReference)) yield [a, false];
     if (seen.isArrayLike(type)) return;
     for (const i of checker.getIndexInfosOfType(type)) yield [i.valueType, false];
@@ -47,7 +49,31 @@ export const isOpen = (t: ts.Type): boolean =>
   (t.flags & (ts.TypeFlags.TypeParameter | ts.TypeFlags.IndexedAccess | ts.TypeFlags.Conditional | ts.TypeFlags.Substitution)) !== 0 ||
   ((t.flags & ts.TypeFlags.Object) !== 0 && ((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Mapped) !== 0);
 
-export const holdsOpen = (checker: ts.TypeChecker, t: ts.Type): boolean => within(checker, t, isOpen);
+/** The type arguments of the top-level alias that names the mapped type `t`;
+ * null for any other type. Such a mapped type has no type parameter but those
+ * in these arguments: an alias inside a function, class or namespace may use
+ * one from around it, and a mapped type without a name may use any. */
+function aliasArguments(checker: ts.TypeChecker, t: ts.Type): readonly ts.Type[] | null {
+  if ((t.flags & ts.TypeFlags.Object) === 0 || ((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Mapped) === 0) return null;
+  const alias = t.getAliasSymbol();
+  const topLevel = alias !== undefined && checker.declarationsOf(alias).every((d) => ts.isTypeAliasDeclaration(d) && ts.isSourceFile(d.parent));
+  return topLevel ? t.getAliasTypeArguments() : null;
+}
+
+/** Does `t` hold an open type? A mapped type with a top-level name does where
+ * an argument of the name does, in what a function there gives or takes too:
+ * `Record<string, () => T>`. */
+export function holdsOpen(checker: ts.TypeChecker, t: ts.Type): boolean {
+  const open = (p: ts.Type): boolean => isOpen(p) && aliasArguments(checker, p) === null;
+  const argumentsAndSignatures = (p: ts.Type): readonly ts.Type[] => [
+    ...(aliasArguments(checker, p) ?? []),
+    ...[...checker.getCallSignatures(p), ...checker.getConstructSignatures(p)].flatMap((s) => [
+      checker.getReturnTypeOfSignature(s),
+      ...s.getParameters().map((a) => checker.getTypeOfSymbol(a)),
+    ]),
+  ];
+  return within(checker, t, (p) => open(p) || (aliasArguments(checker, p)?.some((a) => within(checker, a, open, argumentsAndSignatures)) ?? false));
+}
 
 /** Whether `at` answers yes for a pair of types that meet where a value of
  * type `from` is used as a `to`: the two themselves, their members, type
