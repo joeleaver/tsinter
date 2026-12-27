@@ -8,10 +8,13 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { compile } from "../src/index.js";
 import { RecordFamilies } from "../src/frontend/types/record-families.js";
-import type { IrRecordShape } from "../src/ir/nodes.js";
+import type { IrModule, IrRecordShape } from "../src/ir/nodes.js";
 import { AmbientUnions } from "../src/frontend/lowering/ambient-union-rounds.js";
+import { ClosedSlotChoice, ClosedSlots } from "../src/frontend/lowering/closed-slot-choice.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
+import type { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import type { LowerSettings } from "../src/frontend/lowering/lowering-choice.js";
+import { unsafeFamilies } from "../src/frontend/lowering/record-families.js";
 import { withFamilies } from "../src/frontend/lowering/record-family-choice.js";
 import { TupleArms } from "../src/frontend/lowering/tuple-arms.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
@@ -136,6 +139,10 @@ list.push(a);
 a.w = 5;
 list[0]!.m = null;
 console.log(list[0] === a, list, a.n === null, list[0]!.m === null);`),
+  row("closed-slot-too", `${TWO}interface Api { get<T extends string>(k: T): B; v: number }
+const api: Api = { get(k: string): B { return { w: k.length, s: k }; }, v: 1 };
+list.push(api.get("ab"));
+console.log(list);`),
   row("crossed-too", `/// <reference path="./g.d.ts" />
 ${TWO}const made = { n: 4 };
 (globalThis as unknown as Record<string, unknown>).f = (x: number): { n: number } | number => (x > 0 ? made : x);
@@ -168,7 +175,9 @@ const STOP: Row[] = [
   row("spread-into-a-type", `${LIE}interface T { w: number; s: string; x: number }\nif (isS(bare)) { const t: T = { ...bare, x: 1 }; console.log(t); }`, { fence: STOPS }),
   row("compound-write", `${REQUIRED.replaceAll("s: string", "s: string; n: number").replace("s?: string", "s?: string; n?: number").replace('s: "x"', 's: "x", n: 1')}const isS = (x: W): x is S => x.w > 0;
 const bare: W = { w: 7 };
-if (isS(bare)) { bare.n += 1; console.log(bare.w); }`, { fence: { ...STOPS, stdout: "true { w: 5, s: 'x', n: 1 }\n" } }),
+const more = (x: S): void => { x.n += 1; };
+more(e);
+if (isS(bare)) { more(bare); console.log(bare.w); }`, { fence: { ...STOPS, stdout: "true { w: 5, s: 'x', n: 1 }\n" } }),
   row("cloned", `${LIE}if (isS(bare)) { const t: string = structuredClone(bare).s; console.log(t); }`, { fence: STOPS }),
   row("generic", `${LIE}const g = <T extends S>(x: T): string => x.s + "!";\nif (isS(bare)) console.log(g(bare));`, { fence: STOPS }),
   row("through-an-adapter", `${LIE}const take = (x: S): string => x.s + "!";\nconst call = (f: (x: S, n: number) => string | number, x: S): string | number => f(x, 1);\nif (isS(bare)) console.log(call(take, bare));`, { fence: STOPS }),
@@ -207,15 +216,15 @@ console.log(list[0] === a);`, { refuses: S125, refusesText: /would hold a COPY/ 
   row("json-into-a-union", `${REQUIRED}interface O { w: number; o: number }
 const x = JSON.parse('{"w":1,"o":2}') as S | O;
 console.log("o" in x ? x.o : x.s);`, { refuses: S125, refusesText: /would hold a COPY/ }),
-  // Node's module makes the record, with no note of its keys.
-  row("made-by-the-runtime", `import { parse } from "node:path";
-interface P { root: string; dir: string; base: string; ext: string; name: string }
-interface Q { root: string; dir: string; base: string; ext: string; name: string; note?: string }
-const p: P = parse("/a/b.c");
+  // The runtime makes the record, with no note of its keys.
+  row("made-by-the-runtime", `interface Q { status: string; value: number; note?: string }
 const list: Q[] = [];
-list.push(p);
-p.root = "x";
-console.log(list[0] === p, list);`, { nodeTypes: true, refuses: S125, refusesText: /would hold a COPY/ }),
+const [r] = await Promise.allSettled([Promise.resolve(1)]);
+if (r!.status === "fulfilled") {
+  list.push(r!);
+  r!.value = 5;
+  console.log(list[0]!.value);
+}`, { refuses: S125, refusesText: /would hold a COPY/ }),
 ];
 
 /** Programs that build without families, one for each lowering that may build
@@ -313,7 +322,7 @@ describe("which lowering a program gets", () => {
     const asked: string[] = [];
     const lowered = (name: string, said: Said | undefined): LowerResult => {
       if (said === "throws") throw new Error(name);
-      const stop = { code: "SC1090", message: name, loc: { ...HERE, start: said === "stops-too" ? 1 : 2 } };
+      const stop = { code: "SC1090", message: "a stop", loc: { ...HERE, start: said === "stops-too" ? 1 : 2 } };
       return {
         module: said === undefined ? null : { functions: [], records: [], unions: [] },
         diagnostics: said === undefined ? [{ code: "SC1090", message: name, loc: HERE }] : [],
@@ -348,6 +357,30 @@ describe("which lowering a program gets", () => {
     expect(choose({ plain: "stops" }, false).kept).toBeNull();
     expect(choose({ crossed: "stops", plain: "stops" }, true).kept).toBeNull();
     expect(choose({ plain: "stops-too" }, false).kept).toBe("plain");
+  });
+
+  test("nor beside closed slots", () => {
+    const slots = Object.assign(Object.create(ClosedSlotChoice.prototype), { sites: { holds: () => false }, files: [], program: { getTypeChecker: () => ({}) }, loss: null }) as ClosedSlotChoice;
+    const module = { functions: [], records: [], unions: [] };
+    const result = { module, diagnostics: [], runtimeFences: [{ code: "SC1090", message: "a stop", loc: HERE }] } as unknown as LowerResult;
+    const whole = (recordFamilies: RecordFamilies, base: LowerResult): boolean =>
+      slots.isWhole(result, { ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(true), closedSlots: new ClosedSlots("generic"), recordFamilies }, base);
+    expect(whole(new RecordFamilies(noted()), { ...result, module: null, runtimeFences: [] })).toBe(false);
+    expect(whole(new RecordFamilies(noted()), { ...result, module: null })).toBe(true);
+  });
+
+  test("a read that no check covers is found", () => {
+    const union = { kind: "union", unionId: "U" } as const;
+    const read = { kind: "unionNarrow", unionId: "U", tag: 1, type: { kind: "string" }, loc: HERE, value: { kind: "recordGet", obj: { kind: "varRef", localId: "a", type: { kind: "record", shapeId: "F" }, loc: HERE }, shapeId: "F", field: "s", type: union, loc: HERE } };
+    const tested = new WeakSet<object>();
+    const L = {
+      shapes: { families: { shapes: ["F"], tested, isLoose: (_: unknown, f: string) => f === "s" }, get: () => ({ id: "F", fields: [{ name: "s", type: union, optional: true }] }) },
+      unions: { get: () => ({ arms: [{ kind: "undefinedT" }, { kind: "string" }] }) },
+    } as unknown as Lowerer;
+    const mod = { functions: [{ name: "f", body: [{ kind: "return", value: read, loc: HERE }] }] } as unknown as IrModule;
+    expect(unsafeFamilies(L, mod)).toBe("a field read without a check");
+    tested.add(read);
+    expect(unsafeFamilies(L, mod)).toBeNull();
   });
 
   test("none that the guard finds unsafe", () => {
