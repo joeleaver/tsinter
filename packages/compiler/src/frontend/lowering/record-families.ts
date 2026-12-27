@@ -62,6 +62,17 @@ export function noteFamilyUnion(L: Lowerer, arms: readonly IrType[], loc: SrcLoc
   L.recordFamilies.note(more.map((id) => [first!, id]), loc, completeTypes(L));
 }
 
+/** Notes the pair of record types that keeps a call through a closed slot from
+ * giving its result (closedCallResult): `gives` read as `want`, each a record,
+ * or one beside arms that are none. A result with two record types, or with the
+ * record inside another value, notes nothing. */
+export function noteFamilyResult(L: Lowerer, gives: IrType, want: IrType, loc: SrcLoc): void {
+  const records = (t: IrType): string[] =>
+    (t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []) : [t]).flatMap((a) => (a.kind === "record" ? [a.shapeId] : []));
+  const [from, to] = [records(gives), records(want)];
+  if (from.length === 1 && to.length === 1) L.recordFamilies.note([[from[0]!, to[0]!]], loc, completeTypes(L));
+}
+
 /** Is `e` itself the read of such a field? */
 function readsLoose(L: Lowerer, e: IrExpr): boolean {
   switch (e.kind) {

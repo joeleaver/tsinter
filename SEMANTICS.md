@@ -16560,6 +16560,9 @@ other:
 
   All this holds for the function's own result type and the slot's too.
 
+Where neither holds and the two are record types that differ only in optional
+fields, the program can still compile with both as one shape (S179).
+
 **A `?` that comes late.** `{ first: X | undefined }` and `{ first?: X }` are
 one shape, which gets the `?` when the second type is first compiled, often
 the call's own result type. Code compiled before that took `first` for a key
@@ -16794,7 +16797,9 @@ copied. `===` between the two types and the read of a field of a union of
 them are lifted the same way.
 
 **Which types.** Two record types make a pair where the program is refused
-for one used as the other, they have a field in common, each field of both has
+for one used as the other (a copy, a union of the two, or the result of a
+generic interface member, S173, that its one function gives as the one type and
+a call reads as the other, alone or beside `null`), they have a field in common, each field of both has
 the same type in both, and a field that only one has is optional there. Pairs
 with a type in common make one family, if all of its types fit together so. Each
 field must be a number, a string, a boolean, a bigint or an array of one of
@@ -16855,5 +16860,5 @@ into them.
 - `"a" in { ...u }`, with the spread itself as the right side, is `false` for a
   key that is there and holds undefined (S091, GH #1161).
 
-**Tested by:** `packages/compiler/test/wasm-record-families.test.ts` and
-`wasm-record-families-arrays.test.ts`; the older gaps are measured, not pinned.
+**Tested by:** `packages/compiler/test/wasm-record-families.test.ts`,
+`wasm-record-families-arrays.test.ts` and `wasm-record-families-results.test.ts`; the older gaps are measured, not pinned.

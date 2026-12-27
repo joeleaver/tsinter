@@ -8,6 +8,7 @@ import { ReturnedLiterals, sameResult } from "../../types/closed-result.js";
 import { type SoleFn, writtenResult } from "../../types/sole-literal.js";
 import { soleName } from "../../types/sole-member.js";
 import type { Lowerer } from "../lowerer.js";
+import { noteFamilyResult } from "../record-families.js";
 import { forwardedValue } from "./forwarded-member.js";
 import { keptMemberOf, keptValue } from "./kept-member.js";
 
@@ -50,7 +51,9 @@ function soleFnOf(L: Lowerer, call: ts.CallExpression): SoleFn | null {
 /** What a call through a closed slot gives, as the type the call has in the
  * interface. It has to be the type of the slot and of the function, or each
  * of the three has to take all of the object literals the function returns
- * (types/closed-result.ts): anything else is refused. */
+ * (types/closed-result.ts): anything else is refused, but two record types
+ * that make a family are noted: with them as one shape the types are the same
+ * (record-families.ts). */
 export function closedCallResult(L: Lowerer, call: ts.CallExpression, out: IrExpr): IrExpr {
   if (call.questionDotToken !== undefined) L.unsupported("SC1090", call, "an optional call ('?.(') of a generic interface member with a closed slot");
   const want = L.mapTypeOf(L.typeOf(call));
@@ -63,6 +66,7 @@ export function closedCallResult(L: Lowerer, call: ts.CallExpression, out: IrExp
     return literals !== null && [gives!, out.type, want].every((t) => literals.fit(t));
   };
   if (gives === null || !((same(gives) && same(out.type)) || shown())) {
+    if (gives !== null) noteFamilyResult(L, gives, want, out.loc);
     L.unsupported("SC1090", call, `a generic interface member's result read as a '${L.fmt(want)}', where its one function gives a '${L.fmt(gives ?? out.type)}'`);
   }
   return typeEquals(want, out.type) ? out : L.coerceInto(call, out, want);

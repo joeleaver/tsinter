@@ -227,12 +227,15 @@ console.log(typeof r === "string" ? r : r.label ?? "none", typeof q === "string"
   refused("cbgives", `${ITEM}interface Store { make<T extends Base>(f: () => T): T; n: number }
 const s: Store = { make(f: () => Base) { return f() as any; }, n: 1 };
 console.log(s.make<Item>(() => ({ id: "a", label: "L" })).label ?? "none");`),
-  // A typed value that a narrower type holds.
-  refused("castbase", `${ITEM}interface Store { load<T extends Base>(id: string): T; n: number }
+  // A typed value that a narrower type holds. (`tags`, an array of records, here and in paramwrite and
+  // paramarrpush: without it the two are one shape, S179, wasm-record-families*.test.ts.)
+  refused("castbase", `${ITEM}interface Item { tags?: { t: string }[] }
+interface Store { load<T extends Base>(id: string): T; n: number }
 const item: Item = { id: "x", label: "L" };
 const s = { load(id: string): Base { return item; }, n: 1 } as Store;
 console.log(s.load<Item>("x").label ?? "none");`),
-  refused("annbase", `${ITEM}interface Store { load<T extends Base>(id: string): T; n: number }
+  refused("annbase", `${ITEM}interface Item { tags?: { t: string }[] }
+interface Store { load<T extends Base>(id: string): T; n: number }
 const db: any = { x: { id: "x", label: "L" } };
 const s = { load(id: string): Base { return db[id]; }, n: 1 } as Store;
 console.log(s.load<Item>("x").label ?? "none");`),
@@ -313,8 +316,6 @@ console.log(s.show(it));`),
 const s: Store = { show(x: Base) { const y: any = x; return y.label ?? "none"; }, n: 1 };
 const it: Item = { id: "a", label: "L" };
 console.log(s.show(it));`),
-  // (`tags`, an array of records, here and in paramarrpush: without it the two are one shape, S179,
-  // wasm-record-families.test.ts.)
   refused("paramwrite", `${ITEM}interface Item { tags?: { t: string }[] }
 interface Store { set<T extends Base>(x: T): void; n: number }
 const s: Store = { set(x: Base) { x.id = "new"; }, n: 1 };

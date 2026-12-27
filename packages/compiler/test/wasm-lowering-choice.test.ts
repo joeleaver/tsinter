@@ -152,6 +152,13 @@ const NET = `import * as net from "node:net";\nimport { spawn } from "node:child
 const SPAWNS = `((): number => { spawn("true", [], { stdio: "ignore" }); return 1; })()`;
 
 const CROSSING: Row[] = [
+  // One record shape for the function's result and the call's (S179).
+  ambient("result-one-shape", `interface Api { one<T extends { n: number }>(k: number): T | number; v: number }
+const api = { one(k: number) { return f(k); }, v: 1 } as Api;
+${INSTALL}const r = api.one<{ n: number; label?: string }>(1), q = api.one<{ n: number; label?: string }>(-1);
+console.log(typeof r === "number" ? r : r.label ?? "none", q, r === made);
+if (typeof r !== "number") r.label = "L";
+console.log(made, f(1), api.one<{ n: number; label?: string }>(1));`),
   ambient("slot", `${API}${INSTALL}${USE}console.log(${GET});`),
   // Three refusals or stops, each lifted by another rule.
   ambient("slot-tuple", `${API}${TUPLES}${SHARED}${INSTALL}${USE}console.log(${GET}, g(keep), keep, g(undefined), other);`),
@@ -198,9 +205,10 @@ const CROSSING_REFUSED: Row[] = [
   ambient("two-literals", `${API}const b: Api = { get(k: string) { return { n: 1 }; }, v: 1 };\n${INSTALL}console.log(f(1), ${GET}, b.get("a").n);`, { refuses: /./, refusesWith: PLAIN_ONLY }),
   // The guards hold with the crossing on.
   ambient("void", `${API}${G}${INSTALL}const v = g();\nconsole.log(f(1), ${GET}, v === undefined);`, { refuses: /./, refusesHint: LOST }),
+  // (`tags`: without it the two are one shape, S179, the row result-one-shape.)
   ambient("result-field-lost", `interface Api { one<T extends { n: number }>(k: number): T | number; v: number }
 const api = { one(k: number) { return f(k); }, v: 1 } as Api;
-${INSTALL}const r = api.one<{ n: number; label?: string }>(1);
+${INSTALL}const r = api.one<{ n: number; label?: string; tags?: { t: string }[] }>(1);
 console.log(typeof r === "number" ? r : r.label ?? "none");`, { refuses: /./ }),
 ];
 const CROSSING_STOPS: Row[] = [
