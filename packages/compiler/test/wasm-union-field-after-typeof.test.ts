@@ -153,7 +153,8 @@ const pick = (t: [number, number] | undefined): number[] => { const r: number[] 
  * (ambient-union-rounds.ts). */
 const AMBIENT = { "g.d.ts": "declare function f(x: unknown): { n: number } | number;\n" };
 const DEFINED = `(globalThis as unknown as Record<string, unknown>).f = (x: number): number => x + 1;`;
-const READ = `const read = (r: U) => (typeof r === "number" ? r : r.n);`;
+/** A declaration: lowered only where something that is lowered calls it. */
+const READ = `function read(r: U) { return typeof r === "number" ? r : r.n; }`;
 
 /** Every way the program is lowered holds the read, so none ever built: it
  * compiles in all of them. */
