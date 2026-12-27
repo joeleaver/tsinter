@@ -3,6 +3,7 @@
 import * as ts from "../ts7/adapter.js";
 import { type IrRecordShape, type IrType, type IrUnionDef, typeKey } from "../../ir/nodes.js";
 import type { KnownOptional } from "./known-optional.js";
+import type { ShapeFamilies } from "./record-families.js";
 import { canKeepOrder, orderShapeKey } from "../lowering/record-order/live.js";
 
 /** The frontend's record-shape interner. Records are monomorphic structural
@@ -20,6 +21,9 @@ export class ShapeRegistry {
   /** The fields a previous pass found to become optional late
    * (types/known-optional.ts). Set before the first type maps. */
   knownOptional: KnownOptional | null = null;
+  /** The record families of this lowering (types/record-families.ts), null
+   * without them. Set before the first type maps. */
+  families: ShapeFamilies | null = null;
   /** The shapes whose one order (declaredOrder) is the order a spread
    * literal creates its keys in (GH #633): first construction wins, so a
    * record of the shape built in another order cannot answer by it
@@ -148,6 +152,21 @@ export class ShapeRegistry {
    * declared fields with and without an overflow portion — or with
    * differently-typed ones — are different structs. */
   intern(fields: { name: string; type: IrType; optional?: true; internal?: true }[], tuple = false, indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true): string {
+    const family = this.families === null || tuple || indexValue !== undefined ? null : this.families.of(fields);
+    if (family !== null) {
+      // A record of a family notes its keys, so that one without an optional
+      // key is told from one that holds undefined there. (It has a place for
+      // them, whoever made the shape first: some field is optional.)
+      const all = declaredOrder && [...declaredOrder, ...family.map((f) => f.name).filter((n) => !declaredOrder.includes(n))];
+      const id = this.internPlain(family, false, undefined, all);
+      Object.assign(this.byId.get(id)!, { literalKeys: true, family: true });
+      this.families!.made(id, fields);
+      return id;
+    }
+    return this.internPlain(fields, tuple, indexValue, declaredOrder, memberOrder, literalKeys, spreadOrder);
+  }
+
+  private internPlain(fields: IrRecordShape["fields"], tuple = false, indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true): string {
     const key = this.keyOf(fields, tuple, indexValue);
     let id = this.byKey.get(key);
     if (id !== undefined) this.mergeOptional(id, fields);
@@ -197,6 +216,7 @@ export class ShapeRegistry {
     for (const [t, id] of from.recIds) this.recIds.set(t, id);
     for (const id of from.pendingRec) this.pendingRec.add(id);
     for (const id of from.spreadOrdered) this.spreadOrdered.add(id);
+    if (from.families !== null) this.families?.adopt(from.families);
   }
 
   /** Gives the order slot to every settled shape `orderLive` names. A shape

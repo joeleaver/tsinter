@@ -17,6 +17,7 @@ import { lowerRecordOvfCaptureHelper } from "../containers/index-capture.js";
 import { fenceNodeClassCrossing, nodeClassCrossingLabel } from "../node-class-fence.js";
 import type { WidthLift } from "../width-lift.js";
 import type { Lowerer } from "../lowerer.js";
+import { checkedRead } from "../record-families.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwWidthPart = {
@@ -314,6 +315,8 @@ export const lwWidthPart = {
       }
       case "narrow": {
         if (value.type.kind !== "union") throw new Error("lowerer bug: narrow lift on a non-union");
+        const checked = checkedRead(this, value, dst, loc);
+        if (checked !== null) return checked;
         const helper = this.narrowedArmHelper(value.type.unionId, dst, loc);
         if (!helper) throw new Error("lowerer bug: planned narrow lift failed to intern");
         return { kind: "call", callee: helper, args: [value], type: dst, loc };

@@ -2,6 +2,7 @@
  * undefined arm), array positions, tuple tails and object rests. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { testedRead } from "../record-families.js";
 import { noteRecordRest } from "../class-rest.js";
 import { copyAddedKeys, refuseAddedKeyRest } from "../rest-keys.js";
 import { orderNoteCopy } from "../record-order/copies.js";
@@ -136,7 +137,7 @@ import { patternBindingType } from "./destructure-common.js";
       const def = L.unions.get(fieldType.unionId);
       const tag = L.armTag(fieldType.unionId, bodyT);
       if (def && def.arms.length === 2 && tag >= 0) {
-        present = { kind: "unionNarrow", unionId: fieldType.unionId, tag, value, type: bodyT, loc };
+        present = testedRead(L, { kind: "unionNarrow", unionId: fieldType.unionId, tag, value, type: bodyT, loc });
       }
     }
     if (!present) {

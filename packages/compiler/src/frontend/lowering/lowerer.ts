@@ -75,6 +75,7 @@ import { lwBuiltinNamespacesPart } from "./lowererb/builtin-namespaces.js";
 import { lwStdlibPart } from "./lowererb/stdlib.js";
 import { LowererTypeState } from "./lowererb/type-state.js";
 import { adoptRestKeys } from "./rest-keys.js";
+import { RecordFamilies, ShapeFamilies } from "../types/record-families.js";
 import { completeTypes, KnownOptional } from "../types/known-optional.js";
 import { stdlibFilesOf } from "./stdlib-files.js";
 import { buildVoidPlaces } from "./thenables/void-places.js";
@@ -197,6 +198,8 @@ export class Lowerer extends LowererTypeState {
   readonly keyedLive: ReadonlySet<string>;
   /** LowererMode.orderLive: the shapes whose records keep their own key order. */
   readonly orderLive: ReadonlySet<string>;
+  /** LowererMode.recordFamilies. */
+  readonly recordFamilies: RecordFamilies;
   /** LowererMode.optionalLive: the fields known as optional from the start. */
   readonly optionalLive: ReadonlySet<string>;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
@@ -243,6 +246,8 @@ export class Lowerer extends LowererTypeState {
     this.orderLive = mode.orderLive ?? new Set();
     this.shapes.orderLive = this.orderLive;
     this.optionalLive = mode.optionalLive ?? new Set();
+    this.recordFamilies = mode.recordFamilies ?? new RecordFamilies(null);
+    if (this.recordFamilies.on) this.shapes.families = new ShapeFamilies(this.recordFamilies, completeTypes(this), (arms) => this.unions.intern(arms));
     if (this.optionalLive.size > 0) {
       this.shapes.knownOptional = this.unions.knownOptional = new KnownOptional(this.optionalLive, completeTypes(this));
     }

@@ -2,6 +2,7 @@
  * switches (LowerOptions), one pass's configuration (LowererMode), and
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
+import type { RecordFamilies } from "../types/record-families.js";
 import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
@@ -232,6 +233,9 @@ export interface LowererMode {
   /** Whether this lowering shares a tuple a union arm or a `??` puts into an
    * array slot (tuple-arms.ts); left out, it is a copy. */
   tupleArms?: TupleArms;
+  /** The record families this lowering has, and the pairs it finds
+   * (types/record-families.ts); left out, none. */
+  recordFamilies?: RecordFamilies;
   /** Which interface members that one literal implements have a closed slot
    * (closed-slot-choice.ts); left out, none. */
   closedSlots?: ClosedSlots;

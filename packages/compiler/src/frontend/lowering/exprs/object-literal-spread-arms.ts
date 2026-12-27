@@ -19,6 +19,7 @@ import { dynUndefinedExpr } from "../binding-types.js";
 import { literalComputedKey, propNameText } from "./object-literal-keys.js";
 import { refuseSpreadDrop, fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
 import { noteRecordRest } from "../class-rest.js";
+import { familySpread } from "../record-families.js";
 import { copyAddedKeys, refuseAddedKeys } from "../rest-keys.js";
 import { mayRunGetter, pureReemittable } from "./operands.js";
 import { probeLower } from "./probes.js";
@@ -221,7 +222,10 @@ export function lowerUnionSourceSpread(
       if (conditionalSpreadOf(later.expression)) continue;
       const lt = L.mapTypeOf(L.typeOf(later.expression));
       if (lt?.kind === "record") {
-        for (const lf of L.shapes.get(lt.shapeId)?.fields ?? []) {
+        const laterShape = L.shapes.get(lt.shapeId);
+        for (const lf of laterShape?.fields ?? []) {
+          // (A record of a family may lack the key, whatever its type says.)
+          if (laterShape!.family === true && lf.optional === true) continue;
           if (L.restKeysOn && lf.optional === true && srcShape.fields.some((f) => f.name === lf.name)) sharedKey();
           laterNames.add(lf.name);
         }
@@ -262,7 +266,7 @@ export function lowerUnionSourceSpread(
         `spread of '${f.name}' over an earlier conditional spread (the desugar keeps one entry per name — restructure so each name has one contributor)`,
       );
     }
-    const fRead = (): IrExpr => ({
+    const fRead = (): IrExpr & { kind: "recordGet" } => ({
       kind: "recordGet",
       obj: { kind: "unionNarrow", unionId: srcType.unionId, tag: recTag, value: srcRef(), type: recArm, loc: locOf(prop) },
       shapeId: recArm.shapeId,
@@ -272,9 +276,14 @@ export function lowerUnionSourceSpread(
     });
     let cond: IrExpr = { kind: "unionIsTag", unionId: srcType.unionId, tag: recTag, negated: false, value: srcRef(), type: BOOL, loc: locOf(prop) };
     let thenVal: IrExpr;
+    const at = fields.findIndex((x) => x.name === f.name && !x.drop);
+    const inFamily = at < 0 ? null : familySpread(L, fRead(), targetType, locOf(prop));
+    if (inFamily !== null) cond = { kind: "logical", op: "&&", left: cond, right: inFamily.present, type: BOOL, loc: locOf(prop) };
+    const copied = inFamily?.value ?? fRead();
     if (typeEquals(f.type, targetType)) {
-      thenVal = fRead();
+      thenVal = copied;
     } else if (
+      inFamily === null &&
       f.type.kind === "union" &&
       L.armTag(f.type.unionId, UNDEFINED_T) >= 0 &&
       typeEquals(L.stripUndefinedArm(f.type), targetType)
@@ -316,9 +325,8 @@ export function lowerUnionSourceSpread(
         L.pushDiag(recordShapeMismatchDiag(L.fmt(type), L.fmt(recArm), locOf(prop), `spread field '${f.name}': '${L.fmt(f.type)}' does not lift into '${L.fmt(targetType)}'`));
         throw new PoisonError();
       }
-      thenVal = L.applyWidthLift(lift, fRead(), targetType, locOf(prop));
+      thenVal = L.applyWidthLift(lift, copied, targetType, locOf(prop));
     }
-    const at = fields.findIndex((x) => x.name === f.name && !x.drop);
     if (L.restKeysOn && at >= 0 && f.optional === true) sharedKey();
     const held = at >= 0 && heldSpreadSource(cx, srcLowered);
     const elseVal = held ? holdEarlierEntry(L, cx, prop, at) : at >= 0 ? fields[at]!.value : L.wrappedUndefined(targetType, locOf(prop)) ?? (targetType.kind === "dyn" ? dynUndefinedExpr(locOf(prop)) : null);

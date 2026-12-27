@@ -17,6 +17,7 @@ import {
   shapeHasReservedFields,
   typeEquals,
 } from "../../../ir/nodes.js";
+import { hasOwnField } from "../record-order/copies.js";
 import { orderFromKeys, ownKeysHelper } from "../record-order/own-keys.js";
 import { whenHeld } from "../record-order/ir.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
@@ -197,11 +198,14 @@ import { WidthLift } from "../width-lift.js";
         ...(to.fields.some((f) => f.name === ff.name) ? {} : { overflowOnly: true as const }),
         loc,
       };
+      // (A record of a family tells an absent key from one that holds
+      // undefined: SEMANTICS.md S176.)
+      const hasKey = from.family === true ? hasOwnField(L, sRef, fromId, ff.name, loc) : null;
       body.push(
         utag >= 0 && ff.type.kind === "union"
           ? {
               kind: "if",
-              cond: { kind: "unionIsTag", unionId: ff.type.unionId, tag: utag, negated: true, value: raw, type: BOOL, loc },
+              cond: hasKey ?? { kind: "unionIsTag", unionId: ff.type.unionId, tag: utag, negated: true, value: raw, type: BOOL, loc },
               then: [write],
               else_: null,
               loc,

@@ -114,7 +114,7 @@ export class ClosedSlotChoice {
     const { ambientUnions, tupleArms, closedSlots } = settings;
     if (result.module === null || closedSlots.lost || tupleArms.lost || !passValidBeside(result, base)) return false;
     // (A stop in covered code is in code that is lowered only now.)
-    if ((tupleArms.acted || ambientUnions.on) && !newStops(result, base).every((d) => this.sites.holds(d))) return false;
+    if ((tupleArms.acted || ambientUnions.on || settings.recordFamilies.on) && !newStops(result, base).every((d) => this.sites.holds(d))) return false;
     this.loss = this.hintOf(voidLoss(this.files, this.program.getTypeChecker(), result.module, closedSlots.voidParameters, closedSlots.members) ?? lateReason(closedSlots.late));
     return this.loss === null;
   }

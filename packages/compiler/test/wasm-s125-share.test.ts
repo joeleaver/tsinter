@@ -54,8 +54,9 @@ const ZDEP = `export function refine(fn, input) {
 }`;
 /** fb73ae21 review: a width copy widened into an `object`-typed slot (a
  * Set<object> element, a WeakMap<object, …> key, an `object` variable
- * compared by identity) — one object, as in Node. */
-const IT = `export type A = { enabled?: boolean; n?: number };
+ * compared by identity) — one object, as in Node. The `tags` keeps the two
+ * types from being one shape (S176; without it: wasm-record-families.test.ts). */
+const IT = `export type A = { enabled?: boolean; n?: number; tags?: string[] };
 export type W = A & { max?: number };`;
 const IM = (body: string, imp: string): string => `${imp}
 import type { A } from "./types.ts";
@@ -63,7 +64,7 @@ const o: A = { enabled: false, n: 1 };
 ${body}
 console.log(o, JSON.stringify(o));`;
 const IW = (code: string) => ({ "types.ts": IT, "w.ts": `import type { A, W } from "./types.ts";\n${code}` });
-const IH = `type A = { enabled?: boolean; n?: number };\ntype W = A & { max?: number };\n`;
+const IH = `type A = { enabled?: boolean; n?: number; tags?: string[] };\ntype W = A & { max?: number };\n`;
 
 defineRows("S125 share-vs-copy", [
   {
@@ -548,7 +549,7 @@ const other: { enabled?: boolean } = { enabled: true };
 console.log(initTelemetry(other), other);`,
   },
   { id: "S125-M-02 (review) refused by name: another module stashes the widened record in a Set<object>" , entry: "main.ts", files: IW(`export const seen = new Set<object>();\nexport function f(p: W): void { seen.add(p); }`), src: IM(`f(o); console.log(seen.has(o));`, `import { f, seen } from "./w.ts";`), refused: /COPY where JavaScript shares the object, and the program compares values of these types by identity/ },
-  { id: "S125-M-03 (review) refused by name: the same in one module", entry: "main.ts", src: `type A = { enabled?: boolean; n?: number };\ntype W = A & { max?: number };\nconst seen = new Set<object>();\nfunction f(p: W): void { seen.add(p); }\nconst o: A = { enabled: false, n: 1 };\nf(o);\nconsole.log(seen.has(o), o);`, refused: /COPY where JavaScript shares the object, and the program compares values of these types by identity/ },
+  { id: "S125-M-03 (review) refused by name: the same in one module", entry: "main.ts", src: IH + `const seen = new Set<object>();\nfunction f(p: W): void { seen.add(p); }\nconst o: A = { enabled: false, n: 1 };\nf(o);\nconsole.log(seen.has(o), o);`, refused: /COPY where JavaScript shares the object, and the program compares values of these types by identity/ },
   { id: "S125-M-04 (review) refused by name: another module keys a WeakMap<object, number> by the widened record", entry: "main.ts", files: IW(`export const wm = new WeakMap<object, number>();\nexport function f(p: W): void { wm.set(p, 7); }`), src: `import { f, wm } from "./w.ts";\nimport type { A } from "./types.ts";\nconst o: A = { enabled: false, n: 1 };\nf(o);\nconsole.log(wm.get(o));`, refused: /COPY where JavaScript shares the object, and the program compares values of these types by identity/ },
   { id: "S125-M-05 (review) refused by name: another module keeps the widened record in an object-typed binding and compares by identity", entry: "main.ts", files: IW(`let last: object | null = null;\nexport function f(p: W): void { last = p; }\nexport function isLast(x: object): boolean { return last === x; }`), src: `import { f, isLast } from "./w.ts";\nimport type { A } from "./types.ts";\nconst o: A = { enabled: false, n: 1 };\nf(o);\nconsole.log(isLast(o));`, refused: /COPY where JavaScript shares the object, and the program compares values of these types by identity/ },
   { id: "S125-M-06 (review) refused by name: one module: WeakMap<object, number> keyed by the widened record", entry: "main.ts", src: IH + `const wm = new WeakMap<object, number>();\nfunction f(p: W): void { wm.set(p, 7); }\nconst o: A = { enabled: false, n: 1 };\nf(o);\nconsole.log(wm.get(o));`, refused: /COPY where JavaScript shares the object, and the program compares values of these types by identity/ },

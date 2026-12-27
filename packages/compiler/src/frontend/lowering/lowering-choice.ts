@@ -37,6 +37,12 @@
  * out, or lowered only to see what they lift. ("forwarded" has no say in
  * this: it is for a program that every other lowering refused.)
  *
+ * After all of these, where each is refused and one of them met two record
+ * types that may be one shape, at most two lowerings with record families
+ * (record-family-choice.ts, S176). None of the ten is left out for that,
+ * whatever refused the program: sharing can lift the refusal of a read, by
+ * putting its variable on the dynamic arm.
+ *
  * Where 2 is refused, its diagnostics are the program's: a shared or closed
  * lowering is judged against 2, with the crossing or not, and a program
  * refused every way says what 2 says.
@@ -48,6 +54,8 @@ import { lowerAgain } from "../lib-host.js";
 import { AmbientUnions, crossedIfWhole } from "./ambient-union-rounds.js";
 import { ClosedSlots, type ClosedSlotChoice } from "./closed-slot-choice.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
+import { RecordFamilies } from "../types/record-families.js";
+import { type RefusedLowering, withFamilies } from "./record-family-choice.js";
 import { TupleArms } from "./tuple-arms.js";
 
 /** What is on in one lowering, for every pass of it (LowererMode). */
@@ -55,6 +63,7 @@ export interface LowerSettings {
   readonly ambientUnions: AmbientUnions;
   readonly tupleArms: TupleArms;
   readonly closedSlots: ClosedSlots;
+  readonly recordFamilies: RecordFamilies;
 }
 
 /** `lower` lowers the program afresh with the settings given; `hasJs`: does
@@ -72,13 +81,20 @@ export function chooseLowering(
   const off = new AmbientUnions(false);
   const copies = new TupleArms(false);
   const none = new ClosedSlots("none");
-  const plain = lower({ ambientUnions: off, tupleArms: copies, closedSlots: none });
+  // No family in any of the ten: they only note the pairs that make one.
+  const recordFamilies = new RecordFamilies(null);
+  const plain = lower({ ambientUnions: off, tupleArms: copies, closedSlots: none, recordFamilies });
+  const refused: RefusedLowering[] = [{ result: plain, tupleArms: copies, crossing: false }];
   const slots = plain.module === null && !hasJs() ? slotsOf(plain, copies, none.leftOut) : [];
+  const note = (result: LowerResult, tupleArms: TupleArms, crossing: boolean): void => {
+    for (const s of slots) s.note(result, tupleArms, crossing);
+    if (result.module === null) refused.push({ result, tupleArms, crossing });
+  };
   /** 3 or 4; null where that is not whole. */
   const shared = (ambientUnions: AmbientUnions): LowerResult | null => {
     const tupleArms = new TupleArms(true);
-    const result = lower({ ambientUnions, tupleArms, closedSlots: new ClosedSlots("none") });
-    for (const s of slots) s.note(result, tupleArms, ambientUnions.on);
+    const result = lower({ ambientUnions, tupleArms, closedSlots: new ClosedSlots("none"), recordFamilies });
+    note(result, tupleArms, ambientUnions.on);
     return tupleArms.isWhole(result, plain) ? { ...result, refusedAs: plain.diagnostics } : null;
   };
   const mayCross = (): boolean => options.ambientUnions !== false && off.used;
@@ -91,8 +107,8 @@ export function chooseLowering(
     // The code only the crossing compiles can hold a tuple to share too.
     const crossedCopies = new TupleArms(false);
     const alone = (): LowerResult => {
-      const result = lower({ ambientUnions: new AmbientUnions(true), tupleArms: crossedCopies, closedSlots: new ClosedSlots("none") });
-      for (const s of slots) s.note(result, crossedCopies, true);
+      const result = lower({ ambientUnions: new AmbientUnions(true), tupleArms: crossedCopies, closedSlots: new ClosedSlots("none"), recordFamilies });
+      note(result, crossedCopies, true);
       return result;
     };
     const crossed = (baseline === plain ? crossedIfWhole(options, baseline, alone) : null)
@@ -105,13 +121,15 @@ export function chooseLowering(
     const closed = withSlots(level);
     if (closed !== null) return closed;
   }
+  const families = withFamilies(options, refused, recordFamilies, off, lower, (rest) => slotsOf(rest, copies, none.leftOut));
+  if (families !== null) return families;
   return (slots.find((s) => s.loss !== null) ?? slots.find((s) => s.needed) ?? slots[0]!).refused();
 
   /** 5 and 6, or 7 and 8: the one to keep, or null where neither is whole. */
   function withSlots(level: ClosedSlotChoice): LowerResult | null {
     /** `base`: what the lowering is judged by. */
     const closed = (ambientUnions: AmbientUnions, base: LowerResult): LowerResult | null => {
-      const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(level.level) };
+      const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(level.level), recordFamilies };
       const result = lower(settings);
       return level.isWhole(result, settings, base) ? { ...result, refusedAs: plain.diagnostics } : null;
     };

@@ -30,6 +30,7 @@ import { isUndefExpr, mayHoldSlotUndef } from "./exprs/undef-values.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
 import type { LowerSettings } from "./lowering-choice.js";
+import { RecordFamilies } from "../types/record-families.js";
 import { passValidBeside } from "./pass-valid.js";
 import { TupleArms } from "./tuple-arms.js";
 import { tupleOverArray } from "./tuple-pairs.js";
@@ -163,7 +164,7 @@ export function chooseKeepingDefaults(
   const emitted = options.emittedAlike ?? ((): boolean => true);
   const alike: LowerOptions = { ...options, emitterGrowth: (a, b) => (sameBesideDefaults(a, b) && emitted(a, b, options.libRoots !== undefined) ? [] : null) };
   const kept = keptIfWhole(alike, chosen, () => {
-    const again = lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), closedSlots: new ClosedSlots("none"), keptDefaults: new KeptDefaults(true) });
+    const again = lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), closedSlots: new ClosedSlots("none"), recordFamilies: new RecordFamilies(null), keptDefaults: new KeptDefaults(true) });
     return again.keptDefaults === true && onlyModule(again) && passValidBeside(again, chosen) ? again : null;
   });
   if (kept === null || kept.module === null) return chosen;

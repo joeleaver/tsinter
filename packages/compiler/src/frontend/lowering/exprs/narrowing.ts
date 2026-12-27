@@ -7,6 +7,7 @@ import { readsWhole } from "./reads-whole.js";
 import { checkedBridge } from "../narrowing-checked.js";
 import { soleAncestorArm } from "../lower-class-unions.js";
 import { owedCheck } from "../narrowing-owed.js";
+import { checkedRead } from "../record-families.js";
 import { asDynOperand } from "./unary.js";
 
 /** Checker-driven union narrowing. tsc's control-flow analysis narrows a
@@ -148,6 +149,8 @@ import { asDynOperand } from "./unary.js";
       const payload = checkFresh(L, node, { kind: "unionNarrow", unionId: expr.type.unionId, tag: arm.tag, value: expr, type: arm.type, classUnion: true, loc: expr.loc });
       return checkFresh(L, node, { kind: "downcast", value: payload, type: narrowed, classUnion: true, loc: expr.loc });
     }
+    const checked = checkedRead(L, expr, narrowed, expr.loc, node);
+    if (checked !== null) return checked;
     return checkFresh(L, node, {
       kind: "unionNarrow",
       unionId: expr.type.unionId,

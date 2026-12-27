@@ -313,7 +313,10 @@ console.log(s.show(it));`),
 const s: Store = { show(x: Base) { const y: any = x; return y.label ?? "none"; }, n: 1 };
 const it: Item = { id: "a", label: "L" };
 console.log(s.show(it));`),
-  refused("paramwrite", `${ITEM}interface Store { set<T extends Base>(x: T): void; n: number }
+  // (`tags`, here and in paramarrpush: without it the two are one shape, S176,
+  // wasm-record-families.test.ts.)
+  refused("paramwrite", `${ITEM}interface Item { tags?: string[] }
+interface Store { set<T extends Base>(x: T): void; n: number }
 const s: Store = { set(x: Base) { x.id = "new"; }, n: 1 };
 const it: Item = { id: "a", label: "L" };
 s.set(it);
@@ -335,7 +338,8 @@ console.log(s.get(it));`),
 const s: Store = { all(x: Base[]) { return x[0] as any; }, n: 1 };
 const it: Item[] = [{ id: "a", label: "L" }];
 console.log(s.all(it).label ?? "none");`),
-  refused("paramarrpush", `${ITEM}interface Store { add<T extends Base>(x: T[]): number; n: number }
+  refused("paramarrpush", `${ITEM}interface Item { tags?: string[] }
+interface Store { add<T extends Base>(x: T[]): number; n: number }
 const s: Store = { add(x: Base[]) { x.push({ id: "z" }); return x.length; }, n: 1 };
 const it: Item[] = [{ id: "a", label: "L" }];
 console.log(s.add(it), it.length);`),
