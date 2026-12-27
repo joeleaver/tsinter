@@ -84,6 +84,14 @@ function stringNamedAmbientModuleOf(d: ts.Node): string | null {
 /** What of the mapper's context says who owns a declaration. */
 type OwnershipCtx = Pick<TypeMapperCtx, "isStdlibFile" | "dynamic" | "engine" | "ownModules">;
 
+/** `d` sits in a block of a declaration file of the program for a module it
+ * implements itself, whether or not this lowering takes its types. */
+export function inOwnModuleBlock(d: ts.Node, ctx: OwnershipCtx): boolean {
+  const ownsFile = (sf: ts.SourceFile): boolean => isProgramOwnedDtsFile(sf, ctx.isStdlibFile);
+  const name = stringNamedAmbientModuleOf(d);
+  return name !== null && ownsFile(d.getSourceFile()) && ctx.ownModules?.implemented(name, ownsFile) === true;
+}
+
 /** `d` is declared in a declaration file AND belongs to the program (header). */
 export function isProgramOwnedDtsDecl(d: ts.Node, ctx: OwnershipCtx): boolean {
   const ownsFile = (sf: ts.SourceFile): boolean => isProgramOwnedDtsFile(sf, ctx.isStdlibFile);

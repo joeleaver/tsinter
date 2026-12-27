@@ -1,16 +1,41 @@
 /* GH #1106: the types of a program's own `declare module "x" { … }` blocks,
  * where the program makes every value itself (frontend/types/own-modules.ts),
- * and which programs are lowered with them from the start
- * (frontend/lowering/own-module-types.ts). `fixed` rows were refused with
+ * and which lowerings a program gets (frontend/lowering/own-module-types.ts). `fixed` rows were refused with
  * SC2011 before; `kept` rows are controls: the same before and after. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, test } from "vitest";
-import { lowerWithOwnModules } from "../src/frontend/lowering/own-module-types.js";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { lowerToIr } from "../src/frontend/lowering/lower-entry.js";
 import { checkPreflight, loadProgram } from "../src/frontend/program.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 import { check } from "./two-lane-rows.js";
+
+/* What each lowering of a program came to, by whether the types were the
+ * program's in it: "without: stopped" is one left at its first refusal. */
+const lowered = vi.hoisted(() => ({ seen: [] as string[], throwsWith: false }));
+
+vi.mock("../src/frontend/lowering/own-module-types.js", async (original) => {
+  const real = await original<typeof import("../src/frontend/lowering/own-module-types.js")>();
+  const lowerWithOwnModules: typeof real.lowerWithOwnModules = (program, refusalsStand, lower) =>
+    real.lowerWithOwnModules(program, refusalsStand, (modules) => {
+      const which = modules.on ? "with" : "without";
+      let end = "stopped";
+      try {
+        if (modules.on && lowered.throwsWith) throw new Error("a test's");
+        const result = lower(modules);
+        end = result.module === null ? "refused" : "built";
+        return result;
+      } finally {
+        lowered.seen.push(`${which}: ${end}`);
+      }
+    });
+  return { ...real, lowerWithOwnModules };
+});
+
+beforeEach(() => {
+  Object.assign(lowered, { seen: [], throwsWith: false });
+});
 
 const scratch = scratchDir("gh1106");
 
@@ -135,9 +160,9 @@ console.log(gp.x, JSON.stringify(gp));
 ];
 
 /* Programs that look like a library's (`export const v: typeof M.w = …`, w a
- * type literal in a block) and build without the types, since the checker
- * takes another declaration of w or M. With the types on from the start, the
- * write through globalThis would stop them. */
+ * type literal in a block) and build without the types: the checker takes
+ * another declaration of w or M, or the literal is its empty type. With the
+ * types on, the write through globalThis would stop them. */
 const PT = `declare module "@x/pt" { export interface Pt { x: number; y: number } }\n`;
 const SAME_NAME = `export const v: typeof M.w = { a: 1 };
 console.log(JSON.stringify(v));
@@ -158,6 +183,8 @@ const other = (id: string, geo: string, head = IMPORT_M, files: Record<string, s
   },
 });
 const block = (body: string): string => `declare module "@x/geo" { ${body} }\n`;
+const IGNORED = IMPORT_M + `// @ts-ignore\n`;
+const SKIP = { "tsconfig.json": `{"compilerOptions":{"strict":true,"skipLibCheck":true}}` };
 const OTHER_MEANING: Row[] = [
   // @types/node in the program turns skipLibCheck on by itself.
   { ...other("OM-50 w twice in one block, with @types/node", block(`export const w: GQ; ${W}`), IMPORT_M, { "tsconfig.json": `{"compilerOptions":{"strict":true}}` }), nodeTypes: true },
@@ -169,6 +196,10 @@ const OTHER_MEANING: Row[] = [
   // No error here: a module may be declared without a body too.
   other("OM-56 the module declared without a body first", block(W), IMPORT_M, { "first.d.ts": `declare module "@x/geo";\n` }),
   other("OM-57 a block inside a statement", block(W), IMPORT_M, { "first.d.ts": `{ module "@x/geo" { export const w: GQ; } }\n` }),
+  // Errors in the declaration file, which skipLibCheck leaves out; the
+  // checker gives the literal no member.
+  other("OM-58 a literal with only a computed name", block(`export const w: { ["a" + "b"]: number };`), IGNORED, SKIP),
+  other("OM-59 a literal with only a private name", block(`export const w: { #a: number };`), IGNORED, SKIP),
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {
@@ -184,63 +215,70 @@ for (const backend of ["wasm", "wasm-native"] as const) {
   });
 }
 
-/* Which lowerings a program gets, by whether the types are the program's in
- * each: `lower` answers a refusal where they are not, having asked for one. */
-function lowerings(id: string, files: Record<string, string>, throws = false): string[] {
+/* The lowerings a program gets, and the codes it is refused with. */
+function lowerings(id: string, files: Record<string, string>, throwsWith = false): { seen: string[]; codes: string[] } {
   const dir = join(scratch, id);
   for (const [name, text] of Object.entries({ "tsconfig.json": `{"compilerOptions":{"strict":true}}`, ...files })) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), text);
   }
+  lowered.throwsWith = throwsWith;
   return withSourceWorld(() => {
     const load = loadProgram(join(dir, "main.ts"));
-    const seen: string[] = [];
     try {
-      checkPreflight(load); // fills moduleOrder
-      expect(load.moduleOrder.length).toBeGreaterThan(0);
-      lowerWithOwnModules(load.program, load.moduleOrder, () => files["j.js"] === undefined, (modules) => {
-        seen.push(modules.on ? "with" : "without");
-        if (modules.on && throws) throw new Error("stop");
-        modules.found = true;
-        return { module: modules.on ? {} : null };
-      });
+      expect(checkPreflight(load)).toEqual([]); // fills moduleOrder
+      const result = lowerToIr(load.program, load.entry, load.moduleOrder, { dynamic: false });
+      return { seen: lowered.seen, codes: result.module === null ? result.diagnostics.map((d) => d.code) : [] };
     } finally {
       load.dispose();
     }
-    return seen;
   });
 }
 
-describe("which programs are lowered with those types from the start", () => {
+describe("which lowerings a program gets", () => {
   const main = (src: string): Record<string, string> => ({ "geo.d.ts": GEO, "main.ts": REF + `import type * as M from "@x/geo";\n` + src });
   const V = `export const vec: typeof M.vec = `;
-  test("a library's constant typed by its block: one lowering", () => {
-    expect(lowerings("ow-1", { ...LIBRARY, "main.ts": `import { vec } from "./geo.ts";\nconsole.log(vec.zero[0]);\n` })).toEqual(["with"]);
-    expect(lowerings("ow-2", main(`${V}${VEC};\n`))).toEqual(["with"]);
-    expect(lowerings("ow-4", main(`declare module "@x/geo" { interface Pt { z?: number } }\nexport type Vec = M.Vec;\n${V}${VEC};\n`))).toEqual(["with"]);
-  });
-  test("where that lowering throws, the refusal without them stands", () => {
-    expect(lowerings("ow-3", main(`${V}${VEC};\n`), true)).toEqual(["with", "without"]);
-  });
-  const REFUSED_FIRST: Record<string, Record<string, string>> = {
-    "not exported": main(`const vec: typeof M.vec = ${VEC};\nconsole.log(vec.zero);\n`),
-    "declared only": main(`export declare const vec: typeof M.vec;\n`),
-    "not a constant": main(`export let vec: typeof M.vec = ${VEC};\n`),
-    "the empty type": main(`export const none: typeof M.none = {};\n`),
-    "a spread": main(`const a: any = {};\n${V}{ ...a };\n`),
-    "a cast": main(`${V}{} as typeof M.vec;\n`),
-    "in a function": main(`export function f(): void { const vec: typeof M.vec = ${VEC}; console.log(vec.zero); }\n`),
-    "a module only its types are imported from": { ...LIBRARY, "main.ts": `import type { Vec } from "./t.ts";\nconst v: Vec = 1;\nconsole.log(v);\n`, "t.ts": REF + `import type * as M from "@x/geo";\n${V}${VEC};\nexport type Vec = number;\n` },
-    "the module asked for": main(`${V}${VEC};\nexport const later = () => import("@x/geo");\n`),
-    "a second w": { ...main(`${V}${VEC};\n`), "geo.d.ts": GEO + `declare module "@x/geo" { export const vec: number }\n` },
-    "another kind of statement in the block": { ...main(`${V}${VEC};\n`), "geo.d.ts": GEO + `declare module "@x/geo" { export {} }\n` },
-    "a default export in the block": { ...main(`${V}${VEC};\n`), "geo.d.ts": GEO + `declare module "@x/geo" { export default function f(): void }\n` },
-    "a block inside `declare global`": { ...main(`import "./g.ts";\n${V}${VEC};\n`), "g.ts": `export {};\ndeclare global { module "@x/geo" { interface Q { a: number } } }\n` },
-    "a w added from a .ts file": main(`declare module "@x/geo" { interface vec { a: number } }\n${V}${VEC};\n`),
-    "M named elsewhere in the file": main(`${V}${VEC};\nexport function f(M: number): number { return M; }\n`),
-    "JavaScript in the program": { ...main(`import { j } from "./j.js";\n${V}${VEC};\nconsole.log(j);\n`), "j.js": "export const j = 1;\n" },
+  const STOPPED: Record<string, Record<string, string>> = {
+    "a library's constant typed by its block": { ...LIBRARY, "main.ts": `import { vec } from "./geo.ts";\nconsole.log(vec.zero[0]);\n` },
+    "one in the entry": main(`${V}${VEC};\n`),
+    "one after a constant that is fine": main(`export const none: typeof M.none = {};\n${V}${VEC};\n`),
+    "one in a file that adds to the module": main(`declare module "@x/geo" { interface Pt { z?: number } }\nexport type Vec = M.Vec;\n${V}${VEC};\n`),
+    // The checker takes the constant and the variable apart.
+    "one declared as a variable too": { ...main(""), "main.ts": `// @ts-nocheck\n` + REF + `import type * as M from "@x/geo";\ndeclare var vec: number;\n${V}${VEC};\n` },
   };
-  for (const [i, [what, files]] of Object.entries(REFUSED_FIRST).entries()) {
-    test(`refused first: ${what}`, () => expect(lowerings(`ow-r${i}`, files)).toEqual(["without", "with"]));
+  for (const [i, [what, files]] of Object.entries(STOPPED).entries()) {
+    test(`the first one stops: ${what}`, () => expect(lowerings(`ow-s${i}`, files)).toEqual({ seen: ["without: stopped", "with: built"], codes: [] }), 120_000);
+  }
+  test("refused with the types too: their diagnostics", () => {
+    const over = `declare module "@x/over" { export interface Over { (a: number): number; (a: string): string } }\n`;
+    const files = { ...main(`import type { Over } from "@x/over";\n${V}${VEC};\nexport const o: Over = JSON.parse("null");\n`), "geo.d.ts": GEO + over };
+    expect(lowerings("ow-both", files)).toEqual({ seen: ["without: stopped", "with: refused"], codes: ["SC2007"] });
+  }, 120_000);
+  test("where the one with the types throws, the refusal without them stands", () => {
+    expect(lowerings("ow-throws", main(`${V}${VEC};\n`), true)).toEqual({ seen: ["without: stopped", "with: stopped", "without: refused"], codes: ["SC2011", "SC2011"] });
+  }, 120_000);
+
+  /* The first lowering goes to its end: it builds, or its refusal is not one
+   * that is known to stand. */
+  const TO_THE_END: Record<string, [first: "built" | "refused", files: Record<string, string>]> = {
+    "the empty type": ["built", main(`export const none: typeof M.none = {};\n`)],
+    "the type in a function that builds": ["built", main(`export function f(): number { const g: any = { x: 1 }; return g.x; }\nexport type Vec = typeof M.vec;\n`)],
+    "declared only": ["built", main(`export declare const vec: typeof M.vec;\n`)],
+    "a module only its types are imported from": ["built", { ...LIBRARY, "main.ts": `import type { Vec } from "./t.ts";\nconst v: Vec = 1;\nconsole.log(v);\n`, "t.ts": REF + `import type * as M from "@x/geo";\n${V}${VEC};\nexport type Vec = number;\n` }],
+    "not exported": ["refused", main(`const vec: typeof M.vec = ${VEC};\nconsole.log(vec.zero);\n`)],
+    "not a constant": ["refused", main(`export let vec: typeof M.vec = ${VEC};\n`)],
+    "a cast": ["refused", main(`${V}{} as typeof M.vec;\n`)],
+    "a spread": ["refused", main(`const z = { zero: [0, 0] as const };\n${V}{ ...z, add: (a, b) => [a[0] + b[0], a[1] + b[1]] };\n`)],
+    "in a function": ["refused", main(`export function f(): void { const vec: typeof M.vec = ${VEC}; console.log(vec.zero); }\nf();\n`)],
+    "the module asked for": ["refused", main(`${V}${VEC};\nexport const later = () => import("@x/geo");\n`)],
+    "M named elsewhere in the file": ["refused", main(`${V}${VEC};\nexport function f(M: number): number { return M; }\n`)],
+    "JavaScript in the program": ["refused", { ...main(`import { j } from "./j.js";\n${V}${VEC};\nconsole.log(j);\n`), "j.js": "export const j = 1;\n" }],
+  };
+  for (const [i, [what, [first, files]]] of Object.entries(TO_THE_END).entries()) {
+    test(`the first one is ${first}: ${what}`, () => {
+      const { seen } = lowerings(`ow-e${i}`, files);
+      expect(seen[0]).toBe(`without: ${first}`);
+      if (first === "built") expect(seen).toHaveLength(1);
+    }, 120_000);
   }
 });

@@ -87,7 +87,7 @@ export function lowerToIr(
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
-  return lowerWithOwnModules(program, moduleOrder, () => options.dynamic !== true && !hasJs(program, moduleOrder, options), (ownModules) =>
+  return lowerWithOwnModules(program, () => options.dynamic !== true && !hasJs(program, moduleOrder, options), (ownModules) =>
     chooseKeepingDefaults(options, (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower),
       (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ownModules })));
 }

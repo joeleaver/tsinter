@@ -57,6 +57,9 @@ function emptiedRequest(s: ts.Statement): string | null {
 export class OwnModules {
   /** Did a lowering ask about a type of an own module? */
   found = false;
+  /** While the first lowering may still stop at a refusal: is such a refusal
+   * one of the build (lowering/own-module-types.ts)? */
+  mayStop: (() => boolean) | null = null;
   private answers = new Map<string, boolean>();
   private requested: Set<string> | null = null;
 
@@ -117,5 +120,5 @@ export class OwnModules {
 }
 
 /** The `declare module "name"` declarations of `sf`. */
-export const blocksOf = (sf: ts.SourceFile, name: string): ts.ModuleDeclaration[] =>
+const blocksOf = (sf: ts.SourceFile, name: string): ts.ModuleDeclaration[] =>
   sf.statements.filter((s): s is ts.ModuleDeclaration => ts.isModuleDeclaration(s) && ts.isStringLiteral(s.name) && s.name.text === name);
