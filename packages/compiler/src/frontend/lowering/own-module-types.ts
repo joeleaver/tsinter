@@ -25,8 +25,10 @@
  *    block, foreign without these types, and the declaration-file rule
  *    (map-type-structural.ts) refuses such a type before any rule a setting
  *    has a say in: those choose among unions, tuples and `??` defaults, and a
- *    lift (refusal-lifts.ts) compiles a read in a body, or gives the record of
- *    a type that has a form more slots (types/record-type.ts).
+ *    lift (refusal-lifts.ts) compiles a use in a body, or gives the record of
+ *    a type that has a form more slots (types/record-type.ts). A getter in the
+ *    constant's literal for a method of that type does not get so far: only
+ *    the lowering of the literal looks at it, after the registration.
  *  - No setting gives the constant another type or a dynamic value. That
  *    takes a cast, a spread, a call or a value that is dynamic itself
  *    (dyn-arm.ts dynArmGlobalDecl), and here the value is an object literal

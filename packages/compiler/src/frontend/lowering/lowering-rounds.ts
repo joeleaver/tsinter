@@ -13,11 +13,16 @@
  * import() (SEMANTICS.md S178). So no round comes before one that was there
  * first, and what an older round builds never meets a newer switch.
  *
- * TO ADD A SWITCH: append ONE round to ROUNDS, with everything the last round
- * has and the new switch. Never insert or move one, and lower no program again
- * from outside or inside this list for it: either would put the new switch in
- * front of an older round. Then hand the switch to the lowering (settingsOf),
- * and say when a lowering without it asked for it (lowerInRounds).
+ * TO ADD A LIFT: append TWO rounds to ROUNDS, each with every lift there is and
+ * the new one last: first without OWN_TYPES, then with it. Both are needed. The
+ * types change a program too (types/own-modules.ts), and one that needs only
+ * the new lift can be right without them and wrong or stopped with them; so the
+ * round without comes first, as the oldest four have it. Never insert or move a
+ * round, and lower no program again from outside or inside this list for it:
+ * either would put the new lift in front of an older round.
+ *
+ * WITH --dynamic no round has the types: they are the engine's there. The
+ * rounds that have them are left out, whatever another came to.
  *
  * WHAT IS LEFT OUT. A round that would lower the program just as one already
  * refused: an earlier round that ran to its end, had on nothing this one has
@@ -29,9 +34,13 @@
  * round without the types refused.
  *
  * REFUSED IN EVERY ROUND, the program says what it always said, or, if it asked
- * for a switch that came later, what the round of that switch says: the uses
- * compiled there are not what is wrong with it (refusal, below). What the first
- * round throws goes out at once: no use is lifted in a program that was not
+ * for a lift that came later, what a round of that lift says: the uses compiled
+ * there are not what is wrong with it (refusal, below). Of the pair, that is the
+ * one with the types if the program asked for them too, for the same reason and
+ * as the oldest four have it; the one without if it did not, or if the other
+ * threw or holds an internal error.
+ * What the first round throws goes out at once: no use is lifted in a program
+ * that was not refused. What the second throws goes out once every round is
  * refused. A later one that throws counts as refused.
  *
  * A MODULE CAN FAIL AFTER THE LOWERING (the validator, the emitter, the link).
@@ -52,6 +61,7 @@ import { type Lift, RefusalLifts } from "./refusal-lifts.js";
 
 const OWN_TYPES = "types of own modules";
 const FIELD: Lift = "field of the records left";
+const GETTER: Lift = "getter for a method";
 
 export type Switch = typeof OWN_TYPES | Lift;
 
@@ -65,7 +75,8 @@ export const ROUNDS: readonly Round[] = [
   [FIELD],
   [OWN_TYPES],
   [OWN_TYPES, FIELD],
-  [OWN_TYPES, FIELD, "getter for a method"],
+  [FIELD, GETTER],
+  [OWN_TYPES, FIELD, GETTER],
 ];
 
 /** The rounds there were before this list, the first four. `refusal` knows them
@@ -108,8 +119,9 @@ const broken = (r: LowerResult): boolean => r.diagnostics.some((d) => d.code ===
 const repeats = (earlier: Ended, on: Round): boolean =>
   !broken(earlier.result) && earlier.on.every((s) => on.includes(s)) && !on.some((s) => !earlier.on.includes(s) && earlier.asked.has(s));
 
-/** Tries `rounds` from number `from` on. */
-export function tryRounds(rounds: readonly Round[], from: number, run: RunRound): Tried {
+/** Tries `rounds` from number `from` on. `noTypes`: those with the types are
+ * left out (--dynamic). */
+export function tryRounds(rounds: readonly Round[], from: number, run: RunRound, noTypes = false): Tried {
   /** Those that ran to their end, in order. */
   const ran: Ended[] = [];
   /** By place: what a round came to, or the one it would repeat. */
@@ -124,17 +136,24 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound)
       return { error };
     }
   };
-  /** Is it known that the round is refused, or fails as an earlier one did? */
-  const settled = (on: Round): Ended | "stopped" | undefined =>
-    stopped && !on.includes(OWN_TYPES) ? "stopped" : ran.find((r) => repeats(r, on));
+  /** Is the round not to run: left out, or known to be refused or to fail as an
+   * earlier one did? */
+  const settled = (on: Round): Ended | "left out" | undefined =>
+    (on.includes(OWN_TYPES) ? noTypes : stopped) ? "left out" : ran.find((r) => repeats(r, on));
+  /** Did a lowering ask for the switch? The first asks for the types by its
+   * stop. */
+  const askedFor = (s: Switch): boolean => (stopped && s === OWN_TYPES) || ran.some((r) => r.asked.has(s));
 
   /** What the program says that is refused in every round before place `end`. */
   const refusal = (end: number): LowerResult => {
+    const [one, two] = outcomes;
+    if (one !== undefined && "result" in one && one.asked.has(FIELD) && two !== undefined && "error" in two) throw two.error;
     for (let i = end - 1; i >= OLDEST; i--) {
       const o = outcomes[i];
-      const added = rounds[i]!.filter((s) => !rounds.slice(0, i).some((r) => r.includes(s)));
-      const asked = added.some((s) => ran.some((r) => r.asked.has(s)));
-      if (asked && o !== undefined && "result" in o && o.on === rounds[i] && !broken(o.result)) return o.result;
+      const on = rounds[i]!;
+      // Its lift is its last.
+      const asked = askedFor(on.at(-1)!) && (!on.includes(OWN_TYPES) || askedFor(OWN_TYPES));
+      if (asked && o !== undefined && "result" in o && o.on === on && !broken(o.result)) return o.result;
     }
     // The oldest four, as when the types were tried around the one lift: a
     // round is heard only where the one before it asked for what it adds, and
@@ -156,7 +175,7 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound)
     if (heard !== null) return heard.result;
     const first = ended(0);
     const without = withLift(first, 1);
-    const asked = !stopped && (first.asked.has(OWN_TYPES) || without.asked.has(OWN_TYPES));
+    const asked = !stopped && !noTypes && (first.asked.has(OWN_TYPES) || without.asked.has(OWN_TYPES));
     return ((asked ? withTypes() : null) ?? without).result;
   };
   /** The same for a module of round `i`, should it fail; undefined where the
@@ -184,7 +203,7 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound)
   for (let i = from - 1; i < rounds.length; i++) {
     const known = settled(rounds[i]!);
     if (known !== undefined) {
-      if (known !== "stopped") outcomes[i] = known;
+      if (known !== "left out") outcomes[i] = known;
       continue;
     }
     const module = lowerAgain(() => {
@@ -231,7 +250,7 @@ export function lowerInRounds(
     if (mayStop) settings.ownModules.mayStop = refusalsStand;
     const result = lower(settings);
     return { result, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
-  });
+  }, options.dynamic === true);
   // Here every round is refused, and none has run again for what to say.
   return tried.built ?? tried.refusal();
 }

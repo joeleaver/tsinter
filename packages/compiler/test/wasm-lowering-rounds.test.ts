@@ -1,19 +1,31 @@
-/* Programs that build in each of the oldest four rounds of the lowering
- * (frontend/lowering/lowering-rounds.ts), and hold a getter for a method (GH
- * #1134) too, which only the round after them lifts. Each has to build in its
- * own round, to the byte as if there were no newer one, and equal Node on both
- * lanes. The getter lifted, the uses of the record stop in JavaScript and come
- * out empty through a dynamic import() (SEMANTICS.md S178). */
+/* Programs that hold a getter for a method (GH #1134), and the round of the
+ * lowering (frontend/lowering/lowering-rounds.ts) that builds each.
+ *
+ * In the oldest four rounds the getter is not lifted. Each such program has to
+ * build in its own round, to the byte as if there were no newer one, and equal
+ * Node on both lanes. The getter lifted, the uses of the record stop in
+ * JavaScript and come out empty through a dynamic import() (SEMANTICS.md S178).
+ *
+ * The getter's own two rounds: the first leaves the types of own `declare
+ * module` blocks off, and the programs built there stop, are refused or answer
+ * wrongly with them on. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { compile } from "../src/index.js";
+import { iceDiag } from "../src/diagnostics/registry/process.js";
 import { type Round, ROUNDS } from "../src/frontend/lowering/lowering-rounds.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 /** What was on in each lowering, and what it came to. */
-const lowered = vi.hoisted(() => ({ seen: [] as string[] }));
+const lowered = vi.hoisted(() => ({
+  seen: [] as string[],
+  /** Rounds that are to fail once they have run. */
+  fails: {} as Record<string, "throws" | "SC9001">,
+  /** No early stop (own-module-types.ts). */
+  neverStops: false,
+}));
 
 vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
   const real = await original<typeof import("../src/frontend/lowering/lowering-rounds.js")>();
@@ -22,9 +34,17 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
       const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter"].filter(Boolean).join("+") || "none";
-      const result = lower(round);
-      lowered.seen.push(`${on}: ${result.module === null ? "refused" : "built"}`);
-      return result;
+      if (lowered.neverStops) ownModules.mayStop = null;
+      let end = "stopped";
+      try {
+        const result = lower(round);
+        const fails = lowered.fails[on];
+        end = fails ?? (result.module === null ? "refused" : "built");
+        if (fails === "throws") throw new Error("a test's");
+        return fails === undefined ? result : { ...result, module: null, diagnostics: [iceDiag("a test's", result.diagnostics[0]!.loc)] };
+      } finally {
+        lowered.seen.push(`${on}: ${end}`);
+      }
     });
   };
   return { ...real, lowerInRounds };
@@ -32,6 +52,8 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
 
 beforeEach(() => {
   lowered.seen.length = 0;
+  lowered.fails = {};
+  lowered.neverStops = false;
 });
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-rounds-"));
@@ -97,6 +119,40 @@ const read = (r: number | A | B): number => (typeof r === "number" ? r : r.n + p
 const read = (r: number | A | B): number => (typeof r === "number" ? r : norm(r.n, { x: 1, y: 2 }));`)]],
 ];
 
+/** A getter for a method that the program calls. */
+const PRESS = `interface Dev { press(): number; readonly version: number }
+const dev: Dev = { get press() { return () => 7; }, version: 1 };
+console.log(dev.press());
+`;
+const pressed = (id: string, src: string, more: Partial<Row> = {}): Row => ({ id, src: USES_PT + PRESS + src, ...more, files: { ...PT, ...more.files } });
+const ORDER = `const p: Pt = { y: 1, x: 2 };\nconsole.log(Object.keys(p), JSON.stringify(p));\n`;
+
+/** Built in the getter's rounds: the one without the types, where they do
+ * harm, and the one with them, where they are needed. */
+const GETTER_PROGRAMS: [round: number, seen: string[], rows: Row[]][] = [
+  [5, ["none: refused", "field+getter: built"], [
+    // With the types: the interface's key order, silently.
+    pressed("five-order", ORDER, { dynamic: true }),
+    // A stop (S115).
+    pressed("five-any", `const p: Pt = { x: 1, y: 2 };\nconst a: any = p;\na.z = 3;\na.x = 9;\nconsole.log(p.x, Object.keys(p), "z" in p);`, { dynamic: true }),
+    // Refused.
+    pressed("five-wide-record", `const w = { x: 1, y: 2, z: 3 };\nconst p: Pt = w;\nconsole.log(Object.keys(p), JSON.stringify(p), p === w);\nw.x = 5;\nconsole.log(p.x);`, { dynamic: true }),
+    pressed("five-wide-class", `class C { x = 1; y = 2; z = 3; }\nconst c = new C();\nconst p: Pt = c;\nconsole.log(Object.keys(p), JSON.stringify(p), p instanceof C);\nc.x = 5;\nconsole.log(p.x);`, { dynamic: true }),
+    pressed("five-import", `const m = await import("./lib.ts");\nconsole.log(m.p.x, Object.keys(m.p), m.sum(m.p));`, {
+      dynamic: true,
+      files: { "lib.ts": `${USES_PT}export const p: Pt = { x: 1, y: 2 };\nexport const sum = (q: Pt): number => q.x + q.y;\n` },
+    }),
+  ]],
+  // The program asks for the types and has them on alone first; the getter's
+  // round with them would stop (S115).
+  [5, ["none: refused", "types: refused", "field+getter: built"], [
+    { id: "five-global-write", src: `/// <reference path="./g.d.ts" />\n/// <reference path="./pt.d.ts" />\n${PRESS}(globalThis as any).gp = { x: 1, w: 5 };\nconsole.log(gp.x, JSON.stringify(gp));`, files: { ...PT, "g.d.ts": `declare var gp: import("@x/pt").Pt;\n` } },
+  ]],
+  [6, ["none: refused", "types: refused", "field+getter: refused", "types+field+getter: built"], [
+    pressed("six-needs-both", `const add = (a: Pt, b: Pt): Pt => ({ x: a.x + b.x, y: a.y + b.y });\nconst s = add({ x: 1, y: 2 }, { x: 3, y: 4 });\nconsole.log(s.x, s.y);`),
+  ]],
+];
+
 /** The module of `row`, and the lowerings it took. */
 async function moduleOf(row: Row, which: string): Promise<{ bytes: Buffer; seen: string[] }> {
   const dir = join(scratch, `${row.id}-${which}`);
@@ -127,3 +183,56 @@ for (const [round, seen, rows] of PROGRAMS) {
     }
   });
 }
+
+for (const [round, seen, rows] of GETTER_PROGRAMS) {
+  describe(`built in round ${round}, one of the getter's: ${seen.length} lowerings`, () => {
+    for (const row of rows) {
+      for (const backend of ["wasm", "wasm-native"] as const) {
+        test(`${row.id} (${backend})`, async () => {
+          await check(row, backend);
+          expect(lowered.seen).toEqual(["lowered", ...seen]);
+        }, 120_000);
+      }
+    }
+  });
+}
+
+describe("with --dynamic the types stay off", () => {
+  const row = (id: string): Row => pressed(id, READ + ORDER, { dynamic: true });
+  for (const how of ["throws", "SC9001"] as const) {
+    test(`after a round that ends with ${how}, and the next builds`, async () => {
+      lowered.fails = { field: how };
+      await check(row(`dynamic-after-${how}`), "wasm");
+      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, "field+getter: built"]);
+    }, 120_000);
+    test(`after rounds that end with ${how}, and none builds`, async () => {
+      lowered.fails = { field: how, "field+getter": how };
+      // The driver reports what a lowering throws, or throws it on.
+      await expect(moduleOf(row(`dynamic-all-${how}`), "p")).rejects.toThrow("a test's");
+      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`]);
+    }, 120_000);
+  }
+});
+
+describe("the early stop holds for the getter's round without the types", () => {
+  const src = `${PRESS}/// The constant's own getter is for a method of the block's type.
+export const own: typeof M.own = { get press() { return () => 8; }, at: { x: 1, y: 2 } };
+console.log(own.press(), own.at.x);
+`.replace("///", "//");
+  const row: Row = {
+    id: "stop",
+    src: `/// <reference path="./m.d.ts" />\nimport type * as M from "@x/m";\n${src}`,
+    files: { "m.d.ts": `declare module "@x/m" { export const own: { press(): number; readonly at: { x: number; y: number } } }\n` },
+  };
+  for (const [neverStops, seen] of [
+    [false, ["none: stopped", "types: refused", "types+field+getter: built"]],
+    // The round it rules out is refused too.
+    [true, ["none: refused", "types: refused", "field+getter: refused", "types+field+getter: built"]],
+  ] as const) {
+    test(neverStops ? "left out of it, that round is refused" : "a constant with a getter for a method of its type", async () => {
+      lowered.neverStops = neverStops;
+      await check({ ...row, id: `stop-${neverStops}` }, "wasm");
+      expect(lowered.seen).toEqual(["lowered", ...seen]);
+    }, 120_000);
+  }
+});
