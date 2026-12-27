@@ -119,10 +119,15 @@ export const errorsExceptionsPart = {
    * unwind. Values already on the stack are simply abandoned by the
    * branch — wasm truncates the operand stack at a br. */
   emitPendingCheck(): void {
-    this.fn.code.globalGet(this.exc().kindG);
+    const { name } = this.fn.fn;
+    this.pendingChecks.set(name, (this.pendingChecks.get(name) ?? 0) + 1);
+    const code = this.fn.code;
+    code.globalGet(this.exc().kindG);
     this.openIf();
     this.emitUnwind();
     this.close();
+    // Checked: the node's calls so far are no longer open (runtime-calls.ts).
+    if (code.openCalls.length > code.nodeFrom) code.openCalls.length = code.nodeFrom;
   },
 
   caughtRef(): ValType {

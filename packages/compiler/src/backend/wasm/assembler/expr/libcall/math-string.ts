@@ -142,6 +142,16 @@ export const libCallMathStringPart = {
           this.releaseScratch(F64, acc);
           return;
         }
+        if (e.fn === "math.hypotArr") {
+          const vecInfo = this.vecInfoFor(e.args[0]!.type as IrType & { kind: "array" }, e.loc);
+          if (vecInfo === null) {
+            code.unreachable();
+            return;
+          }
+          this.walkExpr(e.args[0]!);
+          code.call(this.hypotArrHelper(vecInfo));
+          return;
+        }
         if (e.fn === "math.round") {
           // Port of the former C runtime's scr_math_round
           // (SEMANTICS.md S068's registered sibling text): NaN/Infinity/

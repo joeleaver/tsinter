@@ -2,12 +2,12 @@
  * methods the static runtime does not implement, `Math.PI` and the other
  * value properties, and a Math member's ToNumber'd arguments. */
 import { boolToNumber, toNumberCanon } from "../exprs/undef-values.js";
-import { undefCallSpreadGuard } from "../exprs/undef-guards.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrLibFn, IrStmt, JSVAL, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { ISLAND_SURFACE, IslandFnEntry } from "../surfaces/island.js";
 import { MATH_CONSTANTS, STATIC_MATH_FNS } from "../surfaces/math-number.js";
+import { lowerMathSpread, type MathSpreadName } from "./math-spread.js";
 import { locOf } from "../../program.js";
 import { own } from "../own.js";
 import { afterArgs } from "../exprs/operands.js";
@@ -62,8 +62,8 @@ import { holdLengths, isLengthConstant } from "../tuple-length.js";
     // Math is STATIC on every lane (SEMANTICS.md S100): each member is one
     // libCall that IS the JS operation -- no island, no --dynamic. The
     // tabled arity (any plain arity for the variadic min/max/hypot) with
-    // plain (non-spread) arguments takes this path; other forms fall
-    // through to the spread fold below or the lib fence.
+    // plain (non-spread) arguments takes this path; the variadic three take
+    // spreads below, and other forms fall through to the lib fence.
     const staticMath = isMath ? own(STATIC_MATH_FNS, name) : undefined;
     if (
       staticMath &&
@@ -73,36 +73,8 @@ import { holdLengths, isLengthConstant } from "../tuple-length.js";
       // (Math.max/Math.min fold at any plain arity: staticMathOf.)
       return staticMathOf(L, name, staticMath.fn, lowerMathArgs(L, name, call), loc);
     }
-    // `Math.max(...xs)` / `Math.min(...xs)` over a number[]: a STATIC
-    // runtime fold (JS-exact: NaN poisons, ±0 order by the JS rules, the
-    // empty array yields ∓Infinity like the zero-arg calls). Only the
-    // exact one-spread form lowers; mixed spread/positional argument lists
-    // keep the nest-calls fence.
-    if (
-      isMath &&
-      (name === "max" || name === "min") &&
-      call.arguments.length === 1 &&
-      ts.isSpreadElement(call.arguments[0]!)
-    ) {
-      const spread = call.arguments[0]! as ts.SpreadElement;
-      const src = undefCallSpreadGuard(L, L.lowerExpr(spread.expression), spread.expression, locOf(spread));
-      if (src.type.kind !== "array" || src.type.elem.kind !== "f64") {
-        L.unsupported(
-          "SC1090",
-          spread,
-          `spreading '${L.fmt(src.type)}' into Math.${name} (only a number[] spreads)`,
-        );
-      }
-      const folded: IrExpr = {
-        kind: "libCall",
-        fn: name === "max" ? "math.maxArr" : "math.minArr",
-        args: [src],
-        type: F64,
-        loc,
-      };
-      // Unit U (SEMANTICS.md S119): an undefined element is NaN to the fold.
-      return toNumberCanon(L, folded);
-    }
+    // Math.max / Math.min / Math.hypot with a spread among the arguments.
+    if (staticMath?.variadic === true) return lowerMathSpread(L, call, name as MathSpreadName, loc);
     const kind = L.mapTypeOf(L.typeOf(access.expression))?.kind;
     const entry =
       kind === "f64"
@@ -209,7 +181,7 @@ import { holdLengths, isLengthConstant } from "../tuple-length.js";
    * converts (number, string, boolean, dyn, island) — a unit literal folds
    * to its number, another JSON-safe type crosses into a dyn value, and
    * anything else coerces to number. `node` names it in refusals. */
-  function mathOperand(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
+  export function mathOperand(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
     switch (e.type.kind) {
       case "f64": case "string": case "bool": case "dyn": case "jsval":
         return e;
@@ -223,7 +195,7 @@ import { holdLengths, isLengthConstant } from "../tuple-length.js";
   }
 
 /** ECMA-262 ToNumber of a mathOperand value. */
-  function mathConvert(L: Lowerer, e: IrExpr): IrExpr {
+  export function mathConvert(L: Lowerer, e: IrExpr): IrExpr {
     const loc = e.loc;
     switch (e.type.kind) {
       case "string":

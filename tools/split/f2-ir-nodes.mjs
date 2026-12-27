@@ -160,11 +160,6 @@ const MODULES = {
       "moduleLibNondeterministicSurface",
     ],
   },
-  "lib-may-throw": {
-    header: "The may-throw seed of the standard library: MAY_THROW_LIB_FNS.",
-    summary: "MAY_THROW_LIB_FNS",
-    decls: ["MAY_THROW_LIB_FNS"],
-  },
 };
 
 /* Modules that stay over eslint.config.mjs's SIZE_CEILING after the move,

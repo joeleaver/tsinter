@@ -107,7 +107,7 @@ const PROGRAM = module(
     run(lib("qs.parse", [str("a=1")], { type: { kind: "record", shapeId: "r0" } })),
     run(lib("om.setPrototypeOf")),
     run(lib("om.integrity")),
-    run({ kind: "dynFrom", value: lib("buffer.alloc", [], { bytesKind: "Buffer", type: BYTES_U8 }), type: DYN, loc }),
+    run({ kind: "dynFrom", value: lib("buffer.fromStr", [], { bytesKind: "Buffer", type: BYTES_U8 }), type: DYN, loc }),
     run(lib("dyn.this", [], { type: DYN })),
   ],
   {

@@ -119,7 +119,7 @@ export const libCallDynPart = {
           // evaluates the KEY first (args are [receiver, key]); the
           // presence walk is dyn.ts's hasKey. May throw (the primitive
           // receiver's TypeError, the named refusals) — a wasm-only throw,
-          // so the may-throw view reads it as one (spawnSyncMayThrowView).
+          // so the may-throw view reads it as one (mayThrowView).
           const d = this.acquireScratch(this.dyn.dynRef());
           const k = this.acquireScratch(this.strRef);
           this.walkExpr(e.args[1]!);
