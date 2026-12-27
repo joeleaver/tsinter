@@ -34,12 +34,11 @@ export interface ShapeLookup {
   shapes: { get(id: string): { fields: readonly Field[]; indexValue?: IrType } | undefined };
 }
 
-/** Names JavaScript itself looks up on an object. What does so here looks for
- * a slot of the shape and would not see a key. */
-const LOOKED_UP: ReadonlySet<string> = new Set([
-  ...Object.getOwnPropertyNames(Object.prototype),
-  "toJSON", "then", "next", "return", "throw", "done",
-]);
+/** Names a key can not stand for: those of Object.prototype, which every object
+ * has without one, and `then`, which a promise asks a value for and calls: for
+ * a key that is a stop at run time. (JSON.stringify finds the key `toJSON`, and
+ * the iteration protocol refuses the layout by name.) */
+const NOT_A_KEY: ReadonlySet<string> = new Set([...Object.getOwnPropertyNames(Object.prototype), "then"]);
 
 /** A key of `t` that is the same in every pass over a program: the ids of
  * unions and shapes are not. Cut off at a depth, so there are finitely many;
@@ -75,7 +74,7 @@ function stableKey(t: IrType, look: ShapeLookup, depth = 0): string {
 export function oneFieldType(fields: readonly Field[]): IrType | null {
   const first = fields[0]?.type;
   if (first === undefined) return null;
-  return fields.every((f) => f.internal !== true && !f.name.startsWith("%") && !LOOKED_UP.has(f.name) && typeEquals(f.type, first)) ? first : null;
+  return fields.every((f) => f.internal !== true && !f.name.startsWith("%") && !NOT_A_KEY.has(f.name) && typeEquals(f.type, first)) ? first : null;
 }
 
 /** The key of a shape with these fields, all of type `of`. */
@@ -95,11 +94,9 @@ export function indexTargetShape(widened: ts.Type, fields: readonly Field[], ctx
   if (ctx.indexTargets === undefined || ctx.indexTargets.size === 0) return null;
   const of = oneFieldType(fields);
   if (of === null || !ctx.indexTargets.has(indexTargetKey(fields, of, ctx))) return null;
-  // A method, an accessor or a symbol's member is no key, a member the shape
-  // leaves out would be missed, and a type of the standard library is read and
-  // built by its slots.
+  // A method, an accessor or a symbol's member is no key, and a member the
+  // shape leaves out would be missed.
   const props = ctx.checker.getPropertiesOfType(widened);
-  const ofLibrary = (p: ts.Symbol): boolean => ctx.checker.declarationsOf(p).some((d) => ctx.isStdlibFile(d.getSourceFile()));
-  if (props.length !== fields.length || !props.every((p) => isDataProperty(p) && !p.name.startsWith("__@") && !ofLibrary(p))) return null;
+  if (props.length !== fields.length || !props.every((p) => isDataProperty(p) && !p.name.startsWith("__@"))) return null;
   return { kind: "record", shapeId: ctx.shapes.intern([], false, of, []) };
 }

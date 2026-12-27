@@ -103,6 +103,29 @@ console.log(own.press(), own.at.x, own.at, g());`,
     files: { "m.d.ts": `declare module "@x/m" { export const own: { press(): number; readonly at: { x: number; y: number } } }` },
   },
   {
+    id: "looked-up-by-json",
+    src: `const r: Record<string, () => string> = { toJSON: () => "J", x: () => "x" };
+const v = ((): { toJSON: () => string } => r as { toJSON: () => string })();
+const x: unknown = { v, l: [v] }; console.log(v.toJSON(), JSON.stringify(x), JSON.stringify(v as unknown));`,
+  },
+  {
+    id: "the-fields-of-an-iterator-result",
+    src: `interface Step { done: boolean; value: boolean }
+const r: Record<string, boolean> = {}; r["value"] = true; r["done"] = false;
+const s = ((): Step => r as { done: boolean; value: boolean })();
+function* g(): Generator<boolean, boolean, unknown> { yield true; return false; }
+const it = g(); console.log(it.next(), it.return(true), it.next(), s, s.done); for (const x of g()) console.log(x);`,
+  },
+  {
+    id: "the-fields-of-a-library-type",
+    src: `const r: Record<string, string> = { status: "s", value: "v" };
+const v = ((): { status: string; value: string } => r as { status: string; value: string })();
+interface P extends PromiseFulfilledResult<string> {}
+const p = ((): P => r as unknown as P)(); console.log(p.value, p);
+const main = async (): Promise<void> => { const all = await Promise.allSettled([Promise.resolve("a")]); console.log(all, v); };
+void main();`,
+  },
+  {
     id: "spread-of-a-wider-record",
     src: `${WIDER}const s: AB = { ...q }; console.log(s, Object.keys(s));
 Object.assign(ab, q); console.log(ab);`,
@@ -149,7 +172,7 @@ console.log(mk().v); f(mk());`,
     src: `const r: Record<string, number> = { walk: 1 };
 const f = (): { walk: number } => r as { walk: number };
 const k: string = "toString"; console.log((f() as unknown as Record<string, number>)[k] === undefined);`,
-    gap: { issue: "#899", stdout: "true\n" },
+    gap: { issue: "#1202", stdout: "true\n" },
   },
   {
     id: "wider-through-any",
@@ -157,6 +180,14 @@ const k: string = "toString"; console.log((f() as unknown as Record<string, numb
     gap: { issue: "S041", stdout: "{ a: 3, b: 2, c: 1 }\n" },
   },
 ];
+
+const unchecked = (id: string, use: string): Row => ({
+  id: `unchecked-${id}`,
+  refuses: /SC1090/,
+  refusesText: /under noUncheckedIndexedAccess/,
+  tsconfig: UNCHECKED,
+  src: `${MAKE}const v = make({ walk: "x" }); ${use} console.log(v);`,
+});
 
 const REFUSED: Row[] = [
   copied("assigned", "let s: AB = ab; s = q; console.log(s);"),
@@ -174,8 +205,84 @@ const REFUSED: Row[] = [
   { id: "optional-field", refuses: /SC2002/, src: `const r: Record<string, number> = { walk: 1 };\nconst f = (): { walk?: number } => r as { walk?: number }; console.log(f().walk);` },
   { id: "two-types", refuses: /SC2002/, src: `const r: Record<string, number | string> = { n: 1, s: "a" };\nconst f = (): { n: number; s: string } => r as { n: number; s: string }; console.log(f().n);` },
   { id: "inherited-name", refuses: /SC2002/, src: `const r: Record<string, string> = {};\nconst f = (): { constructor: string } => r as unknown as { constructor: string }; console.log(f().constructor);` },
-  { id: "unchecked-compound", refuses: /SC2002/, tsconfig: UNCHECKED, src: `${MAKE}const v = make({ walk: "x" }); v.walk += 4; console.log(v);` },
+  { id: "thenable", refuses: /SC2002/, src: `type F = (ok: (n: number) => void) => void; const r: Record<string, F> = { then: (ok) => ok(4) };
+const v = ((): { then: F } => r as { then: F })(); const f = async (): Promise<unknown> => v; f().then((x) => console.log(x));` },
+  unchecked("compound", "v.walk += 4;"),
+  unchecked("increment", "v.walk++;"),
   { id: "rest-pattern", refuses: /SC1031/, src: `${MAKE}const { walk, ...rest } = make({ walk: "x", run: "y" }); console.log(walk, rest);` },
+];
+
+/** A JavaScript file whose records have the layout's fields, and that never
+ * sees the cast value. What the layout refuses would be a stop at run time in
+ * it, so the program is refused as if there were no layout; without the cast
+ * the same file answers as Node. */
+const JS_CONFIG = JSON.stringify({ compilerOptions: { strict: true, skipLibCheck: true, allowJs: true, allowImportingTsExtensions: true, noEmit: true } });
+const CAST = `const r: Record<string, number> = { w: 1, h: 2 };
+const v = ((): { w: number; h: number } => r as { w: number; h: number })(); console.log(v.w);
+`;
+const JS_LIBS: [id: string, files: Record<string, string>, dynamic?: true][] = [
+  ["jsdoc-parameter", { "lib.js": `/** @param {{w: number, h: number}} s */
+const of = (s) => s.w * s.h;
+export const go = () => { const box = { w: 2, h: 3, d: 4 }; return of(box); };` }],
+  ["jsdoc-array", { "lib.js": `/** @param {{w: number, h: number}[]} xs */
+const sum = (xs) => { let t = 0; for (const x of xs) t += x.w * x.h; return t; };
+export const go = () => { const boxes = [{ w: 2, h: 3, d: 4 }]; return sum(boxes); };` }],
+  ["rest-and-in", { "lib.js": `/** @param {{w: number, h: number}} x */
+const take = (x) => { const { w, ...rest } = x; return [w, rest, "w" in x]; };
+export const go = () => take({ w: 1, h: 2 });` }],
+  ["class", { "lib.js": `class P { constructor() { this.w = 1; this.h = 2; } }
+/** @param {{w: number, h: number}} x @returns {number} */
+const f = (x) => x.w + x.h;
+export const go = () => f(new P());` }],
+  ["untyped-spread", { "lib.js": `const area = ({ w, h }) => w * h;
+export const go = () => { const b = { w: 2, h: 3 }; const c = { ...b, d: 1 }; return area(b) + area(c); };` }],
+  ["never-called", { "lib.js": `/** @param {{w: number, h: number}} s */
+const of = (s) => s.w * s.h;
+export const never = () => { const box = { w: 2, h: 3, d: 4 }; return of(box); };
+export const go = () => 6;` }],
+  ["through-javascript", { "lib.js": `export { go } from "./deep.js";`, "deep.js": `/** @param {{w: number, h: number}} s */
+const of = (s) => s.w * s.h;
+export const go = () => { const box = { w: 2, h: 3, d: 4 }; return of(box); };` }],
+  ["dynamic", { "lib.js": `/** @param {{w: number, h: number}} s */
+const of = (s) => s.w * s.h;
+export const go = () => { const box = { w: 2, h: 3, d: 4 }; return of(box); };` }, true],
+];
+const jsRow = ([id, files, dynamic]: (typeof JS_LIBS)[number], cast: boolean): Row => ({
+  id: `js-${id}${cast ? "" : "-alone"}`,
+  src: `import { go } from "./lib.js";\n${cast ? CAST : ""}console.log(go());`,
+  tsconfig: JS_CONFIG,
+  files: { "package.json": '{"type":"module"}', ...files },
+  ...(dynamic ? { dynamic } : {}),
+  ...(cast ? { refuses: /SC2002/ } : {}),
+});
+
+/** A list spread into another one's push(), the elements converted
+ * (wasm-push-spread-convert.test.ts), beside a shape with the layout. */
+const PUSHED: Row[] = [
+  {
+    id: "both-forms-in-a-program",
+    src: `${WIDER}interface Wall { kind: string; at: number[]; along: number[] }
+interface Piece { kind: string; at: number[] }
+const walls: Wall[] = [{ kind: "a", at: [1], along: [3] }]; const ps: Piece[] = [];
+ps.push(...walls); console.log(ps.length, ps[0]!.kind, ab.a, ab);`,
+  },
+  {
+    id: "elements-with-a-field-of-the-layout",
+    src: `${WIDER}interface Wide { on: AB; tag: string }
+const ws: Wide[] = [{ on: ab, tag: "x" }]; const ss: { on: AB }[] = [];
+ss.push(...ws); ss[0]!.on.a = 9; console.log(ss.length, ab);`,
+  },
+  {
+    id: "a-cast-list",
+    src: `${WIDER}const r: Record<string, number> = { b: 1, a: 2 }; const rs = [r, r];
+const out: AB[] = [ab]; out.push(...(rs as { a: number; b: number }[]));
+out[1]!.a = 9; console.log(out, r, (out[2] as unknown) === r);`,
+  },
+  // Such a push alone does not give the shape the layout.
+  { id: "only-a-cast-list", refuses: /SC1090/, refusesText: /push/, src: `const r: Record<string, number> = { b: 1, a: 2 }; const rs = [r, r];
+const out: { a: number; b: number }[] = []; out.push(...(rs as { a: number; b: number }[])); console.log(out);` },
+  { ...copied("list-pushed-by-a-spread", "const qs: Q[] = [q]; const out: AB[] = [ab]; out.push(...qs); console.log(out);"), refuses: /SC1090/, refusesText: /push/ },
+  { id: "pushed-into-a-narrower-list", refuses: /SC1090/, refusesText: /push/, src: `${WIDER}const l = [ab]; const out: { a: number }[] = []; out.push(...l); console.log(out[0]!.a);` },
 ];
 
 for (const lane of ["wasm", "wasm-native"] as const) {
@@ -183,5 +290,7 @@ for (const lane of ["wasm", "wasm-native"] as const) {
     test.each(BUILDS)("$id", (row) => check(row, lane), 120_000);
     test.each(AS_A_RECORD)("as a Record: $id", (row) => check(row, lane), 120_000);
     test.each(REFUSED)("refused: $id", (row) => check(row, lane), 120_000);
+    test.each(PUSHED)("with a spread push: $id", (row) => check(row, lane), 120_000);
+    test.each(JS_LIBS.flatMap((lib) => [jsRow(lib, true), jsRow(lib, false)]))("with JavaScript: $id", (row) => check(row, lane), 120_000);
   });
 }

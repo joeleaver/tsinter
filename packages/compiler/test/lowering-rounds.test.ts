@@ -132,17 +132,19 @@ describe("which rounds run", () => {
     expect(ranFor({ ends: { "-": "stops", T: "throws", TF: "builds" } })).toEqual(["-", "T", "TF"]);
   });
 
-  test("the spread has the last two", () => {
+  test("the spread and the index record have the last two", () => {
     const rounds = ROUNDS;
     expect(ranFor({ rounds })).toEqual(["-", "F", "T", "TF", "FG", "TFG"]);
-    expect(ranFor({ rounds, asks: [S] })).toEqual(["-", "FGS"]);
-    expect(said({ rounds, asks: [S] })).toEqual(["FGS"]);
-    expect(ranFor({ rounds, asks: [T, S] })).toEqual(["-", "T", "FGS", "TFGS"]);
-    expect(said({ rounds, asks: [T, S] })).toEqual(["TFGS"]);
-    expect(ranFor({ rounds, asks: [T, S], noTypes: true })).toEqual(["-", "FGS"]);
+    expect(ranFor({ rounds, asks: [S] })).toEqual(["-", "FGSI"]);
+    expect(said({ rounds, asks: [S] })).toEqual(["FGSI"]);
+    expect(ranFor({ rounds, asks: [T, S] })).toEqual(["-", "T", "FGSI", "TFGSI"]);
+    expect(said({ rounds, asks: [T, S] })).toEqual(["TFGSI"]);
+    expect(ranFor({ rounds, asks: [T, S], noTypes: true })).toEqual(["-", "FGSI"]);
+    expect(ranFor({ rounds, asks: [I] })).toEqual(["-", "FGSI"]);
+    expect(ranFor({ rounds, asks: [T, I] })).toEqual(["-", "T", "FGSI", "TFGSI"]);
     // What an older round builds never meets it.
     const all = ["-", "F", "T", "TF", "FG", "TFG"];
-    for (const name of all) expect(ranFor({ rounds, asks: [T, F, G, S], ends: { [name]: "builds" } }).at(-1)).toBe(name);
+    for (const name of all) expect(ranFor({ rounds, asks: [T, F, G, S, I], ends: { [name]: "builds" } }).at(-1)).toBe(name);
   });
 
   test("the new forms' pair comes last, for a program that asks for one of them", () => {
@@ -438,11 +440,11 @@ describe("a build that fails after the lowering", () => {
       const { fromRound, ambientUnions } = addedOptions(added);
       tried.push(fromRound);
       const crossed = how.crossed === true && ambientUnions;
-      const round = Math.min(DEVELOPS.length, (fromRound ?? at) + (how.crossed === true && !crossed ? 1 : 0));
+      const round = Math.min(ROUNDS.length, (fromRound ?? at) + (how.crossed === true && !crossed ? 1 : 0));
       noteAdded(added, { ...(round > 1 ? { nextRound: round + 1 } : {}), ...(round > 4 && fromRound === undefined ? { refusedBefore: REFUSED } : {}), ambientUnions: crossed } as unknown as LowerResult, () => new Map());
       if (round !== works && how.throws === true) throw new Error(`failed ${round}`);
       return says(round === works, `${round}`);
-    }, DEVELOPS.length);
+    });
     return { tried, result };
   };
 

@@ -7,9 +7,20 @@
  * (LowererMode.indexTargets) while a pass notes a new one. Only a lowering that
  * has the lift does (refusal-lifts.ts); elsewhere the refusal stands as it is.
  *
+ * NOT WITH JAVASCRIPT. The layout is the whole program's, and what it can not
+ * do (a copy into it, a rest pattern, `in`) is refused. In a JavaScript file a
+ * refusal is a stop at run time (stmts/dispatch.ts), so there correct code that
+ * never sees the cast value would stop, only because its records have the same
+ * fields. Nor can the stops be compared with those of a lowering without the
+ * layout: not all are recorded (GH #295). So a program with a JavaScript file
+ * is refused as if there were no such lift.
+ *
  * TO TAKE IT OUT: this file, index-target-shape.ts, `indexTargets` wherever it
- * is named, and the lift's name. */
+ * is named, and the lift's name. Its callers: lowererb/boundary.ts notes a
+ * refusal; containers/index-capture.ts, lowererb/width.ts, fn-adapters.ts and
+ * union-retag.ts refuse a copy; stmts/destructuring-assign.ts reads a key. */
 import { type IrRecordShape, type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
+import { programHasJsFile } from "../program.js";
 import { indexTargetKey, isIndexTargetValue, oneFieldType } from "../types/index-target-shape.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -25,7 +36,7 @@ export function notedIndexTargets(L: Lowerer): ReadonlySet<string> {
 export function noteIndexTargets(L: Lowerer, actual: IrType, expected: IrType): void {
   const found = new Set<string>();
   collect(L, actual, expected, found, new Set());
-  if (found.size === 0 || !L.refusalLifts.takes("index record as fixed fields")) return;
+  if (found.size === 0 || programHasJsFile(L.program, L.moduleOrder) || !L.refusalLifts.takes("index record as fixed fields")) return;
   noted.set(L, new Set([...notedIndexTargets(L), ...found]));
 }
 

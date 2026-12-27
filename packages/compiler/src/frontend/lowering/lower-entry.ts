@@ -15,7 +15,7 @@ import { FenceLedger } from "./fence-accounting.js";
 import { setUpNarrowing, uncheckedRead, type NarrowingSetup } from "./narrowing-setup.js";
 import { uncheckedReads } from "./narrowing-owed.js";
 import type { PutBack } from "../overlay/put-back.js";
-import { isJsSourceFile } from "../program.js";
+import { programHasJsFile } from "../program.js";
 import { lowerAgain } from "../lib-host.js";
 import { passValid } from "./pass-valid.js";
 import { appendDynamicImportModules } from "./modules/files.js";
@@ -31,13 +31,6 @@ import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
 import { Lowerer } from "./lowerer.js";
-
-/** Does the program hold a JavaScript file: one it compiles (its own, or
- * an npm package's), or one only an `import()` names? */
-function programHasJsFile(program: ts.Program, moduleOrder: ts.SourceFile[]): boolean {
-  const isJs = (sf: ts.SourceFile): boolean => !sf.isDeclarationFile && isJsSourceFile(sf);
-  return moduleOrder.some(isJs) || program.getSourceFiles().some(isJs);
-}
 
 /** Does a --dynamic program carry a JavaScript source: a .js/.cjs/.mjs
  * file of the program, or any file of an npm package it loaded (package
@@ -239,7 +232,7 @@ function lowerSetUp(
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
   // The shapes laid out as index records (index-targets.ts, GH #1135), kept
-  // across the arm rounds as orderLive is.
+  // for all that follows: the casts that ask for them stay in the program.
   let indexTargets: ReadonlySet<string> = new Set();
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     indexTargets,
@@ -316,10 +309,9 @@ function lowerSetUp(
         continue;
       }
       // An index record refused in a slot with fixed fields: lower again with
-      // the slot's shape laid out as one. What is reached can change with it.
+      // the slot's shape laid out as one (a body reached only now: below).
       if (extrasGrew(indexTargets, notedIndexTargets(l))) {
         indexTargets = new Set([...indexTargets, ...notedIndexTargets(l)]);
-        reachable = discovery().discover(reachRoots);
         continue;
       }
       // The pass referenced a body discovery never reached: discovery
@@ -401,7 +393,6 @@ function lowerSetUp(
     // Each round starts as the first did.
     armFailures.clear();
     orderLive = new Set();
-    indexTargets = new Set();
     emitterStatic = new Set();
     reachRoots = [...(options.libRoots ?? [])];
     reachable = discovery().discover(reachRoots);
