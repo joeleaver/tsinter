@@ -441,10 +441,17 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
  * where it left anything else or ruled nothing out, and in JavaScript,
  * where a refused read stops only the statement that runs it. A null or
  * undefined arm is never in the set: its read is Node's TypeError either
- * way. */
+ * way. Null too in a lowering that does not lift this refusal
+ * (refusal-lifts.ts). */
 function armsRuledOut(L: Lowerer, expr: ts.PropertyAccessExpression, arms: readonly IrType[]): ReadonlySet<IrType> | null {
   if (isJsSourceFile(expr.getSourceFile())) return null;
-  const site = L.mapTypeOf(L.typeOf(expr.expression));
+  const type = L.typeOf(expr.expression);
+  // A primitive left: no lift, and so no second lowering, can compile it.
+  const primitive = ts.TypeFlags.NumberLike | ts.TypeFlags.StringLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike;
+  if (type.isUnionType() && type.getTypes().some((t) => (t.flags & primitive) !== 0)) return null;
+  // Before the type is mapped: that leaves a trace.
+  if (!L.refusalLifts.takes("field of the records left")) return null;
+  const site = L.mapTypeOf(type);
   const left = site?.kind === "union" ? L.unions.get(site.unionId)?.arms : undefined;
   if (left === undefined) return null;
   for (const t of left) {

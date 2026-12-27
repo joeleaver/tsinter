@@ -2,7 +2,9 @@
  * #1133): the records the checker left all have the field, and the arms it
  * ruled out are not asked for it (exprs/field-read.ts armsRuledOut). Rows
  * that equal Node, the stop where the checker was wrong, the forms that
- * stay refused, and programs that built before, on both WasmGC lanes. */
+ * stay refused, programs that built before, and the read in code that only
+ * some of a program's lowerings hold (frontend/lowering/refusal-lifts.ts),
+ * on both WasmGC lanes. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -84,6 +86,16 @@ console.log(nul({ n: [1] }), nul({ n: null, s: "" }), len({ n: "ab" }), deep({ n
 console.log(key({ n: 5 }), key({}), key({ n: 6, s: "" }));`,
   },
   {
+    // `null` alone is stored with undefined: the arms ruled out, which have
+    // no such field, do not make the answer one that may be undefined.
+    id: "a-field-that-is-null-in-one-record",
+    src: `type R = { rows: number[]; on: boolean } | { rows: null; on: boolean };
+const get = (r: string | R): number[] | null => (typeof r === "string" ? null : r.rows);
+const has = (r: string | R) => { if (typeof r === "string") return r; const rows: number[] | null = r.rows; const o: { v: number[] | null } = { v: r.rows }; const l: (number[] | null)[] = [r.rows]; return [rows, o, l, rows === r.rows]; };
+const x: R = { rows: [1], on: true }, y: R = { rows: null, on: false };
+console.log(get(x) === x.rows, get(x), get(y), get("s"), has(x), has(y), has("s"));`,
+  },
+  {
     id: "the-field-itself-not-a-copy",
     src: `interface X { n: number[] }
 interface Y { n: number[]; s: string }
@@ -130,6 +142,103 @@ if (r !== undefined && typeof r !== "number") {
   console.log(r.n); set(a); console.log(r.n); set(undefined);
   try { console.log(r.n); } catch (e) { console.log(e instanceof TypeError, (e as Error).message); }
 }`,
+  },
+];
+
+/** The tuple is refused as a copy, and shared in a second lowering
+ * (tuple-arms.ts). */
+const TUPLE = `const pair: [number, number] = [1, 2], other: number[] = [9, 8];
+const pick = (t: [number, number] | undefined): number[] => { const r: number[] = t ?? other; r[0] = r[0]! + 10; return r; };`;
+/** Of an ambient global, whose use crosses in a second lowering
+ * (ambient-union-rounds.ts). */
+const AMBIENT = { "g.d.ts": "declare function f(x: unknown): { n: number } | number;\n" };
+const DEFINED = `(globalThis as unknown as Record<string, unknown>).f = (x: number): number => x + 1;`;
+const READ = `const read = (r: U) => (typeof r === "number" ? r : r.n);`;
+
+/** Every way the program is lowered holds the read, so none ever built: it
+ * compiles in all of them. */
+const EVERY_LOWERING: Row[] = [
+  {
+    id: "beside-a-generic-function-in-an-any-field",
+    src: `${AB}
+${READ}
+const o: { f: any } = { f: <T,>(x: T): T => x };
+console.log(read(b), typeof o.f, o.f(3), o.f("s"));`,
+  },
+  {
+    id: "there-and-in-the-generic-function",
+    src: `${AB}
+${READ}
+let cur = b as U;
+const o: { f: any } = { f: <T,>(x: T) => [x, typeof cur === "number" ? cur : cur.n] };
+console.log(read(a), o.f("s")); cur = 7; console.log(o.f(1));`,
+  },
+  {
+    id: "beside-a-tuple-to-share",
+    src: `${AB}
+${READ}
+${TUPLE}
+console.log(read(b), pick(pair), pick(undefined), pair, other);`,
+  },
+  {
+    id: "beside-an-ambient-union",
+    files: AMBIENT,
+    src: `/// <reference path="./g.d.ts" />
+${AB}
+${READ}
+${DEFINED}
+console.log(read(b), f(read(a)));`,
+  },
+  {
+    id: "beside-a-default-to-keep",
+    src: `${AB}
+${READ}
+type T = [number, number];
+const l: T[] = [], d: number[] = [0];
+const z: number[] = (l[0] as T | undefined) ?? d;
+console.log(read(b), z === d, z);`,
+  },
+];
+
+/** Only a lowering after the first holds the read. The first one builds, and
+ * is the program, as when the read was refused. */
+const LATER_LOWERING: Row[] = [
+  {
+    // Its field is left out, as a function that holds a refused use is.
+    id: "only-in-a-generic-function-not-called",
+    src: `${AB}
+let cur = b as U; const put = (x: U) => { cur = x; };
+const o: { f: any; k: number } = { f: <T,>(t: T) => { if (typeof cur !== "number") { put(4); return cur.n; } return 0; }, k: 1 };
+if (o.f) o.f(1);
+console.log(o.k);`,
+  },
+  {
+    id: "only-in-the-argument-of-an-ambient-function",
+    files: AMBIENT,
+    src: `/// <reference path="./g.d.ts" />
+${AB}
+${READ}
+${DEFINED}
+console.log("start"); console.log(f(read(b)));`,
+    fence: { text: /using the ambient global 'f' here once the global object defines it/, stdout: "start\n" },
+  },
+  {
+    id: "only-in-the-argument-of-a-missing-one",
+    files: AMBIENT,
+    src: `/// <reference path="./g.d.ts" />
+${AB}
+${READ}
+try { console.log(f(read(b))); } catch (e) { console.log((e as Error).name, (e as Error).message); }`,
+  },
+  {
+    // The overlay widens `r` past a call; refused so, the read is put back.
+    id: "only-in-what-the-overlay-widened",
+    narrowingOverlay: true,
+    src: `${AB}
+let r = b as U; const put = (x: U): void => { r = x; };
+function go(): void { if (typeof r !== "number") { put(a); const q = r; console.log(typeof q === "number" ? q : q.n); put(4); const z = r; console.log(typeof z === "number" ? "num" : z.n); } }
+go();`,
+    fence: { text: /a 'number' value is not representable in the target union/, stdout: "1\n" },
   },
 ];
 
@@ -212,6 +321,6 @@ console.log(cls(new K(1)), cls(new M(2, "")), cls(3), mixed({ n: 9, z: 1 }), one
 
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`a field of the records a test left (${backend})`, () => {
-    for (const row of [...READS, ...WRONG, ...REFUSED, ...CONTROLS]) test(row.id, () => check(row, backend), 120_000);
+    for (const row of [...READS, ...EVERY_LOWERING, ...LATER_LOWERING, ...WRONG, ...REFUSED, ...CONTROLS]) test(row.id, () => check(row, backend), 120_000);
   });
 }
