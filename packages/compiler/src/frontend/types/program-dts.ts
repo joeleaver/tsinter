@@ -23,9 +23,11 @@
  *     `.cjs` or `.jsx` next to `<stem>.d.ts` (`.d.mts` → `.mjs`, `.d.cts` →
  *     `.cjs`, and `<stem>.d.<ext>.ts` → `<stem>.<ext>`);
  * and the declaration is not inside a string-named ambient module
- * (`declare module "x" { … }`), which describes a module the program
- * imports, its values made elsewhere (a library-mode host module, a
- * package shim).
+ * (`declare module "x" { … }`) that describes a module whose values are made
+ * elsewhere (a library-mode host module, a package shim). A module no value
+ * of which can enter the program is the program's own vocabulary too, in a
+ * program that is refused otherwise (own-modules.ts,
+ * lowering/own-module-types.ts, GH #1106).
  *
  * Mapping such a type statically changes no behavior a program can see:
  * TypeScript erases the declaration either way, and the values are the
@@ -37,6 +39,7 @@ import * as ts from "../ts7/adapter.js";
 import { isDtsMirrorPath } from "../npm-static.js";
 import { workspacePackageOfPath } from "../shared.js";
 import { currentWorld } from "../world/source-world.js";
+import type { TypeMapperCtx } from "./mapper-ctx.js";
 
 /** The JavaScript files a declaration file at `fileName` could describe. */
 export function siblingJsCandidates(fileName: string): string[] {
@@ -70,21 +73,40 @@ export function isProgramOwnedDtsFile(sf: ts.SourceFile, isStdlibFile: (sf: ts.S
   return owned;
 }
 
-/** The declaration sits inside `declare module "x" { … }`. */
-function inStringNamedAmbientModule(d: ts.Node): boolean {
+/** The name of the `declare module "x" { … }` the declaration sits in. */
+function stringNamedAmbientModuleOf(d: ts.Node): string | null {
   for (let n: ts.Node | undefined = d.parent; n !== undefined; n = n.parent) {
-    if (ts.isModuleDeclaration(n) && ts.isStringLiteral(n.name)) return true;
+    if (ts.isModuleDeclaration(n) && ts.isStringLiteral(n.name)) return n.name.text;
   }
-  return false;
+  return null;
+}
+
+/** What of the mapper's context says who owns a declaration. */
+type OwnershipCtx = Pick<TypeMapperCtx, "isStdlibFile" | "dynamic" | "engine" | "ownModules">;
+
+/** `d` sits in a block of a declaration file of the program for a module it
+ * implements itself, whether or not this lowering takes its types. */
+export function inOwnModuleBlock(d: ts.Node, ctx: OwnershipCtx): boolean {
+  const ownsFile = (sf: ts.SourceFile): boolean => isProgramOwnedDtsFile(sf, ctx.isStdlibFile);
+  const name = stringNamedAmbientModuleOf(d);
+  return name !== null && ownsFile(d.getSourceFile()) && ctx.ownModules?.implemented(name, ownsFile) === true;
 }
 
 /** `d` is declared in a declaration file AND belongs to the program (header). */
-export function isProgramOwnedDtsDecl(d: ts.Node, isStdlibFile: (sf: ts.SourceFile) => boolean): boolean {
-  return isProgramOwnedDtsFile(d.getSourceFile(), isStdlibFile) && !inStringNamedAmbientModule(d);
+export function isProgramOwnedDtsDecl(d: ts.Node, ctx: OwnershipCtx): boolean {
+  const ownsFile = (sf: ts.SourceFile): boolean => isProgramOwnedDtsFile(sf, ctx.isStdlibFile);
+  if (!ownsFile(d.getSourceFile())) return false;
+  const name = stringNamedAmbientModuleOf(d);
+  if (name === null) return true;
+  // With the embedded engine, the engine makes such a module's values. A
+  // refusal of a build without it asks what the engine would take too
+  // (lowererb/diagnostics.ts badType): the types stay the program's there.
+  if ((ctx.engine ?? ctx.dynamic) && ctx.ownModules?.on !== true) return false;
+  return ctx.ownModules?.holds(name, ownsFile) ?? false;
 }
 
 /** `d` is declared in a declaration file the program does NOT own: the
  * declaration-file fences' test, with program-owned files carved out. */
-export function foreignDtsDecl(d: ts.Node, isStdlibFile: (sf: ts.SourceFile) => boolean): boolean {
-  return d.getSourceFile().isDeclarationFile && !isDtsMirrorPath(d.getSourceFile().fileName) && !isProgramOwnedDtsDecl(d, isStdlibFile);
+export function foreignDtsDecl(d: ts.Node, ctx: OwnershipCtx): boolean {
+  return d.getSourceFile().isDeclarationFile && !isDtsMirrorPath(d.getSourceFile().fileName) && !isProgramOwnedDtsDecl(d, ctx);
 }

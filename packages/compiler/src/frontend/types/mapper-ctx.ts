@@ -7,6 +7,7 @@ import type { SoleClassIndex } from "./sole-class.js";
 import type { ProtoLiteralIndex } from "./proto-literal.js";
 import type { DualMemberIndex } from "./dual-members.js";
 import type { VoidPlaces } from "./thenable-slot.js";
+import type { OwnModules } from "./own-modules.js";
 
 /** ts.Type → IrType. Returns null for anything outside the supported
  * surface; the caller (badType) classifies the shape and reports the
@@ -87,6 +88,9 @@ export interface TypeMapperCtx {
    * under --dynamic: the package's implementation runs in the embedded
    * engine, so its values are island handles. */
   isNpmFile: (sf: ts.SourceFile) => boolean;
+  /** The `declare module "x"` blocks whose types are the program's own
+   * (own-modules.ts); absent, none are. */
+  ownModules?: OwnModules;
   /** --dynamic: `any` maps to the island handle type (jsval). Off, `any`
    * stays unmapped and the requires-dynamic diagnostic fires per site. */
   dynamic: boolean;

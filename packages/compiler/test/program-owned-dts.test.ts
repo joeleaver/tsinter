@@ -1,8 +1,9 @@
 /* Program-owned declaration files (frontend/types/program-dts.ts): a local
  * `.d.ts` with no JavaScript beside it is the program's own vocabulary, so
- * its types map like types declared in `.ts`; one beside the JavaScript it
- * describes, one inside `declare module "x"`, and a `.d.mts` over a `.mjs`
- * keep the island path (SC2011 in a build without the engine). Corpus row
+ * its types map like types declared in `.ts`, one inside `declare module "x"`
+ * too where no value of `x` can enter (wasm-gh1106-own-modules.test.ts); one
+ * beside the JavaScript it describes and a `.d.mts` over a `.mjs` keep the
+ * island path (SC2011 in a build without the engine). Corpus row
  * 3060-program-dts-records runs the owned case end to end. */
 import { describe, expect, test } from "vitest";
 import { siblingJsCandidates } from "../src/frontend/types/program-dts.js";
@@ -30,7 +31,7 @@ const BESIDE_JS: Row = {
 };
 
 const AMBIENT_MODULE: Row = {
-  id: "PDTS-03 a type inside a string-named ambient module describes a module the program imports",
+  id: "PDTS-03 a type inside a string-named ambient module only its types are imported from is the program's",
   files: {
     "g.d.ts": `declare module "shapes" {\n  export interface Pt { x: number; y: number }\n}\n`,
     "main.ts": `/// <reference path="./g.d.ts" />\nimport type { Pt } from "shapes";\nconst p: Pt = { x: 1, y: 2 };\nconsole.log(p.x + p.y);\n`,
@@ -118,6 +119,10 @@ describe("program-owned declaration files", () => {
     await checkRow(scratch, OWNED, "wasm");
     await checkRow(scratch, OWNED, "wasm-native");
   });
+  test(AMBIENT_MODULE.id, async () => {
+    await checkRow(scratch, AMBIENT_MODULE, "wasm");
+    await checkRow(scratch, AMBIENT_MODULE, "wasm-native");
+  });
   test(FUNC_OR_UNIT.id, async () => {
     await checkRow(scratch, FUNC_OR_UNIT, "wasm");
     await checkRow(scratch, FUNC_OR_UNIT, "wasm-native");
@@ -132,7 +137,7 @@ describe("program-owned declaration files", () => {
   test(FUNC_OR_UNIT_OTHER.id, async () => {
     await checkFenced(scratch, FUNC_OR_UNIT_OTHER, "wasm-native", "before\n", "expected function at $, got number [SC1100]");
   });
-  for (const row of [BESIDE_JS, AMBIENT_MODULE, MTS_OVER_MJS]) {
+  for (const row of [BESIDE_JS, MTS_OVER_MJS]) {
     test(row.id, async () => {
       await checkRefuses(scratch, row, ISLAND);
     });

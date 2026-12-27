@@ -1,0 +1,2 @@
+call run f64:1.5
+call run f64:-4

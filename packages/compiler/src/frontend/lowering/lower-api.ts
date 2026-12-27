@@ -11,6 +11,7 @@ import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { TestedInterfaces } from "../types/sole-class.js";
+import type { OwnModules } from "../types/own-modules.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import type { OverlayStats } from "../overlay/index.js";
@@ -235,6 +236,9 @@ export interface LowererMode {
   /** GH #1026 (keep-default.ts): does a `??` that would lose its default
    * keep it where it can? Left out, no. */
   keptDefaults?: KeptDefaults;
+  /** GH #1106 (types/own-modules.ts): are the types of a `declare module` block
+   * whose module the program implements its own? Left out, no. */
+  ownModules?: OwnModules;
   /** The refusals this lowering lifts (refusal-lifts.ts); left out, none. */
   refusalLifts?: RefusalLifts;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
