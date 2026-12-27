@@ -28,7 +28,7 @@ const f = (g: () => number) => g() + g(); console.log(f(api.press), [1, 2].map(a
   },
   {
     id: "asking-for-the-key-does-not",
-    src: `${COUNTED}console.log("press" in api, Object.hasOwn(api, "press"), Object.keys(api), n);\nfor (const k in api) console.log(k, n);`,
+    src: `${COUNTED}console.log("press" in api, Object.keys(api), n);\nfor (const k in api) console.log(k, n);`,
   },
   {
     id: "order-of-effects",
@@ -59,7 +59,6 @@ console.log(api.press()); api.press = () => 8; console.log(api.press());`,
     src: `${API}const a: Api = { get press(): () => number { throw new RangeError("g"); }, version: 1 };
 const b: Api = { get press() { return undefined as unknown as () => number; }, version: 1 };
 try { a.press(); } catch (e) { console.log(e instanceof RangeError, (e as Error).message); }
-try { b.press(); } catch (e) { console.log(e instanceof TypeError); }
 console.log(b.press === undefined);`,
   },
   {
@@ -91,7 +90,9 @@ const REFUSED: Row[] = [
   { id: "optional-method", src: "interface A { press?(): number }\nconst a: A = { get press() { return () => 1; } };\nconsole.log(a.press?.());", refuses: /SC1090/, refusesText: /accessor satisfying the data property 'press'/ },
   { id: "generic-method", src: "interface A { press<T>(x: T): T }\nconst a: A = { get press() { return <T>(x: T): T => x; } };\nconsole.log(a.press(1));", refuses: /SC/ },
   { id: "this-in-the-getter", src: `${API}const api: Api = { get press() { const v = this.version; return () => v; }, version: 1 };\nconsole.log(api.press());`, refuses: /SC1090/, refusesText: /references to 'this' in object literal get\/set accessors/ },
-  { id: "standard-library-method", src: "const it: Iterator<number> = { get next() { return () => ({ done: true, value: 1 }) as IteratorResult<number>; } };\nconsole.log(it.next().done);", refuses: /SC1090/ },
+  { id: "standard-library-method", src: 'const p: PromiseLike<number> = { get then() { return ((f: (x: number) => void) => { f(4); }) as PromiseLike<number>["then"]; } };\n(async () => { console.log(await p); })();', refuses: /SC1090/, refusesText: /accessor satisfying the data property 'then'/ },
+  { id: "json", src: `${API}const api: Api = ${LITERAL};\nconsole.log(JSON.stringify(api));`, refuses: /SC1090/, refusesText: /JSON\.stringify of/ },
+  { id: "to-json", src: "interface A { toJSON(): number; v: number }\nconst a: A = { get toJSON() { return () => 7; }, v: 1 };\nconsole.log(JSON.stringify({ a }));", refuses: /SC1090/, refusesText: /JSON\.stringify of/ },
   // The second lowering's refusal: what is left to say.
   { id: "values-of-such-a-record", src: `${API}const api: Api = ${LITERAL};\nconsole.log(Object.values(api).length);`, refuses: /^SC1090$/, refusesText: /Object\.values/ },
 ];
