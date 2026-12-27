@@ -5,6 +5,7 @@
 import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
+import type { GetterMethods } from "./getter-methods.js";
 import type { KeptDefaults } from "./keep-default.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
@@ -135,8 +136,9 @@ export interface LowerResult {
    * without (LowerOptions.keptDefaults). */
   keptDefaults?: boolean;
   /** Set on the module of a program that is refused with its tuples as
-   * copies and was lowered again with them shared (tuple-arms.ts): the
-   * first lowering's diagnostics, for a module refused after the lowering. */
+   * copies and was lowered again with them shared (tuple-arms.ts), or for a
+   * getter that answers a method (getter-methods.ts): the first lowering's
+   * diagnostics, for a module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
 }
 
@@ -234,6 +236,9 @@ export interface LowererMode {
   /** GH #1026 (keep-default.ts): does a `??` that would lose its default
    * keep it where it can? Left out, no. */
   keptDefaults?: KeptDefaults;
+  /** GH #1134 (getter-methods.ts): is a method that a literal supplies with a
+   * getter a dual member? Left out, no. */
+  getterMethods?: GetterMethods;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

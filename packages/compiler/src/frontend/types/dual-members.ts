@@ -18,6 +18,11 @@
  * identity-call slot of fresh-literal-slot.ts), and the data members of
  * that type the accessors meet. A member is keyed by its declarations, so
  * a mapped type over the interface (`Readonly<Curve>`) is dual too.
+ *
+ * A member declared as a METHOD (`press(): number`) that a literal satisfies
+ * with a getter (GH #1134) is dual only in the second lowering of a program
+ * the first one refused for it (lowering/getter-methods.ts).
+ *
  * Built on the WasmGC lanes only (the closure slots rely on their slot
  * undefined); elsewhere the literal keeps its refusal. */
 import * as ts from "../ts7/adapter.js";
@@ -32,6 +37,9 @@ export interface DualMemberIndex {
   isDual(member: ts.Symbol): boolean;
   /** Whether any member is dual (the dispatch pass's gate). */
   readonly any: boolean;
+  /** The names of the methods a literal supplies with a getter that are not
+   * dual, and could be (declaredMethod). */
+  readonly getterMethods: ReadonlySet<string>;
 }
 
 /** The accessor name an object-literal member spells, else null. */
@@ -58,9 +66,23 @@ function declaredDataMember(checker: ts.TypeChecker, p: ts.Symbol): readonly ts.
   return decls;
 }
 
-/** Builds the index over the program's source files. */
-export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, aliases: StaticAliasIndex, files: readonly ts.SourceFile[]): DualMemberIndex {
+/** Whether `p` is a required METHOD of an interface or type literal of the
+ * program, with one signature that is not generic: one closure slot holds
+ * it, as it holds a data member of function type. The standard library's own
+ * (`Iterator.next`) are read by code that knows no getter. */
+function declaredMethod(checker: ts.TypeChecker, isStdlib: IsStdlibFile, p: ts.Symbol): readonly ts.Node[] | null {
+  if ((p.flags & ts.SymbolFlags.Optional) !== 0) return null;
+  const decls = checker.declarationsOf(p);
+  const [d] = decls;
+  if (d === undefined || decls.length !== 1 || d.kind !== ts.SyntaxKind.MethodSignature) return null;
+  return (d as ts.MethodSignature).typeParameters !== undefined || isStdlib(d.getSourceFile()) ? null : decls;
+}
+
+/** Builds the index over the program's source files. `methods`: are such
+ * methods dual too? */
+export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, aliases: StaticAliasIndex, files: readonly ts.SourceFile[], methods: boolean): DualMemberIndex {
   const dual = new Set<ts.Node>();
+  const getterMethods = new Set<string>();
   for (const sf of files) {
     if (sf.isDeclarationFile || isJsSourceFile(sf)) continue;
     walkPreorder(sf, (n) => {
@@ -72,14 +94,17 @@ export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlib
       for (const part of objectParts(target)) {
         for (const name of names) {
           const member = checker.getPropertyOfType(part, name);
-          const decls = member === undefined ? null : declaredDataMember(checker, member);
-          for (const d of decls ?? []) dual.add(d);
+          if (member === undefined) continue;
+          const method = declaredMethod(checker, isStdlib, member);
+          if (method !== null && !methods) getterMethods.add(name);
+          for (const d of declaredDataMember(checker, member) ?? (methods ? method : null) ?? []) dual.add(d);
         }
       }
     });
   }
   return {
     any: dual.size > 0,
+    getterMethods,
     isDual(member) {
       if (dual.size === 0) return false;
       return checker.declarationsOf(member).some((d) => dual.has(d));

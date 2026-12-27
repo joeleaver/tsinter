@@ -3756,7 +3756,7 @@ rows of `wasm-undef-observers.test.ts` (a spread literal, then a plain literal o
 
 **Amendment (Playweft getters, PR 1; wasm and wasm-native): accessor entries take the same one order.**
 A record carrying get/set accessors (an object literal spelling them, or a record of an interface whose
-data member a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
+data member, or method (GH #1134), a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
 (`[Getter]`, `[Setter]`, `[Getter/Setter]`, or a dual member's data value), `Object.keys`, `for...in` and
 `JSON.stringify` (which calls each getter) in its shape's ONE member order, the accessor at its member's
 position — this entry's rule, unchanged. So `interface Knob { scale: number; label: string }` with `const
