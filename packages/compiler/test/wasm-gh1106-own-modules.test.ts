@@ -77,6 +77,10 @@ const FIXED: Row[] = [
 const s = vec.add([1, 2], [2, 2]);
 console.log(len(s), JSON.stringify(s), JSON.stringify(vec.zero), mk(5, 6).y, named.name);
 `, LIBRARY),
+  row("OM-60 the types, and a refusal lifted only with them (refusal-lifts.ts)", TYPES + `interface P3 { x: number; z: string }
+const at = (p: number | Pt | P3): number => (typeof p === "number" ? p : p.x);
+console.log(at({ x: 1, y: 2 }), at({ x: 3, z: "z" }), at(5));
+`),
   row("OM-03 records, functions, tuples and a class type fed by a class of the program", TYPES + `const p: Pt = { x: 1, y: 2 };
 const f: Fn = (q) => q.x + q.y;
 const v: Vec = [3, 4];
