@@ -88,11 +88,14 @@
  * next, but only after the rounds the failed module left
  * (LowerOptions.lastStep).
  * KNOWN LIMIT: a program that closed slots or record families would build, but
- * for which one of the rounds 2 to 6 gives a module that then fails, is refused
- * where no round after it builds. (Unless only the crossing gave that module: the
- * build without it can reach the step.) None is known.
- * If the step's own module fails, the program says what it says refused every
- * way.
+ * for which one of the rounds 2 to 6 gives a module that then fails, does not
+ * reach the step. After one of the rounds 2 to 4 no later round is tried either;
+ * after round 5 the program is refused where round 6 does not build it. (Unless
+ * only the crossing gave that module: the build without it can reach the step.)
+ * None is known.
+ * If the step's own module is refused after the lowering, the program says what
+ * it says refused every way. An exception goes out as it is, unless it is the
+ * emitter's own refusal.
  *
  * Within a round nothing is known of the others: its lowering makes all of its
  * own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */

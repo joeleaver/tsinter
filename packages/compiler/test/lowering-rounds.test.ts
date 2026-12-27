@@ -437,7 +437,7 @@ describe("rounds put off after a final refusal", () => {
     expect(made({ final: ["-"], asks: [F], skip: "off" }).tried.putOff()).toBe(false);
   });
   test("where the types were asked for, a round with them says for itself", () => {
-    expect(ranFor({ final: ["-"] })).toEqual(["-", "T"]);
+    expect(ranFor({ final: ["-"] })).toEqual(["-", "T", "F", "TF", "FG", "TFG"]);
     expect(ranFor({ final: ["-", "T"] })).toEqual(["-", "T"]);
     const { ran, tried } = made({ final: ["-"], ends: { T: "builds" } });
     expect([ran, tried.built?.module]).toEqual([["-", "T"], fibModule]);
@@ -445,7 +445,7 @@ describe("rounds put off after a final refusal", () => {
     expect(ranFor({ final: ["-"], ends: { TF: "builds" } })).toEqual(["-", "T", "F", "TF"]);
     // Stopped early, the first round says nothing; with the types nothing is known of the ones without.
     expect(ranFor({ ends: { "-": "stops" }, final: ["T"] })).toEqual(["-", "T"]);
-    expect(ranFor({ final: ["T"], ends: { FG: "builds" } })).toEqual(["-", "F", "T", "FG"]);
+    expect(ranFor({ final: ["T"], ends: { FG: "builds" } })).toEqual(["-", "F", "T", "FG", "TF"]);
   });
   test("a lift that can change a constant is lowered and judged by itself", () => {
     expect(ranFor({ final: ["-"], asks: [F, G], changes: [G] })).toEqual(["-", "F", "FG"]);
@@ -454,7 +454,7 @@ describe("rounds put off after a final refusal", () => {
     expect(Object.values(LIFTS).map((l) => l.keepsConstants)).toEqual([true, true]);
   });
   test("nothing is put off in a build that goes on from a later round", () => {
-    expect(ranFor({ from: 2, final: ["F"], asks: [F, G] })).toEqual(["F", "FG"]);
+    expect(ranFor({ from: 2, final: ["F"], asks: [F, G] })).toEqual(["F", "T", "FG"]);
   });
   test("the check lowers every round, and throws where one gives a module", () => {
     expect(ranFor({ final: ["-"], asks: [F, G], skip: "check" })).toEqual(["-", "F", "FG"]);
