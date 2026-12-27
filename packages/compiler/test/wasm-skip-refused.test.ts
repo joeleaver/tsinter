@@ -68,9 +68,35 @@ async function build(name: ProgramName, setting: SkipRefused): Promise<{ out: un
   return { out, made: seen.made.join(", "), final: seen.final.join(", ") };
 }
 
-/** What is made with nothing put off, with rounds put off, and the rounds whose
- * own lowerings meet a final refusal. */
-const MADE: Record<ProgramName, { off: string; on: string; final: string; refused?: true }> = {} as never;
+/** What is made with nothing put off and with rounds put off, by the switches
+ * of each: F and G the lifts (G has F too), T the types; `final`: the rounds
+ * that meet a final refusal. */
+const MADE: Record<ProgramName, { off: string; on: string; final: string; refused?: true }> = {
+  "a slot": { off: "-, step -", on: "-, step -", final: "-" },
+  "a lift": { off: "-, F, step -, step F", on: "-, step -, F, step F", final: "-, F" },
+  "a getter": { off: "-, G, step -, step G", on: "-, step -, G, step G", final: "-, G" },
+  "a getter, a lift, a family": { off: "-, F, G, step -, step F, step G", on: "-, step -, F, step F, G, step G", final: "-, F, G" },
+  "own types": { off: "-, T, step -, step T", on: "-, T, step -, step T", final: "-, T" },
+  "own types, a getter, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, T, step -, F, step F, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT" },
+  "own types, a lift, a family": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, T, step -, F, step F, step T, FT, step FT", final: "-, F, T, FT" },
+  "own types asked for that would do harm, a tuple, a family": { off: "-, T, step -", on: "-, T, step -", final: "-, T" },
+  "the crossing": { off: "-, step -", on: "-, step -", final: "-" },
+  "the crossing, a tuple, a family": { off: "-, step -", on: "-, step -", final: "-" },
+  "a lift asked for": { off: "-, F, step -", on: "-, step -", final: "-, F" },
+  "a lift asked for, a family": { off: "-, F, step -", on: "-, step -", final: "-, F" },
+  "a lift asked for, two families": { off: "-, F, step -", on: "-, step -", final: "-, F" },
+  "a lift asked for, a tuple, a hidden family": { off: "-, F, step -", on: "-, step -", final: "-, F" },
+  "a lift asked for, the crossing, a tuple, a family": { off: "-, F, step -", on: "-, step -", final: "-, F" },
+  "everything asked for": { off: "-, F, T, FT, step -, step F, step T", on: "-, T, step -, F, step F, step T", final: "-, F, T, FT" },
+  "a lift asked for, then needed": { off: "-, F, step -, step F", on: "-, step -, F, step F", final: "-, F" },
+  "two literals": { off: "-, step -", on: "-, step -", final: "-", refused: true },
+  "two literals, a lift asked for": { off: "-, F, step -, step F", on: "-, step -, F, step F", final: "-, F", refused: true },
+  "a Proxy, everything asked for": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, T, step -, F, step F, step T, FT, step FT", final: "-, F, T, FT", refused: true },
+  "a Proxy, a getter, own types, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, T, step -, F, step F, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT", refused: true },
+  "a tuple builds it": { off: "-", on: "-", final: "" },
+  "any before the method": { off: "-, step -", on: "-, step -", final: "" },
+  "any after the method": { off: "-, step -", on: "-, step -", final: "-" },
+};
 
 describe("the same program, in no more lowerings", () => {
   test.for(NAMES)("%s", { timeout: 300_000 }, async (name) => {
@@ -78,7 +104,6 @@ describe("the same program, in no more lowerings", () => {
     const on = await build(name, "on");
     // The check throws where a lowering called refused gives a module.
     const check = await build(name, "check");
-    if (process.env.SHOW) console.log(`ROW ${JSON.stringify([name, off.made, on.made, check.final, typeof off.out])}`);
     expect(on.out).toEqual(off.out);
     expect(check.out).toEqual(off.out);
     expect(check.made).toBe(off.made);
