@@ -265,6 +265,10 @@ console.log(Object.keys(z), z);`),
   row("spread-of-maybe", `${CLEARED}const fill = (o?: W): W => ({ ...d, ...o });
 const same = (o?: S): S => ({ ...d, ...o });
 console.log(fill(), fill({ w: 2 }), fill({ w: 3, s: "z" }), fill({ w: 4, s: undefined }), same(), same(e));`),
+  row("spread-after-maybe", `${CLEARED}const f = (o: W | undefined, x: W): W => ({ ...o, ...x });
+const b: W = { w: 3 };
+const u: W = { w: 2, s: undefined };
+console.log(f(d, b), f(undefined, b), f(d, u));`),
   row("assigned", `${CLEARED}console.log(Object.assign(d, e), Object.keys(d));`),
   row("values-without-the-key", `${LIE}const l = bare as S;\nconsole.log(Object.values(l), Object.entries(l), Object.values(out[0]!));`),
   row("captured-without-the-key", `${LIE.replace(/interface (\w) /g, "type $1 = ")}const keys = (m: Record<string, string | number>): string[] => Object.keys(m);\nconsole.log(keys(bare as S), keys(e));`),
