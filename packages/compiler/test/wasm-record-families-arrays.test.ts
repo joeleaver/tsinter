@@ -21,6 +21,14 @@ const bare: W = { w: 7 };
 `;
 const ARRAY_STOPS = { text: /a record gives undefined where its type says a value/, stdout: "true { w: 5, held: [ true ] }\n" };
 
+/** `take` clears the array through the type that lets a record lack it, so a
+ * copy would show (the programs of wasm-s125-m.test.ts's S125-P rows). */
+const TAKEN = `interface R { at: number[]; n?: number[] }
+type Found = { at: number[]; n: number[] };
+const take = (r: R): number => { r.n = undefined; return r.at.length + (r.n === undefined ? 10 : 0); };
+const read = (i: number): Found | null | "model" => (i === 0 ? null : i === 1 ? "model" : { at: [i], n: [i, i] });
+`;
+
 const MATCH: Row[] = [
   row("array-shared", `${ARRAY}const h = e.held;
 h.push(false);
@@ -130,6 +138,31 @@ e.held.push(false);
 for (const x of out) console.log(x.kind === "wall" ? x.held?.length : x.h, x === e, x);
 const val = (x: number | S | Wall): number => (typeof x === "number" ? x : x.held?.length ?? x.w);
 console.log(val(3), val(e), val({ kind: "wall", w: 8 }));`),
+  row("array-taken-shared", `${TAKEN}type Other = { at: number[]; n: number[]; tag: string };
+const shared: Found = { at: [7], n: [7] };
+const other: Found = { at: [8], n: [8] };
+const pick = (i: number): Found | null => (i === 0 ? null : i === 1 ? shared : { at: [i], n: [1] });
+const c = (i: number): number => { const f = pick(i); return f === null || f === other ? 0 : take(f); };
+console.log(c(0), c(1), shared, c(2), other);
+const two = (i: number): Found | Other => (i === 0 ? { at: [0], n: [0], tag: "o" } : { at: [i], n: [1] });
+const d = (i: number): string => { const f = two(i); const n = "tag" in f ? 0 : take(f); return n + ":" + f.at.length; };
+console.log(d(0), d(1));`),
+  row("array-taken-again", `${TAKEN}function loops(): void {
+  const f = read(5);
+  if (!f || typeof f === "string") return;
+  for (let k = 0; k < 2; k++) console.log(take(f), f);
+  let late!: Found;
+  for (let k = 0; k < 2; k++) { if (k === 0) late = { at: [k], n: [1] }; console.log(take(late), late); }
+}
+loops();
+let held: Found | null | "model" = null;
+function again(i: number, deep: boolean): string {
+  held = read(i);
+  const inner = deep ? again(i, false) : "";
+  if (!held || typeof held === "string") return "x";
+  return inner + take(held);
+}
+console.log(again(3, true), again(1, true), held);`),
   row("array-wrapped", `${ARRAY}interface N { n: S }
 interface M { n: W }
 const n: N = { n: e };
@@ -168,6 +201,9 @@ const STOP: Row[] = [
     ["spread", "bare.held = undefined;\nif (isS(bare)) { const t: { w: number; held: boolean[]; x: number } = { ...e, ...bare, x: 1 }; console.log(t); }"],
     ["written-undefined", "out[0]!.held = undefined;\nconsole.log(e.held);"],
   ] as const).map(([id, src]) => row(`array-${id}`, `${ARRAY_LIE}${src}`, { fence: ARRAY_STOPS })),
+  row("array-taken-shared-read", `${TAKEN}const shared: Found = { at: [7], n: [7] };\nconsole.log(take(shared));\nconsole.log(shared.n);`, { fence: { ...ARRAY_STOPS, stdout: "11\n" } }),
+  row("array-taken-then-read", `${TAKEN}const f = read(2);
+if (f !== null && f !== "model") { console.log(take(f)); try { console.log(f.n.length); } catch { console.log("caught"); } }`, { fence: { ...ARRAY_STOPS, stdout: "11\n" } }),
   // As in every program (S119): JSON and `length` are answered, a print is not.
   row("array-holes-printed", `${ARRAY}e.held[3] = true;\nconsole.log(out);`, { fence: { text: /an array that may hold holes/, stdout: "true { w: 5, held: [ true ] }\n" } }),
 ];

@@ -437,13 +437,15 @@ console.log(y === o.frozen(), y === sealed, Object.isFrozen(y), sealed);` },
 
 
 /** The record copy's refusal (S125 (b)) the amendment (P) rows keep. */
-const REC = /SC1090 a '\{ normals: number\[\]; positions: number\[\] \}' value where '\{ normals: number\[\] \| undefined; positions: number\[\] \}' is expected: the slot would hold a COPY where JavaScript shares the object.*SEMANTICS\.md S125/;
+const REC = /SC1090 a '\{ normals: number\[\]; positions: number\[\]; tags: \{ t: string \}\[\] \| undefined \}' value where '\{ normals: number\[\] \| undefined; positions: number\[\]; tags: \{ t: string \}\[\] \| undefined \}' is expected: the slot would hold a COPY where JavaScript shares the object.*SEMANTICS\.md S125/;
 
 /** A program function answering a record, null or "model" (mesh.ts:208's
  * `meshRead` shape), `take` writing through the wider slot it is copied
- * into, and `body` the caller under test. */
-const meshRead = (ret: string, body: string): string => `interface R { positions: number[]; normals?: number[] }
-type Found = { positions: number[]; normals: number[] };
+ * into, and `body` the caller under test. The `tags`, an array of records,
+ * keeps the two types from being one shape (S179; without it:
+ * wasm-record-families-arrays.test.ts). */
+const meshRead = (ret: string, body: string): string => `interface R { positions: number[]; normals?: number[]; tags?: { t: string }[] }
+type Found = { positions: number[]; normals: number[]; tags?: { t: string }[] };
 const take = (r: R): number => { r.normals = undefined; return r.positions.length + (r.normals === undefined ? 10 : 0); };
 ${ret}
 ${body}`;
