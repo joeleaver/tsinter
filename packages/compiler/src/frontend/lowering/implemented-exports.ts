@@ -47,7 +47,7 @@ function judge(L: Lowerer, e: UsedExport): void {
   const refuse = (problem: string, hint?: string): void => L.pushDiag(implementedExportDiag(`${what}${problem}`, locOf(at), hint));
   const kind = kindOf(e.declaredValue) ?? kindOf(e.madeValue);
   if (kind !== null) {
-    refuse(` as ${kindOf(e.declaredValue) ?? "a value"}, and ${file} exports ${kindOf(e.madeValue) ?? "a value"}: a ${kind.replace(/^an? /, "")} is not taken from an implementing file yet`);
+    refuse(` as ${kindOf(e.declaredValue) ?? "a value"}, and ${file} exports ${kindOf(e.madeValue) ?? "a value"}: ${kind} is not taken from an implementing file yet`);
     return;
   }
   // Checks of a constant hold for good, in calls and callbacks too.

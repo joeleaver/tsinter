@@ -12807,11 +12807,16 @@ export and both types:
   `import type * as M from "@x/math"`, has the declared type itself;
 - the block declares a constant and the file exports a variable that can
   change;
-- a class, an enum or a namespace on either side, and the module object
-  (`import * as M`) used as a value other than to read `M.f`. These are not
-  done yet.
+- a class, an enum or a namespace on either side, a generic function, and
+  the module object (`import * as M`) used as a value other than to read
+  `M.f`. These are not done yet.
 
 An export nobody uses is not compared, as in Node.
+
+A program that builds without all this is not touched, and two kinds are wrong
+(GH #1151): reading a member of an enum the block declares ends with a
+ReferenceError, and a block that re-exports a Node builtin's value gives the
+builtin's, not the file's.
 
 **Not adopted** (they change emit semantics or scriptc's fixed world):
 `target`, `module`, `moduleResolution`, the ECMAScript `lib` levels (the
@@ -16475,3 +16480,27 @@ refuses the build unless the program silences it. A circular re-export with
 its error silenced is the same gap (GH #360).
 
 **Not pinned by a test.** Tracked in GH #1145.
+
+## S177 — An import whose names the file never reads runs its module, where the dev-runner loader drops the import: a known gap *(wasm and wasm-native)*
+
+```ts
+// m.ts
+console.log("m runs");
+export const v: number = 1;
+// main.ts, with "paths": { "@x/m": ["./m.ts"] }
+import { v } from "@x/m";
+console.log("main");
+// Node under the loader: main
+// tsinter:               m runs, main
+```
+
+The same holds for a relative import, and for a module the program declares
+in a block of its own (S130). The loader (S130) transpiles each file with
+TypeScript, which drops an import only types or nothing at all use. Node by
+itself only strips types: it keeps the import and runs the module, and
+tsinter does the same for every program. So a program differs only where it
+is run by the loader, and only where the unread module does something as it
+loads. `import "@x/m"` runs the module in both.
+
+**Tested by:** `packages/compiler/test/wasm-gh1107-implemented-modules.test.ts`
+("an import nobody reads"). Tracked in GH #1149.

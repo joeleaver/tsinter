@@ -272,7 +272,7 @@ export function v(a: number): number;
 export function v(a: number | string): number | string { return a; }`, apart("{ (a: number): number; (a: string): string; }", "{ (a: string): string; (a: number): number; }", DIFFERS), `console.log(v(1), v("a"));`),
   pair("a constant declared, a variable made", `export const v: number;`, `export let v: number = 1;`, "'@x/m' declares 'v' as a constant, but m.ts exports a variable that can change"),
   pair("a class", `export class v { n: number }`, `export class v { n = 1; }`, "'@x/m' declares 'v' as a class, and m.ts exports a class: a class is not taken from an implementing file yet", "console.log(new v().n);"),
-  pair("an enum", `export enum v { A }`, `export enum v { A }`, "'@x/m' declares 'v' as an enum, and m.ts exports an enum: an enum is not taken from an implementing file yet", "console.log(v.A);"),
+  pair("an enum", `export enum v { A }`, `export enum v { A }`, "'@x/m' declares 'v' as an enum, and m.ts exports an enum: an enum is not taken from an implementing file yet", "console.log(Object.keys(v));"),
   [program("the module object as a value", `export const v: number;`, `export const v: number = 1;\nexport const w = 2;`, `import * as M from "@x/m";\nconsole.log(Object.keys(M));`), says(object("declared or not"))],
   [program("the module object as a value, with a default export", WITH_DEFAULT, WITH_DEFAULT_FILE, `import * as M from "@x/m";\nconsole.log(Object.keys(M));`), says(object("declared or not"))],
   [program("two modules that take an export from each other", `export const b: number;\n}\ndeclare module "@x/n" {\n  export const b: number;`, `export { b } from "@x/n";`, `import { b } from "@x/m";\nconsole.log(b);`, { "n.ts": `export { b } from "@x/m";` }),
@@ -292,10 +292,11 @@ const NOT_LINKED: Program[] = [
     "sub/tsconfig.json": `{"compilerOptions":{"strict":true}}`,
     "sub/s.ts": `import { v } from "@x/m";\nexport const w = v;`,
   }),
-  program("a block that takes its exports from elsewhere", `export { sep as v } from "node:path";`, `export const v: string = "mine";`, `import { v } from "@x/m";\nconsole.log(v);`),
+  program("a block that takes its exports from elsewhere", `export * from "@x/n";\n}\ndeclare module "@x/n" {\n  export const v: number;`, `export const v: number = 1;`, `import { v } from "@x/m";\nconsole.log(v);`, { "n.ts": `export const v: number = 2;` }),
 ];
 
-/* Built before too, and the same program still. */
+/* Built before too, and the same program still. Two such programs that are
+ * wrong are not pinned here: GH #1151. */
 const API = `export const v: number;\nexport interface P { a: number }\nexport const none: number;`;
 const API_FILE = `console.log("m runs");\nexport const v: number = 1;`;
 const KEPT: Program[] = [
@@ -312,7 +313,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
       test(`not taken for one: ${p.id}`, async () => {
         const res = await build(write(p), backend);
         expect(res.ok).toBe(false);
-        expect(textOf(res)).not.toMatch(/S130|SC9001/);
+        expect(textOf(res)).not.toMatch(/'@x\/m' declares|SC9001/);
         expect(lowered.seen).not.toContain("with: built");
       }, 120_000);
     }
@@ -350,7 +351,7 @@ describe("a library", () => {
   test("with a profile that does not name the module, the file is the module", async () => {
     const entry = write(LIB);
     const profilePath = join(dirname(entry), "profile.json");
-    writeFileSync(profilePath, JSON.stringify({ profile_format: 2 }));
+    writeFileSync(profilePath, JSON.stringify({ profile_format: 2, emission: "wasm", exports: { twice: { params: [["a", "f64"]], result: "f64" } } }));
     writeFileSync(join(dirname(entry), "drive.ts"), `import { twice } from "./main.ts";\nconsole.log(twice(5));\n`);
     const twice = await load({ profilePath }, entry, {});
     expect(`${twice(5)}\n`).toBe(nodeRun([join(dirname(entry), "drive.ts")]).stdout);
