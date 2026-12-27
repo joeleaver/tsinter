@@ -1,7 +1,6 @@
 /* Is a lowering one to keep while another could be tried? The arm rounds,
  * the rest-key rounds, the generic-values lowering (lower-entry.ts) and the
- * one that shares tuples (tuple-arms.ts) ask, and the one that lifts refusals
- * (refusal-lifts.ts), which asks for less. */
+ * one that shares tuples (tuple-arms.ts) ask. */
 import type { IrModule } from "../../ir/nodes.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { libHost } from "../lib-host.js";
@@ -46,10 +45,6 @@ export function passValid(r: LowerResult): boolean {
 export function passValidBeside(r: LowerResult, base: LowerResult): boolean {
   return r.storeStops !== undefined && r.module !== null && stopsWithin(r.storeStops.writes, base.storeStops?.writes ?? []) ? valid(r.module) : passValid(r);
 }
-
-/** Did `r` lower, to a module that validates as it is, its stops for keyed
- * writes included? For a lowering that has no other beside it. */
-export const wholeValid = (r: LowerResult): boolean => r.module !== null && valid(r.module);
 
 /** A library's driver declares its host imports on the finished module, so
  * they are handed to the check here. */

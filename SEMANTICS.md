@@ -16424,3 +16424,33 @@ A program avoids all this by throwing only Errors, each made in its `throw`.
 
 **Tested by:** `packages/compiler/test/stray-throws.test.ts`. Tracked in GH
 #1094.
+
+## S178 — A record with a getter, read through a dynamic import(), comes out empty: a silent wrong answer, a known gap *(wasm and wasm-native)*
+
+```ts
+// lib.ts
+export interface Api { press(): number; readonly version: number }
+export const api: Api = { get press() { return () => 1; }, version: 1 };
+// main.ts, built with --dynamic
+export {};
+const m = await import("./lib.ts");
+console.log(typeof m.api.press, Object.keys(m.api), m.api.version);
+// Node:     function [ 'press', 'version' ] 1
+// tsinter:  undefined [] undefined
+m.api.press();
+// Node:     1
+// tsinter:  TypeError: m.api.press is not a function
+```
+
+Every member is missing, the plain ones too, and nothing says so. A call of one
+throws a TypeError the program can catch. It holds for each record whose
+interface has a member that some object literal of the program supplies with a
+getter (a "dual member"), whether the member is declared as data
+(`v: number`), as a function (`press: () => number`) or as a method. A record
+imported statically has all its members.
+
+For a method (GH #1134) this reaches only a program that is refused without
+such a member (`frontend/lowering/refusal-lifts.ts`).
+
+**Tested by:** the rows `import-of-a-getter-...` of
+`packages/compiler/test/getter-methods.test.ts`. Tracked in GH #1148.

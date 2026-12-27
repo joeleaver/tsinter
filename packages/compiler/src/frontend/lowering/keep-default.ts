@@ -152,7 +152,7 @@ export function chooseKeepingDefaults(
   choose: (lower: (settings: LowerSettings) => LowerResult) => LowerResult,
   lower: (settings: KeepingSettings) => LowerResult,
 ): LowerResult {
-  return liftingRefusals(noLifts(), options.mostLifts, (refusalLifts) => keepingDefaults(options, choose, (settings) => lower({ ...settings, refusalLifts })));
+  return liftingRefusals(noLifts(), options.leastLifts, (refusalLifts) => keepingDefaults(options, choose, (settings) => lower({ ...settings, refusalLifts })));
 }
 
 function keepingDefaults(

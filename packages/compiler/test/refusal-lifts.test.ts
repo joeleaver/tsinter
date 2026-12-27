@@ -36,19 +36,20 @@ test("one that builds without the use, which a dropped lowering met, is lowered 
   expect(lowered(["a"], { dropped: true })).toEqual({ ways: [""], builds: true });
 });
 
-test("one that is refused is lowered once more, with all lifts", () => {
+test("one that is refused is lowered with one more of its lifts at a time, the oldest first", () => {
   expect(lowered(["c"])).toEqual({ ways: ["", "c"], builds: true });
-  expect(lowered(["c", "a"])).toEqual({ ways: ["", "ca"], builds: true });
+  expect(lowered(["c", "a"])).toEqual({ ways: ["", "a", "ca"], builds: true });
+  expect(lowered(["c", "b", "a"])).toEqual({ ways: ["", "a", "ba", "cba"], builds: true });
 });
 
 /** How a lowering ends: refused with these codes, or as said. */
 type End = readonly string[] | "builds" | "is invalid" | "throws";
 
 /** The lifts on in each lowering of a program that meets `asks`, and what
- * became of it. `ends` lowers it with those lifts. */
-function rounds(asks: readonly Name[], ends: (on: string) => End, most?: number): { sets: string[]; result: LowerResult } {
+ * became of it. `ends` lowers it with those lifts; `least`: LowerOptions.leastLifts. */
+function rounds(asks: readonly Name[], ends: (on: string) => End, least?: number): { sets: string[]; result: LowerResult } {
   const sets: string[] = [];
-  const result = liftingRefusals(new RefusalLifts<Name>(ORDER), most, (lifts) => {
+  const result = liftingRefusals(new RefusalLifts<Name>(ORDER), least, (lifts) => {
     for (const name of asks) lifts.takes(name);
     const on = ORDER.filter((name) => lifts.lifted(name)).join("");
     sets.push(on);
@@ -62,59 +63,77 @@ function rounds(asks: readonly Name[], ends: (on: string) => End, most?: number)
 }
 const codes = (r: LowerResult): string[] => r.diagnostics.map((d) => d.code);
 
-test("refused with all, it is lowered with the older sets, newest first", () => {
-  const one = rounds(["a", "c"], (on) => (on === "a" ? "builds" : ["SC1090"]));
-  expect(one.sets).toEqual(["", "abc", "ab", "a"]);
-  expect(one.result.module).not.toBeNull();
-  const two = rounds(["a"], (on) => (on === "ab" ? "builds" : ["SC1090"]));
-  expect(two.sets).toEqual(["", "abc", "ab"]);
-  expect(two.result.module).not.toBeNull();
+test("the first set that gives a module wins, though newer ones would too", () => {
+  const one = rounds(["a", "b", "c"], (on) => (on === "" ? ["SC1090"] : "builds"));
+  expect([one.sets, one.result.module]).toEqual([["", "a"], fibModule]);
+  const two = rounds(["a", "b", "c"], (on) => (on.length < 2 ? ["SC1090"] : "builds"));
+  expect([two.sets, two.result.module]).toEqual([["", "a", "ab"], fibModule]);
 });
 
-test("a set with none of the uses it met is not tried", () => {
-  expect(rounds(["b"], () => ["SC1090"]).sets).toEqual(["", "abc", "ab"]);
+test("a set is left out where the lowering before it did not ask for its new lift", () => {
+  expect(rounds(["a"], () => ["SC1090"]).sets).toEqual(["", "a"]);
+  expect(rounds(["b"], () => ["SC1090"]).sets).toEqual(["", "ab"]);
   expect(rounds(["c"], () => ["SC1090"]).sets).toEqual(["", "abc"]);
+  expect(rounds(["a", "c"], () => ["SC1090"]).sets).toEqual(["", "a", "abc"]);
 });
 
-test("a module that fails after the lowering leaves the older sets to try", () => {
-  const all = rounds(["a"], (on) => (on === "" ? ["SC1090"] : "builds")).result;
-  expect([all.fewerLifts, all.refusedAs?.map((d) => d.code)]).toEqual([2, ["SC1090"]]);
-  const less = rounds(["a"], (on) => (on === "" ? ["SC1090"] : "builds"), 2);
-  expect([less.sets, less.result.fewerLifts]).toEqual([["", "ab"], 1]);
-  const least = rounds(["a"], (on) => (on === "" ? ["SC1090"] : "builds"), 1);
-  expect([least.sets, least.result.fewerLifts]).toEqual([["", "a"], 0]);
+test("after a lowering that ended early no set is left out", () => {
+  // Which lifts it would have asked for is not known.
+  expect(rounds(["a"], (on) => (on === "" ? ["SC1090"] : "throws")).sets).toEqual(["", "a", "ab", "abc"]);
+  expect(rounds(["a"], (on) => (on === "" ? ["SC1090"] : ["SC9001"])).sets).toEqual(["", "a", "ab", "abc"]);
+  expect(rounds([], () => ["SC2001", "SC9001"]).sets).toEqual(["", "a", "ab", "abc"]);
+  const built = rounds(["a"], (on) => (on === "" ? ["SC1090"] : on === "a" ? "throws" : "builds"));
+  expect([built.sets, built.result.module]).toEqual([["", "a", "ab"], fibModule]);
+});
+
+test("a module says which set to try next, and a build goes on from there", () => {
+  const next = (asks: readonly Name[], least?: number): unknown[] => {
+    const { sets, result } = rounds(asks, (on) => (on === "" ? ["SC1090"] : "builds"), least);
+    expect(codes({ diagnostics: result.refusedAs } as unknown as LowerResult)).toEqual(["SC1090"]);
+    return [sets, result.nextLifts];
+  };
+  expect(next(["a", "b", "c"])).toEqual([["", "a"], 2]);
+  expect(next(["a", "b", "c"], 2)).toEqual([["", "ab"], 3]);
+  expect(next(["a", "b", "c"], 3)).toEqual([["", "abc"], 0]);
+  expect(next(["a", "c"])).toEqual([["", "a"], 3]);
+  expect(next(["a"])).toEqual([["", "a"], 0]);
+  expect(rounds(["a"], () => "builds").result.nextLifts).toBeUndefined();
+});
+
+test("a module that is not valid is the driver's to turn down, as ever", () => {
+  // It may hold what the driver goes back to (LowerResult.withoutGenericValues).
+  const { sets, result } = rounds(["a", "b"], (on) => (on === "" ? ["SC1090"] : on === "a" ? "is invalid" : "builds"));
+  expect([sets, result.module === null, result.nextLifts]).toEqual([["", "a"], false, 2]);
 });
 
 test("refused every way, it says what the last of them says, and no internal error", () => {
-  const said = (ends: Record<string, string[]>) => codes(rounds(["b"], (on) => ends[on]!).result);
-  expect(said({ "": ["SC1090"], abc: ["SC2001"], ab: ["SC2002"] })).toEqual(["SC2002"]);
-  expect(said({ "": ["SC1090"], abc: ["SC2001"], ab: ["SC2002", "SC9001"] })).toEqual(["SC2001"]);
-  expect(said({ "": ["SC1090"], abc: ["SC9001"], ab: ["SC9001"] })).toEqual(["SC1090"]);
-});
-
-test.each(["throws", "is invalid"] as const)("a lowering with lifts that %s counts as refused", (bad) => {
-  const next = rounds(["b"], (on) => (on === "" ? ["SC1090"] : on === "abc" ? bad : "builds"));
-  expect([next.sets, next.result.module]).toEqual([["", "abc", "ab"], fibModule]);
-  const refusedNext = rounds(["b"], (on) => (on === "" ? ["SC1090"] : on === "abc" ? bad : ["SC2002"]));
-  expect(codes(refusedNext.result)).toEqual(["SC2002"]);
-  const last = rounds(["c"], (on) => (on === "" ? ["SC1090"] : bad));
-  expect([last.sets, last.result.module, codes(last.result)]).toEqual([["", "abc"], null, ["SC1090"]]);
+  const said = (ends: Record<string, string[] | "throws">) => codes(rounds(["a", "b"], (on) => ends[on]!).result);
+  expect(said({ "": ["SC1090"], a: ["SC2001"], ab: ["SC2002"] })).toEqual(["SC2002"]);
+  expect(said({ "": ["SC1090"], a: ["SC2001"], ab: ["SC2002", "SC9001"], abc: ["SC9001"] })).toEqual(["SC2001"]);
+  expect(said({ "": ["SC1090"], a: "throws", ab: ["SC2002"] })).toEqual(["SC2002"]);
+  expect(said({ "": ["SC1090"], a: "throws", ab: ["SC9001"], abc: "throws" })).toEqual(["SC1090"]);
 });
 
 test("what the lowering without lifts throws goes out", () => {
   expect(() => rounds(["a"], () => "throws")).toThrow("died with ");
 });
 
-test("an earlier lift whose use only the lifted code holds is on by then", () => {
-  const ways: string[] = [];
-  const result = liftingRefusals(new RefusalLifts<Name>(ORDER), undefined, (lifts) => {
-    const outer = lifts.takes("b");
-    const inner = outer && lifts.takes("a");
-    ways.push(`${outer} ${inner}`);
-    return { module: inner ? fibModule : null, diagnostics: [] } as unknown as LowerResult;
-  });
-  expect(ways).toEqual(["false false", "true true"]);
-  expect(result.module).not.toBeNull();
+test("a use that only lifted code holds is met in the lowering that lifts it", () => {
+  /** `inner` is met only in the code `outer` compiles. */
+  const nested = (outer: Name, inner: Name): string[] => {
+    const ways: string[] = [];
+    const result = liftingRefusals(new RefusalLifts<Name>(ORDER), undefined, (lifts) => {
+      const out = lifts.takes(outer);
+      const both = out && lifts.takes(inner);
+      ways.push(`${out} ${both}`);
+      return { module: both ? fibModule : null, diagnostics: [] } as unknown as LowerResult;
+    });
+    expect(result.module).not.toBeNull();
+    return ways;
+  };
+  // An older one is on by then; a newer one comes next.
+  expect(nested("b", "a")).toEqual(["false false", "true true"]);
+  expect(nested("a", "c")).toEqual(["false false", "true false", "true true"]);
 });
 
 test("asking whether a refusal is lifted does not say its use was met", () => {
@@ -152,37 +171,55 @@ test("the host functions are those of the lowering that is kept", () => {
   expect(names("refuses")).toEqual(["f1"]);
 });
 
-test("a build that fails after the lowering is made again with the older sets", async () => {
+test("the host functions of a set that was refused are gone from the next one's", () => {
+  const used = new Map<string, { module: string; name: string }>();
+  setLibHost({ used } as unknown as LibHostState);
+  try {
+    liftingRefusals(new RefusalLifts<Name>(ORDER), undefined, (lifts) => {
+      for (const name of ORDER) lifts.takes(name);
+      expect([...used.keys()]).toEqual([]);
+      used.set(`f${lifts.count}`, { module: "m", name: "f" });
+      return { module: lifts.count === 2 ? fibModule : null, diagnostics: [] } as unknown as LowerResult;
+    });
+    expect([...used.keys()]).toEqual(["f2"]);
+  } finally {
+    setLibHost(null);
+  }
+});
+
+test("a build that fails after the lowering is made again with the newer sets", async () => {
   const says = (ok: boolean, what: string): CompileResult => ({ ok, what }) as unknown as CompileResult;
   const REFUSED = [{ code: "SC1090" }] as unknown as LowerResult["diagnostics"];
-  /** Builds with the lifts of `works`; one of more has fewer to try. */
+  /** Builds with `works` lifts, of three; the crossing's module leaves the set
+   * after its own to try, and the one without it the set after that. */
   const building = (works: number, how: { throws?: boolean; crossed?: boolean; lifts?: boolean } = {}) => {
     const tried: (number | undefined)[] = [];
     const result = buildProgram(async (added) => {
-      const { mostLifts, ambientUnions } = addedOptions(added);
-      tried.push(mostLifts);
-      const on = mostLifts ?? 3;
+      const { leastLifts, ambientUnions } = addedOptions(added);
+      tried.push(leastLifts);
       const crossed = how.crossed === true && ambientUnions;
-      const lifted = how.lifts === false ? {} : { fewerLifts: on - 1, refusedAs: REFUSED };
+      const on = (leastLifts ?? 1) + (how.crossed === true && !crossed ? 1 : 0);
+      const lifted = how.lifts === false ? {} : { nextLifts: on < 3 ? on + 1 : 0, refusedAs: REFUSED };
       noteAdded(added, { ...lifted, ambientUnions: crossed } as unknown as LowerResult, () => new Map());
       if (on !== works && how.throws === true) throw new Error(`failed ${on}`);
       return says(on === works, `${on}`);
     });
     return { tried, result };
   };
-  const first = building(3);
-  expect(await first.result).toEqual(says(true, "3"));
+  const first = building(1);
+  expect(await first.result).toEqual(says(true, "1"));
   expect(first.tried).toEqual([undefined]);
-  const last = building(1);
-  expect(await last.result).toEqual(says(true, "1"));
-  expect(last.tried).toEqual([undefined, 2, 1]);
-  expect(await building(1, { throws: true }).result).toEqual(says(true, "1"));
-  const crossing = building(2, { crossed: true });
-  expect(await crossing.result).toEqual(says(true, "2"));
-  expect(crossing.tried).toEqual([undefined, undefined, 2]);
+  const last = building(3);
+  expect(await last.result).toEqual(says(true, "3"));
+  expect(last.tried).toEqual([undefined, 2, 3]);
+  expect(await building(3, { throws: true }).result).toEqual(says(true, "3"));
+  // The smallest set that either of a build's lowerings leaves comes next.
+  const crossing = building(9, { crossed: true });
+  expect((await crossing.result).ok).toBe(false);
+  expect(crossing.tried).toEqual([undefined, undefined, 2, 2, 3, 3]);
   // None builds: the first build's own failure, or the refusal for a crash.
-  expect(await building(9).result).toEqual(says(false, "3"));
+  expect(await building(9).result).toEqual(says(false, "1"));
   expect(await building(9, { throws: true }).result).toEqual({ ok: false, diagnostics: REFUSED, sourceTexts: new Map() });
   // A crash of a program without lifts is one.
-  await expect(building(9, { throws: true, lifts: false }).result).rejects.toThrow("failed 3");
+  await expect(building(9, { throws: true, lifts: false }).result).rejects.toThrow("failed 1");
 });

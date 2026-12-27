@@ -125,6 +125,60 @@ const REFUSED: Row[] = [
   { id: "values-of-such-a-record", src: `${API}const api: Api = ${LITERAL};\nconsole.log(Object.values(api).length);`, refuses: /^SC1090$/, refusesText: /Object\.values/ },
 ];
 
+/** A module GH #1133's lift alone builds, with a getter for a method in a
+ * function never called. */
+const BOTH = `${API}export type { Api };
+export function dead(): Api { return ${LITERAL}; }
+interface A { n: number } interface B { n: number; s: string }
+export const read = (r: number | A | B): number => (typeof r === "number" ? r : r.n);
+export const api: Api = { press() { return 7; }, version: 1 };
+`;
+/** What a dual method would do harm to without the module being refused: a stop
+ * in JavaScript, and through a dynamic import() nothing at all (SEMANTICS.md
+ * S178). */
+const OLDER_LIFT_ALONE: Row[] = [
+  ...Object.entries({
+    values: "console.log(read(3), Object.values(api).length);",
+    entries: "console.log(read(3)); for (const [k, v] of Object.entries(api)) console.log(k, typeof v);",
+    spread: "const c = { ...api, z: 1 };\nconsole.log(read(3), c.press(), c.z);",
+    untyped: "function f(x) { return x.press(); }\nconsole.log(read(3), f(api));",
+  }).map(([id, src]): Row => ({ id: `older-lift-js-${id}`, entry: "main.js", src: `import { api, read } from "./lib.ts";\n${src}`, files: { "lib.ts": BOTH } })),
+  {
+    id: "older-lift-js-helper",
+    src: 'import { count } from "./help.js";\nimport { api, read } from "./lib.ts";\nconsole.log(read(3), count(api));',
+    files: { "lib.ts": BOTH, "help.js": '/** @param {import("./lib.ts").Api} a */\nexport function count(a) { return Object.values(a).length; }\n' },
+  },
+  ...Object.entries({
+    value: "console.log(m.api.version);",
+    keys: "console.log(typeof m.api.press, Object.keys(m.api), m.api.version);",
+    call: "console.log(m.api.press());",
+  }).map(([id, src]): Row => ({
+    id: `older-lift-import-${id}`,
+    dynamic: true,
+    src: `export {};\nconst m = await import("./lib.ts");\n${src}`,
+    files: { "lib.ts": BOTH.replaceAll("export function", "function").replace("export const read", "const read") + "console.log(read(3));\n" },
+  })),
+];
+
+/** A record with a getter, read through a dynamic import(): it comes out empty
+ * (SEMANTICS.md S178). */
+const EMPTY: Row[] = [
+  {
+    id: "import-of-a-getter-for-a-method",
+    dynamic: true,
+    src: 'export {};\nconst m = await import("./lib.ts");\nconsole.log(typeof m.api.press, Object.keys(m.api).length, m.api.version);\ntry { console.log(m.api.press()); } catch (e) { console.log(e instanceof TypeError); }',
+    files: { "lib.ts": `${API}export const api: Api = ${LITERAL};\n` },
+    gap: { issue: "GH #1148", stdout: "undefined 0 undefined\ntrue\n" },
+  },
+  {
+    id: "import-of-a-getter-for-data",
+    dynamic: true,
+    src: 'export {};\nconst m = await import("./lib.ts");\nconsole.log(m.p.v);',
+    files: { "lib.ts": "export interface P { v: number }\nexport const p: P = { get v() { return 3; } };\n" },
+    gap: { issue: "GH #1148", stdout: "undefined\n" },
+  },
+];
+
 const JS = `/** @typedef {{ press(): number, version: number }} Api */\nconst press = () => 7;\n`;
 const UNCHANGED: Row[] = [
   { id: "never-called", src: `${DEAD}console.log("a");` },
@@ -136,8 +190,8 @@ console.log(Object.values(api).length); for (const [k, v] of Object.entries(api)
   },
   { id: "never-called-beside-a-class", src: `${DEAD}class K { version = 3; press = (): number => 5; }\nconst api: Api = new K(); console.log(api.press(), api.version);` },
   { id: "function-typed-property", src: `interface P { press: () => number }\nlet n = 0;\nconst p: P = { get press() { n++; return () => n; } };\nconsole.log(p.press(), p.press(), n);` },
-  // Refused at the field read (GH #1133), and with such methods dual too: built
-  // with the older lift alone.
+  // Refused at the field read (GH #1133), and built with that lift alone, as
+  // before the getter's: no such method is dual.
   {
     id: "never-called-beside-a-lifted-read-and-uses-a-getter-refuses",
     src: `${DEAD}interface A { n: number } interface B { n: number; s: string }
@@ -146,7 +200,6 @@ const read = (r: number | A | B): number => (typeof r === "number" ? r : r.n);
 const api: Api = { press() { return 7; }, version: 1 };
 console.log(read(b), read(3), Object.values(api).length, api.press());`,
   },
-  // Built with both lifts, where the older one alone did too.
   {
     id: "never-called-beside-a-lifted-read-and-destructuring",
     src: `${DEAD}interface A { n: number } interface B { n: number; s: string }
@@ -163,6 +216,6 @@ console.log(read(b), read(3), p(), version, f(api));`,
 
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`a getter for a method (${backend})`, () => {
-    for (const row of [...BUILDS, ...REFUSED, ...UNCHANGED]) test(row.id, () => check(row, backend), 120_000);
+    for (const row of [...BUILDS, ...REFUSED, ...UNCHANGED, ...OLDER_LIFT_ALONE, ...EMPTY]) test(row.id, () => check(row, backend), 120_000);
   });
 }

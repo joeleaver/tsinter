@@ -142,8 +142,8 @@ export interface LowerResult {
   refusedAs?: ScrDiagnostic[];
   /** Set on a module with refusals lifted (refusal-lifts.ts): how many lifts
    * the set has that is to be tried next if the module fails after the
-   * lowering (LowerOptions.mostLifts); 0 where none is left. */
-  fewerLifts?: number;
+   * lowering (LowerOptions.leastLifts); 0 where none is left. */
+  nextLifts?: number;
 }
 
 export interface LowerOptions {
@@ -183,9 +183,10 @@ export interface LowerOptions {
   ambientUnions?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
-  /** At most how many refusals a lowering lifts (refusal-lifts.ts): fewer than
-   * there are, for a program whose module failed with more. */
-  mostLifts?: number;
+  /** How many refusals a lowering lifts at least, if it lifts any
+   * (refusal-lifts.ts): more than the fewest, for a program whose module failed
+   * with fewer. */
+  leastLifts?: number;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */
