@@ -85,12 +85,13 @@ export class ClosedSlotChoice {
   /** The levels that may do something for the program, in the order they are
    * tried: the second only where it covers a member that "generic" does not,
    * and "kept" for "member" only where `leftOut` or a refusal says that
-   * "member" does not build the program. */
+   * "member" does not build the program. "forwarded" comes after them all. */
   static levels(program: ts.Program, plain: LowerResult, copies: TupleArms, leftOut: ReadonlySet<ts.Node>): ClosedSlotChoice[] {
     const at = (level: ClosedLevel): ClosedSlotChoice => new ClosedSlotChoice(program, plain, copies, level);
     const kept = at("kept");
     const last = kept.sites.needsKept(plain.diagnostics, leftOut) ? kept : at("member");
-    return last.sites.more ? [at("generic"), last] : [at("generic")];
+    const all = at("forwarded");
+    return [at("generic"), ...(last.sites.more ? [last] : []), ...(all.sites.forwards ? [all] : [])];
   }
 
   /** Takes in what a lowering without closed slots refuses. */

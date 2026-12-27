@@ -8,10 +8,12 @@ import * as ts from "../../ts7/adapter.js";
 import { locOf } from "../../program.js";
 import type { SrcLoc } from "../../../ir/nodes.js";
 import type { SoleMembers } from "../../types/sole-member.js";
+import { GaveUp } from "./type-walk.js";
 import { holdsAny, holdsOpen, holdsVoid, isVoidish, isOpen, meets } from "./void-types.js";
 
-/** `rule`: the kind of loss, by the names SEMANTICS.md S172 gives them. */
-export interface VoidLoss { rule: "L1" | "L2" | "L3" | "L4" | "L7" | "V1" | "G2" | "G3" | "G5" | "G7" | "G8"; loc: SrcLoc; reason: string }
+/** `rule`: the kind of loss, by the names SEMANTICS.md S172 gives them. U1 is
+ * a type the check gave up on, which counts as a loss. */
+export interface VoidLoss { rule: "L1" | "L2" | "L3" | "L4" | "L7" | "V1" | "G2" | "G3" | "G5" | "G7" | "G8" | "U1"; loc: SrcLoc; reason: string }
 
 export const locKey = (loc: SrcLoc): string => `${loc.file}:${loc.start}:${loc.end}`;
 
@@ -224,9 +226,12 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(n.left)) ownMembers.add(n.left.name.text);
     return !ts.isTypeNode(n) && !ts.isImportDeclaration(n);
   });
-  visitAll((n) => {
+  let here: ts.Node | undefined;
+  const checkNode = (n: ts.Node): boolean => {
+    here = n;
     if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) {
       const types = (t: ts.Node): void => {
+        here = t;
         checkInstance(t);
         ts.forEachChild(t, types);
       };
@@ -241,7 +246,15 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     const isName = n.parent !== undefined && "name" in n.parent && n.parent.name === n && !ts.isShorthandPropertyAssignment(n.parent);
     if (ts.isExpression(n) && !isName) checkValue(n);
     return true;
-  });
+  };
+  // The first type the check gives up on refuses the program, whatever the
+  // question was, and ends the check: others would take as long again.
+  try {
+    visitAll(checkNode);
+  } catch (e) {
+    if (!(e instanceof GaveUp) || here === undefined) throw e;
+    lose("U1", here, e.message);
+  }
   if (voidInstance) for (const e of intoParameter) lose("L4", e, "an 'any' goes into a type parameter that is void in some use");
   return { losses, excused, declared };
 }

@@ -2,6 +2,7 @@
  * hold one. `undefined` and `never` are void to the type mapping too
  * (types/map-type-primitive.ts), so the void check asks about all three. */
 import * as ts from "../../ts7/adapter.js";
+import { search, Seen } from "./type-walk.js";
 
 const UNITS = ts.TypeFlags.Void | ts.TypeFlags.Undefined | ts.TypeFlags.Never;
 const partsOf = (t: ts.Type): readonly ts.Type[] => (t.isUnionType() || t.isIntersectionType() ? t.getTypes() : [t]);
@@ -12,25 +13,24 @@ export const isVoidish = (t: ts.Type): boolean => partsOf(t).every((p) => (p.fla
 /** Whether `at` answers yes for `t` or a type inside it: a type argument, or
  * a property a program's own declaration (or a literal) gives it. `at` sees
  * a union whole and then its members, told apart by `member`. A function's
- * parameters and result are not inside it. */
+ * parameters and result are not inside it. Throws GaveUp (type-walk.ts) on a
+ * type with too many types in it, as `meets` does. */
 export function within(checker: ts.TypeChecker, t: ts.Type, at: (t: ts.Type, member: boolean) => boolean): boolean {
-  const seen = new Set<ts.Type>();
-  const go = (type: ts.Type, member: boolean): boolean => {
-    if (at(type, member)) return true;
-    if (seen.has(type)) return false;
-    seen.add(type);
+  const seen = new Seen(checker, [t]);
+  type Item = readonly [type: ts.Type, member: boolean];
+  return search<Item>(seen, [t, false], ([type, member]) => at(type, member), function* ([type]) {
+    if (!seen.isNew(type)) return;
     const parts = partsOf(type);
-    if (parts.length > 1) return parts.some((p) => go(p, true));
-    if ((type.flags & ts.TypeFlags.Object) === 0) return false;
-    if (checker.getTypeArguments(type as ts.TypeReference).some((a) => go(a, false))) return true;
-    if (checker.isArrayLikeType(type)) return false;
-    if (checker.getIndexInfosOfType(type).some((i) => go(i.valueType, false))) return true;
-    return checker.getPropertiesOfType(type).some((p) => {
+    if (parts.length > 1) for (const p of parts) yield [p, true];
+    if (parts.length > 1 || (type.flags & ts.TypeFlags.Object) === 0) return;
+    for (const a of checker.getTypeArguments(type as ts.TypeReference)) yield [a, false];
+    if (seen.isArrayLike(type)) return;
+    for (const i of checker.getIndexInfosOfType(type)) yield [i.valueType, false];
+    for (const p of checker.getPropertiesOfType(type)) {
       const decl = checker.valueDeclarationOf(p);
-      return (decl === undefined || !decl.getSourceFile().isDeclarationFile) && go(checker.getTypeOfSymbol(p), false);
-    });
-  };
-  return go(t, false);
+      if (decl === undefined || !decl.getSourceFile().isDeclarationFile) yield [checker.getTypeOfSymbol(p), false];
+    }
+  });
 }
 
 /** Whether `t` has a void in it. `undefined` beside other members (`x?: T`)
@@ -54,36 +54,36 @@ export const holdsOpen = (checker: ts.TypeChecker, t: ts.Type): boolean => withi
  * arguments and properties, and, unlike `within`, what their functions
  * give and take (a parameter's value goes the other way). */
 export function meets(checker: ts.TypeChecker, from: ts.Type, to: ts.Type, at: (from: ts.Type, to: ts.Type) => boolean): boolean {
-  const seen = new Map<ts.Type, Set<ts.Type>>();
+  const seen = new Seen(checker, [from, to]);
   const paramsOf = (s: ts.Signature): ts.Type[] => s.getParameters().map((p) => checker.getTypeOfSymbol(p));
-  const go = (a: ts.Type, b: ts.Type): boolean => {
-    if (at(a, b)) return true;
-    const had = seen.get(a) ?? new Set<ts.Type>();
-    if (had.has(b)) return false;
-    seen.set(a, had.add(b));
+  type Pair = readonly [from: ts.Type, to: ts.Type];
+  return search<Pair>(seen, [from, to], ([a, b]) => at(a, b), function* ([a, b]) {
+    if (!seen.isNewPair(a, b)) return;
     // `T` is all of `number | undefined`, not each member of it.
-    if (((a.flags | b.flags) & (ts.TypeFlags.Any | ts.TypeFlags.TypeParameter)) !== 0) return false;
+    if (((a.flags | b.flags) & (ts.TypeFlags.Any | ts.TypeFlags.TypeParameter)) !== 0) return;
     const as = partsOf(a), bs = partsOf(b);
-    if (as.length > 1 || bs.length > 1) return as.some((x) => bs.some((y) => go(x, y)));
-    if ((a.flags & b.flags & ts.TypeFlags.Object) === 0) return false;
+    if (as.length > 1 || bs.length > 1) {
+      for (const x of as) for (const y of bs) yield [x, y];
+      return;
+    }
+    if ((a.flags & b.flags & ts.TypeFlags.Object) === 0) return;
     for (const s of checker.getCallSignatures(a)) {
       for (const t of checker.getCallSignatures(b)) {
-        if (go(checker.getReturnTypeOfSignature(s), checker.getReturnTypeOfSignature(t))) return true;
+        yield [checker.getReturnTypeOfSignature(s), checker.getReturnTypeOfSignature(t)];
         const given = paramsOf(t);
-        if (paramsOf(s).some((p, i) => given[i] !== undefined && go(given[i], p))) return true;
+        for (const [i, p] of paramsOf(s).entries()) if (given[i] !== undefined) yield [given[i], p];
       }
     }
     const args = checker.getTypeArguments(b as ts.TypeReference);
-    if (checker.getTypeArguments(a as ts.TypeReference).some((x, i) => args[i] !== undefined && go(x, args[i]))) return true;
-    if (checker.isArrayLikeType(b)) return false;
+    for (const [i, x] of checker.getTypeArguments(a as ts.TypeReference).entries()) if (args[i] !== undefined) yield [x, args[i]];
+    if (seen.isArrayLike(b)) return;
     const values = checker.getIndexInfosOfType(b).map((i) => i.valueType);
-    if (checker.getIndexInfosOfType(a).some((i) => values.some((v) => go(i.valueType, v)))) return true;
-    return checker.getPropertiesOfType(b).some((p) => {
+    for (const i of checker.getIndexInfosOfType(a)) for (const v of values) yield [i.valueType, v];
+    for (const p of checker.getPropertiesOfType(b)) {
       const decl = checker.valueDeclarationOf(p);
-      if (decl !== undefined && decl.getSourceFile().isDeclarationFile) return false;
+      if (decl !== undefined && decl.getSourceFile().isDeclarationFile) continue;
       const own = checker.getPropertyOfType(a, p.name);
-      return own !== undefined && go(checker.getTypeOfSymbol(own), checker.getTypeOfSymbol(p));
-    });
-  };
-  return go(from, to);
+      if (own !== undefined) yield [checker.getTypeOfSymbol(own), checker.getTypeOfSymbol(p)];
+    }
+  });
 }

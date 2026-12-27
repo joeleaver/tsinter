@@ -1,4 +1,4 @@
-/* Three more kinds of interface member that a CLOSED slot can hold
+/* Four more kinds of interface member that a CLOSED slot can hold
  * (sole-literal.ts, SEMANTICS.md S173), beside the generic ones with a plain
  * function. Exactly one object literal of the program implements each:
  *
@@ -12,6 +12,8 @@
  *               the function's parameters, so a call passes them directly.
  *   kept        a generic one, whose function keeps the interface's type
  *               parameters (kept-member.ts).
+ *   forwarded   a generic one, given as an overloaded one is, by the name of
+ *               a top-level generic function (forwarded-member.ts).
  *
  * Which members are given is known only once the types are compiled:
  * `SoleMembers.slotOf` decides, once for each member. */
@@ -19,6 +21,7 @@ import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import { typeEquals } from "../../ir/nodes.js";
 import type { IsStdlibFile } from "./fresh-literal-slot.js";
+import { type ForwardedFn, namedSymbol, namedValue } from "./forwarded-member.js";
 import { keptSlot } from "./kept-member.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { mapType } from "./map-type.js";
@@ -31,7 +34,8 @@ type FuncT = IrType & { kind: "func" };
 export type SoleMember =
   | { readonly form: "overloaded"; readonly fn: ts.FunctionDeclaration; readonly getter: boolean }
   | { readonly form: "given"; readonly fn: SoleFn }
-  | { readonly form: "kept"; readonly fn: SoleFn };
+  | { readonly form: "kept"; readonly fn: SoleFn }
+  | { readonly form: "forwarded"; readonly fn: ForwardedFn; readonly getter: boolean; readonly prop: ts.ObjectLiteralElementLike };
 
 /** The name of a closed slot's one function, as a func type's `sole`. */
 export function soleName(fn: ts.Node): string {
@@ -57,7 +61,7 @@ export function memberDeclaration(checker: ts.TypeChecker, isStdlib: IsStdlibFil
 }
 
 /** Does `fn` read the `this` or the `arguments` of its own call? */
-function readsItsCall(fn: ts.Node): boolean {
+export function readsItsCall(fn: ts.Node): boolean {
   let found = false;
   const visit = (n: ts.Node): void => {
     if (found || ts.isTypeNode(n)) return;
@@ -71,11 +75,7 @@ function readsItsCall(fn: ts.Node): boolean {
 
 /** The top-level overloaded function that `e` names, or null. */
 function overloadedFunction(checker: ts.TypeChecker, e: ts.Expression | ts.ShorthandPropertyAssignment): ts.FunctionDeclaration | null {
-  let x: ts.Node = e;
-  while (ts.isParenthesizedExpression(x)) x = x.expression;
-  if (!ts.isIdentifier(x) && !ts.isShorthandPropertyAssignment(x)) return null;
-  let symbol = ts.isIdentifier(x) ? checker.getSymbolAtLocation(x) : checker.getShorthandAssignmentValueSymbol(x);
-  if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0) symbol = checker.getAliasedSymbol(symbol);
+  const symbol = namedSymbol(checker, e);
   if (symbol === undefined) return null;
   const decls = checker.declarationsOf(symbol);
   const bodies = decls.filter((d): d is ts.FunctionDeclaration => ts.isFunctionDeclaration(d) && d.body !== undefined);
@@ -91,14 +91,9 @@ export function memberOf(checker: ts.TypeChecker, d: ts.Node, prop: ts.ObjectLit
   const member = checker.getSymbolAtLocation((d as ts.MethodSignature).name);
   if (member === undefined) return null;
   if (checker.declarationsOf(member).length > 1) {
-    if (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) {
-      const fn = overloadedFunction(checker, ts.isPropertyAssignment(prop) ? prop.initializer : prop);
-      return fn === null ? null : { form: "overloaded", fn, getter: false };
-    }
-    if (!ts.isGetAccessorDeclaration(prop) || prop.body?.statements.length !== 1) return null;
-    const only = prop.body.statements[0]!;
-    const fn = ts.isReturnStatement(only) && only.expression !== undefined ? overloadedFunction(checker, only.expression) : null;
-    return fn === null ? null : { form: "overloaded", fn, getter: true };
+    const named = namedValue(prop);
+    const fn = named === null ? null : overloadedFunction(checker, named.name);
+    return fn === null ? null : { form: "overloaded", fn, getter: named!.getter };
   }
   if (plain === null || readsItsCall(plain)) return null;
   // (Parameters typed by the interface are the interface's.)
@@ -138,10 +133,10 @@ export class SoleMembers {
     return this.members.size === 0 ? null : (this.members.get(this.checker.declarationsOf(member)[0]!) ?? null);
   }
 
-  /** Does a getter answer the overloaded member declared at `d`? */
+  /** Does a getter answer the overloaded or forwarded `member`? */
   readsGetter(member: ts.Symbol): boolean {
     const m = this.of(member);
-    return m?.form === "overloaded" && m.getter;
+    return (m?.form === "overloaded" || m?.form === "forwarded") && m.getter;
   }
 
   /** Does `name` name the body of a function an overloaded member holds? */
@@ -163,6 +158,13 @@ export class SoleMembers {
     return m?.form === "kept" ? m.fn : null;
   }
 
+  /** The forwarded member that `t` is the slot of (a function that two
+   * members name has one slot), or null. */
+  forwardedNamed(sole: string | undefined): (SoleMember & { form: "forwarded" }) | null {
+    for (const m of this.members.values()) if (m.form === "forwarded" && soleName(m.fn) === sole) return m;
+    return null;
+  }
+
   /** The kept member whose function is `sole`. */
   keptNamed(sole: string): { readonly fn: SoleFn; readonly member: ts.Symbol } | undefined {
     for (const [d, m] of this.members) {
@@ -173,10 +175,10 @@ export class SoleMembers {
     return undefined;
   }
 
-  /** The closed slot of a kept member, or null. */
+  /** The closed slot of a kept or a forwarded member, or null. */
   keptSlotOf(member: ts.Symbol): FuncT | null {
-    const fn = this.keptBy(member);
-    return fn === null || this.ctx === null ? null : keptSlot(fn, this.ctx);
+    const m = this.of(member);
+    return this.ctx === null || (m?.form !== "kept" && m?.form !== "forwarded") ? null : keptSlot(m.fn, this.ctx);
   }
 
   /** The closed slot of a given member, or null where it has none: its
@@ -225,8 +227,9 @@ export class SoleMembers {
     const { checker } = this;
     const member = index < 0 ? undefined : checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(call.expression.expression)), call.expression.name.text);
     const m = member === undefined ? null : this.of(member);
-    // (A kept member's function has the interface's own types.)
-    if (m === null || m.form === "kept" || (m.form === "given" && this.slotOf(member!) === null)) return undefined;
+    // (A kept member's function has the interface's own types, and those of a
+    // forwarded one's have to be the same.)
+    if (m === null || m.form === "kept" || m.form === "forwarded" || (m.form === "given" && this.slotOf(member!) === null)) return undefined;
     const p = checker.getSignatureFromDeclaration(m.fn)?.getParameters()[index];
     return p === undefined ? undefined : checker.getTypeOfSymbol(p);
   }

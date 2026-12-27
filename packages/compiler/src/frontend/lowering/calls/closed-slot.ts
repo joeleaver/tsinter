@@ -8,6 +8,7 @@ import { ReturnedLiterals, sameResult } from "../../types/closed-result.js";
 import { type SoleFn, writtenResult } from "../../types/sole-literal.js";
 import { soleName } from "../../types/sole-member.js";
 import type { Lowerer } from "../lowerer.js";
+import { forwardedValue } from "./forwarded-member.js";
 import { keptMemberOf, keptValue } from "./kept-member.js";
 
 /** The value `prop` puts into a field of type `slot`, or null when that is
@@ -16,6 +17,8 @@ export function closedSlotValue(L: Lowerer, prop: ts.ObjectLiteralElementLike, s
   if (slot.kind !== "func" || slot.sole === undefined) return null;
   // (An overloaded function is a declaration; its name gives the closure.)
   if (L.typeCtx.soleLiterals?.own.isBody(slot.sole) === true) return null;
+  const forwarded = forwardedValue(L, prop, slot);
+  if (forwarded !== null) return forwarded;
   let fn: ts.Node = prop;
   if (ts.isPropertyAssignment(prop)) {
     fn = prop.initializer;

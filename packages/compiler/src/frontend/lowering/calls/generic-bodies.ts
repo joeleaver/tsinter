@@ -1,6 +1,7 @@
 /* Lowering a generic instance's body (and its inferred return type), and a
  * generic function used as a value. */
 import * as ts from "../../ts7/adapter.js";
+import { refuseForwarded } from "./forwarded-member.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
 import type { Lowerer } from "../lowerer.js";
 import { type SrcLoc,
@@ -313,6 +314,7 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
    * (the slot keeps `<T>(x: T) => T`) fence by name, except in an `any` or
    * `unknown` slot. */
   export function lowerGenericFnValue(L: Lowerer, ref: ts.Expression, info: GenericFnInfo): IrExpr {
+    refuseForwarded(L, ref, info.decl);
     const loc = locOf(ref);
     // An IMPLICIT-ANY function taken as a VALUE: indirect calls carry no
     // per-site types to bind, so the value is the all-dyn DEFAULT

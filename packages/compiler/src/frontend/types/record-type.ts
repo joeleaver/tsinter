@@ -440,7 +440,9 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       // (sole-literal.ts; only in the lowering that follows a refusal).
       if (isGenericCallableMemberType(fieldTs, checker)) {
         const slot = indexValue === undefined ? (closedSlotType(p, ctx) ?? ctx.soleLiterals?.own.keptSlotOf(p) ?? null) : null;
-        if (slot !== null) fields.push({ name: p.name, type: slot });
+        if (slot === null) continue;
+        fields.push({ name: p.name, type: slot });
+        if (ctx.dualMembers?.isDual(p) === true) fields.push(...dualSlotFields(p.name, slot));
         continue;
       }
       // (A member whose one function takes parameters of its own types:

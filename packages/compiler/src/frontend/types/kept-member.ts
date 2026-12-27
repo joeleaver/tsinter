@@ -9,6 +9,7 @@
  * the member with (lowering/calls/kept-member.ts). */
 import * as ts from "../ts7/adapter.js";
 import { DYN, JSVAL, type IrType } from "../../ir/nodes.js";
+import type { ForwardedFn } from "./forwarded-member.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import type { SoleFn } from "./sole-literal.js";
 import { soleName } from "./sole-member.js";
@@ -32,10 +33,10 @@ export function keepsTypes(checker: ts.TypeChecker, d: ts.Node, fn: SoleFn): boo
   return own.length === kept.typeParams.length && own.every((s, i) => s === kept.typeParams[i]);
 }
 
-/** The slot of a kept member. No call goes through this type: a typed one
- * takes an instance out of the closure, and only dynamic code can call the
+/** The slot of a kept or a forwarded member. No call goes through this type: a typed one
+ * takes an instance out of the closure, or names it, and only dynamic code can call the
  * function itself, which ends the program by name. */
-export function keptSlot(fn: SoleFn, ctx: TypeMapperCtx): IrType & { kind: "func" } {
+export function keptSlot(fn: SoleFn | ForwardedFn, ctx: TypeMapperCtx): IrType & { kind: "func" } {
   const dynamic = ctx.sharedDynamic === true ? JSVAL : DYN;
   return { kind: "func", params: fn.parameters.map(() => dynamic), ret: dynamic, sole: soleName(fn) };
 }

@@ -90,7 +90,7 @@ function keyOf(signature: GenericSignature, bindings: Bindings): string | null {
 }
 
 /** `run` with the type parameters bound to `bindings`, and to nothing else. */
-function bound<T>(L: Lowerer, bindings: Bindings | null, context: string, run: () => T): T {
+export function bound<T>(L: Lowerer, bindings: Bindings | null, context: string, run: () => T): T {
   const before = [L.typeParamBindings, L.typeParamTsBindings, L.implicitParamTypes, L.instantiationContext] as const;
   L.typeParamBindings = bindings;
   // (Two calls with one compiled type may have two types in TypeScript, so
