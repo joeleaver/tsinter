@@ -18,12 +18,23 @@
  * identity-call slot of fresh-literal-slot.ts), and the data members of
  * that type the accessors meet. A member is keyed by its declarations, so
  * a mapped type over the interface (`Readonly<Curve>`) is dual too.
+ *
+ * A member declared as a METHOD (`press(): number`) that a literal satisfies
+ * with a getter (GH #1134) is dual only in a lowering that lifts the refusal
+ * of such a literal (lowering/refusal-lifts.ts), so only in a program refused
+ * without. A dual member changes its interface for the whole program, and
+ * some uses of such a record are refused (Object.values, a read by a run-time
+ * key, a class instance entering it). A program can hold such a literal and
+ * those uses and be right as it is: in a function that is never called, the
+ * literal is not lowered.
+ *
  * Built on the WasmGC lanes only (the closure slots rely on their slot
  * undefined); elsewhere the literal keeps its refusal. */
 import * as ts from "../ts7/adapter.js";
 import { walkPreorder } from "../ts7/ast.js";
 import { funcOf, VOID, type IrType } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
+import type { StaticAliasIndex } from "./static-alias.js";
 import { freshLiteralSlotType, type IsStdlibFile } from "./fresh-literal-slot.js";
 import type { SoleMembers } from "./sole-member.js";
 
@@ -32,6 +43,9 @@ export interface DualMemberIndex {
   isDual(member: ts.Symbol): boolean;
   /** Whether any member is dual (the dispatch pass's gate). */
   readonly any: boolean;
+  /** The names of the methods a literal supplies with a getter that are not
+   * dual, and could be (declaredMethod). */
+  readonly getterMethods: ReadonlySet<string>;
 }
 
 /** The accessor name an object-literal member spells, else null. */
@@ -60,28 +74,52 @@ function declaredDataMember(checker: ts.TypeChecker, p: ts.Symbol, own: SoleMemb
   return decls;
 }
 
-/** Builds the index over the program's source files. */
-export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[], own: SoleMembers | null): DualMemberIndex {
+/** Whether `p` is a required METHOD of an interface or type literal of the
+ * program, with one signature that is not generic: one closure slot holds
+ * it, as it holds a data member of function type.
+ *
+ * Two are left out to be safe, and stay refused. A generic method has no slot
+ * in its own interface (record-type.ts isGenericCallableMemberType), so there
+ * it could not be dual; the condition decides for a mapped type that gives the
+ * member another type (`{ [K in keyof A]: boolean }`). A method of the standard
+ * library may be read by code that knows no getter; the condition decides for
+ * an interface of the program that inherits one. */
+function declaredMethod(checker: ts.TypeChecker, isStdlib: IsStdlibFile, p: ts.Symbol): readonly ts.Node[] | null {
+  if ((p.flags & ts.SymbolFlags.Optional) !== 0) return null;
+  const decls = checker.declarationsOf(p);
+  const [d] = decls;
+  if (d === undefined || decls.length !== 1 || d.kind !== ts.SyntaxKind.MethodSignature) return null;
+  return (d as ts.MethodSignature).typeParameters !== undefined || isStdlib(d.getSourceFile()) ? null : decls;
+}
+
+/** Builds the index over the program's source files. `methods`: are such
+ * methods dual too? `own`: the members of the closed slots, if there are any. */
+export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, aliases: StaticAliasIndex, files: readonly ts.SourceFile[], methods: boolean, own: SoleMembers | null): DualMemberIndex {
   const dual = new Set<ts.Node>();
+  const getterMethods = new Set<string>();
   for (const sf of files) {
     if (sf.isDeclarationFile || isJsSourceFile(sf)) continue;
     walkPreorder(sf, (n) => {
       if (!ts.isObjectLiteralExpression(n)) return;
       const names = n.properties.map(accessorName).filter((x): x is string => x !== null);
       if (names.length === 0) return;
-      const target = freshLiteralSlotType(checker, isStdlib, n) ?? checker.getContextualType(n);
+      const target = freshLiteralSlotType(checker, isStdlib, aliases, n) ?? checker.getContextualType(n);
       if (target === undefined) return;
       for (const part of objectParts(target)) {
         for (const name of names) {
           const member = checker.getPropertyOfType(part, name);
-          const decls = member === undefined ? null : declaredDataMember(checker, member, own);
-          for (const d of decls ?? []) dual.add(d);
+          if (member === undefined) continue;
+          const data = declaredDataMember(checker, member, own);
+          const method = data === null ? declaredMethod(checker, isStdlib, member) : null;
+          if (method !== null && !methods) getterMethods.add(name);
+          for (const d of data ?? (methods ? method : null) ?? []) dual.add(d);
         }
       }
     });
   }
   return {
     any: dual.size > 0,
+    getterMethods,
     isDual(member) {
       if (dual.size === 0) return false;
       return checker.declarationsOf(member).some((d) => dual.has(d));

@@ -1,5 +1,6 @@
 /* The lowering with record families (types/record-families.ts, SEMANTICS.md
- * S179) of a program that every other lowering refuses (lowering-choice.ts). */
+ * S179) of a program that every other lowering of a round refuses (last-step.ts
+ * has the order). */
 import { RecordFamilies } from "../types/record-families.js";
 import { AmbientUnions, crossedIfWhole, keptIfWhole } from "./ambient-union-rounds.js";
 import { ClosedSlots, type ClosedSlotChoice } from "./closed-slot-choice.js";

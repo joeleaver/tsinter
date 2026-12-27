@@ -5,8 +5,9 @@ import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
 import { dynFallbackType, jsMixedObjectUnion, dynUndefinedExpr, importCallHandleType, neverResidueTsBinding, uncheckedOverloadHandleCall } from "../binding-types.js";
-import { DYN, IrLocal, IrStmt, IrType, JSVAL, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { DYN, IrLocal, IrStmt, IrType, JSVAL, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
+import { calledMathConst } from "../builtins/math-consts.js";
 
 /** The TDZ kinds: pointer-backed representations, where the box's empty
    * NULL slot IS the not-yet-initialized sentinel — plus the scalars
@@ -75,7 +76,8 @@ import { isJsSourceFile, locOf } from "../../program.js";
       // createServer(h).listen(0, go)` with `go` reading `server`) is a
       // TDZ read until the initializing assign completes — JS exactly.
       if (idx < entry.index || entry.ctx === L.ctx) return false;
-      const type = L.irTypeOf(decl.name);
+      // (A variadic Math method's const has only its holder to declare.)
+      const type = calledMathConst(L, decl) !== null ? STRING : L.irTypeOf(decl.name);
       if (!TDZ_KINDS.has(type.kind) || isUnitType(type)) return false;
       const name = decl.name.text;
       const count = entry.ctx.localCounters.get(name) ?? 0;

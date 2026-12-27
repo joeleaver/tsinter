@@ -5,7 +5,7 @@
  * wasm-tuple-arms*.test.ts, ambient-global-own-views.test.ts), and so have
  * the last two together (ambient-union-tuple-arms.test.ts); here is what
  * closed slots do with the others, and which lowerings a program gets
- * (frontend/lowering/lowering-choice.ts, closed-slot-choice.ts). The default
+ * (frontend/lowering/lowering-choice.ts and, after them, last-step.ts). The default
  * of a `??` that is lost with a tuple on its left (GH #1026, keep-default.ts)
  * is kept in the plain lowering's module only. */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -20,9 +20,12 @@ import { lowerToIr } from "../src/frontend/lowering/lower-entry.js";
 import { AmbientUnions } from "../src/frontend/lowering/ambient-union-rounds.js";
 import { ClosedSlotChoice, ClosedSlots } from "../src/frontend/lowering/closed-slot-choice.js";
 import { chooseKeepingDefaults, type KeepingSettings } from "../src/frontend/lowering/keep-default.js";
+import { lastStep, RefusedRound, withHint } from "../src/frontend/lowering/last-step.js";
 import { chooseLowering, type LowerSettings } from "../src/frontend/lowering/lowering-choice.js";
 import { atKey, TupleArms } from "../src/frontend/lowering/tuple-arms.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
+import { RecordFamilies } from "../src/frontend/types/record-families.js";
+import type { IrRecordShape } from "../src/ir/nodes.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -339,7 +342,13 @@ describe("the lowerings", () => {
           const { refusedAs: _, ...built } = real;
           return { ...built, wholeProgram, ...(answer === "stops" ? { runtimeFences: [diag("foreign")] } : {}), name } as LowerResult;
         };
-        const result = chooseLowering({ ambientUnions: allowed }, () => false, lower, slotsOf);
+        // One round, then the step after it, as lowering-rounds.ts has them.
+        const round = new RefusedRound();
+        let result = chooseLowering({ ambientUnions: allowed }, () => false, lower, round);
+        if (result.module === null) {
+          const { built, hint } = lastStep({ ambientUnions: allowed }, round, lower, slotsOf);
+          result = built ?? (hint === null ? result : withHint(result, hint));
+        }
         const kept = result.module === null ? "refused" : (result as LowerResult & { name: string }).name;
         if (voids) expect(result.diagnostics.map((d, i) => (i === 0 ? d.hint : d))).toEqual(first!.diagnostics.map((d, i) => (i === 0 ? (d.hint === undefined ? "void" : `${d.hint}; void`) : d)));
         else if (kept === "refused") expect(result).toBe(first);
@@ -352,15 +361,15 @@ describe("the lowerings", () => {
   }
 
   test.each<[string, Meets, Partial<Record<Name, Answer>>, string[], string]>([
-    ["a refused access: both rules at once", { refuses: ["access"], tuple: true }, { slots: "builds" }, ["slots"], "slots"],
-    ["each refusal one rule's: both at once", { refuses: ["access", "tuple"], tuple: true }, { slots: "builds" }, ["slots"], "slots"],
+    ["a refused access: both rules at once", { refuses: ["access"], tuple: true }, { slots: "builds" }, ["tuples", "slots"], "slots"],
+    ["each refusal one rule's: both at once", { refuses: ["access", "tuple"], tuple: true }, { slots: "builds" }, ["tuples", "slots"], "slots"],
     ["a refused tuple: the tuples alone", { refuses: ["tuple"], tuple: true }, { tuples: "builds" }, ["tuples"], "tuples"],
     ["then both, if that shows a refused access", { refuses: ["tuple"], tuple: true }, { tuples: { refuses: ["access"] }, slots: "builds" }, ["tuples", "slots"], "slots"],
     ["a refusal of neither: the tuples must lift it", { refuses: ["access", "foreign"], tuple: true }, { tuples: { refuses: ["access"] }, slots: "builds" }, ["tuples", "slots"], "slots"],
     ["they do not", { refuses: ["access", "foreign"], tuple: true }, { slots: "builds" }, ["tuples"], "refused"],
     ["there are none", { refuses: ["access", "foreign"] }, { slots: "builds" }, [], "refused"],
     ["no refused access", { refuses: ["foreign"] }, { slots: "builds" }, [], "refused"],
-    ["sharing adds a stop", { refuses: ["access"], tuple: true }, { slots: "stops" }, ["slots"], "refused"],
+    ["sharing adds a stop", { refuses: ["access"], tuple: true }, { slots: "stops" }, ["tuples", "slots"], "refused"],
     ["a refused tuple whose sharing adds a stop", { refuses: ["tuple"], tuple: true }, { tuples: "stops", slots: "builds" }, ["tuples"], "refused"],
     ["a generic member is left out", { refuses: ["access"] }, { slots: "lost" }, ["slots"], "refused"],
   ])("%s", async (_, plain, answers, tried, kept) => {
@@ -369,16 +378,16 @@ describe("the lowerings", () => {
 
   const USES = { ambient: true, tuple: true } as const;
   test.each<[string, Meets, Partial<Record<Name, Answer>>, string[], string]>([
-    ["a refused access: no lowering without slots, and the crossing against the slots without it", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "builds" }, ["slots", "crossing slots"], "crossing slots"],
-    ["a crossing that is refused", { refuses: ["access"], ...USES }, { slots: "builds" }, ["slots", "crossing slots"], "slots"],
-    ["one that throws", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "throws" }, ["slots", "crossing slots"], "slots"],
-    ["one that adds a stop", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "stops" }, ["slots", "crossing slots"], "slots"],
-    ["one that leaves a generic member out", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "lost" }, ["slots", "crossing slots"], "slots"],
-    ["one that misses what the slots alone have", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "misses" }, ["slots", "crossing slots"], "slots"],
-    ["a value lost to void: the crossing cannot help", { refuses: ["access"], ...USES }, { slots: "void", "crossing slots": "builds" }, ["slots"], "refused"],
-    ["a new stop in a program without a tuple", { refuses: ["access"], ambient: true }, { "crossing slots": "stops" }, ["slots", "crossing slots"], "refused"],
-    ["refused without the crossing: whole by itself", { refuses: ["access"], ...USES }, { "crossing slots": "builds" }, ["slots", "crossing slots"], "crossing slots"],
-    ["but not with a new stop", { refuses: ["access"], ...USES }, { "crossing slots": "stops" }, ["slots", "crossing slots"], "refused"],
+    ["a refused access: the crossing against the slots without it", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "builds" }, ["tuples", "crossing", "crossing tuples", "slots", "crossing slots"], "crossing slots"],
+    ["a crossing that is refused", { refuses: ["access"], ...USES }, { slots: "builds" }, ["tuples", "crossing", "crossing tuples", "slots", "crossing slots"], "slots"],
+    ["one that throws", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "throws" }, ["tuples", "crossing", "crossing tuples", "slots", "crossing slots"], "slots"],
+    ["one that adds a stop", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "stops" }, ["tuples", "crossing", "crossing tuples", "slots", "crossing slots"], "slots"],
+    ["one that leaves a generic member out", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "lost" }, ["tuples", "crossing", "crossing tuples", "slots", "crossing slots"], "slots"],
+    ["one that misses what the slots alone have", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "misses" }, ["tuples", "crossing", "crossing tuples", "slots", "crossing slots"], "slots"],
+    ["a value lost to void: the crossing cannot help", { refuses: ["access"], ...USES }, { slots: "void", "crossing slots": "builds" }, ["tuples", "crossing", "crossing tuples", "slots"], "refused"],
+    ["a new stop in a program without a tuple", { refuses: ["access"], ambient: true }, { "crossing slots": "stops" }, ["crossing", "slots", "crossing slots"], "refused"],
+    ["refused without the crossing: whole by itself", { refuses: ["access"], ...USES }, { "crossing slots": "builds" }, ["tuples", "crossing", "crossing tuples", "slots", "crossing slots"], "crossing slots"],
+    ["but not with a new stop", { refuses: ["access"], ...USES }, { "crossing slots": "stops" }, ["tuples", "crossing", "crossing tuples", "slots", "crossing slots"], "refused"],
     ["develop's lowerings first: the crossing", { refuses: ["tuple"], ...USES }, { crossing: "builds", slots: "builds", "crossing slots": "builds" }, ["tuples", "crossing"], "crossing"],
     ["the crossing with shared tuples", { refuses: ["tuple"], ...USES }, { tuples: "builds", "crossing tuples": "builds", "crossing slots": "builds" }, ["tuples", "crossing tuples"], "crossing tuples"],
     ["shared tuples alone, before any slot", { refuses: ["tuple"], ...USES }, { tuples: "builds", slots: "builds", "crossing slots": "builds" }, ["tuples", "crossing tuples"], "tuples"],
@@ -390,7 +399,28 @@ describe("the lowerings", () => {
   });
 
   test("a build that may not cross keeps the closed slots", async () => {
-    expect(await run({ refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "builds" }, false)).toEqual({ tried: ["plain", "slots"], kept: "slots", crossed: false });
+    expect(await run({ refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "builds" }, false)).toEqual({ tried: ["plain", "tuples", "slots"], kept: "slots", crossed: false });
+  });
+
+  test("two types of one shape that only a lowering with a module noted, one that is not whole, still make a family", () => {
+    const shapes = new Map<string, IrRecordShape>([["r0", { id: "r0", fields: [{ name: "w", type: { kind: "f64" } }] }],
+      ["r1", { id: "r1", fields: [{ name: "s", type: { kind: "string" }, optional: true }, { name: "w", type: { kind: "f64" } }] }]]);
+    const refused = { module: null, diagnostics: [] } as unknown as LowerResult;
+    const families = (noted: boolean): boolean[] => {
+      const round = new RefusedRound();
+      round.open = true;
+      round.note(refused, round.copies, false, new RecordFamilies(null));
+      const pairs = new RecordFamilies(null);
+      if (noted) pairs.note([["r0", "r1"]], { file: "main.ts", start: 0, end: 1 }, { shape: (id) => shapes.get(id) ?? null, arms: () => null });
+      round.note({ ...refused, module: {} } as LowerResult, new TupleArms(true), false, pairs);
+      const tried: boolean[] = [];
+      lastStep({}, round, ({ recordFamilies }) => {
+        tried.push(recordFamilies.on);
+        return refused;
+      }, () => []);
+      return tried;
+    };
+    expect([families(true), families(false)]).toEqual([[true], []]);
   });
 
   // Around them all, keep-default.ts asks for a second lowering that keeps the
@@ -427,7 +457,8 @@ describe("the lowerings", () => {
 
   // Only the lowering with the tuples alone asks isWhole.
   test.each<[string, string, number]>([
-    ["a program of both rules does not get it", `${API}${TUPLES}${SHARE}console.log(f(keep), ${GET});\nexport {};\n`, 0],
+    ["a program of the slots alone does not get it", `${API}console.log(${GET});\nexport {};\n`, 0],
+    ["a program of both rules does, before the slots", `${API}${TUPLES}${SHARE}console.log(f(keep), ${GET});\nexport {};\n`, 1],
     ["a program of the tuples does", `${TUPLES}${SHARE}console.log(f(keep));\nexport {};\n`, 1],
   ])("the tuples alone: %s", async (_, src, times) => {
     const entry = join(dir, "alone.ts");

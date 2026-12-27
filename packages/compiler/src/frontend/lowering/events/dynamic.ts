@@ -254,7 +254,7 @@ function lowerDynamicSite(
       const unhandled: IrStmt = {
         kind: "if",
         cond: { kind: "dynTest", test: "error", value: er(), type: BOOL, loc },
-        then: [{ kind: "throw", value: er(), loc }],
+        then: [{ kind: "throw", value: er(), throws: "error", loc }],
         else_: [{
           kind: "exprStmt",
           expr: {

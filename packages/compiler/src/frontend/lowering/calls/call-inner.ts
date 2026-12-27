@@ -15,6 +15,7 @@ import { lowerCallThroughValue } from "./call-value.js";
 import { lowerDeclaredFnCall, lowerMemberFnCall } from "./call-declared.js";
 import { lowerCallPrologue, lowerEarlyCallForms } from "./call-early.js";
 import { lowerConversionCall, lowerGlobalFnCall } from "./call-globals.js";
+import { lowerStaticAliasCall } from "./static-alias.js";
 import { lowerBuiltinBindingCall, lowerStaticGlobalFnCall } from "./call-ident-builtins.js";
 import { lowerIslandCall } from "./call-island.js";
 import { lowerMemberMethodCall } from "./call-method.js";
@@ -33,6 +34,12 @@ export function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
     {
       const early = lowerEarlyCallForms(L, expr, loc);
       if (early !== undefined) return early;
+    }
+
+    // A call through a constant naming a library static (static-alias.ts).
+    {
+      const viaConstant = lowerStaticAliasCall(L, expr);
+      if (viaConstant !== undefined) return viaConstant;
     }
 
     // console and the global functions (call-globals.ts).

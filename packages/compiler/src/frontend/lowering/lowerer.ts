@@ -14,6 +14,7 @@
  */
 import * as ts from "../ts7/adapter.js";
 import { isDtsMirrorPath } from "../npm-static.js";
+import { buildStaticAliasIndex, type StaticAliasIndex } from "../types/static-alias.js";
 import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
@@ -44,6 +45,7 @@ import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
+import { RefusalLifts } from "./refusal-lifts.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -112,6 +114,8 @@ export class Lowerer extends LowererTypeState {
   readonly keptDefaults: KeptDefaults;
   readonly lostDefaults = new WeakMap<IrExpr, ts.BinaryExpression | null>();
   keepsDefault = false;
+  /** LowererMode.refusalLifts. */
+  readonly refusalLifts: RefusalLifts;
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
@@ -262,6 +266,7 @@ export class Lowerer extends LowererTypeState {
     this.ambientUnions = mode.ambientUnions ?? new AmbientUnions(false);
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
     this.keptDefaults = mode.keptDefaults ?? new KeptDefaults(false);
+    this.refusalLifts = mode.refusalLifts ?? new RefusalLifts();
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);
@@ -283,6 +288,7 @@ export class Lowerer extends LowererTypeState {
       mixinIntersectionInstance: (widened) => withMapperHook(() => mixinIntersectionInstanceType(this, widened)),
       isStdlibFile: this.isStdlibFile,
       isNpmFile: this.isNpmFile,
+      ...(mode.ownModules !== undefined ? { ownModules: mode.ownModules } : {}),
       dynamic: this.dynamic,
       engine: this.engine,
       sharedDynamic: this.sharedDynamic,
@@ -311,15 +317,18 @@ export class Lowerer extends LowererTypeState {
     // that class. Built before anything maps a type, so no interface is
     // memoized in its record form first.
     (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], this.testedInterfaces);
+    // The constants standing for library statics (types/static-alias.ts),
+    // which the indexes and scans below read calls through.
+    this.staticAliases = buildStaticAliasIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     // SEMANTICS.md S161: prototype literals. Built before anything maps a
     // type, so their interfaces map to their data records from the start.
-    (this.typeCtx as { protoLiterals?: ProtoLiteralIndex }).protoLiterals = buildProtoLiteralIndex(this.checker, this.isStdlibFile, this.isNpmFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    (this.typeCtx as { protoLiterals?: ProtoLiteralIndex }).protoLiterals = buildProtoLiteralIndex(this.checker, this.isStdlibFile, this.isNpmFile, this.staticAliases, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     // The interface members one literal implements that have a closed slot
     // (types/sole-literal.ts), in a lowering with such slots. Built before
     // the dual members, which can be some of them.
     if (mode.closedSlots !== undefined && mode.closedSlots.level !== "none") {
       const { voidParameters, level } = mode.closedSlots;
-      (this.typeCtx as { soleLiterals?: SoleLiteralIndex }).soleLiterals = buildSoleLiteralIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], level);
+      (this.typeCtx as { soleLiterals?: SoleLiteralIndex }).soleLiterals = buildSoleLiteralIndex(this.checker, this.typeCtx, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], level);
       this.typeCtx.soleLiterals!.own.ctx = this.typeCtx;
       mode.closedSlots.members = this.typeCtx.soleLiterals!.own;
       (this.typeCtx as { converts?: TypeMapperCtx["converts"] }).converts = (from, to) => this.coercibleValue(from, to);
@@ -328,7 +337,7 @@ export class Lowerer extends LowererTypeState {
     }
     // Dual members (types/dual-members.ts): data members a program literal
     // satisfies with an accessor. Built before anything maps a type.
-    (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], this.typeCtx.soleLiterals?.own ?? null);
+    (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.staticAliases, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], this.refusalLifts.lifted("getter for a method"), this.typeCtx.soleLiterals?.own ?? null);
     // Where a `() => void` function's result is kept for a promise to
     // adopt (thenables/void-places.ts). Built before anything maps a type.
     (this.typeCtx as { voidPlaces?: VoidPlaces }).voidPlaces = buildVoidPlaces(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
@@ -363,6 +372,8 @@ export class Lowerer extends LowererTypeState {
     }
   }
 
+  /** The constants that name a library static (types/static-alias.ts). */
+  readonly staticAliases: StaticAliasIndex;
   /** Units U3 + U4 (objmodel/es5-analysis.ts): what the program's JavaScript
    * sources make dynamic. */
   es5: Es5Info | null = null;

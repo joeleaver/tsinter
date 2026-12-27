@@ -273,7 +273,7 @@ describe("the index of sole literals", () => {
   const covered = (src: string, files: Record<string, string> = {}): Promise<string[]> =>
     withProgram({ ...files, "main.ts": `${src}\nexport {};\n` }, (load) => {
       const lib = (sf: Parameters<typeof load.program.isSourceFileDefaultLibrary>[0]): boolean => load.program.isSourceFileDefaultLibrary(sf);
-      const index = buildSoleLiteralIndex(load.program.getTypeChecker(), lib, load.program.getSourceFiles());
+      const index = buildSoleLiteralIndex(load.program.getTypeChecker(), { isStdlibFile: lib, dynamic: false }, load.program.getSourceFiles());
       return [...index.members.values()].map((fn) => fn.getSourceFile().text.slice(fn.pos, fn.end).trim());
     });
 

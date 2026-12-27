@@ -29,7 +29,7 @@ import { genIterableOpenCall } from "../lower-iterables.js";
     const loc = locOf(expr);
     // A fresh literal passed through an identity call builds as the slot
     // the call's result flows into (fresh-literal-slot.ts).
-    const ctxType = freshLiteralSlotType(L.checker, L.isStdlibFile, expr, L.typeCtx.soleLiterals?.own) ?? L.checker.getContextualType(expr);
+    const ctxType = freshLiteralSlotType(L.checker, L.isStdlibFile, L.staticAliases, expr, L.typeCtx.soleLiterals?.own) ?? L.checker.getContextualType(expr);
     const tsType = ctxType ?? L.typeOf(expr);
     let mapped = expected ?? L.mapTypeOf(tsType);
     // S014's U1b amendment (the JSDoc-union rule): a contextual array of

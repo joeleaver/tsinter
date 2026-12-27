@@ -249,6 +249,11 @@ function unitThrow(t: IrType, loc: SrcLoc): IrStmt {
   return { kind: "throw", value: { kind: "dynFrom", value: unit, type: DYN, loc }, loc };
 }
 
+/** Is it an Error made right here (`new Error("m")`, any built-in class)? */
+function isNewError(e: IrExpr): boolean {
+  return e.kind === "libCall" && (e.fn === "error.new" || e.fn === "error.newCoded" || e.fn === "error.newDom");
+}
+
 /** `throw e`. */
 export function lowerThrow(L: Lowerer, stmt: ts.ThrowStatement): IrStmt {
   const loc = locOf(stmt);
@@ -282,11 +287,13 @@ export function lowerThrow(L: Lowerer, stmt: ts.ThrowStatement): IrStmt {
   if (value.type.kind !== "dyn" && value.type.kind !== "union" && mayHoldSlotUndef(value)) {
     const t = L.declareHiddenLocal("%thrown", value.type);
     const read: IrExpr = { kind: "varRef", localId: t.id, type: value.type, loc };
+    // The test stays for a new Error too, though it can't be undefined.
+    const never = isNewError(value) ? { throws: "nothing" as const } : {};
     return {
       kind: "block",
       body: [
         { kind: "varDecl", localId: t.id, init: value, loc },
-        { kind: "if", cond: { kind: "isUndef", operand: read, type: BOOL, loc }, then: [{ kind: "throw", value: dynUndefinedExpr(loc), loc }], else_: [throwOf(read)], loc },
+        { kind: "if", cond: { kind: "isUndef", operand: read, type: BOOL, loc }, then: [{ kind: "throw", value: dynUndefinedExpr(loc), ...never, loc }], else_: [throwOf(read)], loc },
       ],
       loc,
     };

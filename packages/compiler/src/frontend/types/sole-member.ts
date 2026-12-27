@@ -20,12 +20,11 @@
 import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import { typeEquals } from "../../ir/nodes.js";
-import type { IsStdlibFile } from "./fresh-literal-slot.js";
 import { type ForwardedFn, namedSymbol, namedValue } from "./forwarded-member.js";
 import { keptSlot } from "./kept-member.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { mapType } from "./map-type.js";
-import { foreignDtsDecl } from "./program-dts.js";
+import { foreignDtsDecl, type OwnershipCtx } from "./program-dts.js";
 import { noteContextRead } from "./remembered-types.js";
 import type { SoleFn } from "./sole-literal.js";
 
@@ -42,19 +41,20 @@ export function soleName(fn: ts.Node): string {
   return `${fn.getSourceFile().fileName}:${fn.pos}`;
 }
 
-/** Is `d` a member of a program interface that is not generic? */
-export function inPlainInterface(d: ts.Node, isStdlib: IsStdlibFile): boolean {
+/** Is `d` a member of a program interface that is not generic? `owns`: what
+ * says whether a declaration file's are the program's. */
+export function inPlainInterface(d: ts.Node, owns: OwnershipCtx): boolean {
   const owner = d.parent;
-  return owner !== undefined && ts.isInterfaceDeclaration(owner) && (owner.typeParameters?.length ?? 0) === 0 && !foreignDtsDecl(d, isStdlib);
+  return owner !== undefined && ts.isInterfaceDeclaration(owner) && (owner.typeParameters?.length ?? 0) === 0 && !foreignDtsDecl(d, owns);
 }
 
 /** The declaration that stands for `member`, if one of the two forms can
  * cover it: its only one, or the first of its overloads. */
-export function memberDeclaration(checker: ts.TypeChecker, isStdlib: IsStdlibFile, member: ts.Symbol): ts.Node | null {
+export function memberDeclaration(checker: ts.TypeChecker, owns: OwnershipCtx, member: ts.Symbol): ts.Node | null {
   if ((member.flags & ts.SymbolFlags.Optional) !== 0) return null;
   const decls = checker.declarationsOf(member);
   const first = decls[0];
-  if (first === undefined || !decls.every((d) => d.parent === first.parent) || !inPlainInterface(first, isStdlib)) return null;
+  if (first === undefined || !decls.every((d) => d.parent === first.parent) || !inPlainInterface(first, owns)) return null;
   if (decls.length === 1 ? first.kind !== ts.SyntaxKind.MethodSignature && !ts.isPropertySignature(first) : !decls.every((d) => d.kind === ts.SyntaxKind.MethodSignature)) return null;
   const sigs = checker.getCallSignatures(checker.getTypeOfSymbol(member));
   return sigs.length === decls.length && sigs.every((s) => s.getTypeParameters().length === 0) ? first : null;

@@ -37,7 +37,7 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
     // take is the program without them.
     if (took.genericValues) built = await buildWasmLibrary(entryPath, opts, lib, false, took, added);
     // A refused program that was lowered again and is refused here: refused
-    // as it was the first time (frontend/lowering/lowering-choice.ts).
+    // as it was the first time (LowerResult.refusedAs).
     return !built.ok && took.refusedAs !== null ? { ok: false, diagnostics: took.refusedAs, sourceTexts: built.sourceTexts } : built;
   });
 }
@@ -108,7 +108,7 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
         if (!isCheckerPanic(e)) throw e;
         return fail([checkerPanicDiag(e.message.split("\n", 1)[0]!, entryLoc)]);
       }
-      noteAdded(added, lowered);
+      noteAdded(added, lowered, () => fe.sourceTexts());
       if (lowered.module === null) return fail(lowered.diagnostics);
       took.genericValues = lowered.withoutGenericValues !== undefined;
       took.refusedAs = lowered.refusedAs ?? null;

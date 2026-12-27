@@ -35,6 +35,7 @@
  * The index is whole-program, built once in the Lowerer's constructor,
  * before anything maps a type. */
 import * as ts from "../ts7/adapter.js";
+import { objectStaticMember, type StaticAliasIndex } from "./static-alias.js";
 import { walkPreorder } from "../ts7/ast.js";
 
 /** One recognized prototype literal. */
@@ -99,11 +100,13 @@ export function isObjectStatic(checker: ts.TypeChecker, isStdlib: (sf: ts.Source
     call.questionDotToken === undefined && isGlobalObject(checker, isStdlib, callee.expression);
 }
 
-/** A candidate's literal: `{…}` or `Object.freeze({…})`. */
-function literalOf(checker: ts.TypeChecker, isStdlib: (sf: ts.SourceFile) => boolean, init: ts.Expression): ts.ObjectLiteralExpression | null {
+/** A candidate's literal: `{…}` or `Object.freeze({…})` (`freeze` through a
+ * constant too, static-alias.ts). */
+function literalOf(checker: ts.TypeChecker, isStdlib: (sf: ts.SourceFile) => boolean, aliases: StaticAliasIndex, init: ts.Expression): ts.ObjectLiteralExpression | null {
   const e = strip(init);
   if (ts.isObjectLiteralExpression(e)) return e;
-  if (!ts.isCallExpression(e) || e.arguments.length !== 1 || !isObjectStatic(checker, isStdlib, e, "freeze")) return null;
+  if (!ts.isCallExpression(e) || e.arguments.length !== 1) return null;
+  if (!isObjectStatic(checker, isStdlib, e, "freeze") && objectStaticMember(aliases, e, () => false) !== "freeze") return null;
   const arg = strip(e.arguments[0]!);
   return ts.isObjectLiteralExpression(arg) ? arg : null;
 }
@@ -207,6 +210,7 @@ export function buildProtoLiteralIndex(
   checker: ts.TypeChecker,
   isStdlib: (sf: ts.SourceFile) => boolean,
   isNpm: (sf: ts.SourceFile) => boolean,
+  aliases: StaticAliasIndex,
   files: readonly ts.SourceFile[],
 ): ProtoLiteralIndex {
   const sources = files.filter((sf) => !sf.isDeclarationFile && !isNpm(sf) && !isStdlib(sf));
@@ -218,7 +222,7 @@ export function buildProtoLiteralIndex(
       if ((st.declarationList.flags & ts.NodeFlags.Const) === 0) continue;
       for (const decl of st.declarationList.declarations) {
         if (!ts.isIdentifier(decl.name) || decl.initializer === undefined || decl.type !== undefined) continue;
-        const lit = literalOf(checker, isStdlib, decl.initializer);
+        const lit = literalOf(checker, isStdlib, aliases, decl.initializer);
         if (lit === null) continue;
         const m = methodsOf(checker, lit);
         if (m === null) continue;

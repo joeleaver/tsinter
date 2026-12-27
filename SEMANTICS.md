@@ -3760,7 +3760,7 @@ rows of `wasm-undef-observers.test.ts` (a spread literal, then a plain literal o
 
 **Amendment (Playweft getters, PR 1; wasm and wasm-native): accessor entries take the same one order.**
 A record carrying get/set accessors (an object literal spelling them, or a record of an interface whose
-data member a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
+data member, or method (GH #1134), a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
 (`[Getter]`, `[Setter]`, `[Getter/Setter]`, or a dual member's data value), `Object.keys`, `for...in` and
 `JSON.stringify` (which calls each getter) in its shape's ONE member order, the accessor at its member's
 position — this entry's rule, unchanged. So `interface Knob { scale: number; label: string }` with `const
@@ -15662,7 +15662,7 @@ Otherwise it is refused with the diagnostics of the first time. This holds
 for a library too, whose calls of its declared host imports are no reason
 against the second compilation (GH #1045). A program that also needs a closed
 slot for a generic interface member (S173) is compiled again with both rules
-on, and must pass the checks of both (`frontend/lowering/lowering-choice.ts`
+on, and must pass the checks of both (`frontend/lowering/last-step.ts`
 has the order, with the crossing of S115). In a compilation that shares:
 
 - everything this entry says of a shared tuple holds, the stops after a
@@ -16518,7 +16518,7 @@ below), rest parameters, an interface with an index signature, `a["get"]`, and r
 
 **Which programs.** Only a program that is refused without the rule, with
 shared tuples (S164) and with the crossing of ambient unions (S115) too, is
-compiled with it (`frontend/lowering/lowering-choice.ts`): the code of a
+compiled with it (`frontend/lowering/last-step.ts`): the code of a
 program that built before does not change. Each refusal must lie at such a
 member or at a tuple that S164 shares, or be gone in one of the compilations
 with those two rules. A program with a JavaScript file is not compiled with
@@ -16718,16 +16718,30 @@ included.
 - Called from dynamic code (`const a: any = api; a.pick(1)`) the member ends
   the program by name (S122, SC1090), and no `catch` sees it. Node goes on.
 
-**How often a program is compiled.** At most ten times: plain, with the
-crossing, with shared tuples and with both; then twice with the slots of the
-generic members, twice with these too, and twice with those of the members
-that name a generic function. A program that builds plain is
+**How often a program is compiled.** The slots come last, after every round
+that lifts a refusal another way (`frontend/lowering/lowering-rounds.ts`). A round
+compiles the program at most four times: plain, with the crossing, with shared
+tuples and with both. Where every round is refused, the step with the slots goes
+through the rounds again, and in one it compiles the program at most twice with
+the slots of the generic members, twice with these too, and twice with those of
+the members that name a generic function. Then come the record families (S179),
+at most two compilations in a round. For a round that refuses something no slot
+lifts it compiles nothing with slots, and nothing with families where no two
+types make one or something else is refused besides. A program that builds plain is
 compiled at most twice, as before, and once more where a `??` lost its default
 (S164). Each of these may be repeated with fields known as optional early
 (S091 (b)), which is not counted here. A function that keeps the interface's type
 parameters has a slot only if the program calls one, or if something could
 notice that its object lacks it (lists, copies or passes on the object). A
 program without either keeps its code.
+
+**Known limit.** Slots and families never follow a round that gave a program.
+If one of the rounds after the first gives one that then fails in the backend, the
+rounds left are tried, if any (after one of the second to the fourth none is), and
+then the program is refused, also where a slot or a family would have built it.
+Only a program that failed with the crossing (S115) is compiled again without
+it, and can reach them where every round then refuses it. No program is known
+that meets the limit.
 
 **Another function** in the slot (an object of the same shape, a class
 instance, a cast) is refused. From dynamic code it ends the program by name
@@ -16776,6 +16790,156 @@ The third is GH #1030, above.
 `packages/compiler/test/wasm-closed-kept.test.ts`,
 `packages/compiler/test/wasm-closed-forwarded.test.ts`; the library row
 `p5-ambient-union-closed-slot`.
+
+## S174 — process.emitWarning: the warning settings that are not read, and a code or detail given beside an Error *(wasm and wasm-native)*
+
+`NODE_NO_WARNINGS=1`, and `--no-warnings`, `--no-deprecation` and
+`--disable-warning` in `NODE_OPTIONS`, switch the report of a warning off as
+in Node. The settings that change it otherwise are not read (GH #1082):
+
+| Setting | Node | tsinter |
+|---|---|---|
+| `NODE_REDIRECT_WARNINGS=<file>`, or `--redirect-warnings` in `NODE_OPTIONS` | the report goes to the file, and to stderr only if that can't be opened | stderr, no file |
+| `--trace-warnings`, `--trace-deprecation` | the stack trace in place of the hint | the usual report |
+| `--throw-deprecation` | a deprecation is thrown and ends the program with exit code 1 | reported, exit code 0 |
+
+`--diagnostic-dir` alone redirects nothing in Node either, and
+`--pending-deprecation` changes nothing for a program's own warnings.
+
+Node ignores a code or detail given beside an Error. Here each is written onto
+the Error, over its own one, as an assignment would, whatever its kind: an
+option that is `undefined` too, and a code for which the call then throws. So
+the program sees it there, and the report shows it:
+
+```ts
+process.emitWarning(new Error("m"), "T", "C");
+// Node:     (node:1) Error: m
+// tsinter:  (node:1) [C] Error: m
+const e: any = new Error("m");
+e.code = "OWN";
+process.emitWarning(e, "T", "D");
+// Node:     (node:1) [OWN] Error: m, and e.code stays "OWN"
+// tsinter:  (node:1) [D] Error: m, and e.code is "D"
+```
+
+The argument stands in for a value that Node shows and tsinter doesn't see or
+reads wrongly: one inherited from `Object.prototype`, through
+`e.__proto__ = …` or from a getter of its class, or a copy of such a one.
+Nothing is written when the type is an explicit `undefined`, or an option that
+is there and no string.
+
+In the same way a `detail` that is no string is written onto the warning made
+from a text, where Node drops it. A `'warning'` listener sees it; the report is
+the same.
+
+The report of an Error with a `toString` of its own shows name and message;
+Node calls it.
+
+**Tested by:** `packages/compiler/test/emit-warning-options.test.ts` (the
+settings that are read, and a redirected report) and
+`packages/compiler/test/emit-warning-report.test.ts` (the Errors).
+
+## S175 — A value that is no Error, thrown by a stream's hook: it is raised in the function that called the hook *(wasm and wasm-native)*
+
+Node destroys the stream with whatever `_read`, `_final` or `_destroy` threw,
+and gives it to the `'error'` listeners. A stream's error and a listener's
+parameter hold an Error only (S051 has the same limit for a completion
+callback's argument), so a string typed as one could only be misread. Such a
+value therefore never reaches the stream. The function that called the hook
+runs on to its end, or to its next check for an error, and the value is raised
+there: as an uncaught exception, unless a caller of that function catches it. A
+`try` written directly around the call may miss it:
+
+```ts
+const r = new Readable({ read() { throw "plain"; } });
+r.on("error", (e) => { console.log(e.message); });
+r.read();
+console.log("end");
+// Node:     end, undefined; exit 0
+// tsinter:  end, Uncaught plain; exit 1
+```
+
+An Error thrown there goes to the listeners as in Node.
+
+Running on needs the runtime calls unchecked. So in a program that could throw
+such a value the shared checks (`errors/runtime-calls.ts`) are off for every
+call: an error that a runtime call raises is only noticed where a check is
+written by hand, and code after the call may still run.
+
+```ts
+const ws = new WeakSet<object>(); const bad: any = 1;
+function add(): void { ws.add(bad); console.log("ran on"); }
+try { add(); } catch { console.log("caught"); }
+console.log("end");
+// Node:     caught, end; exit 0
+// tsinter:  the same; in a program with the stream above:
+//           end, Uncaught TypeError: Invalid value used in weak set; exit 1
+```
+
+The whole program counts, whichever stream and whoever catches the value. It is
+such a program if it makes a stream, or gives one a function of its own, and
+- has a `throw` of something that is no Error or may be none, or a generator's
+  `.throw()` of something that isn't typed as an Error, or
+- runs code in the island engine (`--dynamic`).
+
+An Error made in the `throw` itself is sure to be one: `throw new Error("m")`,
+with any Error class, the program's own too. A variable, a parameter or a
+call's result may hold `undefined`, whatever its type, so
+`const err = new Error("m"); throw err` counts as well. `throw e` with the
+variable of a `catch` doesn't: it only passes on what was thrown before.
+
+A program avoids all this by throwing only Errors, each made in its `throw`.
+
+**Tested by:** `packages/compiler/test/stray-throws.test.ts`. Tracked in GH
+#1094.
+
+## S176 — An import of a name the module does not export runs, if the checker's error is silenced and the name is never used: a silent wrong answer, a known gap *(wasm and wasm-native)*
+
+```ts
+// @ts-ignore
+import { nope } from "./t.ts"; // t.ts exports no `nope`
+console.log(1);
+// Node:     SyntaxError: The requested module './t.ts' does not provide an
+//           export named 'nope'; exit 1, nothing printed
+// tsinter:  1; exit 0
+```
+
+`// @ts-nocheck` does the same. Node looks for every imported name before it
+runs anything, used or not. tsinter leaves that to TypeScript, whose error
+refuses the build unless the program silences it. A circular re-export with
+its error silenced is the same gap (GH #360).
+
+**Not pinned by a test.** Tracked in GH #1145.
+
+## S178 — A record with a getter, read through a dynamic import(), comes out empty: a silent wrong answer, a known gap *(wasm and wasm-native)*
+
+```ts
+// lib.ts
+export interface Api { press(): number; readonly version: number }
+export const api: Api = { get press() { return () => 1; }, version: 1 };
+// main.ts, built with --dynamic
+export {};
+const m = await import("./lib.ts");
+console.log(typeof m.api.press, Object.keys(m.api), m.api.version);
+// Node:     function [ 'press', 'version' ] 1
+// tsinter:  undefined [] undefined
+m.api.press();
+// Node:     1
+// tsinter:  TypeError: m.api.press is not a function
+```
+
+Every member is missing, the plain ones too, and nothing says so. A call of one
+throws a TypeError the program can catch. It holds for each record whose
+interface has a member that some object literal of the program supplies with a
+getter (a "dual member"), whether the member is declared as data
+(`v: number`), as a function (`press: () => number`) or as a method. A record
+imported statically has all its members.
+
+For a method (GH #1134) this reaches only a program that is refused without
+such a member (`frontend/lowering/lowering-rounds.ts`).
+
+**Tested by:** the rows `import-of-a-getter-...` of
+`packages/compiler/test/getter-methods.test.ts`. Tracked in GH #1148.
 
 ## S179 — Record types that differ only in optional fields are one shape in a program that is refused otherwise; there, reading undefined from a field whose type has none ends the program *(wasm and wasm-native)*
 
@@ -16828,6 +16992,13 @@ same text, where something may make a record of a family without a note of its
 keys (S091), or checks a dynamic value into a union of a family and another
 record type (`JSON.parse(text) as S | Other`).
 
+A field read after a `typeof` test that leaves only records of a union (GH #1133)
+is one of these other compilations, so it comes before the families. For
+`number | A | B`, where `B` has an optional key that `A` lacks, the program then has
+two older faults of such unions that a family would not have, and Node has neither: a
+clone of a `B` can lose the key (GH #701), and a guard that says `A` can end the
+program by name for a `B` (GH #1196). Both programs are in `wasm-last-step.test.ts`.
+
 **The difference from Node.** One of the types may require a field that
 another has as optional:
 
@@ -16876,15 +17047,16 @@ is not supported yet (SEMANTICS.md S179)", which `try` does not catch. In a
 program without families such a key is lost, as before.
 
 The stop goes by the name of the key, since a dynamic object does not say where it
-comes from. So it also ends programs that Node runs to their end and that would
-lose nothing they read:
+comes from. So it also ends programs that Node runs to their end, some of which never
+read the key:
 
 - JSON text, or any dynamic object, that has nothing to do with a family but has a
   key named like an optional one of a family, read as a general type:
   `id(JSON.parse('{"id":1,"s":"x"}'))` with `id(t: { id: number })` stops where some
   family has `s?`, though only `id` is read.
 - `structuredClone(Object.assign({ z: 1 }, a))`, where the clone's type has no slot
-  for `s`.
+  for `s`. A type with `s?` on the variable that receives the clone does not
+  help: the clone itself has the type of its argument.
 
 **Older gaps that such a program can now reach.** They are no part of families:
 a program with one record type has them too, and one refused before can now run

@@ -3,8 +3,8 @@
  * alike (driver/ambient-union-build.ts)?
  *
  * Every yes-or-no field and every host function's index it sets is a gate,
- * and is compared. Anything else it sets is named here with the reason it is
- * not. A new field that is neither a boolean nor a host function does not
+ * and is compared, except `checksCalls`. Anything else it sets is named here
+ * with the reason it is not. A new field that is neither a boolean nor a host function does not
  * compile until it is in NOT_GATES; one that initAssembler, or a method it
  * calls, changes beside ASSEMBLER_INIT_FIELDS fails wasm-init-gates.test.ts
  * until it is in SET_BESIDE, SET_WITH_ENGINE or SET_WITH_LIBRARY. */
@@ -12,7 +12,7 @@ import type { Assembler } from "../emitter.js";
 import { ASSEMBLER_INIT_FIELDS } from "./init.js";
 
 type InitField = (typeof ASSEMBLER_INIT_FIELDS)[number];
-type Gate = { [K in InitField]: K extends `${string}Func` ? K : Assembler[K] extends boolean ? K : never }[InitField];
+type Gate = { [K in InitField]: K extends "checksCalls" ? never : K extends `${string}Func` ? K : Assembler[K] extends boolean ? K : never }[InitField];
 
 /** The fields that are no gates, and why a module with the crossing need not
  * agree on them. Each reason is from reading. */
@@ -26,6 +26,7 @@ export const NOT_GATES: Readonly<Record<Exclude<InitField, Gate>, string>> = {
   copyOriginLive: "the types whose copies carry a lost `then`: one more has it unset until code of the crossing sets it",
   bytesDyn: "a guess, corrected once the module is built (emitWasmModule)",
   i32Plan: "which numbers are kept as integers: the same values either way",
+  checksCalls: "whether the module's runtime calls are checked: read off the module that is built, by the types of what it throws, and either answer builds a whole module",
   mayThrow: "which functions may throw: follows mayThrowIndirect, and is not proven harmless either (GH #1051)",
 };
 

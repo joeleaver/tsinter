@@ -260,6 +260,10 @@ export interface IrFunction {
   /** The function is the one a closed slot holds (the func type's `sole`,
    * types.ts): a closure over it has that type, and no other closure has. */
   sole?: string;
+  /** The function IS a built-in one (`Math.sqrt`, GH #1105): its box in a
+   * dynamic value, made from it or from an adapter around it, reports this
+   * name and length and Node's native-code text, never a binding's. */
+  builtin?: { name: string; length: number };
   /** Async: the body runs on a fiber; `returnType` is the INNER type T (a
    * `return v` fulfills with v) while call sites receive Promise<T>. */
   async?: true;

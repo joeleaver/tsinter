@@ -61,6 +61,13 @@ export function lowerIdentBindingRead(L: Lowerer, expr: ts.Identifier, loc: SrcL
       );
     }
   }
+  {
+    const sym = L.resolveValueSymbol(expr);
+    const alias = sym ? L.staticAliases.ofSymbol(sym) : null;
+    if (alias !== null) {
+      L.unsupported("SC1090", expr, `${alias.owner}.${alias.member} as a value through '${expr.text}' (call '${expr.text}' directly)`);
+    }
+  }
   // Union-typed bindings read through tsc's control-flow narrowing:
   // when the checker types this USE as a single arm, maybeNarrow
   // bridges the tagged representation with a unionNarrow.

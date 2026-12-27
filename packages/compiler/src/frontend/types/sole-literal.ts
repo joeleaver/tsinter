@@ -29,12 +29,14 @@ import { walkPreorder } from "../ts7/ast.js";
 import { DYN, JSVAL, type IrType } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
 import { ReturnedLiterals, slotPartType } from "./closed-result.js";
-import { freshLiteralSlotType, type IsStdlibFile } from "./fresh-literal-slot.js";
+import { freshLiteralSlotType } from "./fresh-literal-slot.js";
 import { genericFunction, namedValue } from "./forwarded-member.js";
 import { keepsTypes } from "./kept-member.js";
 import { mapType } from "./map-type.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isGenericCallableMemberType } from "./record-type.js";
+import type { OwnershipCtx } from "./program-dts.js";
+import { buildStaticAliasIndex } from "./static-alias.js";
 import { inPlainInterface, memberDeclaration, memberOf, readsItsCall, type SoleMember, SoleMembers, soleName } from "./sole-member.js";
 
 /** Which interface members have a closed slot (see the file comment). */
@@ -62,11 +64,11 @@ function objectParts(t: ts.Type): ts.Type[] {
 /** The declaration of `member` if the rule can cover it: required, generic,
  * with one signature, declared once, by a program interface that is not
  * generic. */
-function coverable(checker: ts.TypeChecker, isStdlib: IsStdlibFile, member: ts.Symbol): ts.Node | null {
+function coverable(checker: ts.TypeChecker, owns: OwnershipCtx, member: ts.Symbol): ts.Node | null {
   const decls = checker.declarationsOf(member);
   const d = decls[0];
   if (d === undefined || decls.length !== 1 || (d.kind !== ts.SyntaxKind.MethodSignature && !ts.isPropertySignature(d))) return null;
-  if (!inPlainInterface(d, isStdlib)) return null;
+  if (!inPlainInterface(d, owns)) return null;
   const t = checker.getTypeOfSymbol(member);
   // (An optional member's type has undefined in it, and so no signature.)
   return checker.getCallSignatures(t).length === 1 && isGenericCallableMemberType(t, checker) ? d : null;
@@ -125,7 +127,8 @@ function spelledName(p: ts.ObjectLiteralElementLike): string | null | undefined 
   return n !== undefined && (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isNumericLiteral(n)) ? n.text : undefined;
 }
 
-export function buildSoleLiteralIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[], level: ClosedLevel): SoleLiteralIndex {
+export function buildSoleLiteralIndex(checker: ts.TypeChecker, owns: OwnershipCtx, files: readonly ts.SourceFile[], level: ClosedLevel): SoleLiteralIndex {
+  const aliases = buildStaticAliasIndex(checker, owns.isStdlibFile, files);
   // Each coverable member something implements: its one function, or null
   // when the rule cannot use what implements it, or two things do.
   const found = new Map<ts.Node, SoleFn | null>();
@@ -141,8 +144,8 @@ export function buildSoleLiteralIndex(checker: ts.TypeChecker, isStdlib: IsStdli
   /** The members of `t` that a form may cover, by their declarations. */
   const candidates = (t: ts.Type): { d: ts.Node; name: string; own: boolean }[] =>
     checker.getPropertiesOfType(t).flatMap((m) => {
-      const generic = coverable(checker, isStdlib, m);
-      const d = generic ?? (level !== "generic" ? memberDeclaration(checker, isStdlib, m) : null);
+      const generic = coverable(checker, owns, m);
+      const d = generic ?? (level !== "generic" ? memberDeclaration(checker, owns, m) : null);
       return d === null ? [] : [{ d, name: m.name, own: generic === null }];
     });
   for (const sf of files) {
@@ -157,7 +160,7 @@ export function buildSoleLiteralIndex(checker: ts.TypeChecker, isStdlib: IsStdli
         return;
       }
       if (!ts.isObjectLiteralExpression(n)) return;
-      const target = freshLiteralSlotType(checker, isStdlib, n) ?? checker.getContextualType(n);
+      const target = freshLiteralSlotType(checker, owns.isStdlibFile, aliases, n) ?? checker.getContextualType(n);
       if (target === undefined) return;
       const members = new Map(objectParts(target).flatMap(candidates).map((c) => [c.d, c]));
       if (members.size === 0) return;

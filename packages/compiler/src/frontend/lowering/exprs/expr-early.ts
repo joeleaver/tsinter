@@ -57,16 +57,20 @@ export function lowerErrorFamilyRead(L: Lowerer, expr: ts.Expression): IrExpr | 
       const n = errCtor(expr.expression);
       if (n !== null) L.unsupported("SC1090", expr, `a run-time key read of the ${n} constructor's members (${n}[key]; only ${n === "Error" ? "Error.prototype" : n + "'s named members"} is modeled)`);
     }
-    if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression) && ts.isIdentifier(expr.expression.expression) &&
-        (expr.expression.expression.text === "Object" || expr.expression.expression.text === "Reflect") &&
-        /^(getOwnPropertyDescriptor|getOwnPropertyDescriptors|getOwnPropertyNames|getOwnPropertySymbols|ownKeys|has|hasOwn|keys|values|entries|assign|getPrototypeOf|setPrototypeOf|defineProperty|defineProperties|freeze|isFrozen|seal|isSealed|preventExtensions|isExtensible)$/.test(expr.expression.name.text) &&
+    const reflects = !ts.isCallExpression(expr) ? null
+      : ts.isPropertyAccessExpression(expr.expression)
+        ? ts.isIdentifier(expr.expression.expression) && (expr.expression.expression.text === "Object" || expr.expression.expression.text === "Reflect")
+          ? { owner: expr.expression.expression.text, member: expr.expression.name.text } : null
+        : L.staticAliases.ofCallee(expr.expression);
+    if (reflects !== null && ts.isCallExpression(expr) &&
+        /^(getOwnPropertyDescriptor|getOwnPropertyDescriptors|getOwnPropertyNames|getOwnPropertySymbols|ownKeys|has|hasOwn|keys|values|entries|assign|getPrototypeOf|setPrototypeOf|defineProperty|defineProperties|freeze|isFrozen|seal|isSealed|preventExtensions|isExtensible)$/.test(reflects.member) &&
         expr.arguments.length >= 1) {
       // (GH #245: any argument position — `Object.assign({}, Error)` reads
       // its own enumerable properties as a source)
       for (const a of expr.arguments) {
         if (ts.isSpreadElement(a)) continue;
         const n = errCtor(a);
-        if (n !== null) L.unsupported("SC1090", expr, `${expr.expression.expression.text}.${expr.expression.name.text} over the ${n} constructor (its own properties are not modeled)`);
+        if (n !== null) L.unsupported("SC1090", expr, `${reflects.owner}.${reflects.member} over the ${n} constructor (its own properties are not modeled)`);
       }
     }
     // GH #245: the Error-family constructors' own `name` and `length`
