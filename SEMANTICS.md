@@ -16424,3 +16424,21 @@ A program avoids all this by throwing only Errors, each made in its `throw`.
 
 **Tested by:** `packages/compiler/test/stray-throws.test.ts`. Tracked in GH
 #1094.
+
+## S176 — An import of a name the module does not export runs, if the checker's error is silenced and the name is never used: a silent wrong answer, a known gap *(wasm and wasm-native)*
+
+```ts
+// @ts-ignore
+import { nope } from "./t.ts"; // t.ts exports no `nope`
+console.log(1);
+// Node:     SyntaxError: The requested module './t.ts' does not provide an
+//           export named 'nope'; exit 1, nothing printed
+// tsinter:  1; exit 0
+```
+
+`// @ts-nocheck` does the same. Node looks for every imported name before it
+runs anything, used or not. tsinter leaves that to TypeScript, whose error
+refuses the build unless the program silences it. A circular re-export with
+its error silenced is the same gap (GH #360).
+
+**Not pinned by a test.** Tracked in GH #1145.
