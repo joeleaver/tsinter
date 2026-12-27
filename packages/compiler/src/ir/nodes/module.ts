@@ -258,6 +258,10 @@ export interface IrFunction {
    * made in it or after a call of it, so an exception that is already pending
    * (GH #1051) comes up where it does without the call. */
   throwsOnlyAs?: readonly string[];
+  /** The function IS a built-in one (`Math.sqrt`, GH #1105): its box in a
+   * dynamic value, made from it or from an adapter around it, reports this
+   * name and length and Node's native-code text, never a binding's. */
+  builtin?: { name: string; length: number };
   /** Async: the body runs on a fiber; `returnType` is the INNER type T (a
    * `return v` fulfills with v) while call sites receive Promise<T>. */
   async?: true;
