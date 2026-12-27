@@ -29,6 +29,7 @@ import { contextResolutions, mapRecordStack, mapType } from "./map-type.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isNodeOptionRecordType, isNodeOptionMember, nodeOptionMemberSlot, slotOfMember } from "./node-options.js";
 import { isCjsExportLiteral } from "./provenance.js";
+import { indexTargetShape } from "./index-target-shape.js";
 import { keyedIndexShape } from "./keyed-index.js";
 import { inSpreadOrder, spreadLiteralOf } from "./spread-key-order.js";
 import { hookDepth, frameHookDepth } from "./record-groups.js";
@@ -72,7 +73,7 @@ function recordProvenanceOk(t: ts.Type, checker: ts.TypeChecker, ctx: TypeMapper
   const tSym = t.getSymbol();
   const decls = tSym ? checker.declarationsOf(tSym) : undefined;
   if (!decls || decls.length === 0) return false;
-  return !decls.some((d) => foreignDtsDecl(d, ctx.isStdlibFile));
+  return !decls.some((d) => foreignDtsDecl(d, ctx));
 }
 
 /** A GENERIC-callable member type (`m<T>(x: T): T` / `f: <T>(x: T) => T` in
@@ -127,6 +128,10 @@ export function mapRecordTypeWalk(widened: ts.Type, ctx: TypeMapperCtx, sensitiv
       // than leave references to a shape that is not this type's mapping.
       if (shapes.recursivePending(widened) && inner.kind !== "jsval" && inner.kind !== "dyn") return null;
       return inner;
+    }
+    if (inner.indexValue === undefined && !shapes.recursivePending(widened) && !isNodeOptionRecordType(widened, ctx)) {
+      const target = indexTargetShape(widened, inner.fields, ctx);
+      if (target !== null) return target;
     }
     if (shapes.recursivePending(widened)) {
       // The knot closed through this shape. Context-sensitive frames
@@ -344,7 +349,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       // lib's type world, not a data shape — the per-member provenance rule
       // below, applied here too.
       if (isIteratorMember(p, ctx)) {
-        const libMember = computed && checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx.isStdlibFile));
+        const libMember = computed && checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx));
         const slotT = indexValue === undefined && !libMember ? iteratorSlotType(p, ctx) : null;
         if (slotT === null) return null;
         fields.push({ name: ITERATOR_SLOT, type: slotT, internal: true });
@@ -375,7 +380,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
               (ts.isObjectLiteralExpression(d.parent) ||
                 ts.isInterfaceDeclaration(d.parent) ||
                 d.parent.kind === ts.SyntaxKind.TypeLiteral) &&
-              (!d.getSourceFile().isDeclarationFile || isProgramOwnedDtsDecl(d, ctx.isStdlibFile)) &&
+              (!d.getSourceFile().isDeclarationFile || isProgramOwnedDtsDecl(d, ctx)) &&
               // JS-file literals keep their paths — except, on the WasmGC
               // lanes, an npm package's own literal (@clack/prompts'
               // spinner result `{ start, …, get isCancelled() {} }`): its
@@ -421,7 +426,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       const optionMember = isNodeOptionMember(p, ctx);
       if (
         computed && !optionMember &&
-        checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx.isStdlibFile))
+        checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx))
       ) {
         return null;
       }

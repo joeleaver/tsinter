@@ -19,7 +19,8 @@ import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { tupleOpenPass } from "../tuple-open-pass.js";
-import { widthCopyPass } from "../width-copies.js";
+import { refuseLateMisfits } from "../calls/structural-class.js";
+import { copiesOfMissing, widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
 import { lowerEmitOverrideSpec } from "../events/emit-overrides.js";
@@ -145,6 +146,8 @@ export const lwLowerProgramPart = {
         }
       }
     }
+    // GH #1137: every class instantiation is there now.
+    refuseLateMisfits(this);
     // Lambdas lifted while lowering any of the above (plus synthetic
     // array-HOF loop functions, which ride the same list), and the
     // implicit-any instances lowered eagerly at their first call sites.
@@ -223,6 +226,7 @@ export const lwLowerProgramPart = {
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
     linkCopies(this, functions);
+    if (this.listsConverted) copiesOfMissing(functions);
     // GH #30: process.env is one live record. After every pass that adds a
     // write or a copy, and after S125, which judges the copies as they are
     // made.

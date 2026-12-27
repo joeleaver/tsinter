@@ -6,11 +6,12 @@ import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
 import type { KeptDefaults } from "./keep-default.js";
-import type { StructuralClasses } from "./structural-lowering.js";
+import type { RefusalLifts } from "./refusal-lifts.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { TestedInterfaces } from "../types/sole-class.js";
+import type { OwnModules } from "../types/own-modules.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import type { OverlayStats } from "../overlay/index.js";
@@ -139,6 +140,19 @@ export interface LowerResult {
    * copies and was lowered again with them shared (tuple-arms.ts): the
    * first lowering's diagnostics, for a module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
+  /** Set on a module of a round newer than the oldest four
+   * (lowering-rounds.ts): the number of the round to go on from if the module
+   * fails after the lowering (LowerOptions.fromRound), which is the second of
+   * the module's own pair; one past the last of all rounds where that is not
+   * left to try. */
+  nextRound?: number;
+  /** Set beside nextRound by a lowering from the first round on: what the
+   * program is refused with in the rounds before the module's, for a failure
+   * after the lowering. For a module of the new forms' pair, in the rounds
+   * before that pair. Left out where that is an exception. */
+  refusedBefore?: ScrDiagnostic[];
+  /** Set on a module of the new forms' pair of rounds (lowering-rounds.ts). */
+  newForms?: true;
 }
 
 export interface LowerOptions {
@@ -178,6 +192,15 @@ export interface LowerOptions {
   ambientUnions?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
+  /** The number of the first round to try (lowering-rounds.ts), for a program
+   * whose module of an earlier round failed: that one and what follows it in
+   * its pair, no other. Left out, all rounds from the first. */
+  fromRound?: number;
+  /** False for a program without the new forms' pair of rounds: a module of an
+   * earlier round has failed, and this is the build without what its lowering
+   * added: the crossing, the kept defaults or a library's generic values
+   * (lowering-rounds.ts). */
+  newForms?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */
@@ -235,9 +258,11 @@ export interface LowererMode {
   /** GH #1026 (keep-default.ts): does a `??` that would lose its default
    * keep it where it can? Left out, no. */
   keptDefaults?: KeptDefaults;
-  /** GH #1137 (structural-lowering.ts): may a call pass a class instance
-   * where only its structure is asked for? Left out, no. */
-  structuralClasses?: StructuralClasses;
+  /** GH #1106 (types/own-modules.ts): are the types of a `declare module` block
+   * whose module the program implements its own? Left out, no. */
+  ownModules?: OwnModules;
+  /** The refusals this lowering lifts (refusal-lifts.ts); left out, none. */
+  refusalLifts?: RefusalLifts;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */
@@ -270,6 +295,9 @@ export interface LowererMode {
    * pass's Object.defineProperty onto an index-signature record named
    * (record-attrs/live.ts): their shapes take the keyed layout. */
   keyedLive?: ReadonlySet<string>;
+  /** The shapes with fixed fields that take the layout of an index record: a
+   * previous pass refused one in a slot of theirs (index-targets.ts). */
+  indexTargets?: ReadonlySet<string>;
   /** The record shapes (record-order/live.ts orderShapeKey) a previous
    * pass found to need each record's own key order. */
   orderLive?: ReadonlySet<string>;

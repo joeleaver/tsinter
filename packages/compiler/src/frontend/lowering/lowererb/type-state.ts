@@ -11,6 +11,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { IrExpr, IrType, SrcLoc } from "../../../ir/nodes.js";
 import { ShapeRegistry, UnionRegistry } from "../../types/registries.js";
 import { GenericFnInfo } from "../calls/generic-instances.js";
+import type { StructuralArg } from "../calls/structural-fit.js";
 import type { ExecCompanionEntry } from "../regex/exec-companion.js";
 import type { FnCtx } from "../fn-ctx.js";
 import type { KeyedWrite } from "../pass-valid.js";
@@ -56,6 +57,8 @@ export class LowererTypeState extends LowererClassFnState {
    * are converted to what the structure promises. */
   readonly structuralInfos = new Map<ts.Node, GenericFnInfo>();
   readonly structuralParams = new Set<ts.Symbol>();
+  /** The arguments bound so, for refuseLateMisfits. */
+  readonly structuralArgs: StructuralArg[] = [];
   /** stmts/evolving-array.ts: each TypeScript `const xs = []` binding's
    * evolved static array type (null: the rule does not apply). */
   readonly evolvedArrayTypes = new Map<ts.VariableDeclaration, { ts: ts.Type; ir: IrType } | null>();

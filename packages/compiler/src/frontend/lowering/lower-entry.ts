@@ -3,6 +3,7 @@
  * fresh Lowerer over the same program. */
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
 import { orderedShape } from "./record-order/shape.js";
+import { notedIndexTargets } from "./index-targets.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
 import { noteLiteralExits } from "./record-order/exits.js";
 import { grownOrderShapes } from "./record-order/live.js";
@@ -14,7 +15,7 @@ import { FenceLedger } from "./fence-accounting.js";
 import { setUpNarrowing, uncheckedRead, type NarrowingSetup } from "./narrowing-setup.js";
 import { uncheckedReads } from "./narrowing-owed.js";
 import type { PutBack } from "../overlay/put-back.js";
-import { isJsSourceFile } from "../program.js";
+import { programHasJsFile } from "../program.js";
 import { lowerAgain } from "../lib-host.js";
 import { passValid } from "./pass-valid.js";
 import { appendDynamicImportModules } from "./modules/files.js";
@@ -24,22 +25,12 @@ import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { chooseLowering } from "./lowering-choice.js";
 import { chooseKeepingDefaults, type KeepingSettings } from "./keep-default.js";
-import { chooseStructural, type StructuralClasses } from "./structural-lowering.js";
 import { TestedInterfaces } from "../types/sole-class.js";
+import { lowerInRounds, type RoundSettings } from "./lowering-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
 import { Lowerer } from "./lowerer.js";
-
-/** Does the program hold a JavaScript file: one it compiles (its own, or
- * an npm package's), or one only an `import()` names? */
-function programHasJsFile(program: ts.Program, moduleOrder: ts.SourceFile[]): boolean {
-  const isJs = (sf: ts.SourceFile): boolean => !sf.isDeclarationFile && isJsSourceFile(sf);
-  return moduleOrder.some(isJs) || program.getSourceFiles().some(isJs);
-}
-
-/** Everything one lowering of the program is set to. */
-type ProgramSettings = KeepingSettings & { readonly structuralClasses: StructuralClasses };
 
 /** Does a --dynamic program carry a JavaScript source: a .js/.cjs/.mjs
  * file of the program, or any file of an npm package it loaded (package
@@ -89,10 +80,15 @@ export function lowerToIr(
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
-  return chooseStructural((structuralClasses) =>
+  // A refused program is lowered again with more switched on; each time with
+  // all the choices below.
+  return lowerInRounds(program, options, () => options.dynamic !== true && !hasJs(program, moduleOrder, options), (round) =>
     chooseKeepingDefaults(options, (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower),
-      (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, structuralClasses })));
+      (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round })));
 }
+
+/** What is on in one lowering, for every pass of it (LowererMode). */
+type PassSettings = KeepingSettings & RoundSettings;
 
 /** The program with the generic functions its `any` slots take, or without
  * them where that is not whole. */
@@ -102,7 +98,7 @@ function lowerValues(
   moduleOrder: ts.SourceFile[],
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
-  settings: ProgramSettings,
+  settings: PassSettings,
 ): LowerResult {
   // GH #870: first without the generic functions `any` slots take, as a
   // program that has none lowers.
@@ -133,7 +129,7 @@ function lowerKept(
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
   generics: GenericLowering,
-  settings: ProgramSettings,
+  settings: PassSettings,
 ): LowerResult {
   // SEMANTICS.md S157: a data interface the program asks for its class is
   // stored as that class where the source shows nothing else entering it
@@ -157,7 +153,7 @@ function lowerNarrowed(
   cycles: { diags: ScrDiagnostic[] | null },
   tested: TestedInterfaces,
   generics: GenericLowering,
-  settings: ProgramSettings,
+  settings: PassSettings,
 ): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
   // pass below lowers the overlay's program. A lowering that refuses what
@@ -221,7 +217,7 @@ function lowerSetUp(
   options: LowerOptions,
   testedInterfaces: TestedInterfaces,
   generics: GenericLowering,
-  settings: ProgramSettings,
+  settings: PassSettings,
 ): { result: LowerResult; unchecked: readonly ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
@@ -235,7 +231,11 @@ function lowerSetUp(
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
+  // The shapes laid out as index records (index-targets.ts, GH #1135), kept
+  // for all that follows: the casts that ask for them stay in the program.
+  let indexTargets: ReadonlySet<string> = new Set();
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
+    indexTargets,
     sharedDynamic,
     generics,
     ...settings,
@@ -278,6 +278,7 @@ function lowerSetUp(
         extrasLive,
         matchRows,
         keyedLive,
+        indexTargets,
         orderLive,
         restKeys,
         narrowingFacts,
@@ -305,6 +306,12 @@ function lowerSetUp(
       // a run-time stop in a module that builds (stmts/dispatch.ts).
       if ([...l.emitterStaticRetry].some((k) => !emitterStatic.has(k))) {
         emitterStatic = new Set([...emitterStatic, ...l.emitterStaticRetry]);
+        continue;
+      }
+      // An index record refused in a slot with fixed fields: lower again with
+      // the slot's shape laid out as one (a body reached only now: below).
+      if (extrasGrew(indexTargets, notedIndexTargets(l))) {
+        indexTargets = new Set([...indexTargets, ...notedIndexTargets(l)]);
         continue;
       }
       // The pass referenced a body discovery never reached: discovery
@@ -408,6 +415,7 @@ function lowerSetUp(
     extrasLive: emit.extrasLive,
     matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,
+    indexTargets,
     orderLive: emit.orderLive,
     sharedDynamic,
     dynArmSites,

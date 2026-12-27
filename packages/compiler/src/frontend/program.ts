@@ -43,7 +43,7 @@
 
 export { type LoadResult, type StartupCrash, EntryLoadError } from "./program/load-result.js";
 export { loadProgram } from "./program/load-program.js";
-export { isCjsJsFile, isJsSourceFile } from "./program/module-forms.js";
+export { isCjsJsFile, isJsSourceFile, programHasJsFile } from "./program/module-forms.js";
 export { type CycleEdge, makeCycleAdmission } from "./program/cycle-admission.js";
 export { orderedImportsOf, npmStaticDepSf7 } from "./program/import-targets.js";
 export { clearImportEdgeMemo } from "./program/import-edge-memo.js";

@@ -20,17 +20,18 @@ import type { IrExpr, IrType } from "../../../ir/nodes.js";
 import { isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import type { ClassInfo } from "../classes/class-info.js";
-import { type FailureText, noteArmFailure } from "../arm-failures.js";
+import { armFailureNote, type FailureText, noteArmFailure } from "../arm-failures.js";
 import { stripParens } from "../dyn-arm.js";
 import { PoisonError } from "../lower-errors.js";
 import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
+import { recordShapeMismatchDiag } from "../../../diagnostics/registry/type-rules.js";
 import { widthInstance } from "../width-instances.js";
 import { constLiteralOf, moduleScope } from "./arm-binding-calls.js";
 import { keyofConstrainedTypeParams } from "./generic-bindings.js";
 import { type GenericFnInfo, instanceParamShapes } from "./generic-instances.js";
 import { bodyReadsArguments } from "./lambdas.js";
 import type { ParamShape } from "./params.js";
-import { isMisfit, methodAt, structuralBinding } from "./structural-fit.js";
+import { isMisfit, lateMisfit, methodAt, structuralBinding } from "./structural-fit.js";
 
 /** Records why the structural call did not build, at its argument. */
 export function noteStructuralFailure(L: Lowerer, arg: ts.Expression, why: FailureText): void {
@@ -60,6 +61,20 @@ export function structuralInfo(L: Lowerer, decl: GenericFnInfo["decl"], baseName
     L.structuralInfos.set(decl, info);
   }
   return info;
+}
+
+/** Refuses the calls whose argument turned out not to fit (lateMisfit). */
+export function refuseLateMisfits(L: Lowerer): void {
+  const refused = new Set<ts.Expression>();
+  for (const bound of L.structuralArgs) {
+    const { arg, cls, shapeId } = bound;
+    const why = refused.has(arg) ? null : lateMisfit(L, bound);
+    if (why === null) continue;
+    refused.add(arg);
+    noteStructuralFailure(L, arg, why);
+    const loc = locOf(arg);
+    L.pushDiag(recordShapeMismatchDiag(L.fmt({ kind: "record", shapeId }), L.fmt({ kind: "object", className: cls.def.name }), loc, armFailureNote(L, loc).trim()));
+  }
 }
 
 interface Bound {
@@ -117,7 +132,7 @@ function instanceCall(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo, 
 /** A direct call of a function literal a module-scope `const` holds, passing
  * a class instance as its structure; null for the ordinary call. */
 export function structuralBindingCall(L: Lowerer, expr: ts.CallExpression): IrExpr | null {
-  if (!L.structuralClasses.on || !ts.isIdentifier(expr.expression)) return null;
+  if (!L.refusalLifts.lifted("class instance as its structure") || !ts.isIdentifier(expr.expression)) return null;
   const found = constLiteralOf(L, expr.expression);
   if (found === null || !moduleScope(found.decl)) return null;
   const { decl, fn } = found;
@@ -136,7 +151,7 @@ export function structuralBindingCall(L: Lowerer, expr: ts.CallExpression): IrEx
 /** A call of the generic module function `info` passing a class instance as
  * its structure; null for the ordinary instance. */
 export function structuralGenericCall(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo): IrExpr | null {
-  if (!L.structuralClasses.on || info.member !== undefined || info.implicitParams !== undefined || info.objectLiteral === true) return null;
+  if (!L.refusalLifts.lifted("class instance as its structure") || info.member !== undefined || info.implicitParams !== undefined || info.objectLiteral === true) return null;
   const decl = info.decl;
   if (ts.isMethodDeclaration(decl) || decl.body === undefined || decl.asteriskToken !== undefined || bodyReadsArguments(decl)) return null;
   if (keyofConstrainedTypeParams(info).size > 0) return null;

@@ -20,7 +20,7 @@ import type { Lowerer } from "../lowerer.js";
 import { type IrType, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import type { ClassInfo } from "../classes/class-info.js";
-import { findGenericMethodOn } from "../classes/hierarchy.js";
+import { exactInstanceClassOf, findGenericMethodOn } from "../classes/hierarchy.js";
 import type { FailureText } from "../arm-failures.js";
 import { stripParens } from "../dyn-arm.js";
 import { PoisonError } from "../lower-errors.js";
@@ -35,6 +35,17 @@ export interface StructuralBinding {
   ir: IrType & { kind: "object" };
 }
 
+/** An argument whose parameter `sym` was bound to its class `cls`, where the
+ * parameter's type is the record `shapeId`, and the methods of it that a
+ * subclass was known to override at the first such call. */
+export interface StructuralArg {
+  arg: ts.Expression;
+  sym: ts.Symbol;
+  cls: ClassInfo;
+  shapeId: string;
+  overridden: ReadonlySet<string>;
+}
+
 type ObjectType = IrType & { kind: "object" };
 type FuncType = IrType & { kind: "func" };
 
@@ -42,7 +53,7 @@ type FuncType = IrType & { kind: "func" };
  * a reason where such an argument does not fit; null for any argument that
  * is not a program class's instance at a record it cannot be copied into. */
 export function structuralBinding(L: Lowerer, fn: GenericFnInfo["decl"], param: ts.ParameterDeclaration, arg: ts.Expression | undefined, shape: ParamShape): StructuralBinding | FailureText | null {
-  if (!L.structuralClasses.on || arg === undefined || shape.type.kind !== "record") return null;
+  if (!L.refusalLifts.lifted("class instance as its structure") || arg === undefined || shape.type.kind !== "record") return null;
   if (isJsSourceFile(fn.getSourceFile()) || isJsSourceFile(arg.getSourceFile())) return null;
   const a = stripParens(arg);
   if (ts.isObjectLiteralExpression(a) || ts.isSpreadElement(a)) return null;
@@ -60,7 +71,12 @@ export function structuralBinding(L: Lowerer, fn: GenericFnInfo["decl"], param: 
   const type = closedType(L, at, ir, cls);
   if (type === null) return { text: `the argument's type '${L.fmt(ir)}' depends on a type parameter of the caller` };
   const misfit = classMisfit(L, cls, shapeId) ?? useMisfit(L, fn, param, sym, cls, shapeId);
-  return misfit ?? { sym, type, ir };
+  if (misfit !== null) return misfit;
+  // (The function's instance over the class is lowered at its first call.)
+  const overridden = L.structuralArgs.find((b) => b.sym === sym && b.cls === cls && b.shapeId === shapeId)?.overridden
+    ?? new Set((L.shapes.get(shapeId)?.fields ?? []).map((f) => f.name).filter((m) => L.overrideBelow(cls, m)));
+  L.structuralArgs.push({ arg, sym, cls, shapeId, overridden });
+  return { sym, type, ir };
 }
 
 export const isMisfit = (b: StructuralBinding | FailureText): b is FailureText => "text" in b;
@@ -121,9 +137,29 @@ export function methodAt(cls: ClassInfo, m: string): Method | null {
 
 /** Does a subclass of `cls` put an accessor under the name `m` of a method?
  * TypeScript rejects that (TS2423), so only one under `@ts-ignore` does.
- * (Fields and generic methods: see methodAt.) */
+ * In a JavaScript class it rejects nothing. (Fields and generic methods: see
+ * methodAt.) */
 function hiddenBelow(cls: ClassInfo, m: string): boolean {
   return cls.subclasses.some((s) => hasAccessor(s, m) || hiddenBelow(s, m));
+}
+
+const hiddenText = (cls: ClassInfo, m: string): string => `a subclass of '${cls.def.jsName ?? cls.def.name}' replaces its method '${m}' by an accessor`;
+
+/** Why a bound argument does not fit after all, asked once all bodies are
+ * lowered, or null. An instantiation of a generic subclass is only known once a
+ * body names it. If that is after the first call, the function's instance calls
+ * the methods of `cls` as if no such subclass had its own. That is right for a
+ * `new` of the class itself. */
+export function lateMisfit(L: Lowerer, { arg, cls, shapeId, overridden }: StructuralArg): FailureText | null {
+  if (exactInstanceClassOf(L, arg) === cls) return null;
+  for (const f of L.shapes.get(shapeId)?.fields ?? []) {
+    if (f.added === true || methodAt(cls, f.name) === null) continue;
+    if (hiddenBelow(cls, f.name)) return { text: hiddenText(cls, f.name) };
+    if (!overridden.has(f.name) && L.overrideBelow(cls, f.name)) {
+      return { text: `a generic subclass of '${cls.def.jsName ?? cls.def.name}' overrides '${f.name}', and its instantiation is first met after the first such call` };
+    }
+  }
+  return null;
 }
 
 /** Why class `cls` cannot stand for the structure `shapeId`, or null. */
@@ -153,7 +189,7 @@ function classMisfit(L: Lowerer, cls: ClassInfo, shapeId: string): FailureText |
     if (fn.params.length > sig.params.length) return { text: `'${name}.${f.name}' has fewer parameters than the parameter's member` };
     // (No type error in a JavaScript class with JSDoc types, or under `@ts-ignore`.)
     if (sig.params.slice(fn.params.length).some((p) => p.mode !== "omittable")) return { text: `'${name}.${f.name}' needs more arguments than the parameter's member` };
-    if (hiddenBelow(cls, f.name)) return { text: `a subclass of '${name}' replaces its method '${f.name}' by an accessor` };
+    if (hiddenBelow(cls, f.name)) return { text: hiddenText(cls, f.name) };
   }
   return null;
 }

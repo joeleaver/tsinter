@@ -3756,7 +3756,7 @@ rows of `wasm-undef-observers.test.ts` (a spread literal, then a plain literal o
 
 **Amendment (Playweft getters, PR 1; wasm and wasm-native): accessor entries take the same one order.**
 A record carrying get/set accessors (an object literal spelling them, or a record of an interface whose
-data member a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
+data member, or method (GH #1134), a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
 (`[Getter]`, `[Setter]`, `[Getter/Setter]`, or a dual member's data value), `Object.keys`, `for...in` and
 `JSON.stringify` (which calls each getter) in its shape's ONE member order, the accessor at its member's
 position — this entry's rule, unchanged. So `interface Knob { scale: number; label: string }` with `const
@@ -11507,11 +11507,16 @@ alias, returned, stored, destructured, spread, cast, reassigned, a method
 read as a value) refuses the call at build time (SC2002, naming the use and
 its line). So do a class whose method is generic, async, abstract, a getter
 (or replaced by one in a subclass), or takes a rest parameter or fewer
-parameters than the structure's, a class that lacks a member even an
-optional one, a value of several unrelated classes, and a function reached
+parameters than the structure's, a class with a generic subclass that
+overrides the method and is first instantiated after the call (unless the
+argument is a `new` of the class itself, or a `const` holding one), a class
+that lacks a member even an optional one, a value of several unrelated classes, and a function reached
 otherwise than by a direct call of its name (a callback). The amendment
 applies only to a program that is refused without it: one that builds
-without is compiled exactly as before.
+without is compiled exactly as before
+(frontend/lowering/lowering-rounds.ts). It is a rule of TypeScript code: a
+function or an argument in a JavaScript file is as before, so such a call
+there still stops when it runs.
 
 (b) **Every other flow copies, and a copy the program could observe is
 refused at compile time** (SC1090, "the slot would hold a COPY where
@@ -11573,7 +11578,22 @@ away with GH #706.
 The width pass leaves spreads, `Object.assign` and `structuredClone`
 alone: they copy in JavaScript too. (A comparison across unions still
 refuses a `structuredClone`, or an `Object.assign` with a fresh target,
-as a source off the list.) **Rationale:** sharing needs one representation for both
+as a source off the list.)
+
+A list converted where it is spread (`out.push(...walls)`, a rest argument
+`f(...walls)`, `[...walls]`) is a list no one else sees, as JavaScript's
+spread reads its source on the spot: its elements are judged, each as in
+`for (const w of walls) out.push(w)`, and the list itself is not (GH #1142). A
+list of the same types inside an element (`Wall` is `{ kids: Wall[] }`) is part
+of that element, and judged. A converted list that is also stored, passed or
+returned is judged as a copy. So are the lists of a program that builds without
+this rule, whose code stays as it was (frontend/lowering/refusal-lifts.ts). A
+push that would box an object of an element into an `unknown` field stays
+refused. In a program compiled under this rule, `out.push(...list)` with a list
+of the same type only reads that list, too: it does not count as a write to
+the list's elements.
+
+**Rationale:** sharing needs one representation for both
 types; making every record field access dispatch over representations
 would slow every field read of the affected shapes, and the per-call-site
 instance covers the dominant spelling (an interface- or record-typed
@@ -12398,7 +12418,8 @@ a host import's result (never fresh: the host may keep it).
   **Tested by:** S125-P01 to S125-P17 in
   `packages/compiler/test/wasm-s125-m.test.ts` (both lanes).
 **Tested by:** `packages/compiler/test/wasm-s125-structural-class.test.ts`
-(SC-*: a class instance as its structure) and `structural-lowering.test.ts`
+(SC-*: a class instance as its structure), `wasm-s125-structural-mixed.test.ts`
+(with JavaScript, generic subclasses, other forms) and `structural-lowering.test.ts`
 (only where the program is refused without); `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
@@ -16463,3 +16484,51 @@ A program avoids all this by throwing only Errors, each made in its `throw`.
 
 **Tested by:** `packages/compiler/test/stray-throws.test.ts`. Tracked in GH
 #1094.
+
+## S176 — An import of a name the module does not export runs, if the checker's error is silenced and the name is never used: a silent wrong answer, a known gap *(wasm and wasm-native)*
+
+```ts
+// @ts-ignore
+import { nope } from "./t.ts"; // t.ts exports no `nope`
+console.log(1);
+// Node:     SyntaxError: The requested module './t.ts' does not provide an
+//           export named 'nope'; exit 1, nothing printed
+// tsinter:  1; exit 0
+```
+
+`// @ts-nocheck` does the same. Node looks for every imported name before it
+runs anything, used or not. tsinter leaves that to TypeScript, whose error
+refuses the build unless the program silences it. A circular re-export with
+its error silenced is the same gap (GH #360).
+
+**Not pinned by a test.** Tracked in GH #1145.
+
+## S178 — A record with a getter, read through a dynamic import(), comes out empty: a silent wrong answer, a known gap *(wasm and wasm-native)*
+
+```ts
+// lib.ts
+export interface Api { press(): number; readonly version: number }
+export const api: Api = { get press() { return () => 1; }, version: 1 };
+// main.ts, built with --dynamic
+export {};
+const m = await import("./lib.ts");
+console.log(typeof m.api.press, Object.keys(m.api), m.api.version);
+// Node:     function [ 'press', 'version' ] 1
+// tsinter:  undefined [] undefined
+m.api.press();
+// Node:     1
+// tsinter:  TypeError: m.api.press is not a function
+```
+
+Every member is missing, the plain ones too, and nothing says so. A call of one
+throws a TypeError the program can catch. It holds for each record whose
+interface has a member that some object literal of the program supplies with a
+getter (a "dual member"), whether the member is declared as data
+(`v: number`), as a function (`press: () => number`) or as a method. A record
+imported statically has all its members.
+
+For a method (GH #1134) this reaches only a program that is refused without
+such a member (`frontend/lowering/lowering-rounds.ts`).
+
+**Tested by:** the rows `import-of-a-getter-...` of
+`packages/compiler/test/getter-methods.test.ts`. Tracked in GH #1148.

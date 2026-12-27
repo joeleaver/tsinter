@@ -2,6 +2,7 @@
  * island spread into a declared record shape, that the program could
  * observe refuses by name (SC1090). */
 import type { IrType } from "../../ir/nodes.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { armFailureNote } from "./arm-failures.js";
 import { freshLiteralKeysDiffer } from "./fresh-literal-keys.js";
@@ -9,8 +10,8 @@ import { readonlyCopyUnobserved } from "./readonly-copies.js";
 import { copiedFields, deepFresh, destBinding, fresh, isWritten, judgeValue, keysDiffer, printDiffer, retagArgsFresh, soleCopyUse, sourceIsSole } from "./width-copy-fresh.js";
 import { IDENTITY, isComposite, KEYS, tkey, UNKNOWN, WRITE_FROM, WRITE_TO } from "./width-copy-tables.js";
 import type { Site, WidthCx } from "./width-cx.js";
-import { callReach, pairsOf } from "./width-reach.js";
-import { refsOf } from "./width-uses.js";
+import { callReach, pairsOf, partPairsOf } from "./width-reach.js";
+import { boxesPart, refsOf } from "./width-uses.js";
 
 /** A copy that is compared by identity stands for what it was made of: the
  * source's type is compared too, back through every copy of a copy. Asked
@@ -29,8 +30,9 @@ function identityOfCopied(cx: WidthCx, pairs: readonly { from: IrType; to: IrTyp
 
 /** S125 (b): every width copy the program could observe refuses by name
  * (SC1090), and so does GH #148's island spread into a declared record
- * shape that may lack some of its keys. */
-export function judgeWidthSites(cx: WidthCx): void {
+ * shape that may lack some of its keys. Answers the refusals. */
+export function judgeWidthSites(cx: WidthCx): ScrDiagnostic[] {
+  const refused: ScrDiagnostic[] = [];
   const reported = new Set<string>();
   // (fb73ae21 review) A typed value that crosses into a dynamic slot (an
   // `object`-typed binding, a Set<object> element, a WeakMap<object, …>
@@ -54,7 +56,13 @@ export function judgeWidthSites(cx: WidthCx): void {
   const pairsAt = (s: Site): { from: IrType; to: IrType }[] => {
     const acc = new Map<string, { from: IrType; to: IrType }>();
     pairsOf(cx, s.callee, acc);
-    return [...acc.values()];
+    const pairs = [...acc.values()];
+    if (s.spread !== true || !cx.spreadParts || pairs.length === 0) return pairs;
+    // Only the spread list itself is no one else's (below). A list of the same
+    // types inside an element is a pair of its own, judged as a nested one.
+    const parts = new Map<string, { from: IrType; to: IrType }>();
+    partPairsOf(cx, s.callee, parts);
+    return [pairs[0]!, ...parts.values()];
   };
   if (cx.L.tupleArms.share) identityOfCopied(cx, cx.sites.flatMap(pairsAt));
   for (const s of cx.sites) {
@@ -104,6 +112,7 @@ export function judgeWidthSites(cx: WidthCx): void {
     let blame = top;
     for (const p of pairs) {
       const isTop = p === top;
+      if (isTop && s.spread === true && cx.spreadParts && !boxesPart(cx.L, p.from, p.to)) continue;
       let why: string | null = null;
       // By type, flow-insensitively: the fallback wherever the binding
       // does not account for every use.
@@ -150,7 +159,7 @@ export function judgeWidthSites(cx: WidthCx): void {
     if (reported.has(at)) continue;
     reported.add(at);
     const nested = blame !== top ? ` (inside it, '${cx.L.fmt(blame.from)}' into '${cx.L.fmt(blame.to)}')` : "";
-    cx.L.pushDiag(
+    refused.push(
       unsupportedDiag(
         "SC1090",
         s.loc,
@@ -176,7 +185,7 @@ export function judgeWidthSites(cx: WidthCx): void {
     const at = `${s.loc.file}:${s.loc.start}`;
     if (reported.has(at)) continue;
     reported.add(at);
-    cx.L.pushDiag(
+    refused.push(
       unsupportedDiag(
         "SC1090",
         s.loc,
@@ -185,4 +194,5 @@ export function judgeWidthSites(cx: WidthCx): void {
       ),
     );
   }
+  return refused;
 }

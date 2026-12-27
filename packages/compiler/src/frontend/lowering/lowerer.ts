@@ -44,7 +44,7 @@ import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
-import { StructuralClasses } from "./structural-lowering.js";
+import { RefusalLifts } from "./refusal-lifts.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -109,10 +109,12 @@ export class Lowerer extends LowererTypeState {
   /** LowererMode.keptDefaults, the `??` whose default each value lost (null
    * for one that lost several), and whether this pass kept one. */
   readonly keptDefaults: KeptDefaults;
-  /** LowererMode.structuralClasses. */
-  readonly structuralClasses: StructuralClasses;
   readonly lostDefaults = new WeakMap<IrExpr, ts.BinaryExpression | null>();
   keepsDefault = false;
+  /** LowererMode.refusalLifts. */
+  readonly refusalLifts: RefusalLifts;
+  /** A spread of a converted list was lifted (width-copies.ts). */
+  listsConverted = false;
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
@@ -253,7 +255,7 @@ export class Lowerer extends LowererTypeState {
     this.ambientUnions = mode.ambientUnions ?? new AmbientUnions(false);
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
     this.keptDefaults = mode.keptDefaults ?? new KeptDefaults(false);
-    this.structuralClasses = mode.structuralClasses ?? new StructuralClasses(false);
+    this.refusalLifts = mode.refusalLifts ?? new RefusalLifts();
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);
@@ -275,10 +277,12 @@ export class Lowerer extends LowererTypeState {
       mixinIntersectionInstance: (widened) => withMapperHook(() => mixinIntersectionInstanceType(this, widened)),
       isStdlibFile: this.isStdlibFile,
       isNpmFile: this.isNpmFile,
+      ...(mode.ownModules !== undefined ? { ownModules: mode.ownModules } : {}),
       dynamic: this.dynamic,
       engine: this.engine,
       sharedDynamic: this.sharedDynamic,
       ...(mode.keyedLive !== undefined ? { keyedLive: mode.keyedLive } : {}),
+      ...(mode.indexTargets !== undefined ? { indexTargets: mode.indexTargets } : {}),
       // fileTag is filled just below; the hook is only ever CALLED during
       // lowering, long after the constructor completes.
       isProgramFile: (sf) => this.fileTag.has(sf),
@@ -311,7 +315,7 @@ export class Lowerer extends LowererTypeState {
     (this.typeCtx as { protoLiterals?: ProtoLiteralIndex }).protoLiterals = buildProtoLiteralIndex(this.checker, this.isStdlibFile, this.isNpmFile, this.staticAliases, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     // Dual members (types/dual-members.ts): data members a program literal
     // satisfies with an accessor. Built before anything maps a type.
-    (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.staticAliases, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.staticAliases, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], this.refusalLifts.lifted("getter for a method"));
     // Where a `() => void` function's result is kept for a promise to
     // adopt (thenables/void-places.ts). Built before anything maps a type.
     (this.typeCtx as { voidPlaces?: VoidPlaces }).voidPlaces = buildVoidPlaces(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);

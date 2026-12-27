@@ -61,6 +61,9 @@ function memberReads(L: Lowerer, t: IrType & { kind: "record" }, active: Set<str
       let read: MemberRead;
       if (dataT !== undefined) {
         // A data field, a dual member's read included (the dispatch).
+        // A method's getter (types/dual-members.ts) runs, and one named toJSON
+        // is asked: refused by name.
+        if (dataT.kind === "func" && L.refusalLifts.lifted("getter for a method") && getT !== undefined) return null;
         if (dataT.kind === "func") continue; // Node drops a function value
         const plain = plainOf(L, dataT, active);
         if (plain === null) return null;

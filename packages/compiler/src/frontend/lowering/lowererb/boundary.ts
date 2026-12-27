@@ -22,6 +22,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { containsRecord, containsUnion } from "../../types/type-queries.js";
 import { armFailureNote } from "../arm-failures.js";
 import { soleClassShapeCheck } from "../sole-class-diags.js";
+import { noteIndexTargets } from "../index-targets.js";
 import { fnReturnsFresh, fnReturnsFreshArray } from "../island-views/freshness.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { dynArmKey } from "../dyn-arm.js";
@@ -135,11 +136,11 @@ export const lwBoundaryPart = {
    * validator ICEs on them as the usual backstop. */
   requireExactShape(this: Lowerer, node: ts.Node, actual: IrType, expected: IrType): void {
     if (typeEquals(actual, expected)) return;
-    // (A class instance at a structure: the program may build with GH #1137's
-    // rule, structural-lowering.ts.)
-    const structural = actual.kind === "object" && expected.kind === "record";
-    if (structural) this.structuralClasses.found = true;
+    // (A class instance at a structure: a call that passes one may build in a
+    // later round, GH #1137.)
+    const structural = actual.kind === "object" && expected.kind === "record" && this.refusalLifts.takes("class instance as its structure");
     soleClassShapeCheck(this, node, actual, expected);
+    noteIndexTargets(this, actual, expected);
     // dyn mismatches first. A dyn ('unknown') value flowing into a typed
     // slot needs a CHECKED cast — the hint points at `as <type>`; tsc
     // usually rejects this before we do, so the fence is mostly defensive.
@@ -228,7 +229,7 @@ export const lwBoundaryPart = {
       const detail =
         actual.kind === "record" && expected.kind === "record"
           ? (this.describeRecordWidthBlocker(actual.shapeId, expected.shapeId) ?? undefined)
-          : structural && this.structuralClasses.on
+          : structural
             ? armFailureNote(this, locOf(node)).trim() || undefined
             : undefined;
       this.pushDiag(recordShapeMismatchDiag(this.fmt(expected), this.fmt(actual), locOf(node), detail));

@@ -7,6 +7,7 @@ import type { SoleClassIndex } from "./sole-class.js";
 import type { ProtoLiteralIndex } from "./proto-literal.js";
 import type { DualMemberIndex } from "./dual-members.js";
 import type { VoidPlaces } from "./thenable-slot.js";
+import type { OwnModules } from "./own-modules.js";
 
 /** ts.Type → IrType. Returns null for anything outside the supported
  * surface; the caller (badType) classifies the shape and reports the
@@ -87,6 +88,9 @@ export interface TypeMapperCtx {
    * under --dynamic: the package's implementation runs in the embedded
    * engine, so its values are island handles. */
   isNpmFile: (sf: ts.SourceFile) => boolean;
+  /** The `declare module "x"` blocks whose types are the program's own
+   * (own-modules.ts); absent, none are. */
+  ownModules?: OwnModules;
   /** --dynamic: `any` maps to the island handle type (jsval). Off, `any`
    * stays unmapped and the requires-dynamic diagnostic fires per site. */
   dynamic: boolean;
@@ -103,6 +107,9 @@ export interface TypeMapperCtx {
    * the shapes with those index values whose named members fit map to the
    * keyed representation (keyed-index.ts). */
   keyedLive?: ReadonlySet<string>;
+  /** The shapes with fixed fields that map to an index record
+   * (index-target-shape.ts, GH #1135), found by a previous pass. */
+  indexTargets?: ReadonlySet<string>;
   /** Units U3 + U4 (lowering/objmodel/es5-analysis.ts): the program's JavaScript reaches
    * the object model, so a JavaScript empty object literal's type is a
    * dynamic object, not the empty record. */
