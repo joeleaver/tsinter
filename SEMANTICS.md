@@ -16695,7 +16695,9 @@ included.
   that the function writes must stand in the interface too.
   Type arguments that the call writes (`api.pick<number | null>(x)`) are the
   function's, as in `pick<number | null>(x)`; a default for a type parameter
-  is the interface's.
+  is the interface's. Where the signatures are not written alike (a result
+  that is not written, say), such a type with `null` or `undefined` is refused
+  for a parameter that adds one itself (`x: T | null`, `x?: T`).
 - Refused are a function that is async or a generator, that uses `this` or
   `arguments`, or that has rest parameters, overloads or a `K extends keyof T`;
   one with another name than the member (`of: pick`) or a default for a

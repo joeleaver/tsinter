@@ -165,15 +165,11 @@ function tag<V, W = number>(x: V | null): { v: V } { const none: W[] = []; const
 const api: Api = { box, get tag() { return tag; } };
 console.log(api.box<number | null>(null, "n"), api.box<string | null>(null), api.box<number | null, boolean>(2, true), api.tag<number | null>(null));
 export {};` },
-  { id: "written-type-swapped", src: `interface Api { pair<A, B>(a: A | null, b: B): { a: A; b: B } }
+  { id: "written-type-other-signature", src: `interface Api { pair<A, B>(a: A | null, b: B): { a: A; b: B }; wrap<T>(v: T | null): { v: T } }
 const pair = <A, B>(a: B | null, b: A): { a: B; b: A } => { const list: B[] = [a as B]; return { a: list[0]!, b }; };
-const api: Api = { pair };
-console.log(api.pair<number | null, string>(null, "x"), api.pair<string, number>("y", 1).b + 1);
-export {};` },
-  { id: "written-type-inferred-result", src: `interface Api { wrap<T>(v: T | null): { v: T } }
 const wrap = <T,>(v: T | null) => { const list: T[] = [v as T]; return { v: list[0]! }; };
-const api: Api = { wrap };
-console.log(api.wrap<number | null>(null), api.wrap<string>("s").v.length);
+const api: Api = { pair, wrap };
+console.log(api.pair<string, number>("y", 1).b + 1, api.pair<number, string>(1, "x"), api.wrap<string>("s").v.length);
 export {};` },
   { id: "one-name-two-functions", src: `${API}interface Other { pick<T>(x: T): T; readonly n: number }
 function pick<T>(x: T): T { return x; }
@@ -243,6 +239,7 @@ describe("refused", () => {
     // The two signatures say other types.
     ["another-type-of-the-name", `import { make } from "./f.ts";\ninterface Field { a: number }\ninterface Api { make<T>(x: T): Field }\nconst api: Api = { make };\nconsole.log(api.make(1).a);`, /whose result is a/, field("a: number; b: string")],
     ["another-type-in-a-mapped-one", `import { all } from "./f.ts";\ninterface Field { a: number }\ninterface Api { all<T extends Record<string, string>>(x: T): { [K in keyof T]: Field } }\nconst api: Api = { get all() { return all; } };\nconsole.log(api.all({ k: "v" }).k.a);`, /whose result is a/, field("a: number; b: string")],
+    ["written-null-in-another-signature", `interface Api { put<T>(v: T | null): void }\nconst put = <T,>(v: T | null) => { const list: T[] = [v as T]; console.log(list); };\nconst api: Api = { put };\napi.put<number | null>(null);`, /'T \| null' cannot be compiled/],
     ["parameter-type", `interface Api { of<T>(x: T, o: { a: number; b: number }): T }\nconst of = <T,>(x: T, o: { a: number }): T => (o.a > 0 ? x : x);\nconst api: Api = { of };\nconsole.log(api.of(1, { a: 1, b: 2 }));`, /whose parameter 2 has another compiled type/],
     ["constraint", `interface Api { of<T extends { a: number }>(x: T): T }\nconst of = <T extends { a: number; b?: string }>(x: T): T => x;\nconst api: Api = { of };\nconsole.log(api.of({ a: 1 }).a);`, /with the same constraints/],
     ["number-of-type-parameters", `interface Api { of<T>(x: T, y: T): T }\nconst of = <T, U>(x: T, y: T | U): T => x;\nconst api: Api = { of };\nconsole.log(api.of(1, 2));`, /in the same order/],
