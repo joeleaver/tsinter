@@ -1,4 +1,4 @@
-/* Record families with ARRAY fields (SEMANTICS.md S176): the array is one
+/* Record families with ARRAY fields (SEMANTICS.md S179): the array is one
  * object, whichever type of the family it is reached through. What stays
  * refused, and which lowering a program gets: wasm-record-families.test.ts. */
 import { describe, test } from "vitest";

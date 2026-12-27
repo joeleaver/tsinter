@@ -127,7 +127,7 @@ console.log(datetime({ offset: true }), datetime({ precision: 3 }), datetime({ o
   {
     id: "S125-J-07 (M2) a literal the program keeps a binding to, nested in a call-argument literal the callee keeps, and written later: not fresh, so the copy still refuses",
     entry: "main.ts",
-    // (`tags`, an array of records: without it the two are one shape, S176, wasm-record-families.test.ts.)
+    // (`tags`, an array of records: without it the two are one shape, S179, wasm-record-families.test.ts.)
     src: `type Opt = { value: string; label?: string; hint?: string; tags?: { t: string }[] };
 let kept: Opt[] = [];
 const show: (o: { message: string; options: Opt[] }) => void = (o) => { kept = o.options; };

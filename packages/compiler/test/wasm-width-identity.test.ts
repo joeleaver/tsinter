@@ -278,7 +278,7 @@ const p = new P(); bump(p); console.log(p.n);`,
     refused: 1,
   },
   {
-    // (An optional number, or an array of them, makes them one shape: S176, wasm-record-families.test.ts.)
+    // (An optional number, or an array of them, makes them one shape: S179, wasm-record-families.test.ts.)
     id: "wider-optional-local",
     src: `type A = { n: number }; type B = { n: number; m?: { x: number }[] };
 const a: A = { n: 0 }; const b: B = a; b.n = 2; console.log(a.n);`,

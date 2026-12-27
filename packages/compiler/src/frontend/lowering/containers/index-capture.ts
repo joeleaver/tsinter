@@ -199,7 +199,7 @@ import { WidthLift } from "../width-lift.js";
         loc,
       };
       // (A record of a family tells an absent key from one that holds
-      // undefined: SEMANTICS.md S176.)
+      // undefined: SEMANTICS.md S179.)
       const hasKey = from.family === true ? hasOwnField(L, sRef, fromId, ff.name, loc) : null;
       body.push(
         utag >= 0 && ff.type.kind === "union"

@@ -8501,7 +8501,7 @@ with SC1090).
      name; the cell remains for the other conversions (a return, a field, an element);
   2. the dynamic conversion, where one still happens, keeps this entry's printing rule for a record on
      the fast path: `querystring.stringify` of `{ a: "1" }` typed `{ a: string; w?: string }` gives
-     `a=1&w=` where Node gives `a=1` (not in a record family, S176: there an undefined
+     `a=1&w=` where Node gives `a=1` (not in a record family, S179: there an undefined
      without a note of its key is a key that is not there);
   3. a field REQUIRED in its own type but undefined-armed, of a shape a checked conversion builds, still
      prints `undefined` when the source lacked it (the (c) mechanism: `{ a: undefined, b: 1 }` where Node
@@ -16774,7 +16774,7 @@ The third is GH #1030, above.
 `packages/compiler/test/wasm-closed-forwarded.test.ts`; the library row
 `p5-ambient-union-closed-slot`.
 
-## S176 — Record types that differ only in optional fields are one shape in a program that is refused otherwise; there, reading undefined from a field whose type has none ends the program *(wasm and wasm-native)*
+## S179 — Record types that differ only in optional fields are one shape in a program that is refused otherwise; there, reading undefined from a field whose type has none ends the program *(wasm and wasm-native)*
 
 ```ts
 interface A { w: number }

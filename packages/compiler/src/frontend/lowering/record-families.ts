@@ -1,5 +1,5 @@
 /* What a lowering with record families (types/record-families.ts, SEMANTICS.md
- * S176) owes its records. Which lowering that is: record-family-choice.ts.
+ * S179) owes its records. Which lowering that is: record-family-choice.ts.
  *
  * A record of a family may lack a field that the program's type of it calls
  * required: a type guard or a cast that lies let it through. Node reads
@@ -97,7 +97,7 @@ export function checkedRead(L: Lowerer, value: IrExpr, target: IrType, loc: SrcL
 /** The end of the program where a record of a family holds undefined and its
  * type there has none. */
 export function familyStop(loc: SrcLoc): IrStmt {
-  return { kind: "runtimeFence", code: "SC1090", message: "a record gives undefined where its type says a value: a type guard, a cast or a write through another type let it through (SEMANTICS.md S176) [SC1090 at a read of the field]", loc };
+  return { kind: "runtimeFence", code: "SC1090", message: "a record gives undefined where its type says a value: a type guard, a cast or a write through another type let it through (SEMANTICS.md S179) [SC1090 at a read of the field]", loc };
 }
 
 /** `value`, of the union `unionId` with undefined, as its arm `target` or as it

@@ -313,7 +313,7 @@ console.log(s.show(it));`),
 const s: Store = { show(x: Base) { const y: any = x; return y.label ?? "none"; }, n: 1 };
 const it: Item = { id: "a", label: "L" };
 console.log(s.show(it));`),
-  // (`tags`, an array of records, here and in paramarrpush: without it the two are one shape, S176,
+  // (`tags`, an array of records, here and in paramarrpush: without it the two are one shape, S179,
   // wasm-record-families.test.ts.)
   refused("paramwrite", `${ITEM}interface Item { tags?: { t: string }[] }
 interface Store { set<T extends Base>(x: T): void; n: number }

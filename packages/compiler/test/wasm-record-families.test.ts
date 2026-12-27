@@ -1,4 +1,4 @@
-/* Record families (SEMANTICS.md S176, GH #993, #994): record types of scalars
+/* Record families (SEMANTICS.md S179, GH #993, #994): record types of scalars
  * and arrays of scalars that differ only in optional fields are one shape, in a
  * program every other lowering refuses (frontend/lowering/record-family-choice.ts).
  * Those with an array: wasm-record-families-arrays.test.ts. */

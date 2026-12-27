@@ -55,7 +55,7 @@ const ZDEP = `export function refine(fn, input) {
 /** fb73ae21 review: a width copy widened into an `object`-typed slot (a
  * Set<object> element, a WeakMap<object, …> key, an `object` variable
  * compared by identity) — one object, as in Node. The `tags`, an
- * array of records, keeps the two types from being one shape (S176; without
+ * array of records, keeps the two types from being one shape (S179; without
  * it: wasm-record-families.test.ts). */
 const IT = `export type A = { enabled?: boolean; n?: number; tags?: { t: string }[] };
 export type W = A & { max?: number };`;
