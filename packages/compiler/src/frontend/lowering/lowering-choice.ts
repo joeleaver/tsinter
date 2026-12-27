@@ -43,8 +43,9 @@
 import { lowerAgain } from "../lib-host.js";
 import { reportFault, RESTS } from "../../internal-faults.js";
 import { AmbientUnions, crossedIfWhole, keptIfWhole } from "./ambient-union-rounds.js";
-import { chooseKeepingDefaults, KeptDefaults, type KeepingSettings } from "./keep-default.js";
+import { chooseKeepingDefaults, KeptDefaults, type DefaultSettings, type KeepingSettings } from "./keep-default.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
+import { liftingRefusals, noLifts } from "./refusal-lifts.js";
 import { TupleArms } from "./tuple-arms.js";
 
 /** What is on in one lowering, for every pass of it (LowererMode). */
@@ -58,6 +59,12 @@ export interface LowerSettings {
  * it hold JavaScript? There a refusal is a stop at run time, so 2 does not
  * say that the program was refused, and tuples are never shared. */
 export function chooseLowering(options: LowerOptions, hasJs: () => boolean, lower: (settings: KeepingSettings) => LowerResult): LowerResult {
+  return liftingRefusals(noLifts(), (refusalLifts) => chooseWithLifts(options, hasJs, (settings) => lower({ ...settings, refusalLifts })));
+}
+
+/** All of the above with the refusals `lower` lifts: they are lifted only
+ * where it comes to no module without (refusal-lifts.ts). */
+function chooseWithLifts(options: LowerOptions, hasJs: () => boolean, lower: (settings: DefaultSettings) => LowerResult): LowerResult {
   let way: Way = () => null;
   const base = chooseKeepingDefaults(options, (lowerWay) => {
     const chosen = chooseWay(options, hasJs, lowerWay);

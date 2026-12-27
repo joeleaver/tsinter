@@ -6,6 +6,7 @@ import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
 import type { KeptDefaults } from "./keep-default.js";
+import type { RefusalLifts } from "./refusal-lifts.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -250,6 +251,8 @@ export interface LowererMode {
   /** GH #312 (lost-fields/rest-over-copy.ts): does an object rest that takes
    * every declared field ask a copy for its original? Left out, no. */
   lostFields?: boolean;
+  /** The refusals this lowering lifts (refusal-lifts.ts); left out, none. */
+  refusalLifts?: RefusalLifts;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

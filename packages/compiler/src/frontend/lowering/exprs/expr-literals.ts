@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { isGlobalBox } from "../objmodel/builtin-box.js";
 import type { Lowerer } from "../lowerer.js";
+import { objectStaticMember } from "../../types/static-alias.js";
 import {
   BOOL,
   DYN,
@@ -233,10 +234,10 @@ export function lowerGlobalThisCopy(L: Lowerer, expr: ts.Expression): IrExpr | u
     const installs = lowerGlobalObjectAssign(L, expr);
     if (installs !== null) return installs;
   }
-  if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression) && ts.isIdentifier(expr.expression.expression) &&
-      expr.expression.expression.text === "Object" && GLOBAL_REFLECT_STATICS.has(expr.expression.name.text) &&
-      expr.arguments.some((a) => isGlobalBox(L, a)) && L.isStdlibGlobal(expr.expression.expression, "Object")) {
-    L.unsupported("SC1090", expr, `Object.${expr.expression.name.text} over globalThis (reflecting over the global object's own properties)`);
+  const reflects = ts.isCallExpression(expr)
+    ? objectStaticMember(L.staticAliases, expr, (e) => ts.isIdentifier(e) && e.text === "Object" && L.isStdlibGlobal(e, "Object")) : null;
+  if (reflects !== null && GLOBAL_REFLECT_STATICS.has(reflects) && (expr as ts.CallExpression).arguments.some((a) => isGlobalBox(L, a))) {
+    L.unsupported("SC1090", expr, `Object.${reflects} over globalThis (reflecting over the global object's own properties)`);
   }
   return undefined;
 }
