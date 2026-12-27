@@ -529,8 +529,8 @@ describe("wasm dyn Math constants — D4-i, the getProp closed-table shape (CP1 
     expect(stdout).toBe(execFileSync(process.execPath, [jsFile], { encoding: "utf8" }));
   });
 
-  test("NEGATIVE CONTROL: a Math method read as a value still REFUSES named (no value form exists)", async () => {
-    const res = await buildWasm("mathfn-negative.ts", "const f = Math.LN10 > 2 ? Math.sin : Math.cos;\nconsole.log(f(1));\n", true);
+  test("NEGATIVE CONTROL: a variadic Math method read as a value still REFUSES named (no value form exists)", async () => {
+    const res = await buildWasm("mathfn-negative.ts", "const f = Math.LN10 > 2 ? Math.max : Math.min;\nconsole.log(f(1));\n", true);
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.diagnostics[0]?.code).toBe("SC1090");
