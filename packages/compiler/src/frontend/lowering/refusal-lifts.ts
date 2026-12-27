@@ -36,7 +36,10 @@ export type Lift =
   | "field of the records left"
   /** `get press() { return f; }` for a declared method `press(): number` (GH
    * #1134, types/dual-members.ts declaredMethod). */
-  | "getter for a method";
+  | "getter for a method"
+  /** `"k" in v` where v's union has a primitive arm (GH #1104,
+   * exprs/in-beside-primitive.ts). */
+  | "in beside a primitive";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

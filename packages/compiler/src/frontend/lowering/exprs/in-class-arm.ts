@@ -1,8 +1,9 @@
 /* `"k" in v` over a program class's instance (alone, or a union's arm):
  * what a class's instances own or inherit, read off the program's own class
- * declarations. */
+ * declarations. Also what a union's arm of either kind answers. */
 import * as ts from "../../ts7/adapter.js";
 import { isJsSourceFileName } from "../../shared.js";
+import { type IrType, UNDEFINED_T } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { assignsThisMemberConditionally, classInstanceMemberNames } from "../classes/shape.js";
@@ -110,4 +111,21 @@ function classHasKey(L: Lowerer, className: string, key: string): boolean | null
     if (ownDeclarationGives(sub.decl, key) !== "absent") return null;
   }
   return false;
+}
+
+/** Does every value at the union's `arm` have `key`, or none? Null when they
+ * differ or a run decides. Leaves no trace: a class question that counts is
+ * the caller's to note. */
+export function armHasKey(L: Lowerer, unionId: string, arm: IrType, key: string): boolean | null {
+  if (L.armTag(unionId, arm) < 0) return null;
+  // A program class: its declaration and its subclasses' decide.
+  if (arm.kind === "object") return classHasKey(L, arm.className, key);
+  const shape = arm.kind === "record" ? L.shapes.get(arm.shapeId) : undefined;
+  if (!shape || shape.tuple || shape.indexValue) return null;
+  const f = shape.fields.find((x) => x.name === key);
+  // An optional slot: presence is per value.
+  if (f && f.type.kind === "union" && L.armTag(f.type.unionId, UNDEFINED_T) >= 0) return null;
+  // Accessor properties are own properties to `in` (Node answers true without
+  // invoking the getter): either slot present makes the name a member.
+  return f !== undefined || shape.fields.some((x) => x.name === `%get:${key}` || x.name === `%set:${key}`);
 }

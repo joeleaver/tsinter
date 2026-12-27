@@ -1,7 +1,9 @@
 /* GH #1104: `"k" in x` where x's declared union has a primitive arm. The
  * test answers by the arm the value really has: a record or class arm as a
  * union without the primitive does, a primitive one with Node's TypeError
- * (tsc's narrowing keeps it out, which a write it does not track undoes). */
+ * (tsc's narrowing keeps it out, which a write it does not track undoes).
+ * It is compiled only in a program that is refused without it, and never in a
+ * JavaScript file (frontend/lowering/exprs/in-beside-primitive.ts). */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -356,6 +358,65 @@ const wide: WideCell[] = toks.map((tok, line) => ({ tok, line })); const c = new
 c.add(wide); wide.push({ tok: { v: 3 }, line: 9 }); wide[2]!.tok = { v: 4 }; c.add(wide); console.log(c.total);`,
   },
 ];
+
+const SLOT = `interface A { n: number }
+interface B { n: number; s: string }
+type U = number | A | B;
+const b: B = { n: 2, s: "x" };
+let cur = b as U;
+const put = (x: U): void => { cur = x; };
+const o: { f: any; k: number } = { f: <T,>(t: T) => { if (typeof cur !== "number") return "toString" in cur; return 0; }, k: 1 };
+`;
+
+/** Built without the new form: the program without the generic function of its
+ * `any` slot (calls/generic-lowering.ts), whose body would come to the stop of
+ * SEMANTICS.md S015. */
+const keptRows: Row[] = [
+  { id: "slot: a generic function in an any slot", src: `${SLOT}if (o.f) o.f(1);\nconsole.log(o.k);` },
+  { id: "slot-dynamic: the same with --dynamic", src: `${SLOT}if (o.f) o.f(1);\nconsole.log(o.k);`, dynamic: true },
+  {
+    id: "slot-default: beside a kept default",
+    src: `${SLOT}type T2 = [number, number];
+const l: T2[] = [], d: number[] = [0];
+const z: number[] = (l[0] as T2 | undefined) ?? d;
+if (o.f) o.f(1);
+console.log(o.k, z === d, z);`,
+  },
+];
+
+/** A JavaScript file with such an `in`, not reached in a wider array whose
+ * field is written: compiled, it would have the build refused (S125). */
+const unreached = (arms: string, test: string): string => `/** @typedef {${arms} | null} T */
+/** @param {{ tok: T }[]} cells @param {boolean} go */
+function count(cells, go) { let c = 0; if (go) { for (let i = 0; i < cells.length; i++) { if (${test}) c++; } } return c; }
+/** @type {{ tok: T, line: number }[]} */
+const wide = [{ tok: { v: 1 }, line: 1 }, { tok: { op: "x" }, line: 2 }];
+console.log(count(wide, false)); wide[0].tok = { v: 9 }; console.log(count(wide, false), wide[0].line);`;
+const FOUR = "{ v: number } | { op: string } | { end: boolean } | { v: string }";
+const LIB = `export function has(t: { v: number } | { op: string } | null): boolean { return t !== null && "v" in t; }\n`;
+const USES_LIB = `import { has } from "./lib.ts";
+/** @param {{ v: number } | { op: string } | null} t @param {boolean} go */
+function f(t, go) { if (go) { console.log("v" in t); } return "skipped"; }
+console.log(f({ v: 1 }, false), has({ v: 1 }), has({ op: "x" }), has(null));
+`;
+const jsRows: Row[] = [
+  { id: "js-two: one arm on each side", entry: "main.js", src: unreached("{ v: number } | { op: string }", `"v" in cells[i].tok`) },
+  { id: "js-four: several arms on each side", entry: "main.js", src: unreached(FOUR, `"v" in cells[i].tok`) },
+  { id: "js-guarded: null ruled out", entry: "main.js", src: unreached(FOUR, `cells[i].tok !== null && "v" in cells[i].tok`) },
+  { id: "js-dynamic: the same with --dynamic", entry: "main.js", src: unreached(FOUR, `"v" in cells[i].tok`), dynamic: true },
+  // With the form on for lib.ts: the JavaScript file's own still stops.
+  { id: "js-beside: a TypeScript file that needs the form", entry: "main.js", src: USES_LIB, files: { "lib.ts": LIB } },
+  {
+    id: "js-stops: and the JavaScript file's own is reached", entry: "main.js", src: `${USES_LIB}f({ v: 1 }, true);`, files: { "lib.ts": LIB },
+    fence: { text: /'in' on '.*' receivers/, stdout: "skipped true false false\n" },
+  },
+];
+
+describe.each(["wasm", "wasm-native"] as const)("programs that build without the form, and JavaScript files (%s)", (lane) => {
+  test.each([...keptRows, ...jsRows])("$id", async (row) => {
+    await check(row, lane);
+  }, 120_000);
+});
 
 describe.each(["wasm", "wasm-native"] as const)("in over a union with a primitive arm (%s)", (lane) => {
   test.each(rows)("$id", async (row) => {

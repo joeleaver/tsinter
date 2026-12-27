@@ -7,7 +7,7 @@ import type { CompileResult } from "../src/driver/options.js";
 import { type LibHostState, setLibHost } from "../src/frontend/lib-host.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
-import { lowerInRounds, type Round, ROUNDS, roundsWith, type RunRound, type Switch, type RoundSettings, type Tried, tryRounds } from "../src/frontend/lowering/lowering-rounds.js";
+import { lowerInRounds, type Round, ROUNDS as ALL_ROUNDS, roundsWith, type RunRound, type Switch, type RoundSettings, type Tried, tryRounds } from "../src/frontend/lowering/lowering-rounds.js";
 import { RefusedWithoutThem } from "../src/frontend/lowering/own-module-types.js";
 import { type Lift, RefusalLifts } from "../src/frontend/lowering/refusal-lifts.js";
 import { fibModule } from "./fixtures/fib-ir.js";
@@ -21,13 +21,14 @@ const M = "newest" as Lift;
 const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [N]: "N", [M]: "M" };
 const nameOf = (on: Round): string => on.map((s) => LETTER[s]).join("") || "-";
 
-/** The list with one new form, and with two. */
+/** The list without a new form, with one, and with two. */
+const ROUNDS = roundsWith([]);
 const ONE = roundsWith([N]);
 const TWO = roundsWith([N, M]);
 
 test("the rounds: six, and one more pair that all new forms share", () => {
+  expect(ALL_ROUNDS).toEqual(roundsWith(["in beside a primitive"]));
   const six = [[], [F], [T], [T, F], [F, G], [T, F, G]];
-  expect(ROUNDS).toEqual(six);
   expect(roundsWith([])).toEqual(six);
   expect(ONE).toEqual([...six, [F, G, N], [T, F, G, N]]);
   expect(TWO).toEqual([...six, [F, G, N, M], [T, F, G, N, M]]);
@@ -355,7 +356,7 @@ describe("with --dynamic no round has the types", () => {
       return { module: null, diagnostics: [{ code: ends[name] ?? "SC1090" }] } as unknown as LowerResult;
     };
     try {
-      lowerInRounds({} as ts.Program, { dynamic }, () => false, lower);
+      lowerInRounds({} as ts.Program, { dynamic }, () => false, lower, ROUNDS);
     } catch {
       // What it says is not asked here.
     }
@@ -423,7 +424,7 @@ describe("a build that fails after the lowering", () => {
       noteAdded(added, { ...(round > 1 ? { nextRound: round + 1 } : {}), ...(round > 4 && fromRound === undefined ? { refusedBefore: REFUSED } : {}), ambientUnions: crossed } as unknown as LowerResult, () => new Map());
       if (round !== works && how.throws === true) throw new Error(`failed ${round}`);
       return says(round === works, `${round}`);
-    });
+    }, ROUNDS.length);
     return { tried, result };
   };
 

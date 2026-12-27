@@ -25,14 +25,13 @@ import { isTimerHandleTyped } from "../builtins/timers-console.js";
 import { assignsThisMemberConditionally, classInstanceMemberNames } from "../classes/shape.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
 import { holeFencedArray, plainFieldPresent } from "./holes.js";
-import { answerClassHasKey } from "./in-class-arm.js";
+import { objectOnly, primitiveArmsTaken } from "./in-beside-primitive.js";
+import { answerClassHasKey, armHasKey } from "./in-class-arm.js";
 import { OBJECT_PROTO_NAMES, protoMissCall, protoInFenceExpr, dynInRecvGuard } from "./in-proto.js";
 import { foldedStringKeyOf } from "./object-literal-keys.js";
 import { heldFirst } from "./operand-hold.js";
 import { droppableStatic, bindOnce, holdGetterRead, pureReemittable } from "./operands.js";
-import { isJsSourceFile } from "../../program.js";
-import { lowerPrivateIn, unionInGuard } from "./private-in.js";
-import { PRIMITIVE_ARMS } from "../lower-class-unions.js";
+import { lowerPrivateIn } from "./private-in.js";
 import { probeLowerDyn } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { undefThrowGuard } from "./undef-guards.js";
@@ -341,57 +340,29 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
     // collapses to runtime TAG tests — tsc's own narrowing then types the
     // branches (the discriminating-`in` idiom). Optional (undefined-armed)
     // fields and tuple/index-signature arms answer per VALUE, not per arm
-    // — those unions keep the fence below. A primitive arm (tsc's
-    // narrowing keeps it out, which a write it does not track can undo)
-    // takes Node's TypeError. Not in a JavaScript file: a refusal there
-    // stops only the statement that runs it, so programs build with such an
-    // `in` in them, and compiling it can refuse one (S125).
+    // — those unions keep the fence below.
     if (recv.type.kind === "union") {
       const unionId = recv.type.unionId;
       const arms = L.unions.get(unionId)?.arms ?? [];
       const answers: { tag: number; has: boolean }[] = [];
-      const primitives: { arm: IrType; tag: number }[] = [];
-      const js = isJsSourceFile(expr.getSourceFile());
-      let staticAnswers = true;
+      const primitives = primitiveArmsTaken(L, expr, unionId, key);
+      let staticAnswers = arms.length > 0;
       for (const arm of arms) {
         const tag = L.armTag(unionId, arm);
-        if (!js && PRIMITIVE_ARMS.has(arm.kind) && tag >= 0) {
-          primitives.push({ arm, tag });
-          continue;
-        }
-        if (arm.kind === "object" && tag >= 0) {
-          // A program class: its declaration and its subclasses' decide.
-          const has = answerClassHasKey(L, arm.className, key);
-          if (has === null) {
-            staticAnswers = false;
-            break;
-          }
-          answers.push({ tag, has });
-          continue;
-        }
-        const shape = arm.kind === "record" ? L.shapes.get(arm.shapeId) : undefined;
-        if (tag < 0 || !shape || shape.tuple || shape.indexValue) {
+        if (primitives.some((p) => p.tag === tag)) continue;
+        const has = armHasKey(L, unionId, arm, key);
+        if (has === null) {
           staticAnswers = false;
           break;
         }
-        const f = shape.fields.find((x) => x.name === key);
-        if (f && f.type.kind === "union" && L.armTag(f.type.unionId, UNDEFINED_T) >= 0) {
-          staticAnswers = false; // an optional slot: presence is per-value
-          break;
-        }
-        // Accessor properties are own properties to `in` (Node answers
-        // true without invoking the getter) — either slot present makes
-        // the name a member.
-        const acc = shape.fields.some((x) => x.name === `%get:${key}` || x.name === `%set:${key}`);
-        answers.push({ tag, has: f !== undefined || acc });
+        if (arm.kind === "object") L.answeredClassQuestion = true;
+        answers.push({ tag, has });
       }
-      if (staticAnswers && answers.length > 0) {
+      if (staticAnswers) {
         const pureRecv = recv.kind === "varRef" || recv.kind === "recordGet" || recv.kind === "fieldGet" || pureRecvNode;
         // Unit U (SEMANTICS.md S119): a slot holding undefined is at no arm,
         // and no object: Node's TypeError.
-        const defined = undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${key}' in undefined`, loc);
-        const guarded: IrExpr = primitives.length === 0 ? defined
-          : { kind: "call", callee: unionInGuard(L, key, recv.type, primitives, loc), args: [defined], type: recv.type, loc };
+        const guarded = objectOnly(L, key, undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${key}' in undefined`, loc), primitives, loc);
         const isTag = (tag: number, negated: boolean, value = guarded): IrExpr => ({
           kind: "unionIsTag",
           unionId,
