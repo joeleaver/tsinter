@@ -25,6 +25,7 @@ import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { chooseLowering } from "./lowering-choice.js";
 import type { KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
+import { lowerInRounds, type RoundSettings } from "./lowering-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
@@ -85,8 +86,15 @@ export function lowerToIr(
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
-  return chooseLowering(options, () => hasJs(program, moduleOrder, options), (settings) => lowerValues(program, entry, moduleOrder, options, cycles, settings));
+  // A refused program is lowered again with more switched on; each time with
+  // all the choices below.
+  return lowerInRounds(program, options, () => options.dynamic !== true && !hasJs(program, moduleOrder, options), (round) =>
+    chooseLowering(options, () => hasJs(program, moduleOrder, options),
+      (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round })));
 }
+
+/** What is on in one lowering, for every pass of it (LowererMode). */
+type PassSettings = KeepingSettings & RoundSettings;
 
 /** The program with the generic functions its `any` slots take, or without
  * them where that is not whole. */
@@ -96,7 +104,7 @@ function lowerValues(
   moduleOrder: ts.SourceFile[],
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
-  settings: KeepingSettings,
+  settings: PassSettings,
 ): LowerResult {
   // GH #870: first without the generic functions `any` slots take, as a
   // program that has none lowers.
@@ -127,7 +135,7 @@ function lowerKept(
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
   generics: GenericLowering,
-  settings: KeepingSettings,
+  settings: PassSettings,
 ): LowerResult {
   // SEMANTICS.md S157: a data interface the program asks for its class is
   // stored as that class where the source shows nothing else entering it
@@ -151,7 +159,7 @@ function lowerNarrowed(
   cycles: { diags: ScrDiagnostic[] | null },
   tested: TestedInterfaces,
   generics: GenericLowering,
-  settings: KeepingSettings,
+  settings: PassSettings,
 ): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
   // pass below lowers the overlay's program. A lowering that refuses what
@@ -215,7 +223,7 @@ function lowerSetUp(
   options: LowerOptions,
   testedInterfaces: TestedInterfaces,
   generics: GenericLowering,
-  settings: KeepingSettings,
+  settings: PassSettings,
 ): { result: LowerResult; unchecked: readonly ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;

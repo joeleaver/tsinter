@@ -3,7 +3,7 @@
  * ruled out are not asked for it (exprs/field-read.ts armsRuledOut). Rows
  * that equal Node, the stop where the checker was wrong, the forms that
  * stay refused, programs that built before, and the read in code that only
- * some of a program's lowerings hold (frontend/lowering/refusal-lifts.ts),
+ * some of a program's lowerings hold (frontend/lowering/lowering-rounds.ts),
  * on both WasmGC lanes. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
@@ -296,6 +296,22 @@ function read(r) { if (typeof r === "number") return r; return r.n; }`;
 
 /** Programs that built before GH #1133, and still do. */
 const CONTROLS: Row[] = [
+  {
+    // The first lowering meets the read and is refused, but for its tuples as
+    // copies: with them shared it builds, and nothing is lifted.
+    id: "refused-with-tuples-copied-built-with-them-shared",
+    nodeTypes: true,
+    src: `interface A { n: number }
+interface B { n: number; s?: string }
+type U = number | A | B;
+const raw: any = JSON.parse(process.argv.length > 50 ? "5" : '{"n":7}');
+type P = [number, number];
+const get = (k: number): P | undefined => (k > 0 ? [k, 2] : undefined);
+const pick = (xs: number[], v: any): any => (xs.push(1), v);
+const h = pick(get(process.argv.length) ?? [3], raw) as U;
+if (typeof h !== "number") h.n = 9;
+console.log(typeof h === "number" ? h : h.n, raw.n, h === raw);`,
+  },
   { id: "js-read-not-reached", entry: "main.js", src: `${JS}\nconsole.log(read(3), b.n);` },
   { id: "js-never-called", entry: "main.js", src: `${JS}\nconsole.log(b.n);` },
   { id: "js-after-exit", entry: "main.js", nodeTypes: true, src: `${JS}\nconsole.log(b.n);\nprocess.exit(0);\nconsole.log(read(b));` },

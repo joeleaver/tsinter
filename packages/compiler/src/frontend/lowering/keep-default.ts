@@ -32,7 +32,6 @@ import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
 import type { LowerSettings } from "./lowering-choice.js";
 import { passValidBeside } from "./pass-valid.js";
-import type { RefusalLifts } from "./refusal-lifts.js";
 import { TupleArms } from "./tuple-arms.js";
 import { tupleOverArray } from "./tuple-pairs.js";
 
@@ -44,11 +43,8 @@ export class KeptDefaults {
   constructor(readonly on: boolean) {}
 }
 
-export type DefaultSettings = LowerSettings & { readonly keptDefaults: KeptDefaults };
-
-/** The settings of one lowering, this one among them, and the refusals it
- * lifts (refusal-lifts.ts). */
-export type KeepingSettings = DefaultSettings & { readonly refusalLifts: RefusalLifts };
+/** The settings of one lowering, this one among them. */
+export type KeepingSettings = LowerSettings & { readonly keptDefaults: KeptDefaults };
 
 /** `node`, a `??`, lowers to its `left` alone. */
 export function noteLostDefault(L: Lowerer, node: ts.BinaryExpression, left: IrExpr): void {
@@ -151,7 +147,7 @@ const onlyModule = (chosen: LowerResult): boolean =>
 export function chooseKeepingDefaults(
   options: LowerOptions,
   choose: (lower: (settings: LowerSettings) => LowerResult) => LowerResult,
-  lower: (settings: DefaultSettings) => LowerResult,
+  lower: (settings: KeepingSettings) => LowerResult,
 ): LowerResult {
   const lost = new KeptDefaults(false);
   const chosen = choose((settings) => lower({ ...settings, keptDefaults: lost }));
