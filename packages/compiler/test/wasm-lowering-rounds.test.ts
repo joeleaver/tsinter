@@ -35,7 +35,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("index record as fixed fields") && "index"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("spread of a converted list") && "spread", refusalLifts.lifted("index record as fixed fields") && "index"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -208,10 +208,10 @@ describe("with --dynamic the types stay off", () => {
       expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, "field+getter: built"]);
     }, 120_000);
     test(`after rounds that end with ${how}, and none builds`, async () => {
-      lowered.fails = { field: how, "field+getter": how, "field+getter+index": how };
+      lowered.fails = { field: how, "field+getter": how, "field+getter+spread+index": how };
       // The driver reports what a lowering throws, or throws it on.
       await expect(moduleOf(row(`dynamic-all-${how}`), "p")).rejects.toThrow("a test's");
-      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`, `field+getter+index: ${how}`]);
+      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`, `field+getter+spread+index: ${how}`]);
     }, 120_000);
   }
 });
@@ -246,12 +246,12 @@ const g = (): { a: number; b: number } => r as { a: number; b: number };
   const MODULE = { "m.d.ts": `declare module "@x/m" { export const own: { press(): number; readonly at: { x: number; y: number } } }\n` };
   const own = `/// <reference path="./m.d.ts" />\nimport type * as M from "@x/m";\n${CAST}export const own: typeof M.own = { press() { return g().a; }, at: { x: 1, y: 2 } };\nconsole.log(own.press(), own.at.x, g());`;
   for (const [row, seen] of [
-    [{ id: "index-seven", src: `${CAST}console.log(g().a, g());` }, ["none: refused", "field+getter+index: built"]],
-    [{ id: "index-seven-getter", src: `${CAST}${PRESS}console.log(g().a);` }, ["none: refused", "field+getter: refused", "field+getter+index: built"]],
+    [{ id: "index-seven", src: `${CAST}console.log(g().a, g());` }, ["none: refused", "field+getter+spread+index: built"]],
+    [{ id: "index-seven-getter", src: `${CAST}${PRESS}console.log(g().a);` }, ["none: refused", "field+getter: refused", "field+getter+spread+index: built"]],
     // The early stop rules out the round without the types.
-    [{ id: "index-stop", src: own, files: MODULE }, ["none: stopped", "types: refused", "types+field+getter+index: built"]],
+    [{ id: "index-stop", src: own, files: MODULE }, ["none: stopped", "types: refused", "types+field+getter+spread+index: built"]],
     // Left out of it, that round is refused.
-    [{ id: "index-never-stops", src: own, files: MODULE }, ["none: refused", "types: refused", "field+getter+index: refused", "types+field+getter+index: built"]],
+    [{ id: "index-never-stops", src: own, files: MODULE }, ["none: refused", "types: refused", "field+getter+spread+index: refused", "types+field+getter+spread+index: built"]],
   ] as [Row, string[]][]) {
     test(row.id, async () => {
       lowered.neverStops = row.id === "index-never-stops";
