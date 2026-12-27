@@ -219,6 +219,33 @@ test("a module says where to go on if it fails after the lowering, and what the 
   expect(built({ rounds: NEWEST, from: 7, ends: { FGN: "builds", "-": "builds" }, asks: ["newest"] })).toEqual(["FGN", 9, undefined]);
 });
 
+test("what the second round throws is never heard where a later round gives a module", () => {
+  /** Through the whole of it: the module's round, or what is thrown. */
+  const outcome = (ends: Record<string, End>, asks: readonly Switch[]): unknown => {
+    const lower = ({ ownModules, refusalLifts }: RoundSettings): LowerResult => {
+      for (const lift of [F, G] as const) if (asks.includes(lift)) refusalLifts.takes(lift);
+      ownModules.found = asks.includes(T);
+      const name = nameOf([...(ownModules.on ? [T] : []), ...([F, G] as const).filter((l) => refusalLifts.lifted(l))] as Round);
+      if (ends[name] === "throws") throw new Error(`died in ${name}`);
+      return { module: ends[name] === "builds" ? fibModule : null, diagnostics: [{ code: name }] } as unknown as LowerResult;
+    };
+    try {
+      const r = lowerInRounds({} as ts.Program, {}, () => false, lower);
+      return [r.module === null ? "refused" : "built", ...codes(r), r.refusedBefore];
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  // Both of the getter's, with a refusal by the other or not; should the
+  // module fail later, it says so itself (refusedBefore).
+  expect(outcome({ F: "throws", FG: "builds" }, [T, F, G])).toEqual(["built", "FG", undefined]);
+  expect(outcome({ F: "throws", TFG: "builds" }, [T, F, G])).toEqual(["built", "TFG", undefined]);
+  expect(outcome({ F: "throws", FG: "throws", TFG: "builds" }, [T, F, G])).toEqual(["built", "TFG", undefined]);
+  expect(outcome({ F: "throws", T: "builds" }, [T, F, G])).toEqual(["built", "T", undefined]);
+  // Every round refused: as before there were rounds for the getter, the types asked for or not.
+  for (const asks of [[F], [T, F], [F, G], [T, F, G]]) expect(outcome({ F: "throws" }, asks as Switch[])).toBe("died in F");
+});
+
 describe("with --dynamic no round has the types", () => {
   test("whatever the others came to", () => {
     const broken: End = ["SC9001"];
