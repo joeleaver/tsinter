@@ -66,6 +66,7 @@ import { WasmUnsupportedError } from "./unsupported.js";
 import type { I32Plan, Range } from "./i32.js";
 import type { SureNumbers } from "./sure-numbers.js";
 import { inlineArrayCallbacks } from "./inline-hof.js";
+import { fillUnassignedUnions, isResumable } from "./unassigned-unions.js";
 import type {
   FnState,
 } from "./assembler/state.js";
@@ -308,7 +309,12 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
 }
 
 function newAssembler(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {
-  return new Assembler(inlineArrayCallbacks(lowerResumableFunctions(resolveGivenPromises(mod), refuse)), refuse, guess);
+  // An async function or generator is given its unions' undefined before it is
+  // taken apart, any other once inlining has settled which locals are boxed.
+  const given = fillUnassignedUnions(resolveGivenPromises(mod), isResumable);
+  const plain = new Set(mod.functions.filter((fn) => !isResumable(fn)).map((fn) => fn.name));
+  const inlined = inlineArrayCallbacks(lowerResumableFunctions(given, refuse));
+  return new Assembler(fillUnassignedUnions(inlined, (fn) => plain.has(fn.name)), refuse, guess);
 }
 
 function assemble(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {

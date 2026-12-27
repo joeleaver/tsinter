@@ -42,8 +42,9 @@ export function deferJsCollectionDiags(L: Lowerer, sf: ts.SourceFile, diagsBefor
    * emits the assigns right after the run-once guard). Checked-dynamic
    * slots hold the dyn undefined the same way (a NULL dyn is a trap, not
    * a value). On the WasmGC lanes a number or boolean slot holds its
-   * undefined the same way (GH #255: a closure may read it first); every
-   * ref-typed slot starts null, its undefined already. */
+   * undefined the same way (GH #255: a closure may read it first); a
+   * union slot holds the unions' undefined (S119), and every other ref-typed
+   * slot starts null, its undefined already. */
   export function noteVarGlobalEntryInit(L: Lowerer, sf: ts.SourceFile, g: IrGlobal): void {
     // 'any' globals need the entry init exactly like undefined-armed
     // unions: tsc never guards `any` reads, so `var x: any;` is readable

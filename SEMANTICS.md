@@ -10714,7 +10714,8 @@ array's end (the gap), a `T | undefined = undefined` default the checker
 narrows to `T` (GH #77), a `T`-typed field read before its first assignment
 (`x!: number`), a `let` or `var` binding read before its first assignment
 (`let n!: number`, or one a closure reads first; GH #255 — a number or
-boolean binding used to start at 0 / false), `Array.from({ length })`'s unassigned slots, and a lying
+boolean binding used to start at 0 / false; GH #970 — a union used to start
+at null, and reading it crashed), `Array.from({ length })`'s unassigned slots, and a lying
 `undefined!` / `undefined as any as T`. On the WasmGC lanes each slot kind
 has one `undefined`: an f64 holds one signaling NaN (bits
 `0xFFF4756E64656600` — arithmetic quiets it, so `undefined + 1` is an
@@ -16061,9 +16062,10 @@ both lanes (`for await` over an array stops the build, so it was not seen).
   of an array's `forEach`, `map`, `some`, `every`, `filter`, `find`,
   `findIndex` or `reduce`: then it keeps the value (seen in plain
   functions; not tried beside `try`/`catch`, or in async functions or
-  generators). Reading an empty captured `string | number`,
-  `string | null`, `number | null` or `bigint | null` traps instead (#970;
-  a captured `boolean | null` was not tried).
+  generators).
+- **Before the first assignment** each holds `undefined`, as in Node (a union
+  without `undefined` crashed until #970). Printing or joining a `bigint` that
+  holds it still crashes (#974).
 
 **To be safe,** give the declared type `undefined`:
 `let x: T | undefined = undefined;` (`let x: T | undefined;` matched Node
@@ -16074,7 +16076,9 @@ The same `x!` was right for `number`, `string`, object, array and
 
 **Tested by:** DA-04 in
 `packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:
-the kept `string` beside the `= undefined` form).
+the kept `string` beside the `= undefined` form), and UU-12 in
+`packages/compiler/test/wasm-gh970-unassigned-union.test.ts` (a union: empty
+on the first pass, kept after it).
 
 ## S168 — process.env is one live object, with some differences; operands a call does not take are not evaluated *(wasm and wasm-native)*
 

@@ -261,17 +261,17 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
         // `let x: string | undefined;` at file scope: READABLE before any
         // assignment — JS gives undefined, so the slot must hold the
         // interned undefined arm, not stay NULL (a tag test on NULL would
-        // fault). Other uninitialized globals need no statement (tsc's
-        // definite-assignment analysis guards their reads).
+        // fault). A union without that arm holds the unions' undefined
+        // (S119). Any other global whose undefined is null needs no
+        // statement.
         // `var x: string | undefined;` emits nothing HERE: its undefined
         // arm was assigned at the file init's entry (lowerFileInit's var
         // hoisting), and re-running the statement — a declaration inside
         // a loop — must NOT reset the persisting binding.
         if (isVarDeclared(decl)) return null;
         // Checked-dynamic globals hold the dyn undefined from their
-        // declaration statement on; unions and jsval ride
-        // unassignedSlotInit's arms.
-        const wrapped = g.type.kind === "dyn" ? dynUndefinedExpr(locOf(decl)) : L.unassignedSlotInit(g.type, locOf(decl));
+        // declaration statement on; the rest ride unassignedGlobalInit.
+        const wrapped = g.type.kind === "dyn" ? dynUndefinedExpr(locOf(decl)) : L.unassignedGlobalInit(g.type, locOf(decl));
         if (wrapped) return { kind: "assign", localId: g.id, value: wrapped, loc: locOf(decl) };
         return null;
       }
@@ -305,8 +305,9 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     }
 
     if (!decl.initializer) {
-      // `let x: number;` — declared, uninitialized. tsc guarantees no read
-      // before assignment (TS2454) and rejects uninitialized const (TS1155).
+      // `let x: number;` — declared, uninitialized. tsc rejects most reads
+      // before assignment (TS2454), not all (`x!`, a closure's; S119), and
+      // an uninitialized const (TS1155).
       // Unannotated `let x;` is an evolving `any` — the checked-dynamic
       // binding fallback (irTypeOf → dynFallbackType).
       // Undefined-armed unions (`let x: string | undefined;`) are readable
