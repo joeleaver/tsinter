@@ -376,6 +376,14 @@ const list: B[] = [];
 list.push(a);
 a.w = 5;
 console.log(list[0] === a);`, { refuses: S125, refusesText: /would hold a COPY/ }),
+  // A field that may be null, required in one type and optional in the other.
+  ...([["null-where-required", "string", "\"x\""], ["null-array-where-required", "number[]", "[1]"]] as const).map(([id, type, value]) => row(id, `interface A { w: number; n: ${type} | null }
+interface B { w: number; n?: ${type} | null }
+const a: A = { w: 1, n: ${value} };
+const list: B[] = [];
+list.push(a);
+a.w = 5;
+console.log(list[0] === a);`, { refuses: S125, refusesText: /would hold a COPY/ })),
   // Array fields whose elements are not of one scalar type, the same in both.
   ...([
     ["elements-of-two-types", "number[]", "(number | null)[]", "[1]"],

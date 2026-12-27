@@ -16845,5 +16845,15 @@ earlier value (GH #176), in a program with families too: the rest `r` of
 `({ w, ...r }: W)` and a copy `{ ...u, k: 1 }` are records of their own types,
 which are in no family.
 
+**Older gaps that such a program can now reach.** They are no part of families:
+a program with one record type has them too, and one refused before can now run
+into them.
+
+- An optional array that is tested, then cleared, then used by `x.a.length = 0`,
+  `x.a.sort()`, `x.a.find(…)` or `0 in x.a` ends the program with a null
+  dereference, where Node throws a TypeError that `try` catches (GH #1160).
+- `"a" in { ...u }`, with the spread itself as the right side, is `false` for a
+  key that is there and holds undefined (S091, GH #1161).
+
 **Tested by:** `packages/compiler/test/wasm-record-families.test.ts` and
-`wasm-record-families-arrays.test.ts`.
+`wasm-record-families-arrays.test.ts`; the older gaps are measured, not pinned.
