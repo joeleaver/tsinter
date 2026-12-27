@@ -66,7 +66,7 @@ function makeSyncInert(L: Lowerer): (e: ts.Expression) => boolean {
 
 /** Strongly-connected components of the program's static import graph
  * (the module-order files only), as file → component. */
-function importSccs(program: ts.Program, files: readonly ts.SourceFile[]): Map<ts.SourceFile, ts.SourceFile[]> {
+export function importSccs(program: ts.Program, files: readonly ts.SourceFile[]): Map<ts.SourceFile, ts.SourceFile[]> {
   const inProgram = new Set(files);
   const sccOf = new Map<ts.SourceFile, ts.SourceFile[]>();
   const index = new Map<ts.SourceFile, number>();

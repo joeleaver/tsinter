@@ -15,6 +15,7 @@ import { undefIterGuard } from "../exprs/undef-guards.js";
 import { slotTakesAbsent } from "../fn-value-arity.js";
 import { isMemberSlot, memberArgs, memberResult } from "./closed-member.js";
 import { closedCallResult } from "./closed-slot.js";
+import { forwardedCall } from "./forwarded-member.js";
 import { keptCall, keptMemberOf } from "./kept-member.js";
 import { omittedArgFor, type ParamShape } from "./params.js";
 import { lowerPrimitiveProtoCall } from "./proto-methods.js";
@@ -130,12 +131,14 @@ export function callThroughValue(L: Lowerer, expr: ts.CallExpression, callee: Ir
  * prints it (a callee it does not print meets the named fence). */
 export function callFunc(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, t: IrType & { kind: "func" }, loc: SrcLoc, guarded = false): IrExpr {
   const kept = keptMemberOf(L, t);
-  const args = kept === null ? valueCallArgs(L, t, expr.arguments, loc, expr) : [];
+  const forwarded = L.typeCtx.soleLiterals?.own.forwardedNamed(t.sole) ?? null;
+  const args = kept === null && forwarded === null ? valueCallArgs(L, t, expr.arguments, loc, expr) : [];
   let checked = callee;
   if (guarded) {
     const spelled = v8Callee(expr.expression);
     checked = undefIterGuard(L, callee, spelled === null ? null : `${spelled} is not a function`, loc);
   }
+  if (forwarded !== null) return forwardedCall(L, forwarded, expr, checked, loc);
   if (kept !== null) return keptCall(L, kept, expr, checked, t, loc);
   const out: IrExpr = { kind: "callValue", callee: checked, args, complete: true, type: t.ret, loc };
   if (t.sole === undefined) return out;
