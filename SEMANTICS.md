@@ -12780,7 +12780,38 @@ contributes these:
   stays hidden (projectDtsRuntimeSibling).
 
 These are types only. Every value they declare still meets the lowering's
-provenance fences.
+provenance fences, except in this case:
+
+**A module the program declares and implements** (GH #1107). A program may
+declare a module in a `declare module "@x/math" { … }` block of its own and
+name, in tsconfig `paths`, the TypeScript file of its own that is the module.
+The checker takes the block for every importer, as TypeScript does, and the
+loader runs the file: the types are the block's, the values the file's. A
+value export of the block reads the file's export of the same name. The file
+is one module, whether it is imported by that name or relatively. This holds
+where every importer of the name reaches the same file by `paths`, and only
+in a program that is refused without it; a program that builds without it
+keeps that build.
+
+TypeScript never compares a block with the file, so Node runs whatever the
+file exports. **tsinter compares, for each export the program uses, and
+refuses the build (SC1013) where the two do not go together**, naming the
+export and both types:
+- the file exports no value of that name (Node ends with a SyntaxError where
+  it is imported by name, and reads `undefined` through `import * as`);
+- the type of the file's export is not assignable to the declared one;
+- it is assignable and stored differently, `number` for a declared
+  `number | string`, or one says `x?: number` and the other
+  `x: number | undefined`. Nothing is converted: a copy would be another
+  object. `export const f: typeof M.f = …`, with
+  `import type * as M from "@x/math"`, has the declared type itself;
+- the block declares a constant and the file exports a variable that can
+  change;
+- a class, an enum or a namespace on either side, and the module object
+  (`import * as M`) used as a value other than to read `M.f`. These are not
+  done yet.
+
+An export nobody uses is not compared, as in Node.
 
 **Not adopted** (they change emit semantics or scriptc's fixed world):
 `target`, `module`, `moduleResolution`, the ECMAScript `lib` levels (the
@@ -12811,6 +12842,8 @@ tsinter does not read that option.
 rows pin the rules, and its run rows run each fixture under the loader and
 on the wasm lane and require one output. The top-10 trial
 (`tests/real-apps-top10/`) measures the effect.
+`packages/compiler/test/wasm-gh1107-implemented-modules.test.ts` has the
+modules a program declares and implements, on both lanes.
 
 ## S131 — A WeakMap or WeakSet holds its keys strongly: an entry lives as long as the table, where Node lets a collected key's entry go *(wasm and wasm-native)*
 
