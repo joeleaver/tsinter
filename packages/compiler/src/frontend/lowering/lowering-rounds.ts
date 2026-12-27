@@ -38,7 +38,7 @@
  * there are not what is wrong with it (refusal, below). Of the pair, that is the
  * one with the types if the program asked for them too, for the same reason and
  * as the oldest four have it; the one without if it did not, or if the other
- * threw or holds an internal error.
+ * threw, holds an internal error or was left out.
  * What the first round throws goes out at once: no use is lifted in a program
  * that was not refused. What the second throws, where the first asked for its
  * lift, goes out once every round is refused. Any other that throws counts as
