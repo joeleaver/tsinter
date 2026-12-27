@@ -52,7 +52,68 @@ const bare: W = { w: 7 };
 const LIE_OUT = `true { w: 5, s: 'x' }\n`;
 const STOPS = { text: /a record without a field that its type requires/, stdout: LIE_OUT };
 
+const WIDENED = `type A = { enabled?: boolean; n?: number };
+type W = A & { max?: number };
+const o: A = { enabled: false, n: 1 };
+`;
+const ITEM = `interface Base { id: string }
+interface Item extends Base { label?: string }
+const it: Item = { id: "a", label: "L" };
+`;
+
 const MATCH: Row[] = [
+  // Programs other test files kept as refused for their copy, now one shape.
+  row("were-refused-kept-literal", `type Opt = { value: string; label?: string; hint?: string };
+let kept: Opt[] = [];
+const show: (o: { message: string; options: Opt[] }) => void = (o) => { kept = o.options; };
+const opt = { value: "a" as const, label: "A" };
+show({ message: "m", options: [opt, { value: "b" as const, label: "B" }] });
+opt.label = "Z";
+console.log(JSON.stringify(kept));`),
+  row("were-refused-set", `${WIDENED}const seen = new Set<object>();
+function f(p: W): void { seen.add(p); }
+f(o);
+console.log(seen.has(o), o, JSON.stringify(o));`),
+  row("were-refused-weakmap", `${WIDENED}const wm = new WeakMap<object, number>();
+function f(p: W): void { wm.set(p, 7); }
+f(o);
+console.log(wm.get(o));`),
+  row("were-refused-object", `${WIDENED}let last: object | null = null;
+function f(p: W): void { last = p; }
+function isLast(x: object): boolean { return last === x; }
+f(o);
+console.log(isLast(o));`),
+  { ...row("were-refused-modules", `import { f, isLast, seen, wm } from "./w.ts";
+import type { A } from "./types.ts";
+const o: A = { enabled: false, n: 1 };
+f(o);
+console.log(seen.has(o), wm.get(o), isLast(o), o);`), files: {
+    "types.ts": "export type A = { enabled?: boolean; n?: number };\nexport type W = A & { max?: number };\n",
+    "w.ts": `import type { W } from "./types.ts";
+export const seen = new Set<object>();
+export const wm = new WeakMap<object, number>();
+let last: object | null = null;
+export function f(p: W): void { seen.add(p); wm.set(p, 7); last = p; }
+export function isLast(x: object): boolean { return last === x; }
+`,
+  } },
+  row("were-refused-local", `type A = { n: number };
+type B = { n: number; m?: number };
+const a: A = { n: 0 };
+const b: B = a;
+b.n = 2;
+console.log(a.n);`),
+  row("were-refused-result", `${ITEM}interface Store { m<T>(t: string): T; n: number }
+const s = { m(t: string) { const b: Base = it; return b; }, n: 1 } as Store;
+console.log(s.m<Item>("").label ?? "none");`),
+  row("were-refused-param-write", `${ITEM}interface Store { set<T extends Base>(x: T): void; n: number }
+const s: Store = { set(x: Base) { x.id = "new"; }, n: 1 };
+s.set(it);
+console.log(it.id);`),
+  row("were-refused-param-push", `${ITEM}interface Store { add<T extends Base>(x: T[]): number; n: number }
+const s: Store = { add(x: Base[]) { x.push({ id: "z" }); return x.length; }, n: 1 };
+const its: Item[] = [it];
+console.log(s.add(its), its.length, its);`),
   row("wider", `${TWO}const first = list[0]!;\nconsole.log(Object.keys(first), "s" in first, JSON.stringify(list), { ...first });`),
   row("required", `${REQUIRED}console.log(e.s.length, out[0]!.s?.length);`),
   row("set-of-both", `${TWO}const seen = new Set<B>([a]);\nconsole.log(seen.has(a), seen.has({ w: 5 }), new Map<B, number>([[a, 1]]).get(a));`),

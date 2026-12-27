@@ -168,7 +168,8 @@ export {};`, ...refused },
   store("small-spread-element", "{ l: { k: number; first?: T }[] }", "m(t: string): { l: P[] } { return { l: [...fulls] }; }", `console.log(s.m<Item>("ab").l[0]!.first?.label ?? "none");`, refused),
   store("small-promise", "{ p: Promise<{ k: number; first?: T }>; first?: T }", "m(t: string): { p: Promise<P> } { return { p: Promise.resolve(full) }; }", `console.log((await s.m<Item>("a").p).first?.label ?? "none");`, refused),
   store("base-any", "T", "m(t: string) { const b: Base = it; return b; }", `const a: any = s.m<any>(""); console.log(a.label ?? "none");`, refused),
-  { id: "base-free", src: `${BASE}interface Store { m<T>(t: string): T; n: number }\nconst s = { m(t: string) { const b: Base = it; return b; }, n: 1 } as Store;\nconsole.log(s.m<Item>("").label ?? "none");\nexport {};`, ...refused },
+  // (`tags`: without it the two are one shape, S176, wasm-record-families.test.ts.)
+  { id: "base-free", src: `${BASE}interface Item { tags?: string[] }\ninterface Store { m<T>(t: string): T; n: number }\nconst s = { m(t: string) { const b: Base = it; return b; }, n: 1 } as Store;\nconsole.log(s.m<Item>("").label ?? "none");\nexport {};`, ...refused },
   // A class instance read as a record.
   { id: "no-rule", src: `${BASE}class C { id = "c"; }\nclass D extends C { label = "D"; }\ninterface Store { m<T extends Base>(): T; n: number }\nconst s = { m() { const c: C = new D(); return c; }, n: 1 } as Store;\nconsole.log(s.m<Item>().label ?? "none");\nexport {};`, ...refused },
   // No literal at every return, though Node has no such field either.
