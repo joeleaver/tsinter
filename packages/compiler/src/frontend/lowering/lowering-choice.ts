@@ -6,7 +6,7 @@
  *             (tuple-arms.ts, S164)
  *   closed    an interface member one literal implements has a slot
  *             (closed-slot-choice.ts, S173), at the level "generic", or at
- *             "member" or "kept", which cover more members
+ *             "member", "kept" or "forwarded", which cover more members
  *
  * In this order, each lowering with its generic function values settled:
  *
@@ -18,14 +18,15 @@
  *   6. closed and shared   where 1 to 4 are
  *   7. and 8.             5 and 6 at the level "member", or at "kept" where 2 says
  *                        that "member" cannot build it, where 1 to 6 are
+ *   9. and 10.           5 and 6 at the level "forwarded", where 1 to 8 are
  *
  * The BASELINE is the program without the crossing: 2, or 4 where 2 is refused
- * and 4 is whole, or 6 (8) where all before 5 (7) are refused and it is whole. It is lowered
+ * and 4 is whole, or 6 (8, 10) where all before 5 (7, 9) are refused and it is whole. It is lowered
  * first, so a program without such an ambient union is lowered as if there
  * were no crossing. Against 4, 1 always loses: it copies the tuples 4 shares.
  * So it is not lowered there, and 3 is next. Where the baseline is refused, a
- * lowering with the crossing only has to be whole by itself. At most eight
- * lowerings are made, and a program that 2 builds needs none of 3 to 8.
+ * lowering with the crossing only has to be whole by itself. At most ten
+ * lowerings are made, and a program that 2 builds needs none of 3 to 10.
  *
  * Closed slots come last because they change the code of a program that
  * builds, and rest on checks that refuse more (S172). They are tried only
@@ -33,7 +34,8 @@
  * crossing lifts (ClosedSlotChoice.mayBuild), asked for each level. Where 2 is refused at a covered
  * member itself, no lowering without them builds (nor one at "generic",
  * where only "member" or "kept" covers it): 1, 3 and 4 are then left
- * out, or lowered only to see what they lift.
+ * out, or lowered only to see what they lift. ("forwarded" has no say in
+ * this: it is for a program that every other lowering refused.)
  *
  * Where 2 is refused, its diagnostics are the program's: a shared or closed
  * lowering is judged against 2, with the crossing or not, and a program
@@ -82,7 +84,7 @@ export function chooseLowering(
   const mayCross = (): boolean => options.ambientUnions !== false && off.used;
   /** Is a lowering without closed slots worth it: could it build, or show
    * what closed slots with the same crossing need to know? */
-  const worth = (crossing: boolean): boolean => !slots.some((s) => s.needed && s.mayBuild(crossing));
+  const worth = (crossing: boolean): boolean => !slots.some((s) => s.level !== "forwarded" && s.needed && s.mayBuild(crossing));
 
   const baseline = (slots.length > 0 && copies.found && worth(false) ? lowerAgain(() => shared(off)) : null) ?? plain;
   if (mayCross() && worth(true)) {

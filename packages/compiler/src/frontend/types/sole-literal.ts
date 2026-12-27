@@ -18,25 +18,27 @@
  * member is keyed by its declaration, so a mapped type over the interface
  * (`Readonly<Api>`) has the slot too.
  *
- * There are three levels (SlotLevel). "generic" covers the generic members
+ * There are four levels (SlotLevel). "generic" covers the generic members
  * alone, "member" also the overloaded and the given ones, "kept" the kept
- * ones too (sole-member.ts). One of the last two is tried, after "generic",
- * so a program that "generic" builds keeps its code; "kept" only where the
- * program needs it, so one that "member" builds keeps its code as well. */
+ * ones too, "forwarded" all (sole-member.ts). "member" or "kept" is tried
+ * after "generic", so a program that "generic" builds keeps its code; "kept"
+ * only where the program needs it, so one that "member" builds keeps its code
+ * as well. "forwarded" is tried last, where all of them refuse. */
 import * as ts from "../ts7/adapter.js";
 import { walkPreorder } from "../ts7/ast.js";
 import { DYN, JSVAL, type IrType } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
 import { ReturnedLiterals, slotPartType } from "./closed-result.js";
 import { freshLiteralSlotType, type IsStdlibFile } from "./fresh-literal-slot.js";
+import { genericFunction, namedValue } from "./forwarded-member.js";
 import { keepsTypes } from "./kept-member.js";
 import { mapType } from "./map-type.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isGenericCallableMemberType } from "./record-type.js";
-import { inPlainInterface, memberDeclaration, memberOf, type SoleMember, SoleMembers, soleName } from "./sole-member.js";
+import { inPlainInterface, memberDeclaration, memberOf, readsItsCall, type SoleMember, SoleMembers, soleName } from "./sole-member.js";
 
 /** Which interface members have a closed slot (see the file comment). */
-export type SlotLevel = "none" | "generic" | "member" | "kept";
+export type SlotLevel = "none" | "generic" | "member" | "kept" | "forwarded";
 export type ClosedLevel = Exclude<SlotLevel, "none">;
 
 /** An object literal's property whose value is a function written there. */
@@ -47,8 +49,7 @@ export interface SoleLiteralIndex {
   readonly members: ReadonlyMap<ts.Node, SoleFn>;
   /** The function that implements `member`, or null: not covered. */
   implementationOf(member: ts.Symbol): SoleFn | null;
-  /** The overloaded, the given and the kept members, as far as the level
-   * covers them. */
+  /** The members of the other forms, as far as the level covers them. */
   readonly own: SoleMembers;
 }
 
@@ -109,6 +110,13 @@ function keptMember(checker: ts.TypeChecker, d: ts.Node, prop: ts.ObjectLiteralE
   return fn !== null && keepsTypes(checker, d, fn) ? { form: "kept", fn } : null;
 }
 
+/** The forwarded member (forwarded-member.ts) that `prop` makes, or null. */
+function forwardedMember(checker: ts.TypeChecker, prop: ts.ObjectLiteralElementLike): SoleMember | null {
+  const named = inGenericCode(prop) ? null : namedValue(prop);
+  const fn = named === null ? null : genericFunction(checker, named.name);
+  return fn === null || readsItsCall(fn) ? null : { form: "forwarded", fn, getter: named!.getter, prop };
+}
+
 /** The name a literal's member spells; null for a spread, undefined for a
  * computed name, which may be any. */
 function spelledName(p: ts.ObjectLiteralElementLike): string | null | undefined {
@@ -161,7 +169,7 @@ export function buildSoleLiteralIndex(checker: ts.TypeChecker, isStdlib: IsStdli
           else if (own) note(foundOwn, d, memberOf(checker, d, p, plainFunction(checker, p)));
           else {
             note(found, d, plainFunction(checker, p));
-            if (level === "kept") note(foundOwn, d, keptMember(checker, d, p));
+            if (level === "kept" || level === "forwarded") note(foundOwn, d, keptMember(checker, d, p) ?? (level === "forwarded" ? forwardedMember(checker, p) : null));
           }
         }
       }

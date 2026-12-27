@@ -16512,8 +16512,8 @@ The member must be required, have one signature, and be declared once, in an
 interface of the program that is not generic. The function must be written in
 the literal, and be neither async nor a generator, nor stand in generic code
 or in a class expression. Everything else is refused as before, among it a
-function with type parameters of its own, rest parameters, an interface with an index
-signature, `a["get"]`, and reading the member as a value.
+function with type parameters of its own (unless the literal only names it, see
+below), rest parameters, an interface with an index signature, `a["get"]`, and reading the member as a value.
 
 **Which programs.** Only a program that is refused without the rule, with
 shared tuples (S164) and with the crossing of ambient unions (S115) too, is
@@ -16591,7 +16591,7 @@ named by a type that leaves a field out, where the function's parameter has
 that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
 without a word, as with a plain method: a known gap (GH #1030).
 
-**Three more kinds of member** (`frontend/types/sole-member.ts`) have a closed
+**Four more kinds of member** (`frontend/types/sole-member.ts`) have a closed
 slot where the program is refused with the slots above too. Like a generic
 member they are required, declared in one interface that is not generic, and
 given by exactly one object literal of the program. The first two are not
@@ -16669,9 +16669,55 @@ declares, both compiled, or return object literals as "What a call reads" says.
   or read as a type that names its fields in another order lists them in that
   type's order, as in any generic function (S091).
 
-**How often a program is compiled.** At most eight times: plain, with the
+**A generic member that names a generic function**
+(`frontend/types/forwarded-member.ts`, `frontend/lowering/calls/forwarded-member.ts`):
+
+```ts
+interface Api { pick<T>(x: T): T; readonly version: number }
+const pick = <T,>(x: T): T => x;
+const api: Api = { get pick() { return pick; }, version: 1 };   // or `pick: pick`, `{ pick }`
+```
+
+`pick` is a generic function at the top of a file: a declaration without
+overloads, or an arrow or a function expression that a `const` is given. The
+member is required, declared in one interface that is not generic, and given by
+exactly one object literal; a getter must be that one `return`. A call of the
+member evaluates the object and its getter, then the arguments, and runs the
+function's own instance for the call's types, as `pick(...)` would. It has a
+slot only in a program that is refused in every other way, those above
+included.
+
+- The interface and the function must say the same types. Where both signatures
+  are written alike, each name standing for the same declaration, they do.
+  Else the types of the function are compiled for the call, and each must be
+  equal to the interface's; if one is not, the call is refused: nothing is
+  copied or converted on the way. Arguments are passed as above. A constraint
+  that the function writes must stand in the interface too.
+  Type arguments that the call writes (`api.pick<number | null>(x)`) are the
+  function's, as in `pick<number | null>(x)`; a default for a type parameter
+  is the interface's. Where the signatures are not written alike (a result
+  that is not written, say), such a type with `null` or `undefined` is refused
+  for a parameter that adds one itself (`x: T | null`, `x?: T`).
+- Refused are a function that is async or a generator, that uses `this` or
+  `arguments`, or that has rest parameters, overloads or a `K extends keyof T`;
+  one with another name than the member (`of: pick`) or a default for a
+  parameter, since dynamic code would read a wrong `name` or `length` (S020); a
+  `const` that may not be initialized yet where the literal stands: one below
+  it, one in the same file where the literal is in a function, or one of a
+  file in an import cycle with the literal's; the function used as a value
+  elsewhere, since `api.pick === pick` could not be answered; `api.pick?.(...)`,
+  `api["pick"](...)` and the member read as a value; and a call for a `T`
+  without a value (`undefined`, `void`).
+- As for every record with a function or a getter, `console.log(api)`,
+  `JSON.stringify(api)` and, with a getter, `{ ...api }` and `const a: any = api`
+  are refused.
+- Called from dynamic code (`const a: any = api; a.pick(1)`) the member ends
+  the program by name (S122, SC1090), and no `catch` sees it. Node goes on.
+
+**How often a program is compiled.** At most ten times: plain, with the
 crossing, with shared tuples and with both; then twice with the slots of the
-generic members, and twice with these too. A program that builds plain is
+generic members, twice with these too, and twice with those of the members
+that name a generic function. A program that builds plain is
 compiled at most twice, as before, and once more where a `??` lost its default
 (S164). Each of these may be repeated with fields known as optional early
 (S091 (b)), which is not counted here. A function that keeps the interface's type
@@ -16723,5 +16769,6 @@ The third is GH #1030, above.
 `packages/compiler/test/wasm-closed-slot-checks.test.ts`,
 `packages/compiler/test/wasm-closed-result.test.ts`,
 `packages/compiler/test/wasm-closed-member.test.ts`,
-`packages/compiler/test/wasm-closed-kept.test.ts`; the library row
+`packages/compiler/test/wasm-closed-kept.test.ts`,
+`packages/compiler/test/wasm-closed-forwarded.test.ts`; the library row
 `p5-ambient-union-closed-slot`.

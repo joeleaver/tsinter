@@ -28,12 +28,14 @@ export interface ClosedSlotSites {
    * "member" either: the member has no slot there too. Where none is, it may,
    * and has to keep its code. */
   needsKept(plain: readonly ScrDiagnostic[], leftOut: ReadonlySet<ts.Node>): boolean;
+  /** Does the level cover a forwarded member (types/forwarded-member.ts)? */
+  readonly forwards: boolean;
 }
 
 export function closedSlotSites(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[], level: ClosedLevel): ClosedSlotSites {
   const index = buildSoleLiteralIndex(checker, isStdlib, files, level);
-  const covered = [...index.members.values(), ...[...index.own.members.values()].map((m) => m.fn)];
-  const functions: ts.Node[] = covered.map((fn) => (ts.isMethodDeclaration(fn) || ts.isFunctionDeclaration(fn) ? fn : fn.parent));
+  const covered = [...index.members.values(), ...[...index.own.members.values()].map((m) => (m.form === "forwarded" ? m.prop : m.fn))];
+  const functions: ts.Node[] = covered.map((fn) => (ts.isMethodDeclaration(fn) || ts.isFunctionDeclaration(fn) || ts.isObjectLiteralElementLike(fn) ? fn : fn.parent));
   const accesses: ts.Node[] = [];
   const generic = new Set<ts.Node>();
   const keptCalls: ts.CallExpression[] = [];
@@ -43,7 +45,7 @@ export function closedSlotSites(checker: ts.TypeChecker, isStdlib: IsStdlibFile,
         if (!ts.isPropertyAccessExpression(n)) return;
         const member = checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(n.expression)), n.name.text);
         const isKept = member !== undefined && index.own.keptBy(member) !== null;
-        const isGeneric = isKept || (member !== undefined && index.implementationOf(member) !== null);
+        const isGeneric = isKept || (member !== undefined && index.own.of(member)?.form === "forwarded") || (member !== undefined && index.implementationOf(member) !== null);
         if (member === undefined || !(isGeneric || index.own.of(member) !== null)) return;
         const access = ts.isCallExpression(n.parent) && n.parent.expression === n ? n.parent : n;
         accesses.push(access);
@@ -88,6 +90,7 @@ export function closedSlotSites(checker: ts.TypeChecker, isStdlib: IsStdlibFile,
   return {
     needsKept: (plain, leftOut) => keptProps.some((p) => leftOut.has(p)) || plain.some((d) => keptCalls.some((c) => refusesCall(d, c))),
     more: index.own.members.size > 0,
+    forwards: [...index.own.members.values()].some((m) => m.form === "forwarded"),
     holds: (d) => [...functions, ...accesses].some((s) => liesIn(d, s)) || ofBlocked(d),
     refuses: (d) => [...generic].some((s) => liesIn(d, s) && s.getStart() === d.loc.start) || (overloaded && d.code === NO_TYPE && nodesAt(files, d).some((n) => typesAt(n).some(has))),
   };

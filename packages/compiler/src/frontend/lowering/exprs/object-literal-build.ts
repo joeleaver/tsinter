@@ -11,6 +11,7 @@ import { computedMember } from "./computed-member.js";
 import { fenceClosureProbe } from "./dyn-object-literal.js";
 import { genericMember, stripParens, type FnMember } from "../calls/generic-any-value.js";
 import { closedSlotValue } from "../calls/closed-slot.js";
+import { forwardedGetter } from "../calls/forwarded-member.js";
 import { genericValuesOn } from "../calls/generic-lowering.js";
 import { isUnseenLoss } from "./confined-literal.js";
 import { writesGenericMember } from "./object-literal-generic.js";
@@ -75,7 +76,7 @@ export function lowerAccessorMember(
     }
     throw shapeMismatch(prop);
   }
-  const closure = L.coerceInto(prop, L.lowerLambda(prop), slotT);
+  const closure = forwardedGetter(L, prop, slotT) ?? L.coerceInto(prop, L.lowerLambda(prop), slotT);
   if (!typeEquals(closure.type, slotT)) L.badType(prop, L.typeOf(prop));
   for (const f of computedMember(L, cx, prop, name, closure)) fields.push({ name: slotName, value: f.value });
 }
