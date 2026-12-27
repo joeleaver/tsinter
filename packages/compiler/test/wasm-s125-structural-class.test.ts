@@ -145,7 +145,16 @@ f(new A()); g(new A());`),
 function early(): void { use(new Host()); }
 try { early(); } catch (e) { console.log((e as Error).name, (e as Error).message); }
 const use = (o: ${G}): void => { console.log(o.get("ab")); };
-early();`),
+early();
+function soon(): void { gen(new Host(), "abc"); }
+try { soon(); } catch (e) { console.log((e as Error).name, (e as Error).message); }
+const gen = <F>(o: { get(f: F): number }, f: F): void => { console.log(o.get(f)); };
+soon();`),
+  row("SC-19 recursion of a generic function, and a call of one from another", `${HOST}
+const down = <F>(o: { get(f: F): number }, f: F, n: number): number => (n === 0 ? 0 : o.get(f) + down(o, f, n - 1));
+const over = <F>(o: { get(f: F): number }, f: F): number => down(o, f, 2) + 1;
+function same<V>(o: { get(f: string): V }, was: V): boolean { return o.get("ab") === was; }
+console.log(down(new Host(), "abc", 3), over(new Host(), "x"), same(new Host(), 2), same(new Host(), 3));`),
   row("SC-12 evaluation order, an argument with an effect, an error thrown by the method", `
 class Host { constructor(private name: string) { console.log("new", name); } get(f: string): number { if (f === "") throw new Error("empty " + this.name); return f.length; } }
 const say = (s: string): string => { console.log("arg", s); return s; };
@@ -179,6 +188,16 @@ f(new A(), "ab");`),
 class A { get(i: number): number | undefined { return i > 0 ? i : undefined; } at(i: number): number { return [5][i]!; } }
 const f = (o: { get(i: number): number | undefined; at(i: number): number | null }, i: number): void => { console.log(o.get(i), o.at(i)); };
 f(new A(), 0); f(new A(), 1);`),
+  row("SC-23 a default that calls the parameter", `${HOST}
+const use = (o: ${G}, n = o.get("abc")): number => n;
+console.log(use(new Host()), use(new Host(), 9));`),
+  row("SC-24 calls with a cast, a closure and a record as arguments of the method", `
+class Bus { log: string[] = []; on(name: string | number, cb: (v: number) => void): number { this.log.push(String(name)); cb(this.log.length); return this.log.length; } send(m: { id: number }): number { return m.id; } }
+const use = (o: { on(name: string, cb: (v: number) => void): number; send(m: { id: number }): number }): void => {
+  let sum = 0; for (const n of ["a", "b"]) o.on(n, (v) => { sum += v; });
+  console.log(sum, o.on("c" as string, () => {}), o.send({ id: 7 }));
+};
+const b = new Bus(); use(b); console.log(b.log.join());`),
   // Stops by name.
   row("SC-20 an implementation that returns a string under its number overload", `${LIAR}
 const f = (o: { get(f: "one"): number }): void => { console.log("before"); const r = o.get("one"); console.log(typeof r); };
@@ -206,6 +225,7 @@ f(new A(), 3);`, { fence: { text: /not representable in the target union/, stdou
     ["a function passed as a callback", `const f = (o: ${G}): void => { console.log(o.get("a")); }; [new Host()].forEach(f); const h = f;`, /SC2|SC1/],
     ["a method written", `const f = (o: ${G}): void => { o.get = () => 9; console.log(o.get("a")); };`, /'o\.get' is used there as a value/],
     ["the class typed by Readonly", `const f = (o: ${G}): void => { console.log(o.get("a")); }; f(Object.freeze(new Host()));`, /SC2002/],
+    ["an arrow inside a function or a namespace", `function f(h: Host): void { const g = (o: ${G}): number => o.get("a"); console.log(g(h)); } namespace N { const g = (o: ${G}): number => o.get("a"); g(new Host()); }`, /SC2002/],
     ["an optional parameter", `const f = (o?: ${G}): void => { console.log(o?.get("a")); };`, /SC200/],
   ] as const).map(([what, src, refused], i) => row(`SC-${30 + i} ${what}`, `${HOST}${src}\nf(new Host());`, { refused })),
   ...([
