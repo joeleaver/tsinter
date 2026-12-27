@@ -14,6 +14,7 @@ import { isJsSourceFile } from "../../program.js";
 import { undefIterGuard } from "../exprs/undef-guards.js";
 import { slotTakesAbsent } from "../fn-value-arity.js";
 import { omittedArgFor, type ParamShape } from "./params.js";
+import { lowerKnownMathCall } from "../island/method-calls.js";
 import { lowerPrimitiveProtoCall } from "./proto-methods.js";
 import { lowerSpreadArgsCall, spreadNeedsRuntimeArity } from "./spread-args.js";
 import { calleeNameOf, elementCallBindsThis, v8Callee } from "./call-printer.js";
@@ -47,6 +48,9 @@ export function lowerCallThroughValue(L: Lowerer, expr: ts.CallExpression, loc: 
     );
     if (prim) return prim;
   }
+  // A const that is a Math method: the method's direct call (GH #1105).
+  const math = lowerKnownMathCall(L, expr, loc);
+  if (math !== null) return math;
   // Everything else: evaluate the callee as a value and call through it
   // (func-typed locals/params/captures, self-recursion, IIFEs, results of
   // calls). tsc guarantees the callee is callable; anything that lowers to

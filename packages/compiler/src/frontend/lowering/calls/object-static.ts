@@ -21,7 +21,12 @@ import { lowerObjectKeysValuesEntries } from "./object-static-keys.js";
     access: ts.PropertyAccessExpression,): IrExpr | null {
     if (call.questionDotToken || access.questionDotToken) return null;
     if (!L.isStdlibGlobal(access.expression, "Object")) return null;
-    const member = access.name.text;
+    return lowerObjectStaticMember(L, call, access.name.text);
+  }
+
+  /** A call of the static `Object.<member>`, however its callee spells it
+   * (static-alias.ts calls it through a constant). Null: no lowering. */
+  export function lowerObjectStaticMember(L: Lowerer, call: ts.CallExpression, member: string): IrExpr | null {
     {
       // Units U3 + U4: the object model over a dynamic operand.
       const om = lowerObjModelStatic(L, call, member);

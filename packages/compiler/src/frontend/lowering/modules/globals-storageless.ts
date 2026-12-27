@@ -5,6 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
 import { builtinMemberRequireDecl, builtinNamespaceDestructureModuleOf } from "../builtins/imports.js";
+import { calledMathConst } from "../builtins/math-consts.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl } from "../builtins/create-require.js";
 import { isPromisifyCall } from "../builtins/exec-file.js";
 import {
@@ -48,6 +49,10 @@ export function collectStoragelessDecl(
   // are module functions and its one use, setPrototypeOf, names it
   // statically (proto-literal/).
   if (isProtoLiteralDecl(L, decl)) return true;
+  // `const seal = Object.preventExtensions`, `const { freeze } = Object`:
+  // calls through the constant lower as calls of the static
+  // (calls/static-alias.ts); the statement lowering skips by the same test.
+  if (L.staticAliases.isAliasDecl(decl)) return true;
   // A stored built-in numeric value iterator has no first-class
   // global representation. Its same-%init for-of uses are backed by
   // hidden source/cursor/done locals registered when the declaration
@@ -149,6 +154,10 @@ export function collectStoragelessDecl(
       return true;
     }
   }
+  // `const hypot = Math.hypot` at file scope, only ever called: each call
+  // is the direct one (builtins/math-consts.ts); the statement lowering
+  // skips by the same test.
+  if (calledMathConst(L, decl) !== null) return true;
   // `const h = id` at file scope — an ALIAS of a generic function:
   // registers the target's info under the alias's symbol (no global
   // exists; the binding is never read). Aliases resolve in
