@@ -140,6 +140,14 @@ export interface LowerResult {
    * copies and was lowered again with them shared (tuple-arms.ts): the
    * first lowering's diagnostics, for a module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
+  /** Set on a module of a round newer than the oldest four
+   * (lowering-rounds.ts): the number of the round to go on from if the module
+   * fails after the lowering (LowerOptions.fromRound); one past the last where
+   * none is left. */
+  nextRound?: number;
+  /** Set beside nextRound: what the program is refused with without the
+   * module, for a failure after the lowering. */
+  refusedBefore?: ScrDiagnostic[];
 }
 
 export interface LowerOptions {
@@ -179,6 +187,9 @@ export interface LowerOptions {
   ambientUnions?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
+  /** The number of the first round to try (lowering-rounds.ts), for a program
+   * whose module of an earlier round failed; left out, 1. */
+  fromRound?: number;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */
