@@ -21,7 +21,7 @@
  * point), so Node rejects such a request too.
  *
  * Whether a lowering takes those types as the program's is decided per
- * program (lowering/own-module-types.ts). With the embedded engine
+ * program (lowering/lowering-rounds.ts). With the embedded engine
  * (--dynamic) they are the engine's, as before. */
 import { builtinModules } from "node:module";
 import * as ts from "../ts7/adapter.js";
@@ -55,23 +55,23 @@ function emptiedRequest(s: ts.Statement): string | null {
 }
 
 export class OwnModules {
-  /** Did a lowering ask about a type of an own module? */
+  /** Did this lowering ask about a type of an own module? */
   found = false;
   /** While the first lowering may still stop at a refusal: is such a refusal
    * one of the build (lowering/own-module-types.ts)? */
   mayStop: (() => boolean) | null = null;
-  private answers = new Map<string, boolean>();
-  private requested: Set<string> | null = null;
 
-  /** `on`: are these modules' types the program's, or only noted? */
-  constructor(private readonly program: ts.Program, readonly on: boolean) {}
+  /** `on`: are these modules' types the program's, or only noted? `known`: what
+   * the program's files say, the same for every lowering. */
+  constructor(
+    private readonly program: ts.Program,
+    readonly on: boolean,
+    private readonly known: { readonly answers: Map<string, boolean>; requested: Set<string> | null } = { answers: new Map(), requested: null },
+  ) {}
 
-  /** The same modules, with their types the program's. */
-  turnedOn(): OwnModules {
-    const on = new OwnModules(this.program, true);
-    on.answers = this.answers;
-    on.requested = this.requested;
-    return on;
+  /** The same modules, for another lowering. */
+  again(on: boolean): OwnModules {
+    return new OwnModules(this.program, on, this.known);
   }
 
   /** Are the types of the block for module `name` the program's, in this
@@ -84,10 +84,10 @@ export class OwnModules {
 
   /** Is module `name` the program's own (the header)? */
   implemented(name: string, ownsFile: (sf: ts.SourceFile) => boolean): boolean {
-    let own = this.answers.get(name);
+    let own = this.known.answers.get(name);
     if (own === undefined) {
       own = this.isOwn(name, ownsFile);
-      this.answers.set(name, own);
+      this.known.answers.set(name, own);
     }
     return own;
   }
@@ -103,7 +103,7 @@ export class OwnModules {
 
   /** The specifiers the program's code requests at run time. */
   private requests(): ReadonlySet<string> {
-    if (this.requested === null) {
+    if (this.known.requested === null) {
       const out = new Set<string>();
       for (const sf of this.program.getSourceFiles()) {
         if (sf.isDeclarationFile) continue;
@@ -113,9 +113,9 @@ export class OwnModules {
           if (spec !== null) out.add(spec);
         }
       }
-      this.requested = out;
+      this.known.requested = out;
     }
-    return this.requested;
+    return this.known.requested;
   }
 }
 

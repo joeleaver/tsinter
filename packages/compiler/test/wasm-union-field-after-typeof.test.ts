@@ -3,7 +3,7 @@
  * ruled out are not asked for it (exprs/field-read.ts armsRuledOut). Rows
  * that equal Node, the stop where the checker was wrong, the forms that
  * stay refused, programs that built before, and the read in code that only
- * some of a program's lowerings hold (frontend/lowering/refusal-lifts.ts),
+ * some of a program's lowerings hold (frontend/lowering/lowering-rounds.ts),
  * on both WasmGC lanes. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";

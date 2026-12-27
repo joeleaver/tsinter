@@ -27,7 +27,7 @@
  * elsewhere (a library-mode host module, a package shim). A module no value
  * of which can enter the program is the program's own vocabulary too, in a
  * program that is refused otherwise (own-modules.ts,
- * lowering/own-module-types.ts, GH #1106).
+ * lowering/lowering-rounds.ts, GH #1106).
  *
  * Mapping such a type statically changes no behavior a program can see:
  * TypeScript erases the declaration either way, and the values are the

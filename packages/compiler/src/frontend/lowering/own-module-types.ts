@@ -1,10 +1,10 @@
-/* Which lowering takes the types of the program's own `declare module` blocks
- * (types/own-modules.ts) as the program's (GH #1106).
+/* Where the first lowering of a program that needs the types of its own
+ * `declare module` blocks (types/own-modules.ts, GH #1106) stops early.
  *
- * A program that builds without them keeps that build: code over a type with
- * no static form can still build, and may do something else once the type has
- * one. So every program is lowered without them first, and with them only
- * where that is refused.
+ * A program that builds without those types keeps that build: code over a type
+ * with no static form can still build, and may do something else once the type
+ * has one. So it is lowered without them first, and with them only in a later
+ * round (lowering-rounds.ts).
  *
  * A library has constants typed by its block, and is large:
  *
@@ -20,11 +20,13 @@
  *    program first (modules/collect-program.ts), and a refusal there is one
  *    of the build (var-globals.ts deferJsCollectionDiags; not in a program
  *    with JavaScript, nor with --dynamic). So it is enough that this constant
- *    is refused whatever is on.
+ *    is refused whatever else is on, in this round or another without the types.
  *  - The type has no form under any setting. It is a type literal in the
  *    block, foreign without these types, and the declaration-file rule
  *    (map-type-structural.ts) refuses such a type before any rule a setting
- *    has a say in: those choose among unions, tuples and `??` defaults.
+ *    has a say in: those choose among unions, tuples and `??` defaults, and a
+ *    lift (refusal-lifts.ts) compiles a read in a body, or gives the record of
+ *    a type that has a form more slots (types/record-type.ts).
  *  - No setting gives the constant another type or a dynamic value. That
  *    takes a cast, a spread, a call or a value that is dynamic itself
  *    (dyn-arm.ts dynArmGlobalDecl), and here the value is an object literal
@@ -41,55 +43,15 @@
  * The test asks the checker only what this declaration's registration has
  * asked already, as the order of questions can show in a program's unions.
  *
- * What a stopped lowering leaves behind is what a refused one does: its host
- * imports are dropped (lowerAgain), and its types, unions and shapes are its
- * own. The modules only an `import()` reaches join the shared order with
- * --dynamic alone. */
+ * What a stopped lowering leaves behind is what a refused one does: its types,
+ * unions and shapes are its own, and its host imports are dropped. The modules
+ * only an `import()` reaches join the shared order with --dynamic alone. */
 import * as ts from "../ts7/adapter.js";
-import { lowerAgain } from "../lib-host.js";
-import { OwnModules } from "../types/own-modules.js";
 import { inOwnModuleBlock } from "../types/program-dts.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** The first lowering, left at a refusal that stands without the types. */
-class RefusedWithoutThem extends Error {}
-
-/** `lower` lowers the program afresh. `refusalsStand`: is a refusal in its
- * code one of the build (no --dynamic, no JavaScript)? */
-export function lowerWithOwnModules<R extends { module: unknown }>(
-  program: ts.Program,
-  refusalsStand: () => boolean,
-  lower: (ownModules: OwnModules) => R,
-): R {
-  const noted = new OwnModules(program, false);
-  /** With the types; null where that throws: the refusal without them is
-   * this program's answer then. */
-  const withThem = (): R | null => lowerAgain(() => {
-    try {
-      return lower(noted.turnedOn());
-    } catch {
-      return null;
-    }
-  });
-  const first = untilRefused(noted, refusalsStand, lower);
-  // Lowered to its end where the types are no help, for its diagnostics.
-  if (first === null) return withThem() ?? lowerAgain(() => lower(noted))!;
-  if (first.module !== null || !noted.found) return first;
-  return withThem() ?? first;
-}
-
-/** The lowering without the types, or null where it stopped at a refusal. */
-function untilRefused<R>(noted: OwnModules, refusalsStand: () => boolean, lower: (ownModules: OwnModules) => R): R | null {
-  noted.mayStop = refusalsStand;
-  try {
-    return lower(noted);
-  } catch (e) {
-    if (e instanceof RefusedWithoutThem) return null;
-    throw e;
-  } finally {
-    noted.mayStop = null;
-  }
-}
+export class RefusedWithoutThem extends Error {}
 
 /** The constants of the program are registered: no lowering stops later. */
 export function constantsRegistered(L: Lowerer): void {
