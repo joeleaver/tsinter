@@ -27,6 +27,7 @@ import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { addedKeyWalk } from "../rest-keys.js";
 import { WidthLift } from "../width-lift.js";
+import { isIndexTargetRecord } from "../index-targets.js";
 
 /** Interned `%rec.capture.<n>(s)` — the INDEX-SIGNATURE reshape behind
    * `Object.fromEntries(entries) as ModelPricing` (hybrid→hybrid width
@@ -54,7 +55,7 @@ import { WidthLift } from "../width-lift.js";
   export function lowerRecordOvfCaptureHelper(L: Lowerer, fromId: string, toId: string, loc: SrcLoc,): string | null {
     const from = L.shapes.get(fromId);
     const to = L.shapes.get(toId);
-    if (!from || !to?.indexValue || from.tuple || to.tuple) return null;
+    if (!from || !to?.indexValue || from.tuple || to.tuple || isIndexTargetRecord(L, to)) return null;
     const fIv = from.indexValue ?? null;
     const tIv = to.indexValue;
     // How a source value enters the target's value slot: identity, the
@@ -133,9 +134,6 @@ import { WidthLift } from "../width-lift.js";
         return null;
       }
     }
-    // Between two types with fixed fields, of which one has this layout (GH
-    // #1135), the keys keep the order the record was made with.
-    if (L.typeCtx.indexTargets?.size) noteSpreadRead(L, { kind: "record", shapeId: fromId });
     const key = `ovf:${fromId}:${toId}`;
     const existing = L.widthHelpers.get(key);
     if (existing) return existing;

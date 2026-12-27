@@ -14,8 +14,9 @@
  * Only for shapes a slot was refused for (lowering/index-targets.ts notes them,
  * TypeMapperCtx.indexTargets has them), and only where every field is plain
  * data of one type, which is then the index value's. The choice is the whole
- * program's: every type with those fields has the layout. Anything else that
- * enters such a slot is converted or refused as for a `Record`. */
+ * program's: every type with those fields has the layout. A record of another
+ * shape is not copied into it (lowering/index-targets.ts isIndexTargetRecord);
+ * literals, spreads and dynamic values enter as they do a `Record`. */
 import * as ts from "../ts7/adapter.js";
 import { type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
 import { isDataProperty } from "./keyed-index.js";
@@ -37,7 +38,7 @@ export interface ShapeLookup {
  * a slot of the shape and would not see a key. */
 const LOOKED_UP: ReadonlySet<string> = new Set([
   ...Object.getOwnPropertyNames(Object.prototype),
-  "toJSON", "then", "next", "return", "throw",
+  "toJSON", "then", "next", "return", "throw", "done",
 ]);
 
 /** A key of `t` that is the same in every pass over a program: the ids of
@@ -82,15 +83,23 @@ export function indexTargetKey(fields: readonly Field[], of: IrType, look: Shape
   return `${JSON.stringify(fields.map((f) => f.name).sort())}:${stableKey(of, look)}`;
 }
 
+/** Has one of the shapes `targets` names fields of type `of`? */
+export function isIndexTargetValue(targets: ReadonlySet<string>, of: IrType, look: ShapeLookup): boolean {
+  const end = `]:${stableKey(of, look)}`;
+  return [...targets].some((key) => key.endsWith(end));
+}
+
 /** The index record that `widened`, a type of these fields without an index
  * signature, maps to; null where it keeps its slots. */
 export function indexTargetShape(widened: ts.Type, fields: readonly Field[], ctx: TypeMapperCtx): IrType | null {
   if (ctx.indexTargets === undefined || ctx.indexTargets.size === 0) return null;
   const of = oneFieldType(fields);
   if (of === null || !ctx.indexTargets.has(indexTargetKey(fields, of, ctx))) return null;
-  // A method, an accessor or a symbol's member is no key, and a member the
-  // shape leaves out would be missed.
+  // A method, an accessor or a symbol's member is no key, a member the shape
+  // leaves out would be missed, and a type of the standard library is read and
+  // built by its slots.
   const props = ctx.checker.getPropertiesOfType(widened);
-  if (props.length !== fields.length || !props.every((p) => isDataProperty(p) && !p.name.startsWith("__@"))) return null;
+  const ofLibrary = (p: ts.Symbol): boolean => ctx.checker.declarationsOf(p).some((d) => ctx.isStdlibFile(d.getSourceFile()));
+  if (props.length !== fields.length || !props.every((p) => isDataProperty(p) && !p.name.startsWith("__@") && !ofLibrary(p))) return null;
   return { kind: "record", shapeId: ctx.shapes.intern([], false, of, []) };
 }

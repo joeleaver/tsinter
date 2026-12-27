@@ -8,7 +8,9 @@
  *
  * The getter's own two rounds: the first leaves the types of own `declare
  * module` blocks off, and the programs built there stop, are refused or answer
- * wrongly with them on. */
+ * wrongly with them on.
+ *
+ * The new forms' pair: an index record in a slot with fixed fields (GH #1135). */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +35,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("index record as fixed fields") && "index"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -206,10 +208,10 @@ describe("with --dynamic the types stay off", () => {
       expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, "field+getter: built"]);
     }, 120_000);
     test(`after rounds that end with ${how}, and none builds`, async () => {
-      lowered.fails = { field: how, "field+getter": how };
+      lowered.fails = { field: how, "field+getter": how, "field+getter+index": how };
       // The driver reports what a lowering throws, or throws it on.
       await expect(moduleOf(row(`dynamic-all-${how}`), "p")).rejects.toThrow("a test's");
-      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`]);
+      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`, `field+getter+index: ${how}`]);
     }, 120_000);
   }
 });
@@ -232,6 +234,28 @@ console.log(own.press(), own.at.x);
     test(neverStops ? "left out of it, that round is refused" : "a constant with a getter for a method of its type", async () => {
       lowered.neverStops = neverStops;
       await check({ ...row, id: `stop-${neverStops}` }, "wasm");
+      expect(lowered.seen).toEqual(["lowered", ...seen]);
+    }, 120_000);
+  }
+});
+
+describe("an index record in a slot with fixed fields", () => {
+  const CAST = `const r: Record<string, number> = { a: 8, b: 1 };
+const g = (): { a: number; b: number } => r as { a: number; b: number };
+`;
+  const MODULE = { "m.d.ts": `declare module "@x/m" { export const own: { press(): number; readonly at: { x: number; y: number } } }\n` };
+  const own = `/// <reference path="./m.d.ts" />\nimport type * as M from "@x/m";\n${CAST}export const own: typeof M.own = { press() { return g().a; }, at: { x: 1, y: 2 } };\nconsole.log(own.press(), own.at.x, g());`;
+  for (const [row, seen] of [
+    [{ id: "index-seven", src: `${CAST}console.log(g().a, g());` }, ["none: refused", "field+getter+index: built"]],
+    [{ id: "index-seven-getter", src: `${CAST}${PRESS}console.log(g().a);` }, ["none: refused", "field+getter: refused", "field+getter+index: built"]],
+    // The early stop rules out the round without the types.
+    [{ id: "index-stop", src: own, files: MODULE }, ["none: stopped", "types: refused", "types+field+getter+index: built"]],
+    // Left out of it, that round is refused.
+    [{ id: "index-never-stops", src: own, files: MODULE }, ["none: refused", "types: refused", "field+getter+index: refused", "types+field+getter+index: built"]],
+  ] as [Row, string[]][]) {
+    test(row.id, async () => {
+      lowered.neverStops = row.id === "index-never-stops";
+      await check(row, "wasm");
       expect(lowered.seen).toEqual(["lowered", ...seen]);
     }, 120_000);
   }

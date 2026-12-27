@@ -9,8 +9,8 @@
  *
  * TO TAKE IT OUT: this file, index-target-shape.ts, `indexTargets` wherever it
  * is named, and the lift's name. */
-import { type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
-import { indexTargetKey, oneFieldType } from "../types/index-target-shape.js";
+import { type IrRecordShape, type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
+import { indexTargetKey, isIndexTargetValue, oneFieldType } from "../types/index-target-shape.js";
 import type { Lowerer } from "./lowerer.js";
 
 const noted = new WeakMap<Lowerer, Set<string>>();
@@ -27,6 +27,46 @@ export function noteIndexTargets(L: Lowerer, actual: IrType, expected: IrType): 
   collect(L, actual, expected, found, new Set());
   if (found.size === 0 || !L.refusalLifts.takes("index record as fixed fields")) return;
   noted.set(L, new Set([...notedIndexTargets(L), ...found]));
+}
+
+/** Is `shape` the index record that types with fixed fields have here (GH
+ * #1135)? A plain `Record` of the same values is the same shape.
+ *  - No record of another shape is copied into one: the copy would list its
+ *    keys in its shape's order, not in the record's own (SEMANTICS.md S041).
+ *  - What reads a field by its name finds a key. */
+export function isIndexTargetRecord(L: Lowerer, shape: Pick<IrRecordShape, "fields" | "indexValue">): boolean {
+  const targets = L.typeCtx.indexTargets;
+  return targets !== undefined && targets.size > 0 && shape.fields.length === 0 && shape.indexValue !== undefined && isIndexTargetValue(targets, shape.indexValue, L);
+}
+
+/** Does a value of type `t` hold such a record? What can not be converted to or
+ * from one is refused: the stop at run time that other types get would be the
+ * layout's doing. */
+export function holdsIndexTarget(L: Lowerer, t: IrType, seen: Set<string> = new Set()): boolean {
+  const targets = L.typeCtx.indexTargets;
+  if (targets === undefined || targets.size === 0 || seen.has(typeKey(t))) return false;
+  seen.add(typeKey(t));
+  const go = (u: IrType): boolean => holdsIndexTarget(L, u, seen);
+  switch (t.kind) {
+    case "record": {
+      const shape = L.shapes.get(t.shapeId);
+      if (shape === undefined) return false;
+      return isIndexTargetRecord(L, shape) || shape.fields.some((f) => go(f.type)) || (shape.indexValue !== undefined && go(shape.indexValue));
+    }
+    case "union":
+      return (L.unions.get(t.unionId)?.arms ?? []).some(go);
+    case "array":
+    case "set":
+      return go(t.elem);
+    case "map":
+      return go(t.key) || go(t.value);
+    case "promise":
+      return go(t.inner);
+    case "func":
+      return t.params.some(go) || go(t.ret);
+    default:
+      return false;
+  }
 }
 
 /** The shapes of `to` where a value flowing there from `from` holds an index
