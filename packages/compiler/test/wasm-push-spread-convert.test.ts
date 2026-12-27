@@ -286,6 +286,15 @@ if (o.f) o.f(1);
 console.log(o.k);`,
   },
   {
+    // Only a list spread under the lift has its own pair set apart from the
+    // lists inside it: without, `walls.slice()` here is judged as ever.
+    id: "built-fresh-list-of-a-tree-returned",
+    src: `interface Wall { n: number; m: number; kids: Wall[] } interface Piece { n: number; kids: Piece[] }
+const walls: Wall[] = [{ n: 1, m: 2, kids: [] }];
+const f = (): Piece[] => [...walls.slice()]; const q: Piece[] = []; q.push({ n: 9, kids: [] });
+console.log(f()[0]!.n, f()[0]!.kids.length, q.length);`,
+  },
+  {
     // Wrong before too: a loop makes a record of a hole. This program's code
     // stays as it was; the copies of a lifted spread are right (HOLES).
     id: "built-loop-over-holes",
