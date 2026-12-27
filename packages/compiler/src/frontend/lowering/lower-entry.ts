@@ -3,6 +3,7 @@
  * fresh Lowerer over the same program. */
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
 import { orderedShape } from "./record-order/shape.js";
+import { notedIndexTargets } from "./index-targets.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
 import { noteLiteralExits } from "./record-order/exits.js";
 import { grownOrderShapes } from "./record-order/live.js";
@@ -237,7 +238,11 @@ function lowerSetUp(
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
+  // The shapes laid out as index records (index-targets.ts, GH #1135), kept
+  // across the arm rounds as orderLive is.
+  let indexTargets: ReadonlySet<string> = new Set();
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
+    indexTargets,
     sharedDynamic,
     generics,
     ...settings,
@@ -280,6 +285,7 @@ function lowerSetUp(
         extrasLive,
         matchRows,
         keyedLive,
+        indexTargets,
         orderLive,
         restKeys,
         narrowingFacts,
@@ -307,6 +313,13 @@ function lowerSetUp(
       // a run-time stop in a module that builds (stmts/dispatch.ts).
       if ([...l.emitterStaticRetry].some((k) => !emitterStatic.has(k))) {
         emitterStatic = new Set([...emitterStatic, ...l.emitterStaticRetry]);
+        continue;
+      }
+      // An index record refused in a slot with fixed fields: lower again with
+      // the slot's shape laid out as one. What is reached can change with it.
+      if (extrasGrew(indexTargets, notedIndexTargets(l))) {
+        indexTargets = new Set([...indexTargets, ...notedIndexTargets(l)]);
+        reachable = discovery().discover(reachRoots);
         continue;
       }
       // The pass referenced a body discovery never reached: discovery
@@ -388,6 +401,7 @@ function lowerSetUp(
     // Each round starts as the first did.
     armFailures.clear();
     orderLive = new Set();
+    indexTargets = new Set();
     emitterStatic = new Set();
     reachRoots = [...(options.libRoots ?? [])];
     reachable = discovery().discover(reachRoots);
@@ -410,6 +424,7 @@ function lowerSetUp(
     extrasLive: emit.extrasLive,
     matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,
+    indexTargets,
     orderLive: emit.orderLive,
     sharedDynamic,
     dynArmSites,

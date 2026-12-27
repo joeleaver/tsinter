@@ -133,6 +133,9 @@ import { WidthLift } from "../width-lift.js";
         return null;
       }
     }
+    // Between two types with fixed fields, of which one has this layout (GH
+    // #1135), the keys keep the order the record was made with.
+    if (L.typeCtx.indexTargets?.size) noteSpreadRead(L, { kind: "record", shapeId: fromId });
     const key = `ovf:${fromId}:${toId}`;
     const existing = L.widthHelpers.get(key);
     if (existing) return existing;

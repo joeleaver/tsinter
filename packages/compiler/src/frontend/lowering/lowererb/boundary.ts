@@ -21,6 +21,7 @@ import {
 import { isJsSourceFile, locOf } from "../../program.js";
 import { containsRecord, containsUnion } from "../../types/type-queries.js";
 import { soleClassShapeCheck } from "../sole-class-diags.js";
+import { noteIndexTargets } from "../index-targets.js";
 import { fnReturnsFresh, fnReturnsFreshArray } from "../island-views/freshness.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { dynArmKey } from "../dyn-arm.js";
@@ -135,6 +136,7 @@ export const lwBoundaryPart = {
   requireExactShape(this: Lowerer, node: ts.Node, actual: IrType, expected: IrType): void {
     if (typeEquals(actual, expected)) return;
     soleClassShapeCheck(this, node, actual, expected);
+    noteIndexTargets(this, actual, expected);
     // dyn mismatches first. A dyn ('unknown') value flowing into a typed
     // slot needs a CHECKED cast — the hint points at `as <type>`; tsc
     // usually rejects this before we do, so the fence is mostly defensive.
