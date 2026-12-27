@@ -16468,7 +16468,7 @@ getter (a "dual member"), whether the member is declared as data
 imported statically has all its members.
 
 For a method (GH #1134) this reaches only a program that is refused without
-such a member (`frontend/lowering/refusal-lifts.ts`).
+such a member (`frontend/lowering/lowering-rounds.ts`).
 
 **Tested by:** the rows `import-of-a-getter-...` of
 `packages/compiler/test/getter-methods.test.ts`. Tracked in GH #1148.

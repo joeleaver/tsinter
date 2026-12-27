@@ -69,6 +69,16 @@ const imported = (id: string, lib: string): Row => ({
   files: { "lib.ts": lib },
 });
 
+/** A program whose `read` needs both the lift and the type. */
+const read = (id: string, fns: string): Row => ({
+  id,
+  src: `${USES_PT}${API}${PLAIN}${NEVER}interface A { n: number } interface B { n: number; s: string }
+const b: B = { n: 2, s: "x" };
+${fns}
+console.log(read(b), read(3), Object.values(api).length);`,
+  files: PT,
+});
+
 /** By the number of the round that builds them, with the rounds they take. */
 const PROGRAMS: [round: number, seen: string[], rows: Row[]][] = [
   [1, ["none: built"], [...uses("one", API + PLAIN + NEVER), imported("one", API + PLAIN + NEVER)]],
@@ -78,15 +88,13 @@ const PROGRAMS: [round: number, seen: string[], rows: Row[]][] = [
   [4, ["none: refused", "field: refused", "types: refused", "types+field: built"], uses("four", USES_PT + API + PLAIN + SATISFIES + READ, PT)],
   // Only the code that the lift compiles asks for the type: the round with the
   // types alone would repeat the first, and the next must still run.
-  [4, ["none: refused", "field: refused", "types+field: built"], [{
-    id: "four-only-lifted-code-meets-the-type",
-    src: `${USES_PT}${API}${PLAIN}${NEVER}interface A { n: number } interface B { n: number; s: string }
-const b: B = { n: 2, s: "x" };
-const sum = (n: number, p: { x: number; y: number }): number => n + p.x + p.y;
-const read = (r: number | A | B): number => (typeof r === "number" ? r : sum(r.n, { x: 1, y: 2 } as Pt));
-console.log(read(b), read(3), Object.values(api).length);`,
-    files: PT,
-  }]],
+  [4, ["none: refused", "field: refused", "types+field: built"], [read("four-only-lifted-code-meets-the-type",
+    `function pt(): number { const q: Pt = { x: 1, y: 2 }; return q.x + q.y; }
+const read = (r: number | A | B): number => (typeof r === "number" ? r : r.n + pt());`)]],
+  // The other way round: only with the types is the read met.
+  [4, ["none: refused", "types: refused", "types+field: built"], [read("four-only-typed-code-meets-the-read",
+    `function norm(n: number, p: Pt): number { return n + p.x + p.y; }
+const read = (r: number | A | B): number => (typeof r === "number" ? r : norm(r.n, { x: 1, y: 2 }));`)]],
 ];
 
 /** The module of `row`, and the lowerings it took. */

@@ -95,7 +95,8 @@ describe("which rounds run", () => {
     expect(ranFor({ asks: first, ends: { F: "throws" } })).toEqual(["-", "F", "TF"]);
     expect(ranFor({ asks: first, ends: { F: ["SC2001", "SC9001"] } })).toEqual(["-", "F", "TF"]);
     expect(ranFor({ asks: first, ends: { F: "throws", TF: ["SC9001"] } })).toEqual(["-", "F", "TF", "TFG"]);
-    expect(ranFor({ asks: [], ends: { "-": ["SC9001"] } })).toEqual(["-", "F"]);
+    // The first proves nothing, so the types alone are tried; the lift's round settles the two last.
+    expect(ranFor({ asks: [], ends: { "-": ["SC9001"] } })).toEqual(["-", "F", "T"]);
     expect(made({ asks: first, ends: { F: "throws", TF: "builds" } }).tried.built?.module).toBe(fibModule);
   });
 
@@ -173,22 +174,19 @@ test("a module says where to go on if it fails after the lowering, and what the 
     expect(b.module).toBe(fibModule);
     return [ran.at(-1), b.nextRound, b.refusedBefore?.map((d) => d.code)];
   };
-  // Nothing was refused in the first round: its failure is the program's.
-  expect(built({ ends: { "-": "builds" } })).toEqual(["-", undefined, undefined]);
-  // Nor has a module of the oldest rounds another failure than its own.
-  expect(built({ ends: { F: "builds" } })).toEqual(["F", 3, undefined]);
-  expect(built({ ends: { T: "builds" } })).toEqual(["T", 4, undefined]);
-  expect(built({ ends: { TF: "builds" } })).toEqual(["TF", 5, undefined]);
+  // The failure of a module of the oldest four is the program's.
+  for (const old of ["-", "F", "T", "TF"]) expect(built({ ends: { [old]: "builds" } })).toEqual([old, undefined, undefined]);
+  expect(built({ ends: { "-": "stops", T: "builds" } })).toEqual(["T", undefined, undefined]);
   expect(built({ ends: { TFG: "builds" } })).toEqual(["TFG", 6, ["TF"]]);
-  // A round that would fail as this one is left out too.
-  expect(built({ asks: [F], ends: { F: "builds" } })).toEqual(["F", 6, undefined]);
-  expect(built({ asks: [F, G], ends: { F: "builds" } })).toEqual(["F", 5, undefined]);
-  expect(built({ ends: { "-": "stops", T: "builds" } })).toEqual(["T", 4, undefined]);
+  // A round that would fail as this one is left out.
+  const two = [...ROUNDS, [T, F, G, "newer" as Switch], [T, F, G, "newer" as Switch, "newest" as Switch]];
+  expect(built({ rounds: two, ends: { TFG: "builds" }, asks: [T, F, G, "newer"] })).toEqual(["TFG", 6, ["TF"]]);
+  expect(built({ rounds: two, ends: { TFG: "builds" }, asks: [T, F, G, "newest"] })).toEqual(["TFG", 7, ["TF"]]);
+  expect(built({ rounds: two, ends: { TFG: "builds" } })).toEqual(["TFG", 8, ["TF"]]);
   // The lift's exception is no refusal.
   expect(built({ ends: { F: "throws", TFG: "builds" } })).toEqual(["TFG", 6, undefined]);
   // From a later round on.
-  expect(built({ from: 4, ends: { TF: "builds", "-": "builds" } })).toEqual(["TF", 5, undefined]);
-  expect(built({ from: 3, ends: { T: "throws", TFG: "builds" } })).toEqual(["TFG", 6, undefined]);
+  expect(built({ rounds: two, from: 6, ends: { TFGN: "builds", "-": "builds" }, asks: ["newest"] })).toEqual(["TFGN", 7, undefined]);
 });
 
 test("the host functions are those of the round that is kept, and each starts without any", () => {
@@ -255,7 +253,7 @@ describe("a build that fails after the lowering", () => {
     expect(crossing.tried).toEqual([undefined, undefined, 3, 3, 4, 4, 5, 5]);
   });
 
-  test("not after the first round", async () => {
+  test("not where the module names no round", async () => {
     const one = building(1, 5);
     expect(await one.result).toEqual(says(false, "1"));
     expect(one.tried).toEqual([undefined]);

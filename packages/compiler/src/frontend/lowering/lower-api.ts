@@ -140,12 +140,13 @@ export interface LowerResult {
    * copies and was lowered again with them shared (tuple-arms.ts): the
    * first lowering's diagnostics, for a module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
-  /** Set on a module of any round but the first (lowering-rounds.ts): the
-   * number of the round to go on from if the module fails after the lowering
-   * (LowerOptions.fromRound); one past the last where none is left. */
+  /** Set on a module of a round newer than the oldest four
+   * (lowering-rounds.ts): the number of the round to go on from if the module
+   * fails after the lowering (LowerOptions.fromRound); one past the last where
+   * none is left. */
   nextRound?: number;
-  /** Set on a module of a round newer than the oldest four: what the program is
-   * refused with without it, for a failure after the lowering. */
+  /** Set beside nextRound: what the program is refused with without the
+   * module, for a failure after the lowering. */
   refusedBefore?: ScrDiagnostic[];
 }
 

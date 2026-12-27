@@ -35,9 +35,10 @@
  * refused. A later one that throws counts as refused.
  *
  * A MODULE CAN FAIL AFTER THE LOWERING (the validator, the emitter, the link).
- * The first round's is the answer all the same: nothing was refused. After any
- * other the driver has the program lowered again from the next round on
- * (LowerResult.nextRound, driver/kept-defaults-build.ts buildProgram).
+ * One of the oldest four rounds is the answer all the same: its failure was the
+ * program's before there was a newer round. After any other the driver has the
+ * program lowered again from the next round on (LowerResult.nextRound,
+ * driver/kept-defaults-build.ts buildProgram).
  *
  * Within a round nothing is known of the others: its lowering makes all of its
  * own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
@@ -67,7 +68,8 @@ export const ROUNDS: readonly Round[] = [
   [OWN_TYPES, FIELD, "getter for a method"],
 ];
 
-/** The rounds there were before this list, which `refusal` knows by place. */
+/** The rounds there were before this list, the first four. `refusal` knows them
+ * by place, and a module of theirs is final (the header). */
 const OLDEST = 4;
 
 /** What a round gives the lowering, for every pass of it (LowererMode). */
@@ -200,10 +202,10 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound)
       return o.result.module === null ? null : o.result;
     });
     if (module === null) continue;
-    if (i === 0) return tried(module);
+    if (i < OLDEST) return tried(module);
     let next = i + 1;
     while (next < rounds.length && settled(rounds[next]!) !== undefined) next++;
-    const before = i >= OLDEST && from === 1 ? refusedBefore(i) : undefined;
+    const before = from === 1 ? refusedBefore(i) : undefined;
     return tried({ ...module, nextRound: next + 1, ...(before !== undefined ? { refusedBefore: before } : {}) });
   }
   return tried(null);

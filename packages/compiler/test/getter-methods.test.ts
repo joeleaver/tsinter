@@ -1,7 +1,7 @@
 /* GH #1134: a getter that returns a function supplies a member the interface
  * declares as a method (types/dual-members.ts declaredMethod). Every read of
  * the member runs the getter, a call's read included. The method is dual only
- * in a program refused without that (lowering/refusal-lifts.ts): the rows of
+ * in a program refused without that (lowering/lowering-rounds.ts): the rows of
  * UNCHANGED hold such a literal, or one like it, and build without. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";

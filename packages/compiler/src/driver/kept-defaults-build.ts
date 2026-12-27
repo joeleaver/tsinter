@@ -6,9 +6,9 @@
  * without it, and that one may keep defaults: they are tried within, and left
  * out last.
  *
- * Around both, a module of a later round of the lowering (frontend/lowering/
- * lowering-rounds.ts) that fails after it is no answer while a round is left:
- * the program is built again from that one on. */
+ * Around both, a module that fails after the lowering may name a round of the
+ * lowering to go on from (frontend/lowering/lowering-rounds.ts says which do):
+ * while there is such a round, the program is built again from it on. */
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
