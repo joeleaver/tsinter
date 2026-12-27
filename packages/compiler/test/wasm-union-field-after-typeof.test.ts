@@ -147,7 +147,7 @@ if (typeof r !== "number") { console.log(r.n); set(7); try { console.log(r.n); }
     fence: { text: REPLACED, stdout: "2\n" },
   },
   {
-    // E's record has the layout of A's: only the arm's tag tells them apart.
+    // E's record has the layout of A's.
     id: "replaced-by-a-record-of-the-same-layout",
     src: `${KINDS}
 interface E { k: "e"; m: number }
