@@ -8,10 +8,12 @@ import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
 import type { ClosedSlots } from "./closed-slot-choice.js";
 import type { KeptDefaults } from "./keep-default.js";
+import type { RefusalLifts } from "./refusal-lifts.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { TestedInterfaces } from "../types/sole-class.js";
+import type { OwnModules } from "../types/own-modules.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import type { OverlayStats } from "../overlay/index.js";
@@ -140,6 +142,14 @@ export interface LowerResult {
    * shared tuples or closed slots (lowering-choice.ts): the plain lowering's
    * diagnostics, for a module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
+  /** Set on a module of a round newer than the oldest four
+   * (lowering-rounds.ts): the number of the round to go on from if the module
+   * fails after the lowering (LowerOptions.fromRound); one past the last where
+   * none is left. */
+  nextRound?: number;
+  /** Set beside nextRound: what the program is refused with without the
+   * module, for a failure after the lowering. */
+  refusedBefore?: ScrDiagnostic[];
 }
 
 export interface LowerOptions {
@@ -179,6 +189,9 @@ export interface LowerOptions {
   ambientUnions?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
+  /** The number of the first round to try (lowering-rounds.ts), for a program
+   * whose module of an earlier round failed; left out, 1. */
+  fromRound?: number;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */
@@ -242,6 +255,11 @@ export interface LowererMode {
   /** GH #1026 (keep-default.ts): does a `??` that would lose its default
    * keep it where it can? Left out, no. */
   keptDefaults?: KeptDefaults;
+  /** GH #1106 (types/own-modules.ts): are the types of a `declare module` block
+   * whose module the program implements its own? Left out, no. */
+  ownModules?: OwnModules;
+  /** The refusals this lowering lifts (refusal-lifts.ts); left out, none. */
+  refusalLifts?: RefusalLifts;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

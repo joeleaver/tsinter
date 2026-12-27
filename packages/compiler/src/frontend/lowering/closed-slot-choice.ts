@@ -20,6 +20,7 @@
  * so the last asks only for what that did not settle. */
 import type * as ts from "../ts7/adapter.js";
 import type { ClosedLevel, SlotLevel } from "../types/sole-literal.js";
+import type { OwnModules } from "../types/own-modules.js";
 import type { SoleMembers } from "../types/sole-member.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { isJsSourceFile } from "../program.js";
@@ -74,10 +75,10 @@ export class ClosedSlotChoice {
   private readonly lifted = { off: false, on: false };
 
   /** `plain`: the lowering that refused the program; `copies`: what it found
-   * of its tuples. */
-  constructor(private readonly program: ts.Program, private readonly plain: LowerResult, copies: TupleArms, readonly level: ClosedLevel) {
+   * of its tuples; `ownModules`: whose types the lowerings have. */
+  constructor(private readonly program: ts.Program, private readonly plain: LowerResult, copies: TupleArms, readonly level: ClosedLevel, ownModules?: OwnModules) {
     this.files = program.getSourceFiles().filter((sf) => !sf.isDeclarationFile && !isJsSourceFile(sf));
-    this.sites = closedSlotSites(program.getTypeChecker(), (sf) => program.isSourceFileDefaultLibrary(sf), this.files, level);
+    this.sites = closedSlotSites(program.getTypeChecker(), { isStdlibFile: (sf) => program.isSourceFileDefaultLibrary(sf), dynamic: false, ...(ownModules !== undefined ? { ownModules } : {}) }, this.files, level);
     this.needed = plain.diagnostics.some((d) => this.sites.refuses(d) && !copies.places.has(atKey(d.loc)));
     this.note(plain, copies, false);
   }
@@ -86,8 +87,8 @@ export class ClosedSlotChoice {
    * tried: the second only where it covers a member that "generic" does not,
    * and "kept" for "member" only where `leftOut` or a refusal says that
    * "member" does not build the program. "forwarded" comes after them all. */
-  static levels(program: ts.Program, plain: LowerResult, copies: TupleArms, leftOut: ReadonlySet<ts.Node>): ClosedSlotChoice[] {
-    const at = (level: ClosedLevel): ClosedSlotChoice => new ClosedSlotChoice(program, plain, copies, level);
+  static levels(program: ts.Program, plain: LowerResult, copies: TupleArms, leftOut: ReadonlySet<ts.Node>, ownModules?: OwnModules): ClosedSlotChoice[] {
+    const at = (level: ClosedLevel): ClosedSlotChoice => new ClosedSlotChoice(program, plain, copies, level, ownModules);
     const kept = at("kept");
     const last = kept.sites.needsKept(plain.diagnostics, leftOut) ? kept : at("member");
     const all = at("forwarded");

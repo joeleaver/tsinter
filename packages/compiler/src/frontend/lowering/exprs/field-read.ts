@@ -17,6 +17,7 @@ import {
   typeKey,
   unionFuncSetArmsOk,
 } from "../../../ir/nodes.js";
+import type { CheckedNarrowing } from "../../../ir/checked-narrowing.js";
 import { classViewOf, viewableClass } from "../class-views.js";
 import { noteFamilyUnion } from "../record-families.js";
 import { isJsSourceFile, locOf } from "../../program.js";
@@ -283,6 +284,12 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     // GH #171: class arms, or a union the checker narrowed part of the way.
     const member = classUnionMember(L, expr, value);
     if (member) return member;
+    // GH #1133: a union the checker narrowed to its records.
+    const ruledOut = armsRuledOut(L, expr, def.arms);
+    if (ruledOut !== null) {
+      const read = lowerUnionKeyedRead(L, expr, value.type.unionId, value, key, field, ruledOut);
+      if (read) return read;
+    }
     noteFamilyUnion(L, def.arms, locOf(expr));
     L.unsupported(
       "SC1090",
@@ -309,15 +316,19 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
    * (a named field) a smaller union of them, which the read re-tags
    * (`rows: T[]` on one arm and `rows: null` on the other: a field typed
    * `null` alone is stored as the null/undefined union — unionArmReads).
+   * An arm of `ruledOut` (armsRuledOut) is not asked: a value of one that
+   * reaches the read stops by name (unionArmReads).
    * Returns null when any arm cannot answer — the caller owns the fence
    * message. The caller (the property/element dispatch) maybeNarrows. */
   export function lowerUnionKeyedRead(L: Lowerer, expr: ts.Expression,
     unionId: string,
     value: IrExpr,
     key: IrExpr,
-    literalField: string | null,): IrExpr | null {
+    literalField: string | null,
+    ruledOut: ReadonlySet<IrType> | null = null,): IrExpr | null {
     const def = L.unions.get(unionId);
     if (!def) return null;
+    const arms = ruledOut === null ? def.arms : def.arms.filter((a) => !ruledOut.has(a));
     // Pass 1: per-arm declared answers, joined into the result type.
     const joinArms: IrType[] = [];
     const seen = new Set<string>();
@@ -339,7 +350,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       push(t);
       return true;
     };
-    for (const arm of def.arms) {
+    for (const arm of arms) {
       if (isUnitType(arm)) {
         push(UNDEFINED_T);
         continue;
@@ -371,7 +382,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     // the checker types the member without it. (An undefined that a lying
     // cast put there still reads as undefined: every union holds it, S119.)
     const undefAt = joinArms.findIndex((a) => a.kind === "undefinedT");
-    if (undefAt >= 0 && joinArms.length > 2 && literalField !== null && !memberMayBeUndefined(L, expr, def.arms, literalField)) {
+    if (undefAt >= 0 && joinArms.length > 2 && literalField !== null && !memberMayBeUndefined(L, expr, arms, literalField)) {
       joinArms.splice(undefAt, 1);
     }
     // The join must be a BUILDABLE union: arm kinds the union invariants
@@ -397,7 +408,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     // A declared answer that is a smaller union than the join (whose arms
     // hold all of its arms, by pass 1) needs a re-tag: unionArmReads.
     let retags = false;
-    for (const arm of def.arms) {
+    for (const arm of arms) {
       if (isUnitType(arm)) {
         if (!(type.kind === "union" && L.armTag(type.unionId, UNDEFINED_T) >= 0)) return null;
         continue;
@@ -417,9 +428,40 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       const ovfShape = literalField !== null && shape.indexValue ? { ...shape, fields: [] } : shape;
       if (!recordKeyResultOk(L, ovfShape, type)) return null;
     }
+    if (ruledOut !== null) {
+      if (literalField === null || !ts.isPropertyAccessExpression(expr)) return null;
+      const checked = { ref: expr.expression.getText(), assumed: L.checker.typeToString(L.typeOf(expr.expression)) };
+      return unionArmReads(L, unionId, value, literalField, type, locOf(expr), { ruledOut, checked });
+    }
     if (retags && literalField !== null) return unionArmReads(L, unionId, value, literalField, type, locOf(expr));
     return { kind: "unionKeyGet", unionId, key, value, type, loc: locOf(expr) };
   }
+
+/** The arms of a union value that the checker ruled out at the receiver of
+ * `expr`, where what it left are records and the union's null or undefined
+ * (`r.n` on `number | A | B` past `typeof r === "number"`; GH #1133). Null
+ * where it left anything else or ruled nothing out, and in JavaScript,
+ * where a refused read stops only the statement that runs it. A null or
+ * undefined arm is never in the set: its read is Node's TypeError either
+ * way. Null too in a lowering that does not lift this refusal
+ * (refusal-lifts.ts). */
+function armsRuledOut(L: Lowerer, expr: ts.PropertyAccessExpression, arms: readonly IrType[]): ReadonlySet<IrType> | null {
+  if (isJsSourceFile(expr.getSourceFile())) return null;
+  const type = L.typeOf(expr.expression);
+  // A primitive left: no lift, and so no second lowering, can compile it.
+  const primitive = ts.TypeFlags.NumberLike | ts.TypeFlags.StringLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike;
+  if (type.isUnionType() && type.getTypes().some((t) => (t.flags & primitive) !== 0)) return null;
+  // Before the type is mapped: that leaves a trace.
+  if (!L.refusalLifts.takes("field of the records left")) return null;
+  const site = L.mapTypeOf(type);
+  const left = site?.kind === "union" ? L.unions.get(site.unionId)?.arms : undefined;
+  if (left === undefined) return null;
+  for (const t of left) {
+    if (!isUnitType(t) && (t.kind !== "record" || !arms.some((a) => typeEquals(a, t)))) return null;
+  }
+  const out = arms.filter((a) => !isUnitType(a) && !left.some((t) => typeEquals(a, t)));
+  return out.length === 0 ? null : new Set(out);
+}
 
 /** Can the member `field` of the receiver of `expr` be undefined, as the
  * checker types it? True too where that cannot be told: a receiver that may
@@ -441,15 +483,27 @@ function memberMayBeUndefined(L: Lowerer, expr: ts.Expression, arms: readonly Ir
  * once, then each arm's own read, chosen by its tag and coerced into the
  * join. The re-tag hands the same payload on, so an array or record read
  * this way is the field's own. Null and undefined throw first, as in the
- * keyed read. */
-function unionArmReads(L: Lowerer, unionId: string, value: IrExpr, field: string, type: IrType, loc: SrcLoc): IrExpr | null {
+ * keyed read. With `narrowed`, only the arms the checker left are read, and
+ * the last of them through a checked bridge (ir/checked-narrowing.ts): the
+ * checker can be wrong (a cast, a write inside a called function), and a
+ * value of an arm it ruled out stops the program by name there. */
+function unionArmReads(
+  L: Lowerer,
+  unionId: string,
+  value: IrExpr,
+  field: string,
+  type: IrType,
+  loc: SrcLoc,
+  narrowed: { ruledOut: ReadonlySet<IrType>; checked: CheckedNarrowing } | null = null,
+): IrExpr | null {
   const arms = L.unions.get(unionId)!.arms;
   return overOnce(L, assertedRecvGuardFor(L, value, field, loc), (u) => {
     let result: IrExpr | null = null;
     for (const [tag, arm] of [...arms.entries()].reverse()) {
-      if (arm.kind !== "record") continue;
+      if (arm.kind !== "record" || narrowed?.ruledOut.has(arm)) continue;
       const shapeId = arm.shapeId;
-      const obj: IrExpr = { kind: "unionNarrow", unionId, tag, value: u, type: arm, loc };
+      const checked = narrowed !== null && result === null ? { checked: narrowed.checked } : {};
+      const obj: IrExpr = { kind: "unionNarrow", unionId, tag, value: u, type: arm, ...checked, loc };
       const declared = L.shapes.get(shapeId)?.fields.find((f) => f.name === field)?.type;
       const read: IrExpr = declared
         ? { kind: "recordGet", obj, shapeId, field, type: declared, loc }

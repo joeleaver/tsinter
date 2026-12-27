@@ -19,8 +19,9 @@ import { IrLibFn } from "../../../ir/nodes.js";
  *    once (the WasmGC tier compiles it, ieee754.ts);
  *  - pow is `**` (V8's math::pow, S079), hypot V8's math.tq MathHypot,
  *    and sqrt/sign/fround/f16round/clz32/imul V8's one-operation builtins.
- * Unioned with MATH_CONSTANTS for the methods-as-values fence
- * (lowerMathProperty). */
+ * Read without a call, a fixed-arity method is a function value
+ * (builtins/math-values.ts); a variadic one is refused by name, but for a
+ * const that is only called (builtins/math-consts.ts). */
 export const STATIC_MATH_FNS: Record<string, { fn: IrLibFn; arity: number; variadic?: true } | undefined> = {
   floor: { fn: "math.floor", arity: 1 },
   abs: { fn: "math.abs", arity: 1 },

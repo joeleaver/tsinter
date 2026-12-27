@@ -8,6 +8,7 @@ import { DYN, F64, IrExpr, SrcLoc } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
 import { lowerStaticMethodCall } from "../classes/statics.js";
 import { ambientNsRootOf, ambientUndefinedFnSymbolOf, nsUndefRead } from "../namespaces/ambient-reads.js";
+import { lowerKnownMathCall } from "../island/method-calls.js";
 import { fenceEarlyAliasUse, fenceEarlyNsMemberRef } from "../namespaces/order-fences.js";
 import { nsMemberIdentOf } from "../namespaces/references.js";
 import { expandoMemberRead } from "../lower-expando.js";
@@ -179,6 +180,10 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
         const args = L.completeArgs(expr.arguments, sig.params, loc, expr);
         return reconcileOverloadReturn(L, expr, { kind: "call", callee: sig.name, args, type: sig.returnType, loc });
       }
+      // `m.hypot(3, 4)` where the member is a const that is a Math method:
+      // the method's direct call, as through its bare name (GH #1105).
+      const math = lowerKnownMathCall(L, expr, loc);
+      if (math !== null) return math;
       let callee = L.lowerExpr(nsMember);
       if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
       if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));

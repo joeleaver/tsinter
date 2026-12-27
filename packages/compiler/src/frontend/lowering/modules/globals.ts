@@ -12,6 +12,7 @@ import { boundIdentifiersOf } from "../fn-ctx.js";
 import { stdlibGlobalAliasDecl } from "../surfaces/provenance.js";
 import { nsPathPrefix } from "../namespaces/collect.js";
 import { collectExpandoMembers } from "../lower-expando.js";
+import { stopIfRefused } from "../own-module-types.js";
 import { deferJsCollectionDiags, collectNestedVarGlobals } from "./var-globals.js";
 import { collectDefaultExportGlobal, collectCjsExportGlobals } from "./globals-exports.js";
 import { collectImportAliasGlobal } from "./globals-import-alias.js";
@@ -113,6 +114,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
             // too — and in a JS file BOTH defer to the statement's
             // runtime fence (deferJsCollectionDiags).
             deferJsCollectionDiags(L, sf, diagsBefore);
+            stopIfRefused(L, decl, diagsBefore);
           }
         }
       }

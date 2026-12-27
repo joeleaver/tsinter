@@ -8,6 +8,7 @@ import { locOf } from "../../program.js";
 import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { isJsSourceFileName } from "../../shared.js";
 import { declaredDynamicSymbol } from "../../types/provenance.js";
+import { objectStaticMember } from "../../types/static-alias.js";
 import { isDynClassDecl } from "./dyn-class.js";
 import { omActive, strip } from "./shared.js";
 import { collectWidenedArrays } from "./widened-arrays.js";
@@ -240,8 +241,10 @@ export function collectEs5(L: Lowerer, files: readonly ts.SourceFile[]): Es5Info
   // `{ value: … }` row elsewhere keeps its typed record).
   const descLits: ts.ObjectLiteralExpression[] = [];
   let descConsumer = false;
+  const isObject = (e: ts.Expression): boolean => ts.isIdentifier(e) && e.text === "Object";
   for (const sf of jsFiles) {
     walk(sf, (n) => {
+      const m = ts.isCallExpression(n) ? objectStaticMember(L.staticAliases, n, isObject) : null;
       if (ts.isNewExpression(n)) {
         const f = fnSymbol(symOf(n.expression));
         if (f !== undefined) info.ctors.add(f);
@@ -255,9 +258,7 @@ export function collectEs5(L: Lowerer, files: readonly ts.SourceFile[]): Es5Info
         // `F.prototype = { ... }`: the prototype object is dynamic.
         const p = n.parent;
         if (p !== undefined && ts.isBinaryExpression(p) && p.left === n && p.operatorToken.kind === ts.SyntaxKind.EqualsToken) markDyn(p.right);
-      } else if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && ts.isIdentifier(n.expression.expression) &&
-                 n.expression.expression.text === "Object" && OM_TARGET_MEMBERS.has(n.expression.name.text)) {
-        const m = n.expression.name.text;
+      } else if (ts.isCallExpression(n) && m !== null && OM_TARGET_MEMBERS.has(m)) {
         if (m === "defineProperty" || m === "defineProperties" || (m === "create" && n.arguments.length > 1)) descConsumer = true;
         markDyn(n.arguments[0]);
         if (m === "setPrototypeOf") markDyn(n.arguments[1]);

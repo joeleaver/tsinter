@@ -399,7 +399,7 @@ describe("the written signatures", () => {
         try {
           const checker = load.program.getTypeChecker();
           const files = load.program.getSourceFiles().filter((sf) => !sf.isDeclarationFile);
-          const index = buildSoleLiteralIndex(checker, (sf) => load.program.isSourceFileDefaultLibrary(sf), files, "forwarded");
+          const index = buildSoleLiteralIndex(checker, { isStdlibFile: (sf) => load.program.isSourceFileDefaultLibrary(sf), dynamic: false }, files, "forwarded");
           const [[d, member]] = [...index.own.members] as [[ts.Node, { form: string; fn: ts.Node }]];
           expect(member.form).toBe("forwarded");
           expect(pairSignatures(checker, d as ts.SignatureDeclaration, member.fn as ts.ArrowFunction)).toBe(want);

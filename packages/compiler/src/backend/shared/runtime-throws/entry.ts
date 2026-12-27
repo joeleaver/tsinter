@@ -3,18 +3,23 @@
 
 /** Can a runtime call leave an exception pending?
  *
- * - `THROWS`: yes. The check after it is written by hand where the call is
- *   emitted, and the callers of its function know.
- * - `THROWS_NET`: the same for a key of the network families, except that
- *   callers learn of it only in a module that the may-throw analysis reads as
- *   a copy (mayThrowView, wasm/assembler/reach/fs-child.ts): one whose
- *   reachable code uses the network, joins strings, holds a BigInt or makes a
- *   call of the next kind. It matters for dead code alone.
- * - `THROWS_COPIED`: the same as `THROWS`, and its module is read as a copy.
- *   Both are the answers from before the table, kept until #1051's switch.
+ * - `THROWS`: yes. The callers of its function know, and the check after it is
+ *   the shared one (wasm/assembler/errors/runtime-calls.ts) or one written by
+ *   hand where the call is emitted.
  * - `cannot(why)`: no, and why. Whatever is not certain is not declared so.
- * - `fault(...)`, `unsure(...)`: not yet checked, see NotYetChecked. */
-export type RuntimeThrow = typeof THROWS | typeof THROWS_NET | typeof THROWS_COPIED | Cannot | NotYetChecked;
+ *
+ * With the shared checks the kinds below are the same as `THROWS`. They tell
+ * how a module without them is built (wasm/stray-throws.ts): exactly as before
+ * those checks existed, so that no program changes there.
+ *
+ * - `THROWS_NET`: a key of the network families. Callers learn of it only in a
+ *   module that the may-throw analysis reads as a copy (mayThrowView,
+ *   wasm/assembler/reach/fs-child.ts): one whose reachable code uses the
+ *   network, joins strings, holds a BigInt or makes a call of the next kind.
+ *   It matters for dead code alone.
+ * - `THROWS_COPIED`: its module is read as a copy.
+ * - `fault(...)`, `unsure(...)`: see SharedCheckOnly. */
+export type RuntimeThrow = typeof THROWS | typeof THROWS_NET | typeof THROWS_COPIED | Cannot | SharedCheckOnly;
 
 export const THROWS = "throws";
 export const THROWS_NET = "throws, known in a module read as a copy";
@@ -24,37 +29,25 @@ export interface Cannot {
   readonly cannot: string;
 }
 
-/** A call declared throwing that is treated as it was before the table
- * (#1051 switches them, all at once). A `fault` is known to lose an exception
- * today, after the call or in the caller of its function. Of an `unsure` one
- * nobody has shown that it can or that it can't: it has to be looked at before
- * the switch. */
-export interface NotYetChecked {
-  readonly notYetChecked: "fault" | "unsure";
-  readonly issue: "#1051";
-  /** Does the may-throw analysis count the call today? If it does, only a
-   * check after the call itself can be missing. */
+/** A call that only the shared check covers. In a module without it a `fault`
+ * loses its exception, after the call or in the caller of its function; of an
+ * `unsure` one nobody has shown that it can throw or that it can't. */
+export interface SharedCheckOnly {
+  readonly sharedCheck: "fault" | "unsure";
+  /** Does the may-throw analysis count the call without the shared checks? */
   readonly callersKnow: boolean;
   readonly why: string;
-  /** Set if the exception is one that Node does not raise for the same call.
-   * Such a call must not simply get its check: a program would then stop
-   * with an error it does not get in Node. */
-  readonly nodeRaisesNone?: true;
 }
 
 export const cannot = (why: string): Cannot => ({ cannot: why });
 
 type Callers = "callers know" | "callers don't know";
 
-export const fault = (callers: Callers, why: string): NotYetChecked =>
-  ({ notYetChecked: "fault", issue: "#1051", callersKnow: callers === "callers know", why });
+export const fault = (callers: Callers, why: string): SharedCheckOnly =>
+  ({ sharedCheck: "fault", callersKnow: callers === "callers know", why });
 
-/** A fault whose exception Node does not raise (nodeRaisesNone). */
-export const faultNotInNode = (callers: Callers, why: string): NotYetChecked =>
-  ({ ...fault(callers, why), nodeRaisesNone: true });
-
-export const unsure = (callers: Callers, why: string): NotYetChecked =>
-  ({ notYetChecked: "unsure", issue: "#1051", callersKnow: callers === "callers know", why });
+export const unsure = (callers: Callers, why: string): SharedCheckOnly =>
+  ({ sharedCheck: "unsure", callersKnow: callers === "callers know", why });
 
 type KeysOf<T> = T extends unknown ? keyof T : never;
 /** The calls that stand in more than one of the tables. */

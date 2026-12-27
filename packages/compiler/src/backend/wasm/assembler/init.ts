@@ -6,6 +6,7 @@
  * written `asm`. */
 import { ITER_PROBE, type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
 import { computeMayThrow } from "../../shared/may-throw.js";
+import { SHARED_CHECKS } from "../../shared/runtime-throws.js";
 import {
   IMPORT_CHDIR,
   IMPORT_CP_CALL,
@@ -41,6 +42,7 @@ import { usesClassUnions } from "../../../ir/class-unions.js";
 import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "../codeb/state.js";
 import { F64, I32, I64, type ValType } from "../module.js";
 import { asIrModule, type WModule } from "../smb/wir.js";
+import { throwsStrays } from "../stray-throws.js";
 import { planI32 } from "../i32.js";
 import { NO_I32 } from "./consts/env-flags.js";
 import { LIB_STAGE_BASE, wasmLibValTypes } from "./consts/library.js";
@@ -105,7 +107,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "libWriteFunc", "writeFunc", "hevSignals", "hevWatch", "fhLive", "hevStdin", "hevModule",
   "nowFunc", "seedFunc", "wallClockFunc", "hostStrFunc", "hostNumFunc", "exitFunc", "killFunc",
   "chdirFunc", "umaskFunc", "fsCallFunc", "cpCallFunc", "cpEventModule", "netModule",
-  "procStreamModule", "bigModule", "symModule", "reservedKeysLive", "closeOverride", "httpModule",
+  "procStreamModule", "bigModule", "symModule", "reservedKeysLive", "checksCalls", "closeOverride", "httpModule",
   "fetchModule", "fetchEvents", "fetchBlocked", "eventModule", "pipeModule", "evPollFunc",
   "netCallFunc", "tlsModule", "caSetModule", "dgramModule", "tlsCallFunc", "randomFunc",
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
@@ -336,6 +338,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.bigModule = moduleUsesBigint(asIrModule(mod));
   asm.symModule = moduleUsesSymbol(asIrModule(mod));
   asm.reservedKeysLive = asm.symModule || irHasReservedKeyLit(mod);
+  asm.checksCalls = SHARED_CHECKS.on && !throwsStrays(asIrModule(mod), asm.engineLive);
   asm.closeOverride = closeOverrideReachable(mod);
   asm.httpModule = httpModuleReachable(mod);
   // INC-29 U1: a net module is an event module too; units G1-G3: so is a
@@ -590,7 +593,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   // on the LOWERED module and walks it generically, so the `%async.*`
   // kinds recurse through it like any node it has no case for.
   const view = mayThrowView(mod);
-  const mt = computeMayThrow(asIrModule(view.mod), view.copied);
+  const mt = computeMayThrow(asIrModule(view.mod), { copied: view.copied, checked: asm.checksCalls });
   asm.mayThrow = mt.fns;
   asm.mayThrowIndirect = mt.indirect;
   // GH #133: the functions whose own body reads the ambient receiver

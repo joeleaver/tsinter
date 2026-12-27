@@ -26,7 +26,7 @@ export function resolveObjectLiteralTarget(
 ): ObjectLiteralTarget {
   // A fresh literal passed through an identity call (`Object.freeze`)
   // builds as the slot the call's result flows into (fresh-literal-slot.ts).
-  let tsType = freshLiteralSlotType(L.checker, L.isStdlibFile, expr, L.typeCtx.soleLiterals?.own) ?? L.checker.getContextualType(expr) ?? L.typeOf(expr);
+  let tsType = freshLiteralSlotType(L.checker, L.isStdlibFile, L.staticAliases, expr, L.typeCtx.soleLiterals?.own) ?? L.checker.getContextualType(expr) ?? L.typeOf(expr);
   // `lit satisfies T` is TYPE-LEVEL only: the expression's checker type —
   // and therefore the shape every downstream consumer sees — is the
   // literal's OWN type (T still contextually types members, so inferred

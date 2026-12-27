@@ -29,7 +29,7 @@ import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import type { RefusalCandidate } from "./edge-scan.js";
-import { erasedTypeOnlyImport, erasedTypeOnlyReexport, locOf7, requireSpecOf7 } from "./module-forms.js";
+import { forEachRuntimeRequest, locOf7 } from "./module-forms.js";
 import { exportLeavesBinding, isStrippedEsmSource, unboundLocalExport } from "./strip-model.js";
 
 export { isStrippedEsmSource };
@@ -49,29 +49,13 @@ export function namesErasedExport(checker: ts.TypeChecker, name: ts.Node): boole
  * module only `import type` names is never loaded by Node. */
 function runtimeLoaded(checker: ts.TypeChecker, entry: ts.SourceFile, files: readonly ts.SourceFile[]): Set<ts.SourceFile> {
   const out = new Set<ts.SourceFile>([entry]);
-  const add = (spec: ts.Node | undefined): void => {
-    if (spec === undefined || !ts.isStringLiteralLike(spec)) return;
+  const add = (spec: ts.Node): void => {
     const sym = checker.getSymbolAtLocation(spec);
     if (sym === undefined) return;
     for (const d of checker.rawDeclarationsOf(sym)) if (ts.isSourceFile(d)) out.add(d);
   };
   for (const sf of files) {
-    ts.walkPreorder(sf, (n) => {
-      if (ts.isImportDeclaration(n)) {
-        if (!erasedTypeOnlyImport(n)) add(n.moduleSpecifier);
-        return "skip";
-      }
-      if (ts.isExportDeclaration(n)) {
-        if (!n.isTypeOnly && !erasedTypeOnlyReexport(n)) add(n.moduleSpecifier);
-        return "skip";
-      }
-      if (ts.isImportEqualsDeclaration(n)) {
-        if (!n.isTypeOnly && ts.isExternalModuleReference(n.moduleReference)) add(n.moduleReference.expression);
-        return "skip";
-      }
-      if (ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || requireSpecOf7(n) !== null)) add(n.arguments[0]);
-      return undefined;
-    });
+    forEachRuntimeRequest(sf, add);
   }
   return out;
 }

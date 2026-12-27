@@ -351,6 +351,23 @@ export const buildersAsyncPart = {
         c.refNull(exc.errT);
         c.end();
       },
+      checked: this.checksCalls,
+      takeThrown: (c) => {
+        const { kindG, f64G, refG, preG, caughtT } = this.exc();
+        for (const g of [kindG, f64G, refG, preG]) c.globalGet(g);
+        c.structNew(caughtT);
+        this.emitCellClearInto(c);
+      },
+      raiseThrown: (c, pushThrown) => {
+        const { kindG, f64G, refG, preG, caughtT } = this.exc();
+        // The kind last: with it the exception is pending.
+        for (const [field, g] of [[1, f64G], [2, refG], [3, preG], [0, kindG]] as const) {
+          pushThrown(c);
+          c.structGet(caughtT, field);
+          c.globalSet(g);
+        }
+      },
+      caughtT: () => this.exc().caughtT,
       enqueueRaw: () => this.nextTick.enqueueRaw(),
       rawFnType: () => this.nextTick.rawFnType(),
       dynRef: () => this.dyn.dynRef(),

@@ -4,7 +4,7 @@
 import * as ts from "../ts7/adapter.js";
 import { walkPreorder } from "../ts7/ast.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
-import type { IsStdlibFile } from "../types/fresh-literal-slot.js";
+import type { OwnershipCtx } from "../types/program-dts.js";
 import { buildSoleLiteralIndex, type ClosedLevel } from "../types/sole-literal.js";
 
 /** "uses of 'x' inherit the blocker on its declaration": says nothing of its
@@ -32,8 +32,8 @@ export interface ClosedSlotSites {
   readonly forwards: boolean;
 }
 
-export function closedSlotSites(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[], level: ClosedLevel): ClosedSlotSites {
-  const index = buildSoleLiteralIndex(checker, isStdlib, files, level);
+export function closedSlotSites(checker: ts.TypeChecker, owns: OwnershipCtx, files: readonly ts.SourceFile[], level: ClosedLevel): ClosedSlotSites {
+  const index = buildSoleLiteralIndex(checker, owns, files, level);
   const covered = [...index.members.values(), ...[...index.own.members.values()].map((m) => (m.form === "forwarded" ? m.prop : m.fn))];
   const functions: ts.Node[] = covered.map((fn) => (ts.isMethodDeclaration(fn) || ts.isFunctionDeclaration(fn) || ts.isObjectLiteralElementLike(fn) ? fn : fn.parent));
   const accesses: ts.Node[] = [];

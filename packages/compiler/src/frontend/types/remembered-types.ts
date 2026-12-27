@@ -67,6 +67,8 @@ const CTX_READS: Record<keyof TypeMapperCtx, Reads> = {
   mixinIntersectionInstance: "reports",
   isStdlibFile: "fixed",
   isNpmFile: "fixed",
+  // It notes that it was asked, which outlives the pass: once is enough.
+  ownModules: "fixed",
   dynamic: "fixed",
   engine: "fixed",
   sharedDynamic: "fixed",

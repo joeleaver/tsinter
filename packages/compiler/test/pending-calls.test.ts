@@ -20,14 +20,14 @@
  *
  * The wasm lane only: wasm-native translates the same module. */
 import { rmSync } from "node:fs";
-import { afterAll, afterEach, describe, expect, test } from "vitest";
-import { RUNTIME_THROWS, SHARED_CHECKS } from "../src/backend/shared/runtime-throws.js";
+import { afterAll, describe, expect, test } from "vitest";
+import { RUNTIME_THROWS } from "../src/backend/shared/runtime-throws.js";
 import { cannot } from "../src/backend/shared/runtime-throws/entry.js";
 import { Code } from "../src/backend/wasm/code.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
 import { newChecks, notHeld, type Checks } from "./pending-calls/checks.js";
 import { addTo, followProgram, usedHarmless, type Findings, type Program } from "./pending-calls/follow.js";
-import { KNOWN_GAPS, KNOWN_GAPS_SHARED } from "./pending-calls/gaps.js";
+import { KNOWN_GAPS } from "./pending-calls/gaps.js";
 import { against, beyondHarmless, judge } from "./pending-calls/judge.js";
 import { HARMLESS } from "./pending-calls/known.js";
 import type { LeaveOut } from "./pending-calls/nodes.js";
@@ -38,7 +38,6 @@ import { UNPROVEN_CHECKS } from "./pending-calls/unproven.js";
 import { KEEPS, NONE, PENDING, walk, type NodeMark } from "./pending-calls/walk.js";
 
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
-afterEach(() => { SHARED_CHECKS.on = false; });
 
 async function follow(programs: readonly Program[], leaveOut?: LeaveOut, checks?: Checks): Promise<Findings> {
   const all: Findings = new Map();
@@ -63,14 +62,6 @@ describe("the programs' modules", () => {
     const table = RUNTIME_THROWS as Record<string, unknown>;
     expect(UNREACHED.filter((fn) => typeof table[fn] === "object" && "cannot" in (table[fn] as object))).toEqual([]);
   });
-
-  test("with the shared checks on, these gaps are left", async () => {
-    SHARED_CHECKS.on = true;
-    const v = judge(await follow(GAP_PROGRAMS), RUNTIME_THROWS);
-    expect.soft(v.wrong).toEqual([]);
-    expect.soft(v.undecided).toEqual([]);
-    expect.soft(against(v.gaps, KNOWN_GAPS_SHARED)).toEqual([]);
-  }, 600_000);
 });
 
 describe("a fault put in on purpose is found", () => {
@@ -155,9 +146,10 @@ try { console.log(new Uint8Array(n).length); } catch { console.log("caught"); }`
     const written = new Set<string>();
     const { found, gaps } = await newGaps(GAP_PROGRAMS, (node) => { if (node !== null) written.add(node); return node !== null; });
     expect(written.size).toBeGreaterThan(100);
+    // A raise that the node's own code writes shows at the program's callers.
     const silent = [...written].filter((kind) => {
       const { yes, maybe } = found.get(kind)!.raises;
-      return (yes ?? maybe) !== undefined && !gaps.some((g) => g.startsWith(`${kind}: `));
+      return (yes ?? maybe) !== undefined && !gaps.some((g) => g.startsWith(`${kind}: `) || g.includes(`the program's ${kind}`));
     });
     expect(silent).toEqual([]);
   }, 600_000);
