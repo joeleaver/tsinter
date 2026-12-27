@@ -144,9 +144,11 @@ export function familySpread(L: Lowerer, read: IrExpr & { kind: "recordGet" }, t
   return { present, value: holds ? read : neverUndefined(L, read, type.unionId, type, loc) };
 }
 
-/** `read`, the value of a field that the code around it has tested. */
+/** `read`, the value of a field that the code around it has tested. Kept by
+ * the field's own node: a receiver (`x.held.push(…)`) is a marked copy of
+ * `read` that shares it (exprs/undef-guards.ts). */
 export function testedRead(L: Lowerer, read: IrExpr): IrExpr {
-  L.shapes.families?.tested.add(read);
+  L.shapes.families?.tested.add(read.kind === "unionNarrow" ? read.value : read);
   return read;
 }
 
@@ -190,7 +192,7 @@ export function unsafeFamilies(L: Lowerer, mod: IrModule): string | null {
   for (let v = left.pop(); left.length > 0 || v !== undefined; v = left.pop()) {
     if (v === null || typeof v !== "object") continue;
     const e = v as IrExpr;
-    if (e.kind === "unionNarrow" && readsLoose(L, e.value) && !families.tested.has(e)) found = "a field read without a check";
+    if (e.kind === "unionNarrow" && readsLoose(L, e.value) && !families.tested.has(e.value)) found = "a field read without a check";
     if ((e.kind === "dynCheck" || e.kind === "jsExit" || e.kind === "jsFits") && reaches(L, e.kind === "jsFits" ? e.target : e.type, mixed)) found = "a dynamic value checked into a union";
     for (const [k, x] of Object.entries(v)) if (k !== "type" && k !== "loc") left.push(x);
   }

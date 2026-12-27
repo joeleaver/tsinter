@@ -16797,10 +16797,13 @@ them are lifted the same way.
 for one used as the other, they have a field in common, each field of both has
 the same type in both, and a field that only one has is optional there. Pairs
 with a type in common make one family, if all of its types fit together so. Each
-field must be a number, a string, a boolean or a bigint, alone or beside
-`null`. No family has an index signature, an accessor, a required field that
-may be undefined, or a field with a name that `Object.prototype` has too, such
-as `toString`.
+field must be a number, a string, a boolean, a bigint or an array of one of
+these, nested to any depth, alone or beside `null`. The same type means the
+same element type too: `number[]` and `(number | null)[]`, or an array and a
+tuple, make no pair, and an array of records is no field of a family. The
+array stays one object, whichever type it is reached through. No family has
+an index signature, an accessor, a required field that may be undefined, or a
+field with a name that `Object.prototype` has too, such as `toString`.
 
 **Which programs.** Only one that every other compilation refuses
 (`frontend/lowering/record-family-choice.ts`), so a program that built before
@@ -16838,4 +16841,5 @@ it. This is so for records of a family only, whose keys are always noted. For
 all others an optional field that holds undefined still does not replace the
 earlier value (GH #176).
 
-**Tested by:** `packages/compiler/test/wasm-record-families.test.ts`.
+**Tested by:** `packages/compiler/test/wasm-record-families.test.ts` and
+`wasm-record-families-arrays.test.ts`.
