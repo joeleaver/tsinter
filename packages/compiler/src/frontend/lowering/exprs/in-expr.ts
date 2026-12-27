@@ -30,6 +30,7 @@ import { OBJECT_PROTO_NAMES, protoMissCall, protoInFenceExpr, dynInRecvGuard } f
 import { foldedStringKeyOf } from "./object-literal-keys.js";
 import { heldFirst } from "./operand-hold.js";
 import { droppableStatic, bindOnce, holdGetterRead, pureReemittable } from "./operands.js";
+import { isJsSourceFile } from "../../program.js";
 import { lowerPrivateIn, unionInGuard } from "./private-in.js";
 import { PRIMITIVE_ARMS } from "../lower-class-unions.js";
 import { probeLowerDyn } from "./probes.js";
@@ -342,16 +343,19 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
     // fields and tuple/index-signature arms answer per VALUE, not per arm
     // — those unions keep the fence below. A primitive arm (tsc's
     // narrowing keeps it out, which a write it does not track can undo)
-    // takes Node's TypeError.
+    // takes Node's TypeError. Not in a JavaScript file: a refusal there
+    // stops only the statement that runs it, so programs build with such an
+    // `in` in them, and compiling it can refuse one (S125).
     if (recv.type.kind === "union") {
       const unionId = recv.type.unionId;
       const arms = L.unions.get(unionId)?.arms ?? [];
       const answers: { tag: number; has: boolean }[] = [];
       const primitives: { arm: IrType; tag: number }[] = [];
+      const js = isJsSourceFile(expr.getSourceFile());
       let staticAnswers = true;
       for (const arm of arms) {
         const tag = L.armTag(unionId, arm);
-        if (PRIMITIVE_ARMS.has(arm.kind) && tag >= 0) {
+        if (!js && PRIMITIVE_ARMS.has(arm.kind) && tag >= 0) {
           primitives.push({ arm, tag });
           continue;
         }
