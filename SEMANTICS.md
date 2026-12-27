@@ -16798,12 +16798,14 @@ for one used as the other, they have a field in common, each field of both has
 the same type in both, and a field that only one has is optional there. Pairs
 with a type in common make one family, if all of its types fit together so. Each
 field must be a number, a string, a boolean, a bigint or an array of one of
-these, nested to any depth, alone or beside `null`. The same type means the
-same element type too: `number[]` and `(number | null)[]`, or an array and a
-tuple, make no pair, and an array of records is no field of a family. The
-array stays one object, whichever type it is reached through. No family has
-an index signature, an accessor, a required field that may be undefined, or a
-field with a name that `Object.prototype` has too, such as `toString`.
+these, nested to any depth, alone or beside `null`; one that may be `null` makes
+no pair where one type requires it and the other has it as optional. The same
+type means the same element type too: `number[]` and `(number | null)[]`, or an
+array and a tuple, make no pair, and an array of records is no field of a
+family. The array stays one object, whichever type it is reached through. No
+family has an index signature, an accessor, a required field that may be
+undefined, or a field with a name that `Object.prototype` has too, such as
+`toString`.
 
 **Which programs.** Only one that every other compilation refuses
 (`frontend/lowering/record-family-choice.ts`), so a program that built before
@@ -16839,7 +16841,9 @@ passed on, printed, serialized or listed, the answer is Node's.
 that holds undefined replaces `d`'s value, and one that is not there keeps
 it. This is so for records of a family only, whose keys are always noted. For
 all others an optional field that holds undefined still does not replace the
-earlier value (GH #176).
+earlier value (GH #176), in a program with families too: the rest `r` of
+`({ w, ...r }: W)` and a copy `{ ...u, k: 1 }` are records of their own types,
+which are in no family.
 
 **Tested by:** `packages/compiler/test/wasm-record-families.test.ts` and
 `wasm-record-families-arrays.test.ts`.
