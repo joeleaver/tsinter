@@ -15,7 +15,7 @@ import { loadProgram } from "../src/frontend/program.js";
 import * as ts from "../src/frontend/ts7/adapter.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
 import { check, type Row } from "./two-lane-rows.js";
-import { CONSTRAINED, FINITE } from "./void-finite-programs.js";
+import { CAST, CONSTRAINED, FINITE } from "./void-finite-programs.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-budget-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -281,6 +281,15 @@ interface Textual<T> { length: number; readonly [n: number]: string; concat(...s
 type Loose<T> = { [K in keyof (readonly T[])]: any };
 interface Loosened<T> extends Loose<T> { t: T }
 type Nulled<T> = { [K in keyof T]: T[K] | null };
+/* What a type doesn't list itself, the checker looks for in the global Function
+ * and Object. */
+interface Bare<T> extends Omit<readonly number[], "length"> { t: T }
+interface Fn<T> extends Omit<readonly number[], "length"> { (x: T): void; gap: void }
+interface New<T> extends Omit<readonly number[], "length"> { new (x: T): object; gap: void }
+interface FnText<T> extends Omit<readonly number[], "length"> { (x: T): void; length: string }
+interface FnLess<T> extends Omit<readonly number[], "length" | "concat"> { (x: T): void }
+declare global { interface Object { reduceRight: (readonly number[])["reduceRight"] } }
+interface Rightless<T> extends Omit<readonly number[], "reduceRight"> { t: T }
 type E1<T> = [[T, T], [T, T]];
 type E3<T> = E1<E1<E1<T>>>;
 `;
@@ -294,6 +303,8 @@ const LIKE: readonly [string, boolean][] = [
   ["Concat<any, Nest>", true], ["Concat<() => string, Nest>", false], ["Concat<(...x: any[]) => number[], Nest>", true],
   ['Bound<"a">', false], ['Bound<"b">', true], ["Keyed<{ a: 1 }>", false], ["Keyed<{ b: 1 }>", true],
   ["Optional<number>", false], ["Unindexed<number>", false], ["Textual<Nest>", false], ["Loosened<Nest>", true],
+  ["Bare<number>", false], ["Fn<number>", true], ["Fn<Nest>", true], ["New<number>", true], ["New<Tree>", true], ["FnText<number>", false], ["FnLess<number>", false], ["Rightless<number>", true],
+  ["Fn<number> & { y: 1 }", true], ["Bare<number> & (() => void)", true], ["Bare<number> & (new () => object)", true], ["Fn<number> | New<number>", true], ["Fn<number> | Bare<number>", false],
   ["Omit<number[], 'length'>", false], ["Partial<number[]>", true], ["Partial<Listed<number>>", false], ["Nulled<[1, 2]>", true],
 ];
 describe("is it like an array", () => {
@@ -370,6 +381,7 @@ const slot: Slot = { choice(name: string) { return { name }; } };
 console.log(slot.choice<"a" | "b">("team").name);
 `;
 for (const r of FINITE) PROGRAMS.push({ id: r.id, src: `${CHOICE}${r.src}\nexport {};\n` });
+for (const r of CAST) PROGRAMS.push({ id: r.id, src: `${CHOICE}${r.src}\nexport {};\n`, refuses: /SC/, refusesHint: /a value cast to 'undefined' would be lost/ });
 for (const r of CONSTRAINED) PROGRAMS.push({ id: r.id, src: `${CHOICE}${r.src}\nexport {};\n`, refuses: /SC/, refusesHint: /an 'any' this function gives would be lost in a place of type/ });
 
 describe.each(["wasm", "wasm-native"] as const)("on %s", (backend) => {

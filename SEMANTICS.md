@@ -16377,6 +16377,16 @@ counted as often as they stand there, that has the members of an array, but
 only inside a generic type that has doubled its type arguments four times on the
 way there (`interface Lists<T> { list: MyArray<T>; next?: Lists<[T, T]> }`).
 
+Two limits are known:
+
+- **GH #1128:** a chain of generic types that ends is refused in the same way
+  where each step goes through one shared generic: `next: Box<Step2<[T, T]>>`,
+  then `next: Box<Step3<[T, T]>>`, and so on past 134,217,728.
+- **GH #1129:** the compile never ends on a mapped type with the members of an
+  array that holds itself with ever larger type arguments, where such a member's
+  own type has those arguments: `type A<T> = { [K in keyof M<T>]: M<T>[K] }`,
+  where `M<T>` has `slice(): Set<T>` and `next?: A<[T, T]>`.
+
 In such a program three cases show only when it runs, and end it by name
 (S122, SC1090). Node goes on there, also where nothing reads the value:
 

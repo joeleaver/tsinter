@@ -7,12 +7,18 @@
  * checker compares two types it looks for a type parameter in the first one's
  * type arguments, and in theirs, also in one it has been through: 2^n steps for
  * the n-th type of `Twice<T> { next?: Twice<[T, T]> }`, in one request that
- * nothing can interrupt. */
+ * nothing can interrupt. A type without type arguments can bring that about too,
+ * through its members (`{ [K in keyof M<T>]: M<T>[K] }`, where M<T> has a method
+ * that gives a Set<T>): not spared, GH #1129. */
 import * as ts from "../../ts7/adapter.js";
 
 /** What a value must have to be a `readonly any[]`, whatever the program's
  * `lib` (the members ES5 gives it, without those of every object). */
 const ARRAY_MEMBERS = ["length", "concat", "join", "slice", "indexOf", "lastIndexOf", "every", "some", "forEach", "map", "filter", "reduce", "reduceRight"];
+
+/** Has a type all of these? Kept, for the walks ask it of a type at every
+ * question, and each look-up is a request. */
+const hasThem = new WeakMap<ts.Type, boolean>();
 
 /** With so many type arguments inside it, counted as often as they stand
  * there, a request about a type takes a second or so, and it is worth asking
@@ -34,20 +40,24 @@ export class ArrayLikes {
    * path double for ever. */
   isArrayLike(t: ts.Type, path: () => readonly ts.Type[]): boolean | "endless" {
     const { checker } = this;
-    // Only type arguments make the request expensive.
+    // Mostly only type arguments make the request expensive (not always: GH #1129).
     if (checker.getTypeArguments(t as ts.TypeReference).length === 0) return checker.isArrayLikeType(t);
     if (checker.isTupleType(t) || checker.isArrayType(t)) return true;
-    // A class or an interface is compared member by member.
-    const has = new Set(checker.getPropertiesOfType(t).map((p) => p.name));
-    if (!ARRAY_MEMBERS.every((name) => has.has(name))) return false;
+    // A class or an interface is compared member by member, each looked up like
+    // this: a type with a call or construct signature also has the members of
+    // the global Function (`length`), and any type those of the global Object.
+    let has = hasThem.get(t);
+    if (has === undefined) hasThem.set(t, (has = ARRAY_MEMBERS.every((name) => checker.getPropertyOfType(t, name) !== undefined)));
+    if (!has) return false;
     if (this.argumentsIn(t) > MANY_ARGUMENTS && this.doubles(path())) return "endless";
     return checker.isArrayLikeType(t);
   }
 
   /** Is there a generic on `path` whose type arguments double, and double
-   * again? Declarations that end hold no generic inside itself with larger and
-   * larger arguments: a chain of them written out has another one at each step,
-   * and `Box<Box<Box<T>>>` gets smaller on the way in. */
+   * again? A chain of declarations written out has another one at each step, and
+   * `Box<Box<Box<T>>>` gets smaller on the way in. But a chain that ends and
+   * goes through one shared generic (`next: Box<Step2<[T, T]>>`) has it at each
+   * step with larger arguments, and is taken for endless: GH #1128. */
   private doubles(path: readonly ts.Type[]): boolean {
     const found = new Map<ts.Type, { size: number; times: number }>();
     for (const t of path) {

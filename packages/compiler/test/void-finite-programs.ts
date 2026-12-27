@@ -39,6 +39,9 @@ const mapped = (): string => "{ [K in keyof Events]: Ev<K> }[keyof Events]";
 
 const ODD = `interface Odd<L, X> extends Omit<readonly number[], "length"> { length: L; gap: undefined; kid?: X }\n`;
 
+/** An array to the checker, so its `gap` is not looked at. */
+const called = (signature: string): string => `interface Fn<T> extends Omit<readonly number[], "length"> { ${signature}; gap: undefined }\n`;
+
 export const FINITE: readonly Pick<Row, "id" | "src">[] = [
   { id: "app-pass", src: APP },
   { id: "arr11-pass", src: `${chain(12)}const d: N1 = { id: 1, kids: [] };\nfunction f(n: N1): number { return n.id; }\nconsole.log(f(d));` },
@@ -60,8 +63,17 @@ export const FINITE: readonly Pick<Row, "id" | "src">[] = [
   { id: "odd-self", src: `type Nest = Nest[];\n${ODD}function f(j: any): Odd<number, Nest> { return j; }\nconsole.log("ok");` },
   { id: "odd-self-tuple", src: `type Tree = [name: string, kids: Tree[]];\n${ODD}function f(j: any): Odd<number, Tree> { return j; }\nconsole.log("ok");` },
   { id: "odd-doubled", src: `type D0 = [1];\n${range(18).map((i) => `type D${i + 1} = [D${i}, D${i}];`).join("\n")}\n${ODD}function f(j: any): Odd<number, D18> { return j; }\nconsole.log("ok");` },
+  // It has a `length` only because a function has one.
+  { id: "fn-length", src: `${called("(x: T): void")}function f(j: any): Fn<number> { return j; }\nconsole.log("ok");` },
+  { id: "new-length", src: `${called("new (x: T): object")}function f(j: any): Fn<number> { return j; }\nconsole.log("ok");` },
   { id: "events-narrow", src: events(26, (names) => names.map((k) => `Ev<"${k}">`).join(" | ")) },
 ];
+
+/* A void in the type a cast starts from excuses the cast. `Fn` is an array to
+ * the checker, so its `gap` is none, and the cast loses a value. */
+export const CAST: readonly Pick<Row, "id" | "src">[] = [["fn-cast", "(x: T): void"], ["new-cast", "new (x: T): object"]].map(([id, signature]) => ({
+  id: id!, src: `${called(signature!)}interface Tag<P> { readonly id: number }\nfunction hide(x: Tag<Fn<number>> | undefined): string { return String(x as undefined); }\nconsole.log(hide({ id: 5 }));`,
+}));
 
 /* Two parameters that must extend different types: `R<Z>` has a void where
  * `R<Y>` has none. In either order (`swap`) a loss. */
