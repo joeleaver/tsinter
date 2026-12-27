@@ -314,7 +314,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
         const res = await build(write(p), backend);
         expect(res.ok).toBe(false);
         expect(textOf(res)).not.toMatch(/'@x\/m' declares|SC9001/);
-        expect(lowered.seen).not.toContain("with: built");
+        expect(lowered.seen.filter((x) => x.startsWith("with:"))).toEqual([]);
       }, 120_000);
     }
     for (const p of KEPT) {
@@ -344,7 +344,8 @@ describe("a library", () => {
     const res = await build(entry, "wasm", { library });
     if (!res.ok) throw new Error(textOf(res));
     const { instance } = (await WebAssembly.instantiate(readFileSync(res.binaryPath), imports)) as unknown as { instance: WebAssembly.Instance };
-    (instance.exports["_initialize"] as () => void)();
+    // Exported without a profile only; the module runs at the first call.
+    (instance.exports["_initialize"] as (() => void) | undefined)?.();
     return instance.exports["twice"] as (a: number) => number;
   };
 
@@ -364,9 +365,12 @@ describe("a library", () => {
     expect(lowered.seen).toEqual(["without: built"]);
   }, 120_000);
 
+  // P has no form without the types of the block: taking the file for the
+  // module would build this, with the file's f in place of the host's.
   test("without a profile, a refused one is not built from the file either", async () => {
-    const res = await build(write(program("library-const", `export const v: { a: number };`, `export const v: { a: number } = { a: 1 };`, `import { v } from "@x/m";\nexport function get(): number { return v.a; }`)), "wasm", { library: {} });
+    const p = program("library-refused", `export interface P { a: number }\nexport function f(a: number): number;`, `export function f(a: number): number { return a + 1; }`, `import { f, type P } from "@x/m";\nexport function twice(a: number): number { const p: P = { a }; return f(f(p.a)); }`);
+    const res = await build(write(p), "wasm", { library: {} });
     expect(res.ok).toBe(false);
-    expect(lowered.seen).not.toContain("with: built");
+    expect(lowered.seen).toEqual(["without: refused"]);
   }, 120_000);
 });
