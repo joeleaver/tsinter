@@ -152,16 +152,17 @@ class Optionals {
       const b = bs[i]!;
       const ap = a.getParameters();
       const bp = b.getParameters();
-      return ap.length === bp.length && a.hasRestParameter === b.hasRestParameter && this.needed(a) === this.needed(b) &&
+      const needed = this.needed(a);
+      return ap.length === bp.length && a.hasRestParameter === b.hasRestParameter && needed !== null && needed === this.needed(b) &&
         ap.every((p, j) => this.agree(this.checker.getTypeOfSymbol(p), this.checker.getTypeOfSymbol(bp[j]!))) &&
         this.agree(this.checker.getReturnTypeOfSignature(a), this.checker.getReturnTypeOfSignature(b));
     });
   }
 
-  /** How many arguments a call must pass; -1 where that is not known. */
-  private needed(s: ts.Signature): number {
+  /** How many arguments a call must pass; null where that is not known. */
+  private needed(s: ts.Signature): number | null {
     const d = this.checker.signatureDeclaration(s);
-    if (d === undefined || !("parameters" in d)) return -1;
+    if (d === undefined || !("parameters" in d)) return null;
     const own = (d.parameters as readonly ts.ParameterDeclaration[]).filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this"));
     let n = own.length;
     while (n > 0 && (own[n - 1]!.questionToken !== undefined || own[n - 1]!.initializer !== undefined || own[n - 1]!.dotDotDotToken !== undefined)) n--;

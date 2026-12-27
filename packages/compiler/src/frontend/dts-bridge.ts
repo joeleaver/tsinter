@@ -51,7 +51,7 @@ type Redirect = (symbol: Sym, use: "decl" | "alias") => Sym | null;
 
 /** The files that implement modules of the lowering now running. */
 let implementedNow: ReadonlyMap<string, ts.SourceFile> | null = null;
-const linksOf = new WeakMap<ts.Program, ExportLinks>();
+let linksOf = new WeakMap<ts.Program, ExportLinks>();
 
 /** The links between blocks and their files in `program`, while on. */
 export function exportLinksOf(program: ts.Program): ExportLinks | null {
@@ -68,6 +68,7 @@ export function withExportLinks<T>(program: ts.Program, files: ReadonlyMap<strin
     return run();
   } finally {
     implementedNow = null;
+    linksOf = new WeakMap();
     installDtsBridge(program);
   }
 }
@@ -75,14 +76,16 @@ export function withExportLinks<T>(program: ts.Program, files: ReadonlyMap<strin
 /** Installs `npm`, the redirect of the compiled packages, and the links. */
 function installRedirect(program: ts.Program, npm: Redirect | null): void {
   const checker = program.getTypeChecker();
-  // The links are read off the checker's own answers.
-  checker.setSymbolRedirect(null);
-  const links = implementedNow === null ? null : new ExportLinks(program, implementedNow);
-  if (links === null) {
+  if (implementedNow === null) {
     checker.setSymbolRedirect(npm);
     return;
   }
-  linksOf.set(program, links);
+  let links = linksOf.get(program);
+  if (links === undefined) {
+    // The links are read off the checker's own answers.
+    checker.setSymbolRedirect(null);
+    linksOf.set(program, (links = new ExportLinks(program, implementedNow)));
+  }
   checker.setSymbolRedirect((sym, use) => {
     const module = links.moduleFor(sym);
     if (module !== null) return module;

@@ -184,8 +184,9 @@ export class ExportLinks {
   }
 
   /** The alias chain of the file's export for `declared`, through other
-   * implemented modules, down to a value the program's code makes; null where Node has no such export: type-only on the way,
-   * only declared, or leading back to itself. */
+   * implemented modules, down to a value the program's code makes; null where
+   * Node has no such export: type-only on the way, only declared, or leading
+   * back to itself. */
   private valueChain(declared: Sym): Sym[] | null {
     const checker = this.program.getTypeChecker();
     const chain: Sym[] = [];
@@ -202,7 +203,8 @@ export class ExportLinks {
     }
     const typeOnly = (d: ts.Node): boolean =>
       ts.isImportSpecifier(d) ? d.isTypeOnly || typeOnly(d.parent.parent)
-      : ts.isExportSpecifier(d) ? d.isTypeOnly || d.parent.parent.isTypeOnly
+      : ts.isExportSpecifier(d) ? d.isTypeOnly || typeOnly(d.parent.parent)
+      : ts.isExportDeclaration(d) ? d.isTypeOnly
       : ts.isNamespaceImport(d) ? typeOnly(d.parent)
       : ts.isImportClause(d) && d.phaseModifier === ts.SyntaxKind.TypeKeyword;
     if (chain.some((s) => checker.rawDeclarationsOf(s).some(typeOnly))) return null;
