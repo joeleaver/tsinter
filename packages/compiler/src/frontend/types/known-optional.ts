@@ -60,15 +60,25 @@ export class ShapeNames {
     return this.memo(`${id} ${depth}`, () => {
       const shape = this.types.shape(id);
       if (shape === null) return null;
-      const parts: unknown[] = [shape.tuple === true, shape.indexValue === undefined ? null : this.type(shape.indexValue, depth - 1)];
-      if (shape.indexValue !== undefined && parts[1] === null) return null;
-      for (const f of shape.fields) {
-        const t = this.type(f.type, depth - 1);
-        if (t === null) return null;
-        parts.push([f.name, f.internal === true, t]);
-      }
-      return JSON.stringify(parts);
+      return this.spelled(shape, depth);
     });
+  }
+
+  /** The name a plain record with these fields has once it is a shape. */
+  ofFields(fields: IrRecordShape["fields"]): string | null {
+    const text = this.spelled({ fields }, DEPTH);
+    return text === null ? null : digest(text);
+  }
+
+  private spelled(shape: Pick<IrRecordShape, "fields" | "tuple" | "indexValue">, depth: number): string | null {
+    const parts: unknown[] = [shape.tuple === true, shape.indexValue === undefined ? null : this.type(shape.indexValue, depth - 1)];
+    if (shape.indexValue !== undefined && parts[1] === null) return null;
+    for (const f of shape.fields) {
+      const t = this.type(f.type, depth - 1);
+      if (t === null) return null;
+      parts.push([f.name, f.internal === true, t]);
+    }
+    return JSON.stringify(parts);
   }
 
   private union(id: string, depth: number): string | null {

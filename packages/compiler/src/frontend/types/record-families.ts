@@ -1,0 +1,198 @@
+/* Record families: flat record types that differ only in optional fields and
+ * that flow into one another get ONE shape (GH #993, #994).
+ *
+ * `{ w: number }` where `{ w: number; s?: string }` is expected is a copy, and
+ * a program that could tell the copy from the object is refused (SEMANTICS.md
+ * S125). Such a program is lowered again with the two types as one shape, so
+ * that nothing is copied (lowering-choice.ts). A lowering that is refused
+ * notes the pairs here; the next one is given the families they make.
+ *
+ * Ids are numbered per lowering, so members are named by their structure
+ * (ShapeNames), and a field's type is kept as its arms, which hold no id. */
+import { accessorSlotProp, isUnitType, typeEquals, typeKey, UNDEFINED_T, type IrRecordShape, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { type CompleteTypes, ShapeNames } from "./known-optional.js";
+
+type Fields = IrRecordShape["fields"];
+
+/** A field, the same in every lowering. */
+interface FamilyField {
+  readonly name: string;
+  /** Its type without undefined: one arm, or null beside it. */
+  readonly arms: readonly IrType[];
+  readonly optional: boolean;
+}
+
+interface Member {
+  readonly name: string;
+  readonly fields: readonly FamilyField[];
+}
+
+/** The type of a record's field as its arms, without undefined, or null
+ * where a field of a family may not have it. The one place that says which
+ * types may: a scalar, alone or beside null. */
+function fieldArms(t: IrType, types: CompleteTypes): readonly IrType[] | null {
+  const arms = t.kind === "union" ? types.arms(t.unionId) : [t];
+  const data = arms?.filter((a) => !isUnitType(a)) ?? [];
+  if (data.length !== 1 || !["f64", "string", "bool", "bigint"].includes(data[0]!.kind)) return null;
+  return arms!.filter((a) => a.kind !== "undefinedT");
+}
+
+const holdsUndefined = (t: IrType, types: CompleteTypes): boolean =>
+  t.kind === "union" && types.arms(t.unionId)?.some((a) => a.kind === "undefinedT") === true;
+
+/** The shape as a member, or null where it cannot be one. */
+function memberOf(shape: IrRecordShape | null, types: CompleteTypes, names: ShapeNames): Member | null {
+  if (shape === null || shape.tuple === true || shape.indexValue !== undefined || shape.fields.length === 0) return null;
+  const name = names.of(shape.id);
+  if (name === null) return null;
+  const fields: FamilyField[] = [];
+  for (const f of shape.fields) {
+    const arms = fieldArms(f.type, types);
+    // (A name Object.prototype has is found on a record without the key.)
+    if (arms === null || f.internal === true || f.added === true || f.name.startsWith("%") || accessorSlotProp(f.name) !== null || f.name in Object.prototype) return null;
+    // A field that must be there and may hold undefined has its key always.
+    if (f.optional !== true && holdsUndefined(f.type, types)) return null;
+    fields.push({ name: f.name, arms, optional: f.optional === true });
+  }
+  return { name, fields };
+}
+
+const sameArms = (a: readonly IrType[], b: readonly IrType[]): boolean =>
+  a.length === b.length && a.every((x) => b.some((y) => typeEquals(x, y)));
+
+/** The fields of the family these members make, in the order of a shape's;
+ * null where they make none. A field some member requires and a record of
+ * another may lack is read as required there, so it has one type beside
+ * undefined. */
+function familyOf(members: readonly Member[]): FamilyField[] | null {
+  const out: FamilyField[] = [];
+  for (const name of new Set(members.flatMap((m) => m.fields.map((f) => f.name)))) {
+    const held = members.flatMap((m) => m.fields.filter((f) => f.name === name));
+    const { arms } = held[0]!;
+    const some = held.some((f) => f.optional);
+    if (!held.every((f) => sameArms(f.arms, arms)) || (held.length < members.length && !some)) return null;
+    if (some && arms.length > 1 && held.some((f) => !f.optional)) return null;
+    out.push({ name, arms, optional: some });
+  }
+  return out.sort((p, q) => (p.name < q.name ? -1 : p.name > q.name ? 1 : 0));
+}
+
+/** Do the two differ only in fields that are optional where they are not in
+ * both? Types without a common field are none of one another's. */
+const isPair = (a: Member, b: Member): boolean =>
+  a.fields.some((f) => b.fields.some((g) => g.name === f.name)) && familyOf([a, b]) !== null;
+
+/** The families of one lowering, and the pairs it finds. */
+export class RecordFamilies {
+  /** Members by name: the fields of the family each belongs to. */
+  private readonly families = new Map<string, readonly FamilyField[]>();
+  /** The refused places of the pairs (tuple-arms.ts atKey), each with a
+   * member, and whether the types alone refuse it. */
+  private readonly places = new Map<string, { member: string; byType: boolean }>();
+  private readonly pairs: [Member, Member][];
+  /** Did this lowering find a pair that the ones before it did not? */
+  grew = false;
+  /** Why this lowering may not be the program, once it is over: something
+   * may read or make a record of a family without what it owes it. */
+  unsafe: string | null = null;
+
+  /** `from`: the lowering whose pairs, with those it was given, are this
+   * one's families; null for none. */
+  constructor(from: RecordFamilies | null) {
+    this.pairs = [...(from?.pairs ?? [])];
+    for (const group of groups(this.pairs)) {
+      const fields = familyOf(group);
+      if (fields !== null) for (const m of group) this.families.set(m.name, fields);
+    }
+  }
+
+  get on(): boolean {
+    return this.families.size > 0;
+  }
+
+  /** Notes that the program is refused at `loc` for a value of the one shape
+   * where the other is meant. False where they are no pair. */
+  note(shapes: readonly [string, string], loc: SrcLoc, types: CompleteTypes, byType: boolean): boolean {
+    const names = new ShapeNames(types);
+    const [a, b] = shapes.map((id) => memberOf(types.shape(id), types, names));
+    if (!a || !b || !isPair(a, b)) return false;
+    const at = `${loc.file}\0${loc.start}`;
+    this.places.set(at, { member: a.name, byType: byType || this.places.get(at)?.byType === true });
+    if (!this.pairs.some(([x, y]) => (x.name === a.name && y.name === b.name) || (x.name === b.name && y.name === a.name))) {
+      this.pairs.push([a, b]);
+      this.grew = true;
+    }
+    return true;
+  }
+
+  /** Is the refusal at `loc`, which `found` noted, one that these families
+   * lift? "byType": and one that the types alone make, so that no lowering
+   * without families is without it. */
+  lifts(loc: { file: string; start: number }, found: RecordFamilies): "byType" | "yes" | null {
+    const place = found.places.get(`${loc.file}\0${loc.start}`);
+    return place === undefined || !this.families.has(place.member) ? null : place.byType ? "byType" : "yes";
+  }
+
+  /** The fields every member with these fields has in this lowering. */
+  get(name: string): readonly FamilyField[] | undefined {
+    return this.families.get(name);
+  }
+}
+
+/** The families as the registries of one pass see them. */
+export class ShapeFamilies {
+  private readonly names: ShapeNames;
+  /** By the id of a family's shape: the fields that a record may lack and
+   * some member requires. */
+  private readonly loose = new Map<string, Set<string>>();
+
+  /** `union` interns the arms of a union. */
+  constructor(private readonly table: RecordFamilies, types: CompleteTypes, private readonly union: (arms: IrType[]) => string) {
+    this.names = new ShapeNames(types);
+  }
+
+  /** The fields of the family that a record with `fields` is in, or null. */
+  of(fields: Fields): Fields | null {
+    const name = this.names.ofFields(fields);
+    return (name === null ? undefined : this.table.get(name))?.map((f) => {
+      const arms = f.optional ? [...f.arms, UNDEFINED_T] : [...f.arms];
+      const type: IrType = arms.length === 1 ? arms[0]! : { kind: "union", unionId: this.union(arms.sort((x, y) => (typeKey(x) < typeKey(y) ? -1 : 1))) };
+      return { name: f.name, type, ...(f.optional ? { optional: true as const } : {}) };
+    }) ?? null;
+  }
+
+  /** The shape `id` stands for a member with `fields`. */
+  made(id: string, fields: Fields): void {
+    const loose = this.loose.get(id) ?? new Set();
+    for (const f of fields) if (f.optional !== true) loose.add(f.name);
+    this.loose.set(id, loose);
+  }
+
+  /** Takes over what a pass whose shapes this one adopts found. */
+  adopt(from: ShapeFamilies): void {
+    for (const [id, fields] of from.loose) this.loose.set(id, new Set(fields));
+  }
+
+  /** The families' shapes. */
+  get shapes(): Iterable<string> {
+    return this.loose.keys();
+  }
+
+  /** Is the field one that a member requires, and that is optional in the
+   * family's shape? */
+  isLoose(shape: IrRecordShape | undefined, field: string): boolean {
+    return shape !== undefined && this.loose.get(shape.id)?.has(field) === true && shape.fields.some((f) => f.name === field && f.optional === true);
+  }
+}
+
+/** The members that pairs connect. */
+function groups(pairs: readonly [Member, Member][]): Member[][] {
+  const out: Map<string, Member>[] = [];
+  for (const pair of pairs) {
+    const met = out.filter((g) => pair.some((m) => g.has(m.name)));
+    const all = new Map([...met.flatMap((g) => [...g]), ...pair.map((m) => [m.name, m] as const)]);
+    for (const g of met) out.splice(out.indexOf(g), 1);
+    out.push(all);
+  }
+  return out.map((g) => [...g.values()]);
+}
