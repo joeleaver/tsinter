@@ -16405,6 +16405,34 @@ one Node does not throw away itself:
   there, declared by name or bound to a `const`; a real promise's `then` takes
   any.
 
+For one question the check goes from a type to the types inside it up to
+5,000 deep, through up to 50,000 types and in up to ten million steps. Past
+that it gives up, and the program is refused with the type and the place,
+whether a value would be lost or not (**U1**). A generic type that refers to
+itself with ever larger type arguments (`interface Grow<T> { next?: Grow<T[]>
+}`, or a method `zip<U>(o: List<U>): List<[T, U]>`) gets there. So does one
+that refers to itself with a type parameter that has a constraint (a method
+`map<Y extends object>(f: (x: X) => Y): Box<Y>`): each use of it counts as a
+new type. A class with `map<Y>(f: (x: X) => Y): Box<Y>` does not get there, nor
+does an alias that contains itself with the same type arguments (`type Tree =
+[string, Tree[]]`); one with ever larger ones does (`type Up<T> = [T,
+Up<T[]>[]]`).
+
+It also gives up at a type with more than 134,217,728 type arguments inside it,
+counted as often as they stand there, that has the members of an array, but
+only inside a generic type that has doubled its type arguments four times on the
+way there (`interface Lists<T> { list: MyArray<T>; next?: Lists<[T, T]> }`).
+
+Two limits are known:
+
+- **GH #1128:** a chain of generic types that ends is refused in the same way
+  where each step goes through one shared generic: `next: Box<Step2<[T, T]>>`,
+  then `next: Box<Step3<[T, T]>>`, and so on past 134,217,728.
+- **GH #1129:** the compile never ends on a mapped type with the members of an
+  array that holds itself with ever larger type arguments, where such a member's
+  own type has those arguments: `type A<T> = { [K in keyof M<T>]: M<T>[K] }`,
+  where `M<T>` has `slice(): Set<T>` and `next?: A<[T, T]>`.
+
 In such a program three cases show only when it runs, and end it by name
 (S122, SC1090). Node goes on there, also where nothing reads the value:
 
@@ -16456,6 +16484,7 @@ builds are not looked at, nor those that build through shared tuples alone
 program needs a closed slot and shared tuples, the check above holds.
 
 **Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`,
+`packages/compiler/test/wasm-void-budget.test.ts`,
 `packages/compiler/test/wasm-closed-slot-checks.test.ts`,
 `packages/compiler/test/wasm-void-twins.test.ts`,
 `packages/compiler/test/wasm-lowering-choice.test.ts`.
