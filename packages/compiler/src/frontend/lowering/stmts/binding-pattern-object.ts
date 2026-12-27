@@ -1,6 +1,7 @@
 /* The object-pattern arm of lowerBindingPattern: one object binding
  * pattern level, dispatched on the source's IR type (checked-dynamic values
  * in JavaScript files, class instances, strings, arrays, records). */
+import { isDualMember } from "../dual-shape.js";
 import { guardPatternKey, patternKeyText, patternRead } from "./pattern-key.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
@@ -425,7 +426,13 @@ function lowerRecordMembers(
       // The result lands in a hidden temp first: the default's ternary
       // mentions its operand twice (test + present arm), and the getter
       // must run ONCE (JS calls it once per element).
-      let accessorValue: IrExpr = { kind: "callValue", callee: closure, args: [], type: getSlotT.ret, loc };
+      // Of a dual member the getter may be missing (a plain method beside one
+      // that a getter supplies, GH #1134): the field's read asks, dual-pass.ts.
+      // Only with that lift, so that no program built without it changes.
+      const dual = L.refusalLifts.lifted("getter for a method") && isDualMember(shape, propName);
+      let accessorValue: IrExpr = dual
+        ? { kind: "recordGet", obj: srcRef(), shapeId: srcType.shapeId, field: propName, type: getSlotT.ret, loc }
+        : { kind: "callValue", callee: closure, args: [], type: getSlotT.ret, loc };
       if (el.initializer) {
         const got = L.declareHiddenLocal("%dget", accessorValue.type);
         out.push({ kind: "varDecl", localId: got.id, init: accessorValue, loc });

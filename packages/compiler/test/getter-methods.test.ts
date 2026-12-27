@@ -48,6 +48,13 @@ try { all[3]!.press = () => 6; } catch (e) { console.log(e instanceof TypeError,
 console.log(all[3]!.press());`,
   },
   {
+    id: "destructured-beside-plain-methods",
+    src: `${COUNTED}const plain: Api = { press() { return 5; }, version: 2 };
+const f = ({ press }: Api): number => press();
+const g = ({ press: p = () => 0, version }: Api): number => p() + version;
+for (const x of [api, plain]) { const { press: q } = x; console.log(q(), f(x), g(x), n); }`,
+  },
+  {
     id: "with-a-setter",
     src: `${API}let p = press;
 const api: Api = { get press() { return p; }, set press(f: () => number) { console.log("set"); p = f; }, version: 1 };
@@ -138,6 +145,17 @@ const b: B = { n: 2, s: "x" };
 const read = (r: number | A | B): number => (typeof r === "number" ? r : r.n);
 const api: Api = { press() { return 7; }, version: 1 };
 console.log(read(b), read(3), Object.values(api).length, api.press());`,
+  },
+  // Built with both lifts, where the older one alone did too.
+  {
+    id: "never-called-beside-a-lifted-read-and-destructuring",
+    src: `${DEAD}interface A { n: number } interface B { n: number; s: string }
+const b: B = { n: 2, s: "x" };
+const read = (r: number | A | B): number => (typeof r === "number" ? r : r.n);
+const api: Api = { press() { return 7; }, version: 1 };
+const { press: p, version } = api;
+const f = ({ press: q }: Api): number => q();
+console.log(read(b), read(3), p(), version, f(api));`,
   },
   { id: "js-never-called", entry: "main.js", src: `${JS}/** @returns {Api} */\nfunction f() { return ${LITERAL}; }\nconsole.log("a");` },
   { id: "js-reached", entry: "main.js", src: `${JS}console.log("a");\n/** @type {Api} */\nconst api = ${LITERAL};\nconsole.log(api.version);`, fence: { stdout: "a\n", text: /expected field 'press' is missing/ } },
