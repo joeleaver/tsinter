@@ -12,6 +12,7 @@ import { completeTypes } from "../types/known-optional.js";
 import type { Lowerer } from "./lowerer.js";
 import { noteRestKey } from "./rest-keys.js";
 import { hasOwnField } from "./record-order/copies.js";
+import { canKeepOrder } from "./record-order/live.js";
 import { type Kind, unnotedShapes } from "./record-order/makers.js";
 
 /** Does `t` hold a type `hit` says yes to? */
@@ -182,14 +183,70 @@ export function copyFamilyKeys(L: Lowerer, from: IrType & { kind: "record" }, to
   }
 }
 
-/** The same for a copy that is made as a dynamic object and read as `to`, the
- * type the program gives it: `from` is what is copied, a record or arrays and
- * unions of them. */
-export function copyFamilyKeysOf(L: Lowerer, from: IrType, to: IrType | null): void {
-  if (to?.kind !== "record") return;
-  if (from.kind === "record") copyFamilyKeys(L, from, to, new Set());
-  else if (from.kind === "array") copyFamilyKeysOf(L, from.elem, to);
-  else if (from.kind === "union") for (const a of L.unions.get(from.unionId)?.arms ?? []) copyFamilyKeysOf(L, a, to);
+/** What each result of an `Object.assign` into a dynamic object copies: the
+ * types of its sources, by the call's node. */
+const assigned = new WeakMap<object, readonly IrType[]>();
+
+/** Notes the `sources` of `result`, a dynamic object made of them. */
+export function noteAssigned(L: Lowerer, result: IrExpr, sources: readonly IrType[]): void {
+  if (L.shapes.families !== null) assigned.set(result, sources);
+}
+
+/** The records among `t`: itself, or the arms of a union, or, in a spread's
+ * array, its elements. */
+function recordsOf(L: Lowerer, t: IrType, elements: boolean): (IrType & { kind: "record" })[] {
+  if (t.kind === "record") return [t];
+  if (t.kind === "union") return (L.unions.get(t.unionId)?.arms ?? []).flatMap((a) => recordsOf(L, a, elements));
+  return t.kind === "array" && elements ? recordsOf(L, t.elem, elements) : [];
+}
+
+/** The sources of the assigned object `e` gives, seen through what passes it on. */
+function assignedIn(e: IrExpr): readonly IrType[] {
+  switch (e.kind) {
+    case "libCall": return assigned.get(e) ?? [];
+    case "seqExpr": return assignedIn(e.result);
+    case "jsMarshal": case "dynFromJsval": return assignedIn(e.value);
+    case "ternary": return [...assignedIn(e.then), ...assignedIn(e.else_)];
+    default: return [];
+  }
+}
+
+/** A dynamic object becomes a record of a type only where it is converted, and
+ * that is the one place that knows the type: a declaration's, a parameter's, a
+ * result's, an element's or a field's. So once a pass is over, each conversion
+ * in `mod` of an object that `Object.assign` made of a family's record asks for
+ * the slots its type lacks (copyFamilyKeys). What comes another way is
+ * stampLostKeys's. */
+export function familyConversions(L: Lowerer, mod: IrModule): void {
+  if (L.shapes.families === null) return;
+  const left: unknown[] = [mod.functions];
+  for (let v = left.pop(); left.length > 0 || v !== undefined; v = left.pop()) {
+    if (v === null || typeof v !== "object") continue;
+    const e = v as IrExpr;
+    if (e.kind === "dynCheck" || e.kind === "jsExit") {
+      const from = assignedIn(e.value).flatMap((t) => recordsOf(L, t, true));
+      for (const to of from.length === 0 ? [] : recordsOf(L, e.type, false)) for (const f of from) copyFamilyKeys(L, f, to, new Set());
+    }
+    for (const [k, x] of Object.entries(v)) if (k !== "type" && k !== "loc") left.push(x);
+  }
+}
+
+/** Tells every record shape of a finished module which keys of a family's
+ * record it has no slot for (IrRecordShape.lostKeys): a dynamic object that has
+ * one, from wherever, ends the program where it would become such a record. The
+ * keys are those that a type of the family may not name. A shape with a slot for
+ * one as an optional key takes the object's own keys and their order over
+ * (IrRecordShape.literalKeys, as grownOrderShapes marks a finished pass): one
+ * that holds undefined is a key there too. */
+export function stampLostKeys(L: Lowerer, mod: IrModule): void {
+  if (L.shapes.families === null) return;
+  const keys = new Set([...L.shapes.families.shapes].flatMap((id) => L.shapes.get(id)!.fields.filter((f) => f.optional === true).map((f) => f.name)));
+  for (const shape of mod.records ?? []) {
+    if (shape.tuple === true || shape.indexValue !== undefined) continue;
+    const lost = [...keys].filter((k) => !shape.fields.some((f) => f.name === k && f.added !== true)).sort();
+    if (lost.length > 0) shape.lostKeys = lost;
+    if (canKeepOrder(shape) && shape.fields.some((f) => f.optional === true && keys.has(f.name))) shape.literalKeys = true;
+  }
 }
 
 /** The fields of a family's shape `to` that an object rest leaves out: those

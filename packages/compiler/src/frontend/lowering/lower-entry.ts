@@ -26,7 +26,7 @@ import { wholeProgramOf } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { chooseLowering } from "./lowering-choice.js";
-import { unsafeFamilies } from "./record-families.js";
+import { familyConversions, stampLostKeys, unsafeFamilies } from "./record-families.js";
 import { ClosedSlotChoice } from "./closed-slot-choice.js";
 import { chooseKeepingDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
@@ -401,6 +401,7 @@ function lowerSetUp(
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
       const ok = r.module !== null && (!took || passValid(r));
       const built: ArmPass = { emit: l, result: r, ok };
+      if (r.module !== null) familyConversions(l, r.module);
       const step: RestKeyStep = restKeyRound(l, r, restKeys, restBase?.result ?? null, restRounds, checksLate);
       if ("again" in step) {
         restBase ??= built;
@@ -430,6 +431,7 @@ function lowerSetUp(
   settings.closedSlots.late = lateFields(emit)[0] ?? null;
   if (result.module !== null) {
     settings.recordFamilies.unsafe ??= unsafeFamilies(emit, result.module, settings.closedSlots.late !== null);
+    stampLostKeys(emit, result.module);
     dropMarks(result.module);
   }
   testedInterfaces.conflicts.clear();

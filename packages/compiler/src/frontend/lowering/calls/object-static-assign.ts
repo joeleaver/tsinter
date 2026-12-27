@@ -22,7 +22,7 @@ import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { recordAssignHelper, lowerObjectAssignHybrid, assignSourceDyn } from "./object-static-helpers.js";
 import { v8Source } from "./call-printer.js";
-import { copyFamilyKeysOf } from "../record-families.js";
+import { noteAssigned } from "../record-families.js";
 import { losesGenericMember } from "../exprs/object-literal-generic.js";
 
 // Object.assign: the forms below, tried in order; null keeps the spread
@@ -245,11 +245,12 @@ export function lowerObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr |
         }
         if (ok) {
           noteAssignedOrder(L, call);
-          for (const v of lowered) copyFamilyKeysOf(L, v.type, L.mapTypeOf(L.typeOf(call)));
+          const result: IrExpr = { kind: "libCall", fn: "dyn.assignAll", args: [tRef(), pRef()], type: DYN, loc };
+          noteAssigned(L, result, lowered.map((v) => v.type));
           return {
             kind: "seqExpr",
             stmts,
-            result: { kind: "libCall", fn: "dyn.assignAll", args: [tRef(), pRef()], type: DYN, loc },
+            result,
             type: DYN,
             loc,
           };

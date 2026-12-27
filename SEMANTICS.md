@@ -16855,9 +16855,19 @@ the fields of one type of the family only. The copy has the fields that the
 other types declare as well, where `a` has them: `r` prints, lists, serializes
 and copies on `s`, in Node's order, one that holds undefined included. For this
 the copy's type gets a slot for each such field, as for a key added to a rest
-(S091), in one more round of the compilation. A program where such a slot
+(S091), in one more round of the compilation. `Object.assign` makes a dynamic object,
+which becomes a record of a type where it is declared, passed, returned or
+stored as one: it is that type that gets the slot. A program where such a slot
 cannot be given is refused as before, never compiled with a copy that has lost
 a field.
+
+A dynamic object can also reach a type on a way that asks for no slot: a clone,
+`JSON.parse`, an `any`, a value nested in another. If it then has a key that some
+type of a family declares as optional and that the record type does not declare,
+the program ends with "Dynamic code handing typed code a value that has the key
+'s', as a record whose type does not declare it (the typed copy would lose it),
+is not supported yet (SEMANTICS.md S179)", which `try` does not catch. In a
+program without families such a key is lost, as before.
 
 **Older gaps that such a program can now reach.** They are no part of families:
 a program with one record type has them too, and one refused before can now run
@@ -16868,6 +16878,9 @@ into them.
   dereference, where Node throws a TypeError that `try` catches (GH #1160).
 - `"a" in { ...u }`, with the spread itself as the right side, is `false` for a
   key that is there and holds undefined (S091, GH #1161).
+- A dynamic object that becomes a record of a type without one of its keys loses
+  that key, if no type of a family has it as optional: `const q: { z: number } =
+  Object.assign({ z: 1 }, a)` prints no `w`, unless `a` is of a family.
 
 **Tested by:** `packages/compiler/test/wasm-record-families.test.ts`,
 `wasm-record-families-arrays.test.ts`, `wasm-record-families-results.test.ts` and
