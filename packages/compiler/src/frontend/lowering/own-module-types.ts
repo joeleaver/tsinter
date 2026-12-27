@@ -41,6 +41,13 @@
  * The test asks the checker only what this declaration's registration has
  * asked already, as the order of questions can show in a program's unions.
  *
+ * A module the program implements in a file of its own (GH #1107,
+ * implemented-modules.ts) counts as its own here though it is imported. The
+ * points above hold for it: they are about the constant and its type, and the
+ * first lowering has neither the block's types nor a link to the file. The
+ * links are installed for the second lowering alone, so a program that imports
+ * such a module and builds without them keeps its build too.
+ *
  * What a stopped lowering leaves behind is what a refused one does: its host
  * imports are dropped (lowerAgain), and its types, unions and shapes are its
  * own. The modules only an `import()` reaches join the shared order with
@@ -48,7 +55,9 @@
 import * as ts from "../ts7/adapter.js";
 import { lowerAgain } from "../lib-host.js";
 import { OwnModules } from "../types/own-modules.js";
-import { inOwnModuleBlock } from "../types/program-dts.js";
+import { inOwnModuleBlock, isProgramOwnedDtsFile } from "../types/program-dts.js";
+import { withExportLinks } from "../dts-bridge.js";
+import { judgeImplementedExports } from "./implemented-exports.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** The first lowering, left at a refusal that stands without the types. */
@@ -66,7 +75,8 @@ export function lowerWithOwnModules<R extends { module: unknown }>(
    * this program's answer then. */
   const withThem = (): R | null => lowerAgain(() => {
     try {
-      return lower(noted.turnedOn());
+      const on = noted.turnedOn();
+      return withExportLinks(program, on.implementingFiles(), () => lower(on));
     } catch {
       return null;
     }
@@ -74,7 +84,8 @@ export function lowerWithOwnModules<R extends { module: unknown }>(
   const first = untilRefused(noted, refusalsStand, lower);
   // Lowered to its end where the types are no help, for its diagnostics.
   if (first === null) return withThem() ?? lowerAgain(() => lower(noted))!;
-  if (first.module !== null || !noted.found) return first;
+  if (first.module !== null) return first;
+  if (!noted.found && (noted.ownsFile === null || noted.implementingFiles().size === 0)) return first;
   return withThem() ?? first;
 }
 
@@ -91,10 +102,15 @@ function untilRefused<R>(noted: OwnModules, refusalsStand: () => boolean, lower:
   }
 }
 
-/** The constants of the program are registered: no lowering stops later. */
+/** The constants of the program are registered: no lowering stops later, and
+ * the exports of implemented modules can be compared with their blocks. */
 export function constantsRegistered(L: Lowerer): void {
   const modules = L.typeCtx.ownModules;
-  if (modules !== undefined) modules.mayStop = null;
+  if (modules === undefined) return;
+  modules.mayStop = null;
+  // With the embedded engine every block stays the engine's.
+  if (!L.typeCtx.dynamic) modules.ownsFile ??= (sf) => isProgramOwnedDtsFile(sf, L.isStdlibFile);
+  if (modules.on && !L.remainder) judgeImplementedExports(L);
 }
 
 /** Registering `decl` has just failed, and reported from `diagsBefore` on.

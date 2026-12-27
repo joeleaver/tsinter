@@ -24,9 +24,14 @@
  * implementation produces, the lowering converts with a check — the
  * resolved overload's return (reconcileOverloadReturn), argument and
  * field coercions — and a mismatch stops by name. A declaration with no
- * JS counterpart stays unmapped: its use meets the ordinary npm fences. */
+ * JS counterpart stays unmapped: its use meets the ordinary npm fences.
+ *
+ * A second mapping shares the slot: a module the program declares in a block
+ * and implements in a file of its own (implemented-modules.ts, GH #1107),
+ * while withExportLinks runs. */
 
 import * as ts from "./ts7/adapter.js";
+import { ExportLinks } from "./implemented-modules.js";
 import { isDtsMirrorPath, npmStaticDtsViews } from "./npm-static.js";
 
 type Sym = ts.Symbol;
@@ -42,11 +47,58 @@ const pathInMirror = (p: string): boolean => isDtsMirrorPath(p);
 /** The mirror directory segment (npm-static.ts DTS_MIRROR_SEGMENT). */
 const MIRROR_SEGMENT = "/__tsinter_dts__";
 
+type Redirect = (symbol: Sym, use: "decl" | "alias") => Sym | null;
+
+/** The files that implement modules of the lowering now running. */
+let implementedNow: ReadonlyMap<string, ts.SourceFile> | null = null;
+const linksOf = new WeakMap<ts.Program, ExportLinks>();
+
+/** The links between blocks and their files in `program`, while on. */
+export function exportLinksOf(program: ts.Program): ExportLinks | null {
+  return implementedNow === null ? null : (linksOf.get(program) ?? null);
+}
+
+/** Runs `run` with each used export of the blocks of `files`' modules leading
+ * to the file's, in `program` and in every overlay of it. */
+export function withExportLinks<T>(program: ts.Program, files: ReadonlyMap<string, ts.SourceFile>, run: () => T): T {
+  if (files.size === 0) return run();
+  implementedNow = files;
+  try {
+    installDtsBridge(program);
+    return run();
+  } finally {
+    implementedNow = null;
+    installDtsBridge(program);
+  }
+}
+
+/** Installs `npm`, the redirect of the compiled packages, and the links. */
+function installRedirect(program: ts.Program, npm: Redirect | null): void {
+  const checker = program.getTypeChecker();
+  // The links are read off the checker's own answers.
+  checker.setSymbolRedirect(null);
+  const links = implementedNow === null ? null : new ExportLinks(program, implementedNow);
+  if (links === null) {
+    checker.setSymbolRedirect(npm);
+    return;
+  }
+  linksOf.set(program, links);
+  checker.setSymbolRedirect((sym, use) => {
+    const module = links.moduleFor(sym);
+    if (module !== null) return module;
+    const made = links.exportFor(sym);
+    if (made === null) return npm?.(sym, use) ?? null;
+    // A name that is a type too keeps its declarations as a type.
+    if (use === "decl" && sym.flags & ts.SymbolFlags.Type) return null;
+    return made.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(made) : made;
+  }, (sym) => links.exportFor(sym));
+}
+
 export function installDtsBridge(program: ts.Program): void {
   const views = npmStaticDtsViews();
   const checker = program.getTypeChecker();
   if (views.size === 0) {
-    checker.setSymbolRedirect(null);
+    installRedirect(program, null);
     declaredMemberLookup = null;
     return;
   }
@@ -214,7 +266,7 @@ export function installDtsBridge(program: ts.Program): void {
     return member;
   };
 
-  checker.setSymbolRedirect((sym) => redirect(sym));
+  installRedirect(program, (sym) => redirect(sym));
 
   // A declared export of a view's entry (or of a namespace export nested in
   // it) whose JS module exports no value of that name. Only those: a

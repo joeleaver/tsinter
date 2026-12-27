@@ -20,11 +20,16 @@
  * covers it. A specifier computed at run time names no code either (second
  * point), so Node rejects such a request too.
  *
+ * A module the program declares and implements in a file of its own, named by
+ * tsconfig `paths`, is its own as well, requested or not: that file makes the
+ * values (implemented-modules.ts, GH #1107).
+ *
  * Whether a lowering takes those types as the program's is decided per
  * program (lowering/own-module-types.ts). With the embedded engine
  * (--dynamic) they are the engine's, as before. */
 import { builtinModules } from "node:module";
 import * as ts from "../ts7/adapter.js";
+import { blocksOf, implementingFile } from "../implemented-modules.js";
 import { libHost } from "../lib-host.js";
 import { probeNodeImportRefusal } from "../npm.js";
 import { erasedTypeOnlyImport, erasedTypeOnlyReexport, forEachRuntimeRequest } from "../program/module-forms.js";
@@ -62,6 +67,11 @@ export class OwnModules {
   mayStop: (() => boolean) | null = null;
   private answers = new Map<string, boolean>();
   private requested: Set<string> | null = null;
+  /** Implemented modules met so far, and their files. */
+  private files = new Map<string, ts.SourceFile>();
+  /** Set where a second lowering could use the files (not with --dynamic):
+   * which declaration files are the program's? */
+  ownsFile: ((sf: ts.SourceFile) => boolean) | null = null;
 
   /** `on`: are these modules' types the program's, or only noted? */
   constructor(private readonly program: ts.Program, readonly on: boolean) {}
@@ -71,6 +81,8 @@ export class OwnModules {
     const on = new OwnModules(this.program, true);
     on.answers = this.answers;
     on.requested = this.requested;
+    on.files = this.files;
+    on.ownsFile = this.ownsFile;
     return on;
   }
 
@@ -78,6 +90,7 @@ export class OwnModules {
    * lowering? `ownsFile`: is this declaration file the program's? */
   holds(name: string, ownsFile: (sf: ts.SourceFile) => boolean): boolean {
     const own = this.implemented(name, ownsFile);
+    this.ownsFile ??= ownsFile;
     if (own) this.found = true;
     return own && this.on;
   }
@@ -92,12 +105,30 @@ export class OwnModules {
     return own;
   }
 
+  /** The modules the program implements in files of its own, by name. */
+  implementingFiles(): ReadonlyMap<string, ts.SourceFile> {
+    const ownsFile = this.ownsFile;
+    if (ownsFile === null) return this.files;
+    for (const sf of this.program.getSourceFiles()) {
+      if (!sf.isDeclarationFile || !ownsFile(sf)) continue;
+      for (const s of sf.statements) {
+        if (ts.isModuleDeclaration(s) && ts.isStringLiteral(s.name)) this.implemented(s.name.text, ownsFile);
+      }
+    }
+    return this.files;
+  }
+
   private isOwn(name: string, ownsFile: (sf: ts.SourceFile) => boolean): boolean {
     if (name.includes("*") || isRelativeSpecifier(name) || /^(?:node|tsinter):/.test(name)) return false;
     if (NODE_MODULES.has(name) || canonicalBuiltinModule(name) !== null) return false;
     if (libHost()?.profile?.imports.has(name) === true) return false;
     const files = this.program.getSourceFiles().filter((sf) => sf.isDeclarationFile && blocksOf(sf, name).length > 0);
     if (!files.every((sf) => ownsFile(sf) && !ts.isExternalModule(sf))) return false;
+    const file = implementingFile(this.program, name, files.flatMap((sf) => blocksOf(sf, name)));
+    if (file !== null) {
+      this.files.set(name, file);
+      return true;
+    }
     return !this.requests().has(name) && !files.some((sf) => leadsToCode(sf.fileName, name));
   }
 
@@ -118,7 +149,3 @@ export class OwnModules {
     return this.requested;
   }
 }
-
-/** The `declare module "name"` declarations of `sf`. */
-const blocksOf = (sf: ts.SourceFile, name: string): ts.ModuleDeclaration[] =>
-  sf.statements.filter((s): s is ts.ModuleDeclaration => ts.isModuleDeclaration(s) && ts.isStringLiteral(s.name) && s.name.text === name);
