@@ -90,8 +90,10 @@ export function isProgramOwnedDtsDecl(d: ts.Node, ctx: OwnershipCtx): boolean {
   if (!ownsFile(d.getSourceFile())) return false;
   const name = stringNamedAmbientModuleOf(d);
   if (name === null) return true;
-  // With the embedded engine, the engine makes such a module's values.
-  if (ctx.engine ?? ctx.dynamic) return false;
+  // With the embedded engine, the engine makes such a module's values. A
+  // refusal of a build without it asks what the engine would take too
+  // (lowererb/diagnostics.ts badType): the types stay the program's there.
+  if ((ctx.engine ?? ctx.dynamic) && ctx.ownModules?.on !== true) return false;
   return ctx.ownModules?.holds(name, ownsFile) ?? false;
 }
 

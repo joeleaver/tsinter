@@ -80,6 +80,11 @@ export const vec: typeof M.vec = { zero: [0, 0], add: JSON.parse("null") as any 
 console.log(vec.zero[0]);
 `);
 
+/* Refused as the same type outside a block is: no engine is what it lacks. */
+const OVERLOADS = row("OM-11 an overloaded function type", `import type { Over } from "@x/over";\nconst f = (o: Over): number => o(1);\nconsole.log(typeof f);\nexport const o: Over = JSON.parse("null");\n`, {
+  "geo.d.ts": GEO + `declare module "@x/over" { export interface Over { (a: number): number; (a: string): string } }\n`,
+});
+
 /* Refused before any lowering: the program would load the module. */
 const REEXPORT = row("OM-24 a re-export", `import { mk } from "./r.ts";\n` + TYPES + POINT + `console.log(typeof mk);\n`, { "r.ts": `export * from "@x/geo";\n` });
 
@@ -129,6 +134,43 @@ console.log(gp.x, JSON.stringify(gp));
 `, { "g.d.ts": `declare var gp: import("@x/geo").Pt;\n` }),
 ];
 
+/* Programs that look like a library's (`export const v: typeof M.w = …`, w a
+ * type literal in a block) and build without the types, since the checker
+ * takes another declaration of w or M. With the types on from the start, the
+ * write through globalThis would stop them. */
+const PT = `declare module "@x/pt" { export interface Pt { x: number; y: number } }\n`;
+const SAME_NAME = `export const v: typeof M.w = { a: 1 };
+console.log(JSON.stringify(v));
+(globalThis as any).gp = { x: 1, w: 5 };
+console.log(gp.x, JSON.stringify(gp));
+`;
+const IMPORT_M = `import type * as M from "@x/geo";\n`;
+const W = `export const w: { a: number };`;
+const other = (id: string, geo: string, head = IMPORT_M, files: Record<string, string> = {}): Row => ({
+  id,
+  nodeTypes: false,
+  files: {
+    "geo.d.ts": geo,
+    "g.d.ts": PT + `declare var gp: import("@x/pt").Pt;\ninterface GQ { a: number }\n`,
+    "main.ts": Object.keys(files).filter((f) => f.endsWith(".d.ts")).map((f) => `/// <reference path="./${f}" />\n`).join("") +
+      `/// <reference path="./geo.d.ts" />\n/// <reference path="./g.d.ts" />\n` + head + SAME_NAME,
+    ...files,
+  },
+});
+const block = (body: string): string => `declare module "@x/geo" { ${body} }\n`;
+const OTHER_MEANING: Row[] = [
+  // @types/node in the program turns skipLibCheck on by itself.
+  { ...other("OM-50 w twice in one block, with @types/node", block(`export const w: GQ; ${W}`), IMPORT_M, { "tsconfig.json": `{"compilerOptions":{"strict":true}}` }), nodeTypes: true },
+  other("OM-51 w twice, in two files", block(W), IMPORT_M, { "first.d.ts": block(`export const w: GQ;`) }),
+  other("OM-52 `export =` beside w", block(`namespace N { const w: GQ; } ${W} export = N;`)),
+  other("OM-53 a second import named M", block(W), `// @ts-ignore\nimport type * as M from "./real.ts";\n// @ts-ignore\n` + IMPORT_M, { "real.ts": `export interface Q { a: number }\nexport const w: Q = { a: 2 };\n` }),
+  other("OM-54 a namespace named M", block(W), `// @ts-ignore\n${IMPORT_M}// @ts-ignore\ndeclare namespace M { const w: GQ; }\n`),
+  other("OM-55 a `var M` in a block", block(W), `// @ts-nocheck\n${IMPORT_M}{ var M: { w: GQ } = { w: { a: 2 } }; }\n`),
+  // No error here: a module may be declared without a body too.
+  other("OM-56 the module declared without a body first", block(W), IMPORT_M, { "first.d.ts": `declare module "@x/geo";\n` }),
+  other("OM-57 a block inside a statement", block(W), IMPORT_M, { "first.d.ts": `{ module "@x/geo" { export const w: GQ; } }\n` }),
+];
+
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`the types of the program's own declare module blocks (${backend})`, () => {
     for (const r of FIXED) test(`fixed: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
@@ -136,6 +178,8 @@ for (const backend of ["wasm", "wasm-native"] as const) {
     test(`refused: ${REEXPORT.id}`, () => checkRefuses(scratch, REEXPORT, "SC1010", undefined, backend), 120_000);
     for (const r of REFUSED) test(`refused: ${r.id}`, () => checkRefuses(scratch, r, "SC2011", undefined, backend), 120_000);
     for (const r of KEPT) test(`kept: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
+    for (const r of OTHER_MEANING) test(`kept: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
+    test(`refused: ${OVERLOADS.id}`, () => checkRefuses(scratch, OVERLOADS, "SC2007", "SC2011", backend), 120_000);
     test("kept: OM-44 with --dynamic the types are the engine's", () => check({ id: "OM-44", files: { "geo.d.ts": GEO }, src: REF + TYPES + POINT, dynamic: true }, backend), 120_000);
   });
 }
@@ -173,6 +217,7 @@ describe("which programs are lowered with those types from the start", () => {
   test("a library's constant typed by its block: one lowering", () => {
     expect(lowerings("ow-1", { ...LIBRARY, "main.ts": `import { vec } from "./geo.ts";\nconsole.log(vec.zero[0]);\n` })).toEqual(["with"]);
     expect(lowerings("ow-2", main(`${V}${VEC};\n`))).toEqual(["with"]);
+    expect(lowerings("ow-4", main(`declare module "@x/geo" { interface Pt { z?: number } }\nexport type Vec = M.Vec;\n${V}${VEC};\n`))).toEqual(["with"]);
   });
   test("where that lowering throws, the refusal without them stands", () => {
     expect(lowerings("ow-3", main(`${V}${VEC};\n`), true)).toEqual(["with", "without"]);
@@ -187,6 +232,12 @@ describe("which programs are lowered with those types from the start", () => {
     "in a function": main(`export function f(): void { const vec: typeof M.vec = ${VEC}; console.log(vec.zero); }\n`),
     "a module only its types are imported from": { ...LIBRARY, "main.ts": `import type { Vec } from "./t.ts";\nconst v: Vec = 1;\nconsole.log(v);\n`, "t.ts": REF + `import type * as M from "@x/geo";\n${V}${VEC};\nexport type Vec = number;\n` },
     "the module asked for": main(`${V}${VEC};\nexport const later = () => import("@x/geo");\n`),
+    "a second w": { ...main(`${V}${VEC};\n`), "geo.d.ts": GEO + `declare module "@x/geo" { export const vec: number }\n` },
+    "another kind of statement in the block": { ...main(`${V}${VEC};\n`), "geo.d.ts": GEO + `declare module "@x/geo" { export {} }\n` },
+    "a default export in the block": { ...main(`${V}${VEC};\n`), "geo.d.ts": GEO + `declare module "@x/geo" { export default function f(): void }\n` },
+    "a block inside `declare global`": { ...main(`import "./g.ts";\n${V}${VEC};\n`), "g.ts": `export {};\ndeclare global { module "@x/geo" { interface Q { a: number } } }\n` },
+    "a w added from a .ts file": main(`declare module "@x/geo" { interface vec { a: number } }\n${V}${VEC};\n`),
+    "M named elsewhere in the file": main(`${V}${VEC};\nexport function f(M: number): number { return M; }\n`),
     "JavaScript in the program": { ...main(`import { j } from "./j.js";\n${V}${VEC};\nconsole.log(j);\n`), "j.js": "export const j = 1;\n" },
   };
   for (const [i, [what, files]] of Object.entries(REFUSED_FIRST).entries()) {
