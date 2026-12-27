@@ -2,6 +2,7 @@
  * subclasses) and file-scope globals, over the whole program. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { constantsRegistered } from "../own-module-types.js";
 import type { FileParts } from "./files.js";
 
 /** Every program class declaration in module order, except that a class
@@ -68,4 +69,5 @@ import type { FileParts } from "./files.js";
       L.collectNpmImports(parts);
       L.collectJsonImports(parts);
     }
+    constantsRegistered(L);
   }

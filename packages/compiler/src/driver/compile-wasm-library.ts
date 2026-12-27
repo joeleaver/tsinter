@@ -107,7 +107,7 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
         if (!isCheckerPanic(e)) throw e;
         return fail([checkerPanicDiag(e.message.split("\n", 1)[0]!, entryLoc)]);
       }
-      noteAdded(added, lowered);
+      noteAdded(added, lowered, () => fe.sourceTexts());
       if (lowered.module === null) return fail(lowered.diagnostics);
       took.genericValues = lowered.withoutGenericValues !== undefined;
       took.refusedAs = lowered.refusedAs ?? null;

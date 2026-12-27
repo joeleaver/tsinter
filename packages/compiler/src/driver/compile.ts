@@ -68,7 +68,7 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, added:
         checkerPanicDiag(e.message.split("\n", 1)[0]!, { file: entryPath, start: 0, end: 0 }),
       ]);
     }
-    noteAdded(added, lowered);
+    noteAdded(added, lowered, () => fe.sourceTexts());
     if (lowered.module === null) return fail(lowered.diagnostics);
     sourceTexts = fe.sourceTexts();
   } finally {

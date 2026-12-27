@@ -54,7 +54,7 @@ export function mapForeignOrArrayType(
       const sf = d.getSourceFile();
       // (SEMANTICS.md S133: a compiled package's declared surface is the
       // program's vocabulary, mapped like the program's own types.)
-      return !ctx.isStdlibFile(sf) && foreignDtsDecl(d, ctx.isStdlibFile);
+      return !ctx.isStdlibFile(sf) && foreignDtsDecl(d, ctx);
     })
   ) {
     return (ctx.engine ?? ctx.dynamic) ? JSVAL : null;
