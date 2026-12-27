@@ -50,6 +50,12 @@ export class LowererTypeState extends LowererClassFnState {
    * them whatever the checker declared. */
   readonly widthSpecInfos = new Map<ts.Node, GenericFnInfo>();
   readonly widthBoundParams = new Set<ts.Symbol>();
+  /** GH #1137 (calls/structural-class.ts): the infos of the functions
+   * instantiated over a class instance where they ask for a structure with
+   * methods, and those of widthBoundParams bound so, whose methods' results
+   * are converted to what the structure promises. */
+  readonly structuralInfos = new Map<ts.Node, GenericFnInfo>();
+  readonly structuralParams = new Set<ts.Symbol>();
   /** stmts/evolving-array.ts: each TypeScript `const xs = []` binding's
    * evolved static array type (null: the rule does not apply). */
   readonly evolvedArrayTypes = new Map<ts.VariableDeclaration, { ts: ts.Type; ir: IrType } | null>();

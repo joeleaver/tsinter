@@ -44,6 +44,7 @@ import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
+import { StructuralClasses } from "./structural-lowering.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -108,6 +109,8 @@ export class Lowerer extends LowererTypeState {
   /** LowererMode.keptDefaults, the `??` whose default each value lost (null
    * for one that lost several), and whether this pass kept one. */
   readonly keptDefaults: KeptDefaults;
+  /** LowererMode.structuralClasses. */
+  readonly structuralClasses: StructuralClasses;
   readonly lostDefaults = new WeakMap<IrExpr, ts.BinaryExpression | null>();
   keepsDefault = false;
   /** LowererMode.generics, and the generic functions this pass gave an
@@ -250,6 +253,7 @@ export class Lowerer extends LowererTypeState {
     this.ambientUnions = mode.ambientUnions ?? new AmbientUnions(false);
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
     this.keptDefaults = mode.keptDefaults ?? new KeptDefaults(false);
+    this.structuralClasses = mode.structuralClasses ?? new StructuralClasses(false);
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);

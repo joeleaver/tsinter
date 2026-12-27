@@ -6,6 +6,7 @@ import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
 import type { KeptDefaults } from "./keep-default.js";
+import type { StructuralClasses } from "./structural-lowering.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -234,6 +235,9 @@ export interface LowererMode {
   /** GH #1026 (keep-default.ts): does a `??` that would lose its default
    * keep it where it can? Left out, no. */
   keptDefaults?: KeptDefaults;
+  /** GH #1137 (structural-lowering.ts): may a call pass a class instance
+   * where only its structure is asked for? Left out, no. */
+  structuralClasses?: StructuralClasses;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

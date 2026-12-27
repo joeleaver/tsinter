@@ -20,6 +20,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { containsRecord, containsUnion } from "../../types/type-queries.js";
+import { armFailureNote } from "../arm-failures.js";
 import { soleClassShapeCheck } from "../sole-class-diags.js";
 import { fnReturnsFresh, fnReturnsFreshArray } from "../island-views/freshness.js";
 import { isTypedComposite } from "../island-views/shared.js";
@@ -134,6 +135,10 @@ export const lwBoundaryPart = {
    * validator ICEs on them as the usual backstop. */
   requireExactShape(this: Lowerer, node: ts.Node, actual: IrType, expected: IrType): void {
     if (typeEquals(actual, expected)) return;
+    // (A class instance at a structure: the program may build with GH #1137's
+    // rule, structural-lowering.ts.)
+    const structural = actual.kind === "object" && expected.kind === "record";
+    if (structural) this.structuralClasses.found = true;
     soleClassShapeCheck(this, node, actual, expected);
     // dyn mismatches first. A dyn ('unknown') value flowing into a typed
     // slot needs a CHECKED cast — the hint points at `as <type>`; tsc
@@ -223,7 +228,9 @@ export const lwBoundaryPart = {
       const detail =
         actual.kind === "record" && expected.kind === "record"
           ? (this.describeRecordWidthBlocker(actual.shapeId, expected.shapeId) ?? undefined)
-          : undefined;
+          : structural && this.structuralClasses.on
+            ? armFailureNote(this, locOf(node)).trim() || undefined
+            : undefined;
       this.pushDiag(recordShapeMismatchDiag(this.fmt(expected), this.fmt(actual), locOf(node), detail));
       throw new PoisonError();
     }

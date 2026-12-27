@@ -47,7 +47,7 @@ type Literal = ts.ArrowFunction | ts.FunctionExpression;
 
 /** The function literal a `const` binding named by `callee` provably
  * holds, with its declaration, or null. */
-function constLiteralOf(L: Lowerer, callee: ts.Identifier): { decl: ts.VariableDeclaration; fn: Literal } | null {
+export function constLiteralOf(L: Lowerer, callee: ts.Identifier): { decl: ts.VariableDeclaration; fn: Literal } | null {
   const sym = L.resolveValueSymbol(callee);
   const decls = sym ? L.checker.declarationsOf(sym) : [];
   if (decls.length !== 1) return null;
@@ -93,7 +93,7 @@ function readsNewTarget(body: ts.Node): boolean {
 }
 
 /** Is the binding's statement at its module's top level? */
-function moduleScope(decl: ts.VariableDeclaration): boolean {
+export function moduleScope(decl: ts.VariableDeclaration): boolean {
   const stmt = decl.parent.parent;
   return ts.isVariableStatement(stmt) && stmt.parent === decl.getSourceFile();
 }

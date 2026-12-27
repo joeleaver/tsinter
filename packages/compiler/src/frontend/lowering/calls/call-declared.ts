@@ -15,6 +15,7 @@ import { expandoMemberRead } from "../lower-expando.js";
 import { widthSpecializedCall } from "../width-instances.js";
 import { armBindingCall } from "./arm-binding-calls.js";
 import { reconcileOverloadReturn } from "./call.js";
+import { structuralBindingCall } from "./structural-class.js";
 import { valueCallArgs } from "./call-value.js";
 import { spreadNeedsRuntimeArity } from "./spread-args.js";
 import { lowerCaughtPredicateCall } from "./type-tests.js";
@@ -112,6 +113,9 @@ export function lowerDeclaredFnCall(L: Lowerer, expr: ts.CallExpression, loc: Sr
       // the dynamic arm (arm-binding-calls.ts).
       const armed = armBindingCall(L, expr, loc);
       if (armed !== null) return armed;
+      // GH #1137: one called with a class instance as its structure.
+      const structural = structuralBindingCall(L, expr, loc);
+      if (structural !== null) return structural;
     }
   }
   return undefined;

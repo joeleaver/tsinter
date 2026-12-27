@@ -10,6 +10,7 @@ import type { ClassInfo } from "../classes/class-info.js";
 import { keyofConstrainedTypeParams } from "./generic-bindings.js";
 import { implicitCallInstance } from "./implicit-instances.js";
 import { armGenericCall } from "./arm-generic-calls.js";
+import { structuralGenericCall } from "./structural-class.js";
 import type { ParamShape } from "./params.js";
 import { fenceGenericSignatureResult } from "./signatures.js";
 
@@ -191,6 +192,9 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
     // to the dynamic value (arm-generic-calls.ts).
     const armed = armGenericCall(L, expr, info);
     if (armed !== null) return armed;
+    // GH #1137: a class instance passed as its structure.
+    const structural = structuralGenericCall(L, expr, info);
+    if (structural !== null) return structural;
     const loc = locOf(expr);
     const instance = info.implicitParams
       ? implicitCallInstance(L, expr, info)
