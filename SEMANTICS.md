@@ -16693,6 +16693,9 @@ included.
   equal to the interface's; if one is not, the call is refused: nothing is
   copied or converted on the way. Arguments are passed as above. A constraint
   that the function writes must stand in the interface too.
+  Type arguments that the call writes (`api.pick<number | null>(x)`) are the
+  function's, as in `pick<number | null>(x)`; a default for a type parameter
+  is the interface's.
 - Refused are a function that is async or a generator, that uses `this` or
   `arguments`, or that has rest parameters, overloads or a `K extends keyof T`;
   one with another name than the member (`of: pick`) or a default for a

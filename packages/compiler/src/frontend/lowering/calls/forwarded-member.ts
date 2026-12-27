@@ -16,7 +16,7 @@ import type { Lowerer } from "../lowerer.js";
 import { propNameText } from "../exprs/object-literal-keys.js";
 import { importSccs } from "../module-tdz-analysis.js";
 import { memberArgs } from "./closed-member.js";
-import { keyofConstrainedTypeParams, unifySignatureBindings } from "./generic-bindings.js";
+import { bindDefaultTypeParams, type GenericSignature, keyofConstrainedTypeParams, unifySignatureBindings } from "./generic-bindings.js";
 import { type GenericFnInfo, instanceParamShapes, internGenericInstance } from "./generic-instances.js";
 import { bound } from "./kept-member.js";
 
@@ -53,7 +53,8 @@ export function forwardedValue(L: Lowerer, prop: ts.ObjectLiteralElementLike, sl
   if (ts.isSpreadAssignment(prop) || propNameText(L, prop.name!) !== name || fn.parameters.some((p) => p.initializer !== undefined)) {
     L.unsupported("SC1090", prop, `a generic interface member that names a function whose 'name' or 'length' could be read wrong ('${name}' under another name, or with a default for a parameter)`);
   }
-  const fnName = `%forwarded_${L.qualify(fn.getSourceFile(), name)}`;
+  // (Two functions of a file may have one `name`: `const other = function pick...`.)
+  const fnName = `%forwarded_${L.qualify(fn.getSourceFile(), name)}_${fn.pos}`;
   const loc = locOf(prop);
   if (!L.liftedFns.some((f) => f.name === fnName)) {
     L.liftedFns.push({
@@ -96,6 +97,36 @@ function infoOf(L: Lowerer, fn: ForwardedFn): GenericFnInfo | null {
   return null;
 }
 
+/** What the function's type parameters stand for in `call`, bound as a call of
+ * the function itself binds them (inferTypeParamBindings): first the type
+ * arguments the call writes, then what its types say, then the defaults. The
+ * type arguments and the defaults are those of the interface's `signature`. */
+function bindTypes(L: Lowerer, call: ts.CallExpression, info: GenericFnInfo, signature: GenericSignature, resolved: ts.Signature, pairing: "same" | "differ"): { bindings: Map<ts.Symbol, IrType>; tsBindings: Map<ts.Symbol, ts.Type> } {
+  const bindings = new Map<ts.Symbol, IrType>();
+  const tsBindings = new Map<ts.Symbol, ts.Type>();
+  if (call.typeArguments !== undefined) {
+    // Signatures written alike pair their type parameters by position. Else
+    // what stands in the interface where the function has its own says it.
+    const partners = new Map<ts.Symbol, ts.Type>();
+    const asked = L.checker.getSignatureFromDeclaration(signature.decl);
+    if (pairing === "differ" && asked !== undefined) unifySignatureBindings(L, info, asked, new Map(), partners);
+    for (const [i, own] of info.typeParams.entries()) {
+      const partner = partners.get(own)?.getSymbol();
+      const at = pairing === "same" ? i : partner === undefined ? -1 : signature.typeParams.indexOf(partner);
+      const written = call.typeArguments[at];
+      if (written === undefined) continue;
+      const type = L.checker.getTypeFromTypeNode(written);
+      const mapped = L.mapTypeOf(type);
+      if (mapped === null || mapped.kind === "void") continue;
+      bindings.set(own, mapped);
+      tsBindings.set(own, type);
+    }
+  }
+  unifySignatureBindings(L, info, resolved, bindings, tsBindings);
+  if (pairing === "same") bindDefaultTypeParams(L, info.typeParams, signature.decl.typeParameters, bindings, tsBindings);
+  return { bindings, tsBindings };
+}
+
 /** The call `call` of the member, which `held` reads out of its object. */
 export function forwardedCall(L: Lowerer, member: Forwarded, call: ts.CallExpression, held: IrExpr, loc: SrcLoc): IrExpr {
   const refuse = (what: string): never => L.unsupported("SC1090", call, `the call of a generic interface member that names a generic function, ${what}`);
@@ -111,10 +142,7 @@ export function forwardedCall(L: Lowerer, member: Forwarded, call: ts.CallExpres
   if (pairing === null || keyofConstrainedTypeParams(info).size > 0) {
     return refuse("whose type parameters are not the function's, in the same order and with the same constraints (a 'keyof' one is not supported)");
   }
-  // (As a call of the function itself would bind them.)
-  const bindings = new Map<ts.Symbol, IrType>();
-  const tsBindings = new Map<ts.Symbol, ts.Type>();
-  unifySignatureBindings(L, info, resolved, bindings, tsBindings);
+  const { bindings, tsBindings } = bindTypes(L, call, info, signature, resolved, pairing);
   if (bindings.size !== info.typeParams.length) return refuse("with types that are not known where it is written, or for a type without a value");
   const result = checker.getReturnTypeOfSignature(resolved);
   const want = L.mapTypeOf(result) ?? L.badType(call, result);

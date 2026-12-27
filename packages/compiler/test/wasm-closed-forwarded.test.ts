@@ -143,6 +143,45 @@ const seen: number[] = [];
 function note<T>(x: T): T { seen.push(1); return x; }
 console.log(api.note("a"), seen);
 export {};` },
+  // The type arguments a call writes: `null` and `undefined` are not to be seen in its other types.
+  { id: "written-type-null", src: `interface Api { box<T>(x: T | null): { v: T } }
+function box<V>(x: V | null): { v: V } { const list: V[] = [x as V]; return { v: list[0]! }; }
+const api: Api = { box };
+console.log(api.box<number | null>(null), api.box<string | null>("s").v, api.box<number>(1).v + 1);
+export {};` },
+  { id: "written-type-optional", src: `interface Api { opt<T>(x?: T): T[] }
+function opt<T>(x?: T): T[] { const o: T[] = []; o.push(x as T); return o; }
+const api: Api = { opt };
+console.log(api.opt<number | undefined>(undefined), api.opt<number | undefined>(3), api.opt<string | undefined>());
+export {};` },
+  { id: "written-type-direct-too", src: `interface Api { box<T>(x: T | null): { v: T } }
+function box<T>(x: T | null): { v: T } { const list: T[] = [x as T]; return { v: list[0]! }; }
+const api: Api = { box };
+console.log(api.box<number | null>(1), box<number | null>(null));
+export {};` },
+  { id: "written-type-default", src: `interface Api { box<T, N = string>(x: T | null, n?: N): { v: T; n: N[] }; tag<T, Tag = string>(x: T | null): { v: T } }
+function box<V, W = number>(x: V | null, n?: W): { v: V; n: W[] } { const list: V[] = [x as V]; return { v: list[0]!, n: n === undefined ? [] : [n] }; }
+function tag<V, W = number>(x: V | null): { v: V } { const none: W[] = []; const list: V[] = [x as V]; return { v: list[none.length]! }; }
+const api: Api = { box, get tag() { return tag; } };
+console.log(api.box<number | null>(null, "n"), api.box<string | null>(null), api.box<number | null, boolean>(2, true), api.tag<number | null>(null));
+export {};` },
+  { id: "written-type-swapped", src: `interface Api { pair<A, B>(a: A | null, b: B): { a: A; b: B } }
+const pair = <A, B>(a: B | null, b: A): { a: B; b: A } => { const list: B[] = [a as B]; return { a: list[0]!, b }; };
+const api: Api = { pair };
+console.log(api.pair<number | null, string>(null, "x"), api.pair<string, number>("y", 1).b + 1);
+export {};` },
+  { id: "written-type-inferred-result", src: `interface Api { wrap<T>(v: T | null): { v: T } }
+const wrap = <T,>(v: T | null) => { const list: T[] = [v as T]; return { v: list[0]! }; };
+const api: Api = { wrap };
+console.log(api.wrap<number | null>(null), api.wrap<string>("s").v.length);
+export {};` },
+  { id: "one-name-two-functions", src: `${API}interface Other { pick<T>(x: T): T; readonly n: number }
+function pick<T>(x: T): T { return x; }
+const other = function pick<T>(x: T): T { console.log("other"); return x; };
+const api: Api = { pick, version: 1 };
+const b: Other = { get pick() { return other; }, n: 2 };
+console.log(b.pick(3), api.pick(2), b.pick("s"), api.pick("t"));
+export {};` },
 ];
 
 const STOPS: Row[] = [
@@ -211,6 +250,7 @@ describe("refused", () => {
     ["keyof", `interface Api { of<T, K extends keyof T>(v: T, k: K): T[K] }\nconst of = <T, K extends keyof T>(v: T, k: K): T[K] => v[k];\nconst api: Api = { of };\nconsole.log(api.of({ a: 1 }, "a"));`, /'keyof'/],
     ["void-type", `${GETTER}const nothing = (): void => {};\napi.pick(nothing());`, /type without a value|not known/],
     ["copied-argument", `interface Pos { x: number; tag?: string }\ninterface Api { put<T>(k: T, p: Pos): number }\nconst put = <T,>(k: T, p: Pos): number => { p.tag = "t"; return p.x; };\nconst api: Api = { put };\nconst from: { x: number } = { x: 1 };\nconsole.log(api.put("k", from), from);`, /it would be a copy/],
+    ["read-on-in-a-chain", `interface Api { list<T>(x: T): T[] }\nfunction list<T>(x: T): T[] { return [x]; }\nconst api: Api = { list };\nconst g = (on: boolean): Api | undefined => (on ? api : undefined);\nconsole.log(g(true)?.list("s").length);`, /whose result, a '.*', is read as a/],
     ["spread-argument", `interface Api { two<T>(a: T, b: T): T }\nconst two = <T,>(a: T, b: T): T => b;\nconst api: Api = { two };\nconst xs: [number, number] = [1, 2];\nconsole.log(api.two(...xs));`, /spread argument/],
     // The function may not be there yet, or be told apart.
     ["const-below", `${API}const api: Api = { get pick() { return pick; }, version: 1 };\n${PICK}${CALLS}`, /may not be initialized yet/],
