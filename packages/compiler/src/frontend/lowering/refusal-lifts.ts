@@ -36,7 +36,11 @@ export type Lift =
   | "field of the records left"
   /** `get press() { return f; }` for a declared method `press(): number` (GH
    * #1134, types/dual-members.ts declaredMethod). */
-  | "getter for a method";
+  | "getter for a method"
+  /** `out.push(...list)` with a list of another element type (GH #1142,
+   * containers/array-method.ts), and the copy of a list that is spread where
+   * it is made, judged by its elements (width-copies.ts). */
+  | "spread of a converted list";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

@@ -113,6 +113,8 @@ export class Lowerer extends LowererTypeState {
   keepsDefault = false;
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
+  /** A spread of a converted list was lifted (width-copies.ts). */
+  listsConverted = false;
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;

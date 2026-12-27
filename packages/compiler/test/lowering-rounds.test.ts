@@ -18,17 +18,21 @@ const G = "getter for a method";
 /** New forms, made up. */
 const N = "newer" as Lift;
 const M = "newest" as Lift;
-const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [N]: "N", [M]: "M" };
+/** The one there is. */
+const S = "spread of a converted list";
+const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [N]: "N", [M]: "M" };
 const nameOf = (on: Round): string => on.map((s) => LETTER[s]).join("") || "-";
 
+/** The rounds before the new forms' pair. */
+const DEVELOPS = roundsWith([]);
 /** The list with one new form, and with two. */
 const ONE = roundsWith([N]);
 const TWO = roundsWith([N, M]);
 
 test("the rounds: six, and one more pair that all new forms share", () => {
   const six = [[], [F], [T], [T, F], [F, G], [T, F, G]];
-  expect(ROUNDS).toEqual(six);
-  expect(roundsWith([])).toEqual(six);
+  expect(ROUNDS).toEqual([...six, [F, G, S], [T, F, G, S]]);
+  expect(DEVELOPS).toEqual(six);
   expect(ONE).toEqual([...six, [F, G, N], [T, F, G, N]]);
   expect(TWO).toEqual([...six, [F, G, N, M], [T, F, G, N, M]]);
 });
@@ -61,7 +65,7 @@ function made(how: Made): { ran: string[]; tried: Tried } {
     const diagnostics = end === "builds" ? [] : (end === "stops" ? [name] : end).map((code) => ({ code }));
     return { result: { module: end === "builds" ? fibModule : null, diagnostics } as unknown as LowerResult, asked: new Set(asks.filter((s) => !on.includes(s as Switch)) as Switch[]) };
   };
-  return { ran, tried: tryRounds(how.rounds ?? ROUNDS, how.from ?? 1, run, how.noTypes, how.noForms) };
+  return { ran, tried: tryRounds(how.rounds ?? DEVELOPS, how.from ?? 1, run, how.noTypes, how.noForms) };
 }
 const ranFor = (how: Made): string[] => made(how).ran;
 const codes = (r: LowerResult): string[] => r.diagnostics.map((d) => d.code);
@@ -125,6 +129,19 @@ describe("which rounds run", () => {
     expect(ranFor({ asks: [], ends: { "-": "stops" } })).toEqual(["-", "T"]);
     expect(ranFor({ ends: { "-": "stops" } })).toEqual(["-", "T", "TF", "TFG"]);
     expect(ranFor({ ends: { "-": "stops", T: "throws", TF: "builds" } })).toEqual(["-", "T", "TF"]);
+  });
+
+  test("the spread has the last two", () => {
+    const rounds = ROUNDS;
+    expect(ranFor({ rounds })).toEqual(["-", "F", "T", "TF", "FG", "TFG"]);
+    expect(ranFor({ rounds, asks: [S] })).toEqual(["-", "FGS"]);
+    expect(said({ rounds, asks: [S] })).toEqual(["FGS"]);
+    expect(ranFor({ rounds, asks: [T, S] })).toEqual(["-", "T", "FGS", "TFGS"]);
+    expect(said({ rounds, asks: [T, S] })).toEqual(["TFGS"]);
+    expect(ranFor({ rounds, asks: [T, S], noTypes: true })).toEqual(["-", "FGS"]);
+    // What an older round builds never meets it.
+    const all = ["-", "F", "T", "TF", "FG", "TFG"];
+    for (const name of all) expect(ranFor({ rounds, asks: [T, F, G, S], ends: { [name]: "builds" } }).at(-1)).toBe(name);
   });
 
   test("the new forms' pair comes last, for a program that asks for one of them", () => {
@@ -258,7 +275,7 @@ describe("what a program refused in every round says", () => {
     expect(last({})).toEqual(["TFG", ["TFG"], []]);
     expect(last({ asks: [T, F], ends: { TF: "throws", TFG: "throws" } })).toEqual(["T", ["T"], [F]]);
     // One past the last round: none runs.
-    const past = made({ from: ROUNDS.length + 1 });
+    const past = made({ from: DEVELOPS.length + 1 });
     expect([past.ran, past.tried.built, past.tried.last]).toEqual([[], null, null]);
   });
 });
@@ -308,7 +325,7 @@ test("what the second round throws is never heard where a later round gives a mo
     const lower = ({ ownModules, refusalLifts }: RoundSettings): LowerResult => {
       for (const lift of [F, G] as const) if (asks.includes(lift)) refusalLifts.takes(lift);
       ownModules.found = asks.includes(T);
-      const name = nameOf([...(ownModules.on ? [T] : []), ...([F, G] as const).filter((l) => refusalLifts.lifted(l))] as Round);
+      const name = nameOf([...(ownModules.on ? [T] : []), ...([F, G, S] as const).filter((l) => refusalLifts.lifted(l))] as Round);
       if (ends[name] === "throws") throw new Error(`died in ${name}`);
       return { module: ends[name] === "builds" ? fibModule : null, diagnostics: [{ code: name }] } as unknown as LowerResult;
     };
@@ -349,7 +366,7 @@ describe("with --dynamic no round has the types", () => {
     const ran: string[] = [];
     const lower = ({ ownModules, refusalLifts }: RoundSettings): LowerResult => {
       const has = (lift: Lift): boolean => refusalLifts.takes(lift);
-      const name = nameOf([...(ownModules.on ? [T] : []), ...([F, G] as const).filter(has)] as Round);
+      const name = nameOf([...(ownModules.on ? [T] : []), ...([F, G] as const).filter(has), ...(refusalLifts.lifted(S) ? [S] : [])] as Round);
       ran.push(name);
       if (ends[name] === "throws") throw new Error("a test's");
       return { module: null, diagnostics: [{ code: ends[name] ?? "SC1090" }] } as unknown as LowerResult;
@@ -365,7 +382,8 @@ describe("with --dynamic no round has the types", () => {
     expect(lowerings(true, {})).toEqual(["-", "F", "FG"]);
     for (const end of ["throws", "SC9001"] as const) {
       expect(lowerings(true, { F: end })).toEqual(["-", "F", "FG"]);
-      expect(lowerings(true, { F: end, FG: end })).toEqual(["-", "F", "FG"]);
+      // One that proves nothing leaves the next lift's to try.
+      expect(lowerings(true, { F: end, FG: end })).toEqual(["-", "F", "FG", "FGS"]);
       // Without --dynamic they come on after it.
       expect(lowerings(false, { F: end })).toEqual(["-", "F", "TF", "FG"]);
     }
@@ -435,7 +453,7 @@ describe("a build that fails after the lowering", () => {
     // The first round that either of a build's lowerings leaves comes next.
     const crossing = building(2, 9, { crossed: true });
     expect((await crossing.result).ok).toBe(false);
-    expect(crossing.tried).toEqual([undefined, undefined, 3, 3, 4, 4, 5, 5, 6, 6]);
+    expect(crossing.tried).toEqual([undefined, undefined, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8]);
   });
 
   /** The same through the lowering's rounds, with new forms, for a program
