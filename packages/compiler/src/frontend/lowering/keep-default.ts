@@ -30,6 +30,7 @@ import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
 import type { LowerSettings } from "./lowering-choice.js";
 import { passValidBeside } from "./pass-valid.js";
+import { liftingRefusals, noLifts, type RefusalLifts } from "./refusal-lifts.js";
 import { TupleArms } from "./tuple-arms.js";
 import { tupleOverArray } from "./tuple-pairs.js";
 
@@ -41,8 +42,11 @@ export class KeptDefaults {
   constructor(readonly on: boolean) {}
 }
 
-/** The settings of one lowering, this one among them. */
-export type KeepingSettings = LowerSettings & { readonly keptDefaults: KeptDefaults };
+type DefaultSettings = LowerSettings & { readonly keptDefaults: KeptDefaults };
+
+/** The settings of one lowering, this one among them, and the refusals it
+ * lifts (refusal-lifts.ts). */
+export type KeepingSettings = DefaultSettings & { readonly refusalLifts: RefusalLifts };
 
 /** `node`, a `??`, lowers to its `left` alone. */
 export function noteLostDefault(L: Lowerer, node: ts.BinaryExpression, left: IrExpr): void {
@@ -141,11 +145,20 @@ const onlyModule = (chosen: LowerResult): boolean =>
   chosen.module !== null && chosen.ambientUnions !== true && chosen.withoutGenericValues === undefined && chosen.refusedAs === undefined;
 
 /** The lowering `choose` makes, or the same one with its lost defaults kept,
- * where that is as whole. `lower` lowers the program afresh. */
+ * where that is as whole. `lower` lowers the program afresh. All of that is
+ * done with refusals lifted only where it comes to no module without. */
 export function chooseKeepingDefaults(
   options: LowerOptions,
   choose: (lower: (settings: LowerSettings) => LowerResult) => LowerResult,
   lower: (settings: KeepingSettings) => LowerResult,
+): LowerResult {
+  return liftingRefusals(noLifts(), (refusalLifts) => keepingDefaults(options, choose, (settings) => lower({ ...settings, refusalLifts })));
+}
+
+function keepingDefaults(
+  options: LowerOptions,
+  choose: (lower: (settings: LowerSettings) => LowerResult) => LowerResult,
+  lower: (settings: DefaultSettings) => LowerResult,
 ): LowerResult {
   const lost = new KeptDefaults(false);
   const chosen = choose((settings) => lower({ ...settings, keptDefaults: lost }));

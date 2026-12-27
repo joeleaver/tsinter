@@ -42,6 +42,7 @@ import * as ts from "../ts7/adapter.js";
 import { BOOL, F64, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import type { ClassInfo } from "./classes/class-info.js";
+import { objectStaticMember } from "../types/static-alias.js";
 import { evaluatedOnce } from "./fn-box-facts.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -123,11 +124,12 @@ function factsOf(L: Lowerer): ClassIntegrityFacts {
     map.set(node, sides);
   };
   const visit = (n: ts.Node): void => {
-    if (!ts.isCallExpression(n) || n.arguments.length === 0 || !ts.isPropertyAccessExpression(n.expression)) return;
-    const member = n.expression.name.text;
+    if (!ts.isCallExpression(n) || n.arguments.length === 0) return;
+    if (ts.isPropertyAccessExpression(n.expression) && MUTATORS[n.expression.name.text] === undefined && !QUERIES.has(n.expression.name.text)) return;
+    const member = objectStaticMember(L.staticAliases, n, (e) => L.isStdlibGlobal(e, "Object"));
+    if (member === null) return;
     const mutator = MUTATORS[member];
     if (mutator === undefined && !QUERIES.has(member)) return;
-    if (!L.isStdlibGlobal(n.expression.expression, "Object")) return;
     const operand = operandOf(n.arguments[0]!);
     const node = operand === null ? null : exactClassNodeOf(L, operand.target);
     if (operand === null || node === null) return;
@@ -227,10 +229,10 @@ function mutatorRaise(L: Lowerer, call: ts.CallExpression, member: string, op: N
 function objectCallArg(L: Lowerer, expr: ts.Expression): { call: ts.CallExpression; member: string; arg: ts.Expression } | null {
   let e = expr;
   while (ts.isParenthesizedExpression(e)) e = e.expression;
-  if (!ts.isCallExpression(e) || e.questionDotToken || !ts.isPropertyAccessExpression(e.expression) || e.expression.questionDotToken) return null;
+  if (!ts.isCallExpression(e) || e.questionDotToken || (ts.isPropertyAccessExpression(e.expression) && e.expression.questionDotToken)) return null;
   if (e.arguments.length !== 1 || ts.isSpreadElement(e.arguments[0]!)) return null;
-  if (!L.isStdlibGlobal(e.expression.expression, "Object")) return null;
-  return { call: e, member: e.expression.name.text, arg: e.arguments[0]! };
+  const member = objectStaticMember(L.staticAliases, e, (r) => L.isStdlibGlobal(r, "Object"));
+  return member === null ? null : { call: e, member, arg: e.arguments[0]! };
 }
 
 /** An expression statement that is a mutator of an exact class or its

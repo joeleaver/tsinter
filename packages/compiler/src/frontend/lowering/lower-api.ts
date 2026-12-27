@@ -6,6 +6,7 @@ import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
 import type { KeptDefaults } from "./keep-default.js";
+import type { RefusalLifts } from "./refusal-lifts.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -238,6 +239,8 @@ export interface LowererMode {
   /** GH #1106 (types/own-modules.ts): are the types of a `declare module` block
    * whose module the program implements its own? Left out, no. */
   ownModules?: OwnModules;
+  /** The refusals this lowering lifts (refusal-lifts.ts); left out, none. */
+  refusalLifts?: RefusalLifts;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */
