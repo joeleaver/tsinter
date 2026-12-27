@@ -157,8 +157,8 @@ export const dynFromPart = {
           // (TypeScript's phantom `b?: undefined` members of a widened
           // literal) is no own key while it holds undefined, so it does not
           // cross; any other optional field crosses whatever it holds
-          // (SEMANTICS.md S091).
-          const absentWhenUndef = this.optionalUndefArmed(f) && f.type.kind === "union" && this.unionDef(f.type.unionId).arms.every((a) => isUnitType(a));
+          // (SEMANTICS.md S091), but in a record family (S176).
+          const absentWhenUndef = this.optionalUndefArmed(f) && f.type.kind === "union" && (shape.family === true || this.unionDef(f.type.unionId).arms.every((a) => isUnitType(a)));
           // S119 (i): a missing key is no own key on this side either.
           const plain = this.undefMarksLive && f.type.kind !== "union" && f.type.kind !== "dyn" && f.type.kind !== "jsval" && !isUnitType(f.type);
           if (absentWhenUndef) {

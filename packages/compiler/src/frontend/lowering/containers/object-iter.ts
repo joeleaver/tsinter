@@ -1,6 +1,7 @@
 /* Object.keys, values and entries over an index-signature record. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { testedRead } from "../record-families.js";
 import {
   BOOL,
   DYN,
@@ -160,7 +161,7 @@ import { typeKey } from "../../../ir/nodes.js";
                   // IR) — the fixed-shape helper's rule exactly.
                   const narrowed: IrExpr = isUnitType(other)
                     ? { kind: "unitLit", unit: "null", type: other, loc }
-                    : { kind: "unionNarrow", unionId: f.type.unionId, tag: narrowTag, value: raw, type: other, loc };
+                    : testedRead(L, { kind: "unionNarrow", unionId: f.type.unionId, tag: narrowTag, value: raw, type: other, loc });
                   narrows = true;
                   return { kind: "unionWrap", unionId: valueT.unionId, tag: otherTag, value: narrowed, type: valueT, loc };
                 }

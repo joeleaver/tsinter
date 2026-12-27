@@ -159,7 +159,7 @@ export class ShapeRegistry {
       // them, whoever made the shape first: some field is optional.)
       const all = declaredOrder && [...declaredOrder, ...family.map((f) => f.name).filter((n) => !declaredOrder.includes(n))];
       const id = this.internPlain(family, false, undefined, all);
-      this.byId.get(id)!.literalKeys = true;
+      Object.assign(this.byId.get(id)!, { literalKeys: true, family: true });
       this.families!.made(id, fields);
       return id;
     }

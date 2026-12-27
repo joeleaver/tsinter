@@ -2,6 +2,7 @@
  * dispatches here). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { testedRead } from "../record-families.js";
 import { markTypedSlot, writesGenericMember } from "../exprs/object-literal-generic.js";
 import { lowerArrayExtrasKeys } from "../array-extras/keys.js";
 import { lowerArrayExtrasValues } from "../array-extras/values.js";
@@ -178,7 +179,7 @@ export function lowerObjectKeysValuesEntries(L: Lowerer, call: ts.CallExpression
             // literal is the one legal unit spelling.
             value = isUnitType(vt)
               ? { kind: "unitLit", unit: "null", type: vt, loc }
-              : { kind: "unionNarrow", unionId: f.type.unionId, tag: L.armTag(f.type.unionId, vt), value: raw, type: vt, loc };
+              : testedRead(L, { kind: "unionNarrow", unionId: f.type.unionId, tag: L.armTag(f.type.unionId, vt), value: raw, type: vt, loc });
           } else {
             L.unsupported(
               "SC1090",

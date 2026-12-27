@@ -37,7 +37,7 @@
  *
  * After all of these, where each is refused and one of them met two record
  * types that may be one shape, at most two lowerings with record families
- * (record-family-choice.ts, S174). None of the eight is left out for that,
+ * (record-family-choice.ts, S176). None of the eight is left out for that,
  * whatever refused the program: sharing can lift the refusal of a read, by
  * putting its variable on the dynamic arm.
  *

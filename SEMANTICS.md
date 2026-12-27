@@ -8501,7 +8501,8 @@ with SC1090).
      name; the cell remains for the other conversions (a return, a field, an element);
   2. the dynamic conversion, where one still happens, keeps this entry's printing rule for a record on
      the fast path: `querystring.stringify` of `{ a: "1" }` typed `{ a: string; w?: string }` gives
-     `a=1&w=` where Node gives `a=1`;
+     `a=1&w=` where Node gives `a=1` (not in a record family, S176: there an undefined
+     without a note of its key is a key that is not there);
   3. a field REQUIRED in its own type but undefined-armed, of a shape a checked conversion builds, still
      prints `undefined` when the source lacked it (the (c) mechanism: `{ a: undefined, b: 1 }` where Node
      prints `{ b: 1 }`);
@@ -16696,3 +16697,60 @@ The third is GH #1030, above.
 `packages/compiler/test/wasm-closed-member.test.ts`,
 `packages/compiler/test/wasm-closed-kept.test.ts`; the library row
 `p5-ambient-union-closed-slot`.
+
+## S176 — Record types that differ only in optional fields are one shape in a program that is refused otherwise; there, reading a field that a type guard or a cast wrongly promises ends the program *(wasm and wasm-native)*
+
+```ts
+interface A { w: number }
+interface B { w: number; s?: string }
+const a: A = { w: 1 };
+const list: B[] = [];
+list.push(a);
+a.w = 5;
+console.log(list[0] === a, list[0]);   // true { w: 5 }
+```
+
+A record has the layout of its type, so an `A` where a `B` is expected is a
+copy, and a program that could tell the copy from the object is refused
+(S125). Such a program is compiled once more with the two types as one
+shape, a **record family** (`frontend/types/record-families.ts`): nothing is
+copied. `===` between the two types and the read of a field of a union of
+them are lifted the same way.
+
+**Which types.** Two record types make a pair where the program is refused
+for one used as the other, they have a field in common, each field of both has
+the same type in both, and a field that only one has is optional there. Pairs
+with a type in common make one family, if all of its types fit together so. Each
+field must be a number, a string, a boolean or a bigint, alone or beside
+`null`. No family has an index signature, an accessor, a required field that
+may be undefined, or a field with a name that `Object.prototype` has too, such
+as `toString`.
+
+**Which programs.** Only one that every other compilation refuses
+(`frontend/lowering/record-family-choice.ts`), so a program that built before
+keeps its code. The compilation with families must have no stop at run time
+that the plain one did not have, but the one below. Where the program uses an
+ambient union it crosses it (S115), and has to be whole by itself, as
+wherever the plain compilation is refused. The program is refused as before, with the
+same text, where something may make a record of a family without a note of its
+keys (S091), or checks a dynamic value into a union of a family and another
+record type (`JSON.parse(text) as S | Other`).
+
+**The difference from Node.** One of the types may require a field that
+another has as optional:
+
+```ts
+interface S { w: number; s: string }
+interface W { w: number; s?: string }
+const isS = (x: W): x is S => true;    // wrong for { w: 7 }
+```
+
+Node reads `undefined` where the program was promised a string. Here such a
+read ends the program with "a record without a field that its type requires",
+and `try` does not catch it. That holds for each read as a required field: a
+property, a destructuring, a spread into a type that requires it, a compound
+write, in generic code and in a function called through another type. Where the
+record is only passed on, printed, serialized or listed, the answer is
+Node's.
+
+**Tested by:** `packages/compiler/test/wasm-record-families.test.ts`.

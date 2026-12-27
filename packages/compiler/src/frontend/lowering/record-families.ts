@@ -1,5 +1,5 @@
 /* What a lowering with record families (types/record-families.ts, SEMANTICS.md
- * S174) owes its records. Which lowering that is: record-family-choice.ts.
+ * S176) owes its records. Which lowering that is: record-family-choice.ts.
  *
  * A record of a family may lack a field that the program's type of it calls
  * required: a type guard or a cast that lies let it through. Node reads
@@ -88,8 +88,7 @@ export function checkedRead(L: Lowerer, value: IrExpr, target: IrType, loc: SrcL
   if (tag < 0 || none < 0) return null;
   if (access !== null && field !== null && callsOptional(L, access.expression, field)) {
     const read: IrExpr = { kind: "unionNarrow", unionId, tag, value, type: target, loc };
-    L.shapes.families.tested.add(read);
-    return read;
+    return testedRead(L, read);
   }
   const key = `family:${unionId}:${tag}`;
   let name = L.narrowHelpers.get(key);
@@ -106,7 +105,7 @@ export function checkedRead(L: Lowerer, value: IrExpr, target: IrType, loc: SrcL
         {
           kind: "if",
           cond: { kind: "unionIsTag", unionId, tag: none, negated: false, value: u, type: BOOL, loc },
-          then: [{ kind: "runtimeFence", code: "SC1090", message: "a record without a field that its type requires: a type guard or a cast let it through (SEMANTICS.md S174) [SC1090 at a read of the field]", loc }],
+          then: [{ kind: "runtimeFence", code: "SC1090", message: "a record without a field that its type requires: a type guard or a cast let it through (SEMANTICS.md S176) [SC1090 at a read of the field]", loc }],
           else_: null,
           loc,
         },
@@ -116,6 +115,12 @@ export function checkedRead(L: Lowerer, value: IrExpr, target: IrType, loc: SrcL
     });
   }
   return { kind: "call", callee: name, args: [value], type: target, loc };
+}
+
+/** `read`, the value of a field that the code around it has tested. */
+export function testedRead(L: Lowerer, read: IrExpr): IrExpr {
+  L.shapes.families?.tested.add(read);
+  return read;
 }
 
 /** Does the type of `receiver` say that `field` may be undefined? */

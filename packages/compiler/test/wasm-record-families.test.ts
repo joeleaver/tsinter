@@ -1,4 +1,4 @@
-/* Record families (SEMANTICS.md S174, GH #993, #994): flat record types that
+/* Record families (SEMANTICS.md S176, GH #993, #994): flat record types that
  * differ only in optional fields are one shape, in a program every other
  * lowering refuses (frontend/lowering/record-family-choice.ts). */
 import { readFileSync } from "node:fs";
@@ -8,7 +8,18 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { compile } from "../src/index.js";
 import { RecordFamilies } from "../src/frontend/types/record-families.js";
+import type { IrRecordShape } from "../src/ir/nodes.js";
+import { AmbientUnions } from "../src/frontend/lowering/ambient-union-rounds.js";
+import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
+import type { LowerSettings } from "../src/frontend/lowering/lowering-choice.js";
+import { withFamilies } from "../src/frontend/lowering/record-family-choice.js";
+import { TupleArms } from "../src/frontend/lowering/tuple-arms.js";
+import type * as ts from "../src/frontend/ts7/adapter.js";
 import { check, type Row } from "./two-lane-rows.js";
+
+/** How a hand-made lowering ends: "stops-too" where the plain one stops. */
+type Said = "builds" | "throws" | "stops" | "stops-too";
+const HERE = { file: "main.ts", start: 0, end: 1 };
 
 const row = (id: string, src: string, more: Partial<Row> = {}): Row => ({ id, src: `${src}\nexport {};\n`, ...more });
 
@@ -39,7 +50,7 @@ const LIE_OUT = `true { w: 5, s: 'x' }\n`;
 const STOPS = { text: /a record without a field that its type requires/, stdout: LIE_OUT };
 
 const MATCH: Row[] = [
-  row("wider", `${TWO}console.log(Object.keys(list[0]!), "s" in list[0]!, JSON.stringify(list), { ...list[0] });`),
+  row("wider", `${TWO}const first = list[0]!;\nconsole.log(Object.keys(first), "s" in first, JSON.stringify(list), { ...first });`),
   row("required", `${REQUIRED}console.log(e.s.length, out[0]!.s?.length);`),
   row("set-of-both", `${TWO}const seen = new Set<B>([a]);\nconsole.log(seen.has(a), seen.has({ w: 5 }), new Map<B, number>([[a, 1]]).get(a));`),
   row("written-through-either", `${TWO}const b = list[0]!;\nb.w = 8;\nb.s = "new";\nconsole.log(a, a.w, Object.keys(a), JSON.stringify(a));`),
@@ -74,7 +85,7 @@ const isK = (x: W | K): x is K => "kind" in x;
 const all: (W | K)[] = [e, { kind: "k", k: 2 }];
 for (const x of all) if (isK(x)) console.log(x.k); else console.log(x.w, x === e);`),
   row("destructured", `${REQUIRED}const { s, ...rest } = e;\nconst { s: t = "none", w } = out[0]!;\nlet v = "";\n({ s: v } = e);\nconsole.log(s, rest, t, w, v, Object.values(e), Object.entries(out[0]!).length);`),
-  row("spread", `${REQUIRED}interface T { w: number; s: string; x: number }\nconst t: T = { ...e, x: 1 };\nconst u: W = { ...out[0]!, w: 0 };\nconsole.log(t, u, { ...{ w: 9 }, ...u });`),
+  row("spread", `${REQUIRED}interface T { w: number; s: string; x: number }\nconst t: T = { ...e, x: 1 };\nconst o = out[0]!;\nconst u: W = { ...o, w: 0 };\nconsole.log(t, u, { ...u, ...e });`),
   row("compound", `interface S { w: number; n: number }
 interface W { w: number; n?: number }
 const e: S = { w: 1, n: 1 };
@@ -101,6 +112,37 @@ pick(w, "held");
 pick(s, "held");
 console.log(all[0] === s);`)),
   row("in-a-callback", `${REQUIRED}const each = (f: (x: W) => string): string => out.map(f).join();\nconst take = (x: S): string => x.s;\nconsole.log(each((x) => x.s ?? "none"), [e].map(take));`),
+  row("cloned", `${REQUIRED}const bare: W = { w: 7 };
+const c = structuredClone(bare);
+console.log(c, structuredClone(e), structuredClone(out), Object.keys(c), JSON.stringify(c), "s" in c, structuredClone(e).s);`),
+  row("as-any", `${TWO}const u: B = { w: 2, s: undefined };
+const d: any = a;
+const x: any = u;
+console.log(d, x, Object.keys(d), Object.keys(x), "s" in d, "s" in x, JSON.stringify([d, x]), d.w);
+for (const k in d) console.log(k);`),
+  row("key-set-late", `${TWO}const b = list[0]!;
+b.s = undefined;
+console.log(a, Object.keys(a));
+delete b.s;
+console.log(a, Object.keys(a));`),
+  row("looped", `${REQUIRED}for (const [k, v] of Object.entries(out[0]!)) console.log(k, v);
+for (const k in e) console.log(k);
+console.log(Object.values(e), Object.entries(e));`),
+  row("null-beside", `interface A { w: number; n: string | null }
+interface B { w: number; n: string | null; m?: boolean | null }
+const a: A = { w: 1, n: null };
+const list: B[] = [];
+list.push(a);
+a.w = 5;
+list[0]!.m = null;
+console.log(list[0] === a, list, a.n === null, list[0]!.m === null);`),
+  row("crossed-too", `/// <reference path="./g.d.ts" />
+${TWO}const made = { n: 4 };
+(globalThis as unknown as Record<string, unknown>).f = (x: number): { n: number } | number => (x > 0 ? made : x);
+const r = f(1);
+const s = f(-2);
+if (typeof r !== "number") r.n++;
+console.log(r === made, made.n, s);`, { files: { "g.d.ts": "declare function f(x: unknown): { n: number } | number;\n" } }),
   // No lowering may be left out because a TYPE refused the program: the read of
   // the union is refused without sharing, and the lowering that shares the
   // tuple builds, because it puts \`h\` on the dynamic arm.
@@ -117,13 +159,17 @@ console.log(typeof h === "number" ? h : h.n, raw.n, h === raw);`, { nodeTypes: t
 ];
 
 const STOP: Row[] = [
-  row("read", `${LIE}if (isS(bare)) console.log(bare.s.length);`, { fence: STOPS }),
+  row("read", `${LIE}if (isS(bare)) console.log(bare.s);`, { fence: STOPS }),
   row("read-in-try", `${LIE}try { if (isS(bare)) { const t: string = bare.s; console.log(t); } } catch { console.log("caught"); }`, { fence: STOPS }),
   row("read-by-key", `${LIE}if (isS(bare)) console.log(bare["s"] + "!");`, { fence: STOPS }),
   row("destructured-in-try", `${LIE}try { if (isS(bare)) { const { s } = bare; console.log(s); } } catch { console.log("caught"); }`, { fence: STOPS }),
   row("assigned-pattern", `${LIE}let v = "";\nif (isS(bare)) { ({ s: v } = bare); console.log(v); }`, { fence: STOPS }),
   row("parameter-pattern", `${LIE}const f = ({ s }: S): string => s + "!";\nif (isS(bare)) console.log(f(bare));`, { fence: STOPS }),
   row("spread-into-a-type", `${LIE}interface T { w: number; s: string; x: number }\nif (isS(bare)) { const t: T = { ...bare, x: 1 }; console.log(t); }`, { fence: STOPS }),
+  row("compound-write", `${REQUIRED.replaceAll("s: string", "s: string; n: number").replace("s?: string", "s?: string; n?: number").replace('s: "x"', 's: "x", n: 1')}const isS = (x: W): x is S => x.w > 0;
+const bare: W = { w: 7 };
+if (isS(bare)) { bare.n += 1; console.log(bare.w); }`, { fence: { ...STOPS, stdout: "true { w: 5, s: 'x', n: 1 }\n" } }),
+  row("cloned", `${LIE}if (isS(bare)) { const t: string = structuredClone(bare).s; console.log(t); }`, { fence: STOPS }),
   row("generic", `${LIE}const g = <T extends S>(x: T): string => x.s + "!";\nif (isS(bare)) console.log(g(bare));`, { fence: STOPS }),
   row("through-an-adapter", `${LIE}const take = (x: S): string => x.s + "!";\nconst call = (f: (x: S, n: number) => string | number, x: S): string | number => f(x, 1);\nif (isS(bare)) console.log(call(take, bare));`, { fence: STOPS }),
 ];
@@ -161,8 +207,15 @@ console.log(list[0] === a);`, { refuses: S125, refusesText: /would hold a COPY/ 
   row("json-into-a-union", `${REQUIRED}interface O { w: number; o: number }
 const x = JSON.parse('{"w":1,"o":2}') as S | O;
 console.log("o" in x ? x.o : x.s);`, { refuses: S125, refusesText: /would hold a COPY/ }),
-  // A maker the guard does not know.
-  row("unknown-maker", `${REQUIRED}console.log(structuredClone(e).s);`, { refuses: S125, refusesText: /would hold a COPY/ }),
+  // Node's module makes the record, with no note of its keys.
+  row("made-by-the-runtime", `import { parse } from "node:path";
+interface P { root: string; dir: string; base: string; ext: string; name: string }
+interface Q { root: string; dir: string; base: string; ext: string; name: string; note?: string }
+const p: P = parse("/a/b.c");
+const list: Q[] = [];
+list.push(p);
+p.root = "x";
+console.log(list[0] === p, list);`, { nodeTypes: true, refuses: S125, refusesText: /would hold a COPY/ }),
 ];
 
 /** Programs that build without families, one for each lowering that may build
@@ -191,6 +244,8 @@ const handle = (name: string): Handle => {
 const api: Api = { choice(name: string) { return handle(name); }, version: 1 };
 const c = api.choice("team");
 console.log(c.name, c.width, api.choice("team") === c);` },
+  // No lowering may be skipped because a type refused the program: the plain
+  // one refuses the read of the union, and the one that shares the tuple builds.
   { id: "shared-d3", src: skipped(`${ENTERS}\nif (typeof h !== "number") h.n = 9;\nconsole.log(typeof h === "number" ? h : h.n, raw.n, h === raw);`) },
   { id: "shared-d4", src: skipped(`${ENTERS}\n${LOGS}`) },
   { id: "shared-d6", src: skipped(`const f = (): void => { ${ENTERS}\n${LOGS} };\nf();`) },
@@ -241,6 +296,63 @@ describe("which lowering a program gets", () => {
     const now = await build(id, src);
     expect(now.text).toBe((await without(id, src)).text);
   }, 240_000);
+
+  /** One pair of types, as a refused lowering notes it. */
+  function noted(): RecordFamilies {
+    const w = { name: "w", type: { kind: "f64" } as const };
+    const s = { name: "s", type: { kind: "string" } as const, optional: true as const };
+    const shapes: Record<string, IrRecordShape> = { A: { id: "A", fields: [w] }, B: { id: "B", fields: [s, w] } };
+    const r = new RecordFamilies(null);
+    r.note([["A", "B"]], HERE, { shape: (id) => shapes[id] ?? null, arms: () => null });
+    return r;
+  }
+
+  /** What withFamilies asks for and keeps, where `says` has the answer for a
+   * lowering with the crossing and for one without. */
+  function choose(says: { crossed?: Said; plain?: Said }, ambient: boolean, does?: (s: LowerSettings) => void): { asked: string[]; kept: string | null } {
+    const asked: string[] = [];
+    const lowered = (name: string, said: Said | undefined): LowerResult => {
+      if (said === "throws") throw new Error(name);
+      const stop = { code: "SC1090", message: name, loc: { ...HERE, start: said === "stops-too" ? 1 : 2 } };
+      return {
+        module: said === undefined ? null : { functions: [], records: [], unions: [] },
+        diagnostics: said === undefined ? [{ code: "SC1090", message: name, loc: HERE }] : [],
+        runtimeFences: said === "stops" || said === "stops-too" ? [stop] : [],
+        name,
+      } as unknown as LowerResult;
+    };
+    const plain = { ...lowered("plain", undefined), runtimeFences: lowered("", "stops-too").runtimeFences };
+    const off = new AmbientUnions(false);
+    if (ambient) off.noteUse({ getSourceFile: () => ({ fileName: "main.ts" }), getStart: () => 0, end: 1 } as unknown as ts.Expression);
+    const kept = withFamilies({}, [{ result: plain, tupleArms: new TupleArms(false), crossing: false }], noted(), off, (s) => {
+      expect(s.recordFamilies.on).toBe(true);
+      does?.(s);
+      asked.push(s.ambientUnions.on ? "crossed" : "plain");
+      return lowered(asked.at(-1)!, s.ambientUnions.on ? says.crossed : says.plain);
+    }, () => []);
+    return { asked, kept: (kept as (LowerResult & { name: string }) | null)?.name ?? null };
+  }
+
+  test("one lowering with families, or two; with the crossing it only has to be whole by itself", () => {
+    expect(choose({ plain: "builds" }, false)).toEqual({ asked: ["plain"], kept: "plain" });
+    expect(choose({}, false)).toEqual({ asked: ["plain"], kept: null });
+    // Nothing without the crossing is asked for what the crossed one is compared with.
+    expect(choose({ crossed: "builds", plain: "builds" }, true)).toEqual({ asked: ["crossed"], kept: "crossed" });
+    expect(choose({ plain: "builds" }, true)).toEqual({ asked: ["crossed", "plain"], kept: "plain" });
+    expect(choose({}, true)).toEqual({ asked: ["crossed", "plain"], kept: null });
+    // A compiler that fails there refuses the program as before.
+    expect(choose({ crossed: "throws", plain: "throws" }, true)).toEqual({ asked: ["crossed", "plain"], kept: null });
+  });
+
+  test("no stop at run time that the plain lowering has not", () => {
+    expect(choose({ plain: "stops" }, false).kept).toBeNull();
+    expect(choose({ crossed: "stops", plain: "stops" }, true).kept).toBeNull();
+    expect(choose({ plain: "stops-too" }, false).kept).toBe("plain");
+  });
+
+  test("none that the guard finds unsafe", () => {
+    expect(choose({ crossed: "builds", plain: "builds" }, true, (s) => { s.recordFamilies.unsafe = "a reason"; }).kept).toBeNull();
+  });
 
   test("a program that needs families is refused without them", async () => {
     expect((await without("needs", TWO)).bytes).toBeNull();

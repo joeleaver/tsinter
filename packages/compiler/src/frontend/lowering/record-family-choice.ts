@@ -1,8 +1,7 @@
 /* The lowering with record families (types/record-families.ts, SEMANTICS.md
- * S174) of a program that every other lowering refuses (lowering-choice.ts). */
-import { lowerAgain } from "../lib-host.js";
+ * S176) of a program that every other lowering refuses (lowering-choice.ts). */
 import { RecordFamilies } from "../types/record-families.js";
-import { AmbientUnions, crossedIfWhole } from "./ambient-union-rounds.js";
+import { AmbientUnions, crossedIfWhole, keptIfWhole } from "./ambient-union-rounds.js";
 import { ClosedSlots, type ClosedSlotChoice } from "./closed-slot-choice.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { LowerSettings } from "./lowering-choice.js";
@@ -22,8 +21,8 @@ export interface RefusedLowering {
  *
  * One lowering: with the closed slots and shared tuples that lift what the
  * families do not, and with the crossing where the program has one. As
- * wherever the baseline is refused, it then has to be whole by itself. A second one is
- * made where the first found a further pair, or, without the crossing, where
+ * wherever the baseline is refused, it then has to be whole by itself. A
+ * second one is made where the first found a further pair, or, without the crossing, where
  * the crossed one is not whole. */
 export function withFamilies(
   options: LowerOptions,
@@ -60,7 +59,8 @@ export function withFamilies(
       const whole = level === undefined ? settings.tupleArms.isWhole(result, plain) : level.isWhole(result, settings, plain);
       return whole ? { ...result, refusedAs: plain.diagnostics } : null;
     };
-    return crossing ? crossedIfWhole(options, base, build) : lowerAgain(build);
+    // (Both answer null where the lowering throws.)
+    return (crossing ? crossedIfWhole : keptIfWhole)(options, base, build);
   };
 
   let found = noted;

@@ -2,6 +2,7 @@
  * fields, and reading, writing and compound-assigning through it. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { checkedRead } from "../record-families.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { CompoundOp } from "../surfaces/syntax.js";
@@ -508,8 +509,10 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
     // is the checked-dynamic field's value; its compound assignment takes
     // the same checked arm, and the result goes back as the island value.
     const islandField = L.sharedDynamic && target.fieldType.kind === "jsval";
-    const read0 = L.fieldGetExpr(target, locOf(access), access);
-    const value = compoundValue(L, access, op, rhsNode, target.fieldType, read0, islandField, loc);
+    const got = L.fieldGetExpr(target, locOf(access), access);
+    const checked = checkedRead(L, got, L.mapTypeOf(L.typeOf(access)) ?? got.type, loc);
+    const value0 = compoundValue(L, access, op, rhsNode, checked?.type ?? target.fieldType, checked ?? got, islandField, loc);
+    const value = checked === null ? value0 : L.coerceInto(access, value0, target.fieldType);
     // Second, independent evaluation of the (side-effect-free) receiver.
     const target2 = targetOf()!;
     return L.fieldSetStmt(target2, islandField ? L.jsvalIn(value, access) : value, loc, access);

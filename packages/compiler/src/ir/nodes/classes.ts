@@ -228,6 +228,10 @@ export interface IrRecordShape {
    * that a checked conversion stores the keys it finds. Metadata like
    * declaredOrder: set at first intern only, never later. */
   literalKeys?: true;
+  /** The shape of a record family (frontend/types/record-families.ts): each
+   * of its records that holds undefined in an optional field has a note of its
+   * keys if it has that key, so without a note the key is not there. */
+  family?: true;
 }
 
 /** Object-literal ACCESSOR properties (`{ get x() {...}, set x(v) {...} }`)
