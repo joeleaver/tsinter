@@ -87,9 +87,10 @@ const isPair = (a: Member, b: Member): boolean =>
 export class RecordFamilies {
   /** Members by name: the fields of the family each belongs to. */
   private readonly families = new Map<string, readonly FamilyField[]>();
-  /** The refused places of the pairs (tuple-arms.ts atKey), each with a
-   * member of every pair, or null where something else is refused there too. */
-  private readonly places = new Map<string, readonly string[] | null>();
+  /** The refused places (tuple-arms.ts atKey), each with the names of the
+   * members that must be one shape there, two by two, or null where something
+   * else is refused there too. */
+  private readonly places = new Map<string, readonly (readonly [string, string])[] | null>();
   private readonly pairs: [Member, Member][];
   /** Did this lowering find a pair that the ones before it did not? */
   grew = false;
@@ -113,19 +114,21 @@ export class RecordFamilies {
 
   /** Notes that the program is refused at `loc` for values of the one shape
    * where the other is meant, for each of `shapes`; null where what is
-   * refused there is not only that. */
+   * refused there is not only that. Two that are no pair may still be of one
+   * family, by a third type (`{ w }`, `{ w; s }` and `{ w; s? }`). */
   note(shapes: readonly (readonly [string, string])[] | null, loc: SrcLoc, types: CompleteTypes): void {
     const names = new ShapeNames(types);
-    const pairs = shapes?.map(([a, b]): [Member | null, Member | null] => [memberOf(types.shape(a), types, names), memberOf(types.shape(b), types, names)]) ?? [];
+    const both = shapes?.map(([a, b]) => [memberOf(types.shape(a), types, names), memberOf(types.shape(b), types, names)]) ?? [];
+    const pairs = both.filter((p): p is [Member, Member] => p[0] !== null && p[1] !== null);
     const at = `${loc.file}\0${loc.start}`;
     const known = this.places.get(at);
-    if (known === null || pairs.length === 0 || !pairs.every(([a, b]) => a !== null && b !== null && isPair(a, b))) {
+    if (known === null || pairs.length === 0 || pairs.length < both.length) {
       this.places.set(at, null);
       return;
     }
-    this.places.set(at, [...(known ?? []), ...pairs.map(([a]) => a!.name)]);
-    for (const [a, b] of pairs as [Member, Member][]) {
-      if (this.pairs.some((pair) => pair.every((m) => m.name === a.name || m.name === b.name))) continue;
+    this.places.set(at, [...(known ?? []), ...pairs.map(([a, b]) => [a.name, b.name] as const)]);
+    for (const [a, b] of pairs) {
+      if (!isPair(a, b) || this.pairs.some((pair) => pair.every((m) => m.name === a.name || m.name === b.name))) continue;
       this.pairs.push([a, b]);
       this.grew = true;
     }
@@ -134,7 +137,7 @@ export class RecordFamilies {
   /** Is the refusal at `loc`, which `found` noted, one that these families
    * lift? */
   lifts(loc: { file: string; start: number }, found: RecordFamilies): boolean {
-    return found.places.get(`${loc.file}\0${loc.start}`)?.every((m) => this.families.has(m)) === true;
+    return found.places.get(`${loc.file}\0${loc.start}`)?.every(([a, b]) => this.families.has(a) && this.families.get(a) === this.families.get(b)) === true;
   }
 
   /** The fields every member with these fields has in this lowering. */

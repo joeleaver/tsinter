@@ -83,6 +83,12 @@ interface B { n: number; s?: string }
 const val = (h: number | A | B): number => (typeof h === "number" ? h : h.n);
 const b: B = { n: 2, s: "b" };
 console.log(val(1), val({ n: 3 }), val(b));`),
+  row("union-by-a-third-type", `${REQUIRED}interface A { w: number }
+const a: A = { w: 2 };
+out.push(a);
+a.w = 3;
+const val = (x: number | A | S): number => (typeof x === "number" ? x : x.w);
+console.log(val(1), val(a), val(e), out);`),
   row("union-with-another", `${REQUIRED}interface K { kind: string; k: number }
 const isK = (x: W | K): x is K => "kind" in x;
 const all: (W | K)[] = [e, { kind: "k", k: 2 }];
