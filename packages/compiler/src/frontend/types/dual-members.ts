@@ -20,8 +20,13 @@
  * a mapped type over the interface (`Readonly<Curve>`) is dual too.
  *
  * A member declared as a METHOD (`press(): number`) that a literal satisfies
- * with a getter (GH #1134) is dual only in the second lowering of a program
- * the first one refused for it (lowering/getter-methods.ts).
+ * with a getter (GH #1134) is dual only in a lowering that lifts the refusal
+ * of such a literal (lowering/refusal-lifts.ts), so only in a program refused
+ * without. A dual member changes its interface for the whole program, and
+ * some uses of such a record are refused (Object.values, a read by a run-time
+ * key, a class instance entering it). A program can hold such a literal and
+ * those uses and be right as it is: in a function that is never called, the
+ * literal is not lowered.
  *
  * Built on the WasmGC lanes only (the closure slots rely on their slot
  * undefined); elsewhere the literal keeps its refusal. */

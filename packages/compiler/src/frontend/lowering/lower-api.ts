@@ -5,8 +5,8 @@
 import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
-import type { GetterMethods } from "./getter-methods.js";
 import type { KeptDefaults } from "./keep-default.js";
+import type { RefusalLifts } from "./refusal-lifts.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -136,10 +136,14 @@ export interface LowerResult {
    * without (LowerOptions.keptDefaults). */
   keptDefaults?: boolean;
   /** Set on the module of a program that is refused with its tuples as
-   * copies and was lowered again with them shared (tuple-arms.ts), or for a
-   * getter that answers a method (getter-methods.ts): the first lowering's
-   * diagnostics, for a module refused after the lowering. */
+   * copies and was lowered again with them shared (tuple-arms.ts), or with
+   * refusals lifted (refusal-lifts.ts): the first lowering's diagnostics, for
+   * a module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
+  /** Set on a module with refusals lifted (refusal-lifts.ts): how many lifts
+   * the set has that is to be tried next if the module fails after the
+   * lowering (LowerOptions.mostLifts); 0 where none is left. */
+  fewerLifts?: number;
 }
 
 export interface LowerOptions {
@@ -179,6 +183,9 @@ export interface LowerOptions {
   ambientUnions?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
+  /** At most how many refusals a lowering lifts (refusal-lifts.ts): fewer than
+   * there are, for a program whose module failed with more. */
+  mostLifts?: number;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */
@@ -236,9 +243,8 @@ export interface LowererMode {
   /** GH #1026 (keep-default.ts): does a `??` that would lose its default
    * keep it where it can? Left out, no. */
   keptDefaults?: KeptDefaults;
-  /** GH #1134 (getter-methods.ts): is a method that a literal supplies with a
-   * getter a dual member? Left out, no. */
-  getterMethods?: GetterMethods;
+  /** The refusals this lowering lifts (refusal-lifts.ts); left out, none. */
+  refusalLifts?: RefusalLifts;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

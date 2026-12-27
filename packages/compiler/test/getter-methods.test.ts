@@ -1,9 +1,8 @@
 /* GH #1134: a getter that returns a function supplies a member the interface
  * declares as a method (types/dual-members.ts declaredMethod). Every read of
  * the member runs the getter, a call's read included. The method is dual only
- * in the second lowering of a program the first refused for such a literal
- * (lowering/getter-methods.ts): the rows of UNCHANGED hold such a literal, or
- * one like it, and build without that. */
+ * in a program refused without that (lowering/refusal-lifts.ts): the rows of
+ * UNCHANGED hold such a literal, or one like it, and build without. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -83,6 +82,28 @@ class K { api: Api = ${LITERAL}; }
 const m = new Map<string, Api>([["a", ${LITERAL}]]);
 console.log(f(${LITERAL}), mk().press(), frozen.press(), new K().api.press(), m.get("a")!.press(), (${LITERAL} as Api).press());`,
   },
+  // Refused for two reasons, each lifted (GH #1133 too).
+  {
+    id: "beside-a-field-of-the-records-left",
+    src: `${COUNTED}interface A { n: number } interface B { n: number; s: string }
+const b: B = { n: 2, s: "x" };
+const read = (r: number | A | B): number => (typeof r === "number" ? r : r.n);
+console.log(read({ n: 1 }), read(b), read(3), api.press(), api.press(), n);`,
+  },
+  {
+    id: "a-field-of-the-records-left-that-is-such-a-method",
+    src: `${COUNTED}interface Other { press(): number; s: string }
+const other: Other = { press() { return 5; }, s: "x" };
+const read = (r: number | Api | Other): number => { if (typeof r === "number") return r; const p = r.press; return p() + p(); };
+console.log(read(api), n, read(other), n, read(3), n, read(api), n);`,
+  },
+  {
+    id: "a-field-of-the-records-left-inside-the-getter",
+    src: `${API}interface A { n: number } interface B { n: number; s: string }
+const u = [{ n: 1 }, { n: 2, s: "x" }, 3] as (number | A | B)[];
+const api: Api = { get press() { const r = u[1]!; const v = typeof r === "number" ? r : r.n; return () => v; }, version: 1 };
+console.log(api.press(), api.version);`,
+  },
   { id: "javascript-main", entry: "main.js", src: 'import { api } from "./lib.ts";\nconsole.log(api.press());', files: { "lib.ts": `${API}export const api: Api = ${LITERAL};\n` } },
 ];
 
@@ -108,6 +129,16 @@ console.log(Object.values(api).length); for (const [k, v] of Object.entries(api)
   },
   { id: "never-called-beside-a-class", src: `${DEAD}class K { version = 3; press = (): number => 5; }\nconst api: Api = new K(); console.log(api.press(), api.version);` },
   { id: "function-typed-property", src: `interface P { press: () => number }\nlet n = 0;\nconst p: P = { get press() { n++; return () => n; } };\nconsole.log(p.press(), p.press(), n);` },
+  // Refused at the field read (GH #1133), and with such methods dual too: built
+  // with the older lift alone.
+  {
+    id: "never-called-beside-a-lifted-read-and-uses-a-getter-refuses",
+    src: `${DEAD}interface A { n: number } interface B { n: number; s: string }
+const b: B = { n: 2, s: "x" };
+const read = (r: number | A | B): number => (typeof r === "number" ? r : r.n);
+const api: Api = { press() { return 7; }, version: 1 };
+console.log(read(b), read(3), Object.values(api).length, api.press());`,
+  },
   { id: "js-never-called", entry: "main.js", src: `${JS}/** @returns {Api} */\nfunction f() { return ${LITERAL}; }\nconsole.log("a");` },
   { id: "js-reached", entry: "main.js", src: `${JS}console.log("a");\n/** @type {Api} */\nconst api = ${LITERAL};\nconsole.log(api.version);`, fence: { stdout: "a\n", text: /expected field 'press' is missing/ } },
 ];

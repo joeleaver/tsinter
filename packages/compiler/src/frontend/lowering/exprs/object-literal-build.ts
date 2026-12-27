@@ -66,8 +66,9 @@ export function lowerAccessorMember(
     // live accessor satisfy a data member): the slot would freeze
     // one getter answer where Node keeps the accessor live.
     if (fieldTypes.has(name)) {
-      // A METHOD's refusal lowers the program again (getter-methods.ts).
-      if (L.typeCtx.dualMembers?.getterMethods.has(name) === true) L.getterMethods.refused = true;
+      // For a METHOD it can be lifted (refusal-lifts.ts). Where it is, the
+      // member is dual, its literal has the slots, and nothing comes here.
+      if (L.typeCtx.dualMembers?.getterMethods.has(name) === true) L.refusalLifts.takes("getter for a method");
       L.unsupported(
         "SC1090",
         prop,
