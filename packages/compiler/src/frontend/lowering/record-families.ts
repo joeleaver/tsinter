@@ -233,10 +233,12 @@ export function familyInstanceKey(L: Lowerer, bound: Iterable<readonly [IrType |
 const HARMLESS: ReadonlySet<Kind> = new Set(["toString", "bin"]);
 
 /** Why the finished module of a lowering with families may do something else
- * than the program, or null. */
-export function unsafeFamilies(L: Lowerer, mod: IrModule): string | null {
+ * than the program, or null. `late`: a field got its `?` after code had taken
+ * it for a key of every record (record-order/late-rounds.ts). */
+export function unsafeFamilies(L: Lowerer, mod: IrModule, late = false): string | null {
   const families = L.shapes.families;
   if (families === null) return null;
+  if (late) return "a key that could be lost";
   if (families.lost) return "a copy without a field of the record";
   const optional = new Map([...families.shapes].map((id) => [id, new Set(L.shapes.get(id)!.fields.filter((f) => f.optional === true).map((f) => f.name))]));
   if (unnotedShapes(L, mod, optional, HARMLESS).size > 0) return "a record made without a note of its keys";

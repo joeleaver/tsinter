@@ -49,6 +49,9 @@ export interface RestKeyWant {
 export interface RestKeys {
   from: Lowerer;
   wants: ReadonlyMap<string, RestKeyWant>;
+  /** Does the pass start without the `?`s it has not met yet, because a late
+   * one is checked (record-order/late-rounds.ts)? */
+  unmet: boolean;
 }
 
 /** The classes that extend `base`, at any depth. */
@@ -188,7 +191,7 @@ function joined(L: Lowerer, a: IrType, b: IrType): IrType | null {
 /** Gives the new pass `L` the registries of `keys.from` and the slots the
  * passes before it asked for. Runs before `L` maps any type. */
 export function adoptRestKeys(L: Lowerer, keys: RestKeys): void {
-  L.shapes.adopt(keys.from.shapes);
+  L.shapes.adopt(keys.from.shapes, keys.unmet);
   L.unions.adopt(keys.from.unions);
   L.restKeysOn = true;
   L.restSeen = keys.from.restSeen;
@@ -282,13 +285,13 @@ const MAX_ROUNDS = 12;
 /** Decides after the pass `L` (its result `r`; `keys` what it was given,
  * `base` the result of the pass given none, `round` how many were given
  * some): lower again with the slots it asked for, keep it, or fall back to
- * `base`. */
-export function restKeyRound(L: Lowerer, r: LowerResult, keys: RestKeys | null, base: LowerResult | null, round: number): RestKeyStep {
+ * `base`. `unmet`: RestKeys.unmet of a further pass. */
+export function restKeyRound(L: Lowerer, r: LowerResult, keys: RestKeys | null, base: LowerResult | null, round: number, unmet: boolean): RestKeyStep {
   if (keys !== null && (r.module === null || r.runtimeFences.length > base!.runtimeFences.length || !passValid(r))) return { done: "base" };
   if (r.module === null || L.restKeyWants.length === 0) return { done: "this" };
   const wants = new Map(keys?.wants ?? []);
   for (const w of L.restKeyWants) wants.set(wantKey(w), w);
-  if (wants.size > (keys?.wants.size ?? 0) && round < MAX_ROUNDS) return { again: { from: L, wants } };
+  if (wants.size > (keys?.wants.size ?? 0) && round < MAX_ROUNDS) return { again: { from: L, wants, unmet } };
   // Nothing new asked for: what is left are rests whose key fits no slot,
   // which stop by name. (A copy of a record with an added key is not left:
   // it asks for the type of a slot that is there, so its target gets one.)

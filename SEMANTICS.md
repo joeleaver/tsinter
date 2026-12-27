@@ -16574,13 +16574,13 @@ the one difference allowed is that a dynamic value converted to such a record
 keeps its own key order). If any of the code differs, or if the runtime might
 make such a record without storing its keys (`record-order/makers.ts`), the
 program is refused, as it is without closed slots; the hint says "the key
-'first' of a record could be lost or out of place". One pass is not compared:
-if an object rest of a class instance needs one more (GH #307), that pass knows
-the field from the start and is used as it is. There a key can still be lost,
-and nothing says so (GH #1140). Naming the type with the
+'first' of a record could be lost or out of place". Where an object rest of a
+class instance (GH #307) or a copy of a family's record (S179) needs a further
+compilation, that one is checked in the same way, from its own start (GH #1140).
+Naming the type with the
 `?` above the literal, as the type of a value, lets such a program compile.
-Programs that need no closed slot are not lowered again, and may lose the key
-(S091 (b), GH #1066).
+Programs that need neither a closed slot nor a record family are not lowered
+again, and may lose the key (S091 (b), GH #1066).
 
 `choice(name): Field { return { kind, name }; }` shows that `names` is not
 there. Refused are, among others: a function that gives an `any` where the call
