@@ -226,7 +226,7 @@ const ks: string[] = keys(a); ks.push("z"); console.log(ks.join());` },
     ["object-as-itself", `const f = (Object as ObjectConstructor).freeze; f({ n: 1 });`, /freeze/],
     ["object-non-null", `const f = Object!.freeze; f({ n: 1 });`, /freeze/],
     ["object-satisfies", `const f = (Object satisfies ObjectConstructor).freeze; f({ n: 1 });`, /freeze/],
-    ["annotated-pattern", `const { freeze }: { freeze: (o: { n: number }) => unknown } = Object; freeze({ n: 1 });`, /freeze/],
+    ["annotated-pattern", `const { freeze }: { freeze: (o: { n: number }) => unknown } = Object; freeze({ n: 1 });`, /'Object' is part of the standard library/],
     ["other-static", `const f = Object.getPrototypeOf; console.log(f({}) === Object.prototype);`, /getPrototypeOf/],
   ] as [string, string, RegExp, Record<string, string>?][]).map(([id, src, refusesText, files]): Row => ({ id: `refused-${id}`, src, refuses: /SC\d+/, refusesText, ...(files === undefined ? {} : { files }) })),
 ];
