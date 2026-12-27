@@ -17,6 +17,7 @@ import {
   handleArrayPreservingCall,
   jsFrozenGlobal,
 } from "./global-initializers.js";
+import { isExportedNsVariable } from "../namespaces/collect.js";
 import { noteVarGlobalEntryInit } from "./var-globals.js";
 
 // JS file-scope bindings whose storage is checked-dynamic or an engine handle
@@ -296,7 +297,9 @@ export function collectTypedBindingGlobal(
   // above the declaration statement does not observe it: its
   // access is guarded by the module-TDZ analysis
   // (module-tdz.ts) and throws Node's ReferenceError there.
-  if (isVarDeclared(decl) || (g.type.kind === "dyn" && g.mutable)) {
+  // A namespace's exported variable is undefined from the start too, not from
+  // its statement on (isExportedNsVariable).
+  if (isVarDeclared(decl) || (g.type.kind === "dyn" && g.mutable) || (decl.initializer === undefined && isExportedNsVariable(decl))) {
     noteVarGlobalEntryInit(L, sf, g);
   }
 }

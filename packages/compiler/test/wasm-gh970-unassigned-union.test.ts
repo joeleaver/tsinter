@@ -177,6 +177,102 @@ for (const n of [1, 2]) console.log(brk(n), sw(n));
 for (const go of [true, false]) console.log(blk(go), cont(go), thrown(go), lazy(go), tern(go));
 console.log(sw(0), sw(9), out);`,
   },
+  {
+    id: "UU-14 a loop that runs zero times, and a do...while left by a break",
+    src: `type T = string | number;
+function wh(n: number): T { let x!: T; let i = 0; while (i < n) { x = i; i++; } return x; }
+function fo(n: number): T { let x!: T; for (let i = 0; i < n; i++) x = i; return x; }
+function of(xs: number[]): T { let x!: T; for (const k of xs) x = k; return x; }
+function dw(n: number): T { let x!: T; do { if (n === 0) break; x = n; } while (--n > 5); return x; }
+function lab(n: number): T { let x!: T; out: do { do { if (n === 0) break out; x = n; } while (--n > 5); } while (n > 9); return x; }
+for (const n of [0, 2]) console.log(wh(n), fo(n), of([1, 2].slice(0, n)), dw(n), lab(n));`,
+  },
+  {
+    id: "UU-15 a condition that assigns on one side only",
+    src: `type T = string | null;
+const y = (n: number): boolean => n > 0;
+function and(n: number): string { let x!: T; if (y(n) && (x = "a") !== null) return String(x); return String(x); }
+function or(n: number): string { let x!: T; if (y(n) || (x = "b") === null) return String(x); return String(x); }
+function not(n: number): string { let x!: T; if (!(y(n) && (x = "c") !== null)) return String(x); return String(x); }
+function loop(n: number): string { let x!: T; while (y(n) && (x = "d" + n) !== null) n--; return String(x); }
+function value(n: number): string { let x!: T; const r = y(n) && (x = "e") !== null; return String(r) + String(x); }
+for (const f of [and, or, not, loop, value]) console.log(f(0), f(1), f(2));`,
+  },
+  {
+    id: "UU-16 a namespace's exported variable keeps what was written before its line",
+    src: `interface Plugin { name: string }
+namespace App { export const install = (p: Plugin | null): void => { App.active = p; App.count = (App.count ?? 0) + 1; }; }
+App.install({ name: "core" });
+namespace App { export let active: Plugin | null; export let count: number; export const label = (): string => App.active ? App.active.name : "none"; }
+console.log(App.label(), App.count);
+class P { p = 1; } class Q { q = 1; }
+namespace M {
+  export const show = (): void => { console.log(n, b, u, x, c, f === null ? "null" : typeof f, s, d); };
+  show();
+  const early = (): void => { n = 4; b = true; u = "u"; x = "x"; c = new Q(); f = (): string => "f!"; s = "s"; d = "d"; };
+  early(); show();
+  export let n: number; export let b: boolean; export let u: string | undefined; export let x: string | number;
+  export let c: P | Q; export let f: (() => string) | null; export let s: string; export let d: string | null, e: string | null = "e";
+  show();
+}
+console.log(M.x, M.f !== null && M.f(), M.d, M.e);
+namespace A { export namespace B { const go = (): void => { v = "in"; }; go(); export let v: string | number; } }
+console.log(A.B.v);`,
+  },
+  {
+    id: "UU-17 a var written before its line, declared twice, in a loop, in a switch",
+    src: `type T = string | number;
+early();
+var v!: T; console.log(v); var v!: T; console.log(v);
+for (let i = 0; i < 3; i++) { var a!: T; console.log(a); a = i; }
+for (const k of [1, 0, 1]) { switch (k) { case 0: var s!: T; console.log(0, s); break; case 1: console.log(1, s); s = "s"; } }
+function early(): void { v = 1; }
+function f(): void {
+  var v!: T; console.log(v); v = 1; var v!: T; console.log(v);
+  for (let i = 0; i < 3; i++) { var c!: T; const r = (): T => c; console.log(r()); c = i; }
+}
+f();`,
+  },
+  {
+    id: "UU-18 an array callback in an async function: every method, before and after an await",
+    src: `type T = string | number;
+async function f(): Promise<void> {
+  for (let p = 0; p < 2; p++) {
+    [1, 2, 3].forEach((n) => { let x!: T; if (n === 1) x = n; console.log(x); });
+    console.log([1, 2].map((n) => { let x!: T; if (n > 9) x = n; return typeof x; }).join());
+    console.log([1, 2].filter((n) => { let x!: T; if (n > 1) x = n; return x === undefined; }).join());
+    console.log([1, 2].reduce((a, n) => { let x!: T; if (n > 1) x = n; return a + typeof x; }, ""));
+    console.log([1, 2].some((n) => { let x!: T; if (n > 1) x = n; return typeof x === "number"; }), [2, 1].every((n) => { let x!: T; if (n > 1) x = n; return x !== undefined; }));
+    console.log([1, 2].find((n) => { let x!: T; if (n > 1) x = n; return x !== undefined; }), [1, 2].findIndex((n) => { let x!: T; if (n > 1) x = n; return x !== undefined; }));
+    console.log([2, 1].sort((a, b) => { let x!: T; if (a > 9) x = a; return x === undefined ? a - b : 0; }).join());
+    await 0;
+  }
+}
+void f();`,
+  },
+  {
+    id: "UU-19 an array callback in a generator, in callbacks, captured, and in try, catch and finally",
+    src: `type T = string | null;
+function* g(): Generator<number, void, unknown> {
+  let o!: T;
+  yield 1;
+  [1, 2].forEach((a) => { let w!: T; if (a > 1) w = "w"; [3].forEach((b) => { let x!: T; if (b > 9) x = "x"; [4].forEach(() => { let y!: T; console.log(w, x, y); }); }); w = null; });
+  [1, 2].forEach((n) => { let x!: T; const r = (): T => x; console.log(r()); x = "r" + n; console.log(r()); });
+  try { yield 2; [1, 2].forEach((n) => { let x!: T; console.log(x, o); if (n === 2) throw new Error("e" + String(x)); x = "a"; o = x; }); }
+  catch (e) { console.log((e as Error).message, o); [1].forEach(() => { let y!: T; console.log(y); }); }
+  finally { [1, 2].forEach((n) => { let z!: T; console.log("finally", z); z = "z" + n; }); yield 3; }
+}
+for (const n of g()) console.log(n);`,
+  },
+  {
+    id: "UU-20 an array callback beside a top-level await, and in an async method",
+    src: `type T = string | null;
+class A { k = 1; async m(): Promise<void> { await 0; [1, 2].forEach((n) => { let x!: T; console.log(this.k, x); x = "a" + n; }); } }
+await 0;
+[1, 2].forEach((n) => { let x!: T; if (n === 1) x = "a"; console.log(x); });
+await new A().m();
+export {};`,
+  },
 ];
 
 /** Assigned before every read. */
@@ -186,6 +282,13 @@ const ASSIGNED: [string, string][] = [
   ["a loop's test", "let x: T; let s = 0; while ((x = s < n ? s : null) !== null) s += x + 1; return s;"],
   ["an endless loop", "let x: T; for (;;) { x = n; break; } return x;"],
   ["try and catch", "let x: T; try { x = n; } catch { x = null; } return x;"],
+  ["the right side of &&", "let x: T; if (n > 0 && (x = n > 1 ? null : n) !== null) return x; return 0;"],
+  ["a loop's test behind &&", "let x: T; let s = 0; while (s < 9 && (x = s < n ? s : null) !== null) s += x + 1; return s;"],
+  ["a negated ||", "let x: T; if (!(n < 0 || (x = n) === null)) return x; return 0;"],
+  ["a field", "let x: T; const o = { p: (x = n) === 1, q: typeof x }; console.log(o.p, o.q); return x;"],
+  ["an element", "let x: T; const l = [(x = n) === 1, x === 1]; console.log(l); return x;"],
+  ["an argument", "let x: T; if (n > 99) { const r = f((x = n) === 1 ? 0 : 1); return r === x ? 0 : x; } return 0;"],
+  ["a text", "let x: T; const s = `${(x = n) === 1}${typeof x}`; console.log(s); return x;"],
   ["captured once assigned", "let x: T; x = n; const r = (): T => x; x = null; return r();"],
 ];
 
@@ -254,7 +357,7 @@ describe("GH #970: only a union that may be read first is given undefined", () =
     const entry = write(name.replaceAll(" ", "-"), `type T = number | null;\nfunction f(n: number): T { ${body} }\nconsole.log(f(0), f(1), f(5));`);
     const dir = join(entry, "..");
     const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm", emitIr: true });
-    if (!res.ok || res.irPath === undefined) throw new Error(`${name}: no IR`);
+    if (!res.ok || res.irPath === undefined) throw new Error(`${name}: no IR, ${res.ok ? "" : JSON.stringify(res.diagnostics)}`);
     const ir = deserializeModule(readFileSync(res.irPath, "utf8"));
     return fillUnassignedUnions(ir, () => true) !== ir;
   };

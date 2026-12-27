@@ -35,7 +35,8 @@ export function deferJsCollectionDiags(L: Lowerer, sf: ts.SourceFile, diagsBefor
   L.runtimeFences.record("collection", ...captured.filter((d) => d.code !== "SC9001"));
 }
 
-/** Registers the entry-init note for a `var` module global: JS hoists
+/** Registers the entry-init note for a `var` module global (and for a
+   * namespace's `export let x: T;`, isExportedNsVariable): JS hoists
    * module vars to `undefined` at module entry, so an undefined-armed slot
    * must hold the interned undefined arm BEFORE the body runs (a function
    * called above the declaration statement may read it — lowerFileInit

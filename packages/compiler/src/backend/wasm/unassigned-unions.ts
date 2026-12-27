@@ -9,7 +9,11 @@
  * function in evaluation order; where the walk can't tell, the variable
  * counts as read. A captured one gets it in its declaration, which makes
  * the pass's own box. Any other gets it once, where the function starts: a
- * loop body's declaration doesn't empty the variable again (S167). */
+ * loop body's declaration doesn't empty the variable again (S167).
+ *
+ * An array callback that is inlined (inline-hof.ts) is copied from a module
+ * filled already, so its variables start empty at each of its calls,
+ * whatever kind of function the copy lands in. */
 import type { IrExpr, IrFunction, IrModule, IrStmt } from "../../ir/nodes.js";
 import type { WModule } from "./smb/wir.js";
 
@@ -90,10 +94,11 @@ function withInits<T>(node: T, ids: ReadonlySet<string>, init: (d: IrStmt & { ki
   return (copy ?? n) as T;
 }
 
-/** Expressions that evaluate every operand. */
+/** Expressions that evaluate every operand (those `visit` doesn't list in
+ * their order: here an operand doesn't count for another). */
 const EVERY_OPERAND: ReadonlySet<string> = new Set([
-  "bin", "unary", "toBool", "strConcat", "strEq", "strCmp", "toString",
-  "unionWrap", "unionNarrow", "unionIsTag", "unionEq", "isUndef", "call", "callValue",
+  "unary", "toBool", "toString", "unionWrap", "unionNarrow", "unionIsTag", "unionEq", "isUndef",
+  "callValue", "arrIntrinsic", "strIntrinsic",
 ]);
 
 /** A construct a `break` or `continue` can name, with what was assigned at
@@ -169,15 +174,40 @@ class FirstReads {
     return t;
   }
 
+  /** What is assigned after the test `cond` came out true, and false. */
+  private test(cond: unknown, at: Assigned): { yes: Assigned; no: Assigned } {
+    const n = cond as Node;
+    switch (n["kind"]) {
+      case "boolLit":
+        return n["value"] === true ? { yes: at, no: null } : { yes: null, no: at };
+      case "toBool":
+        return this.test(n["operand"], at);
+      case "unary": {
+        if (n["op"] !== "!") break;
+        const { yes, no } = this.test(n["operand"], at);
+        return { yes: no, no: yes };
+      }
+      case "logical": {
+        const left = this.test(n["left"], at);
+        if (n["op"] === "&&") {
+          const right = this.test(n["right"], left.yes);
+          return { yes: right.yes, no: both(left.no, right.no) };
+        }
+        const right = this.test(n["right"], left.no);
+        return { yes: both(left.yes, right.yes), no: right.no };
+      }
+    }
+    const out = this.visit(n, at);
+    return { yes: out, no: out };
+  }
+
   /** A loop that tests `cond` ahead of each pass. */
   private loop(n: Node, at: Assigned, update: unknown): Assigned {
-    const cond = n["cond"] as Node | null;
-    const tested = this.visit(cond, at);
+    const { yes, no } = n["cond"] === null ? { yes: at, no: null } : this.test(n["cond"], at);
     const t = this.inside(n, true, true, (own) => {
-      this.visit(update, both(this.list(n["body"] as IrStmt[], tested), own.continues));
+      this.visit(update, both(this.list(n["body"] as IrStmt[], yes), own.continues));
     });
-    const endless = cond === null || (cond["kind"] === "boolLit" && cond["value"] === true);
-    return both(endless ? null : tested, t.breaks);
+    return both(no, t.breaks);
   }
 
   private switch_(n: Node, at: Assigned): Assigned {
@@ -211,10 +241,10 @@ class FirstReads {
       case "closure":
         for (const c of n["captures"] as string[]) this.read(c, at);
         return at;
-      case "varDecl": {
-        if (n["init"] !== null) return this.wrote(id, this.visit(n["init"], at));
-        return at === null || !at.has(id) ? at : new Set([...at].filter((x) => x !== id));
-      }
+      case "varDecl":
+        // An empty one takes nothing back: the first pass through it comes
+        // before every assignment, but for a copied callback's undefined.
+        return n["init"] === null ? at : this.wrote(id, this.visit(n["init"], at));
       case "assign":
       case "assignExpr":
         return this.wrote(id, this.visit(n["value"], at));
@@ -222,7 +252,27 @@ class FirstReads {
         return this.visit(n["result"], this.list(n["stmts"] as IrStmt[], at));
       case "exprStmt":
         return this.visit(n["expr"], at);
-      case "logical":
+      case "logical": {
+        const { yes, no } = this.test(n, at);
+        return both(yes, no);
+      }
+      case "bin":
+      case "strEq":
+      case "strCmp":
+        return this.visit(n["right"], this.visit(n["left"], at));
+      case "strConcat":
+        this.visit(n["undefNaN"], at);
+        return this.visit(n["right"], this.visit(n["left"], at));
+      case "call":
+      case "virtualCall":
+      case "new":
+      case "intrinsic":
+        return this.list(n["args"] as IrExpr[], at);
+      case "arrayLit":
+        this.visit(n["sameTuple"], at);
+        return this.list(n["elems"] as IrExpr[], at);
+      case "recordLit":
+        return this.list((n["fields"] as { value: IrExpr }[]).map((f) => f.value), at);
       case "nullish":
       case "orDefault": {
         const left = this.visit(n["left"], at);
@@ -231,9 +281,9 @@ class FirstReads {
       }
       case "if":
       case "ternary": {
-        const tested = this.visit(n["cond"], at);
-        const branch = (b: unknown): Assigned => (Array.isArray(b) ? this.list(b, tested) : this.visit(b, tested));
-        return both(branch(n["then"]), branch(n["else_"]));
+        const { yes, no } = this.test(n["cond"], at);
+        const branch = (b: unknown, from: Assigned): Assigned => (Array.isArray(b) ? this.list(b, from) : this.visit(b, from));
+        return both(branch(n["then"], yes), branch(n["else_"], no));
       }
       case "block": {
         let out: Assigned = null;
@@ -245,11 +295,11 @@ class FirstReads {
       case "for":
         return this.loop(n, this.visit(n["init"], at), n["update"]);
       case "doWhile": {
-        let tested: Assigned = null;
+        let ended: Assigned = null;
         const t = this.inside(n, true, true, (own) => {
-          tested = this.visit(n["cond"], both(this.list(n["body"] as IrStmt[], at), own.continues));
+          ended = this.test(n["cond"], both(this.list(n["body"] as IrStmt[], at), own.continues)).no;
         });
-        return both(tested, t.breaks);
+        return both(ended, t.breaks);
       }
       case "forOf": {
         const start = this.visit(n["iterable"], at);

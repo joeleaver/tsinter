@@ -311,10 +311,12 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
 function newAssembler(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {
   // An async function or generator is given its unions' undefined before it is
   // taken apart, any other once inlining has settled which locals are boxed.
-  const given = fillUnassignedUnions(resolveGivenPromises(mod), isResumable);
+  // An inlined callback's copies come with theirs, so that every function they
+  // land in has it.
+  const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(mod), isResumable), refuse);
   const plain = new Set(mod.functions.filter((fn) => !isResumable(fn)).map((fn) => fn.name));
-  const inlined = inlineArrayCallbacks(lowerResumableFunctions(given, refuse));
-  return new Assembler(fillUnassignedUnions(inlined, (fn) => plain.has(fn.name)), refuse, guess);
+  const fillPlain = (m: WModule): WModule => fillUnassignedUnions(m, (fn) => plain.has(fn.name));
+  return new Assembler(fillPlain(inlineArrayCallbacks(resumed, fillPlain(resumed))), refuse, guess);
 }
 
 function assemble(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {

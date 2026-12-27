@@ -10715,7 +10715,8 @@ narrows to `T` (GH #77), a `T`-typed field read before its first assignment
 (`x!: number`), a `let` or `var` binding read before its first assignment
 (`let n!: number`, or one a closure reads first; GH #255 — a number or
 boolean binding used to start at 0 / false; GH #970 — a union used to start
-at null, and reading it crashed), `Array.from({ length })`'s unassigned slots, and a lying
+at null, and reading it crashed; a namespace's `export let x: T;` holds it from
+the program's start, and what is written before that line stays, as in Node), `Array.from({ length })`'s unassigned slots, and a lying
 `undefined!` / `undefined as any as T`. On the WasmGC lanes each slot kind
 has one `undefined`: an f64 holds one signaling NaN (bits
 `0xFFF4756E64656600` — arithmetic quiets it, so `undefined + 1` is an
@@ -16064,7 +16065,8 @@ both lanes (`for await` over an array stops the build, so it was not seen).
   functions; not tried beside `try`/`catch`, or in async functions or
   generators).
 - **Before the first assignment** each holds `undefined`, as in Node (a union
-  without `undefined` crashed until #970). Printing or joining a `bigint` that
+  without `undefined` crashed until #970), in an array callback inside an async
+  function or a generator too. Printing or joining a `bigint` that
   holds it still crashes (#974).
 
 **To be safe,** give the declared type `undefined`:
