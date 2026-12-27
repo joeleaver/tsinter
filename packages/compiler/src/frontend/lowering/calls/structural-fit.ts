@@ -102,10 +102,28 @@ function methodType(L: Lowerer, t: IrType): FuncType | null {
   return arms.length === 1 && arms[0]!.kind === "func" ? arms[0]! : null;
 }
 
-/** The class's own member functions must stay what a call through the class
- * runs: does a subclass put something else under the name `m`? */
-function hiddenBelow(L: Lowerer, cls: ClassInfo, m: string): boolean {
-  return cls.subclasses.some((s) => s.fields.has(m) || s.methods.has(`get:${m}`) || s.genericMethods?.has(m) === true || hiddenBelow(L, s, m));
+type Method = NonNullable<ReturnType<Lowerer["findMethodOn"]>>["sig"];
+
+const hasAccessor = (cls: ClassInfo, m: string): boolean => cls.methods.has(`get:${m}`) || cls.methods.has(`set:${m}`);
+
+/** The method an instance of `cls` itself has under the name `m`, or null. An
+ * accessor of the name in a class nearer than the method hides it. (A field
+ * or a generic method that would is refused with its class, shape-fields.ts
+ * and shape-methods.ts.) */
+export function methodAt(cls: ClassInfo, m: string): Method | null {
+  for (let c: ClassInfo | null = cls; c !== null; c = c.base) {
+    if (hasAccessor(c, m)) return null;
+    const sig = c.methods.get(m);
+    if (sig !== undefined) return sig;
+  }
+  return null;
+}
+
+/** Does a subclass of `cls` put an accessor under the name `m` of a method?
+ * TypeScript rejects that (TS2423), so only one under `@ts-ignore` does.
+ * (Fields and generic methods: see methodAt.) */
+function hiddenBelow(cls: ClassInfo, m: string): boolean {
+  return cls.subclasses.some((s) => hasAccessor(s, m) || hiddenBelow(s, m));
 }
 
 /** Why class `cls` cannot stand for the structure `shapeId`, or null. */
@@ -119,8 +137,8 @@ function classMisfit(L: Lowerer, cls: ClassInfo, shapeId: string): FailureText |
     // (A key other code adds, GH #307, which the parameter's type lacks.)
     if (f.added === true) continue;
     const fn = methodType(L, f.type);
-    const own = L.findMethodOn(cls, f.name);
-    if (own === null) {
+    const sig = methodAt(cls, f.name);
+    if (sig === null) {
       if (findGenericMethodOn(L, cls, f.name)) return { text: `the implementation of '${name}.${f.name}' is generic` };
       if (L.findMethodOn(cls, `get:${f.name}`)) return { text: `'${name}.${f.name}' is a getter` };
       const field = cls.fields.get(f.name);
@@ -129,13 +147,13 @@ function classMisfit(L: Lowerer, cls: ClassInfo, shapeId: string): FailureText |
       continue;
     }
     if (fn === null) return { text: `'${name}.${f.name}' is a method, the parameter's member is not` };
-    const { sig } = own;
     if (sig.abstract === true) return { text: `'${name}.${f.name}' is abstract` };
     if (sig.async === true || sig.gen !== undefined) return { text: `'${name}.${f.name}' is async or a generator` };
     if (fn.rest === true || sig.params.some((p) => p.mode !== "required" && p.mode !== "omittable")) return { text: `'${name}.${f.name}' or the parameter's member takes a rest parameter` };
     if (fn.params.length > sig.params.length) return { text: `'${name}.${f.name}' has fewer parameters than the parameter's member` };
+    // (No type error in a JavaScript class with JSDoc types, or under `@ts-ignore`.)
     if (sig.params.slice(fn.params.length).some((p) => p.mode !== "omittable")) return { text: `'${name}.${f.name}' needs more arguments than the parameter's member` };
-    if (hiddenBelow(L, cls, f.name)) return { text: `a subclass of '${name}' replaces its method '${f.name}' by something else` };
+    if (hiddenBelow(cls, f.name)) return { text: `a subclass of '${name}' replaces its method '${f.name}' by an accessor` };
   }
   return null;
 }
@@ -175,12 +193,13 @@ function memberUse(L: Lowerer, access: ts.PropertyAccessExpression, cls: ClassIn
   const text = access.getText();
   if (access.questionDotToken || !ts.isIdentifier(access.name)) return `'${text}' is not a plain member access`;
   if (!L.shapes.get(shapeId)!.fields.some((f) => f.name === m && f.added !== true)) return `'${m}' is not a member of the parameter's type`;
-  const own = L.findMethodOn(cls, m);
+  const sig = methodAt(cls, m);
   const p = access.parent;
-  if (own === null) return ts.isDeleteExpression(p) ? `'${text}' is deleted there` : null;
+  if (sig === null) return ts.isDeleteExpression(p) ? `'${text}' is deleted there` : null;
   if (!ts.isCallExpression(p) || p.expression !== access) return `the method '${text}' is used there as a value`;
   if (p.typeArguments !== undefined || p.arguments.some((a) => ts.isSpreadElement(a))) return `'${text}' is called there with a spread or type arguments`;
-  if (p.arguments.length > own.sig.params.length) return `'${text}' is called there with more arguments than the method has parameters`;
+  // (Type arguments and surplus ones are type errors: reached under `@ts-ignore`.)
+  if (p.arguments.length > sig.params.length) return `'${text}' is called there with more arguments than the method has parameters`;
   return null;
 }
 

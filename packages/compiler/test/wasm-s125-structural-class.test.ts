@@ -198,6 +198,31 @@ const use = (o: { on(name: string, cb: (v: number) => void): number; send(m: { i
   console.log(sum, o.on("c" as string, () => {}), o.send({ id: 7 }));
 };
 const b = new Bus(); use(b); console.log(b.log.join());`),
+  row("SC-25 a function field that may be missing: unset, set, and unset by its own argument", `
+class A { cb?: (n: number) => number; m(): number { return 7; } }
+const say = (n: number): number => { console.log("arg", n); return n; };
+const f = (o: { cb?: (n: number) => number; m(): number }): void => {
+  console.log(o.cb ? "set" : "unset", o.cb !== undefined, o.cb == null, typeof o.cb, o.m());
+  console.log(o.cb?.(say(1)) ?? "none"); const r = o.cb?.(say(2)); console.log(r === undefined ? "u" : r + 1);
+  o.cb?.(say(3)); console.log((o.cb)?.(say(4)), o.cb!?.(say(5)), o.cb?.(say(6)).toFixed(1));
+};
+const off = (o: { cb?: (n: number) => number; m(): number }): void => { const drop = (): number => { o.cb = undefined; return o.m(); }; console.log(o.cb?.(drop()), o.cb?.(drop())); };
+f(new A()); const a = new A(); a.cb = (n) => n * 10; f(a); off(a); f(a);`),
+  row("SC-26 the same with null, and in generic functions", `
+class A { cb: ((x: string) => string | null) | null = null; get(k: string): number { return k.length; } }
+class H { hook?: (f: string) => void; get(k: string): number { return 3; } }
+const say = (s: string): string => { console.log("arg", s); return s; };
+const f = <K, V>(o: { get(k: K): V; cb: ((x: string) => string | null) | null }, k: K): V => { console.log(o.cb?.(say("p")) ?? "none"); return o.get(k); };
+function g<F>(o: { get(k: string): number; hook?: (f: F) => void }, v: () => F): void { console.log(o.get("a")); o.hook?.(v()); }
+const a = new A(); console.log(f(a, "ab")); a.cb = (x) => (x === "p" ? null : x); console.log(f(a, "ab")); a.cb = (x) => x + "!"; console.log(f(a, "ab"));
+const h = new H(); g(h, () => say("v")); h.hook = (s) => { console.log("hook", s); }; g(h, () => say("v"));`),
+  row("SC-27 optional members the class has as inherited and overridden methods, and as an inherited field", `
+class Base { onDone?: (n: number) => void; get(k: string): number { return k.length; } }
+class Mid extends Base { more(k: string): number { return k.length + 1; } }
+class Low extends Mid { override get(k: string): number { return 50; } }
+const say = (n: number): number => { console.log("arg", n); return n; };
+const f = (o: { onDone?(n: number): void; get?(k: string): number; more?(k: string): number }): void => { console.log(o.get?.("ab"), o.more?.("ab")); o.onDone?.(say(1)); };
+const x = new Low(); f(x); f(new Mid()); x.onDone = (n) => { console.log("done", n); }; f(x);`),
   // Stops by name.
   row("SC-20 an implementation that returns a string under its number overload", `${LIAR}
 const f = (o: { get(f: "one"): number }): void => { console.log("before"); const r = o.get("one"); console.log(typeof r); };
@@ -239,10 +264,40 @@ f(new A(), 3);`, { fence: { text: /not representable in the target union/, stdou
     ["a field of another type", `class A { n: number = 1; m(): void {} } const f = (o: { readonly n: number | string; m(): void }): void => { console.log(o.n); };`, /the field 'A\.n' has type/],
     ["a result with no conversion", `class A { get(): number { return 1; } } const f = (o: { get(): unknown }): void => { console.log(o.get()); };`, /has no conversion/],
     ["a value returned where void is promised", `class A { put(v: number): number { return v; } } const f = (o: { put(v: number): void }) => o.put(2);`, /'number' values where 'void' is expected/],
-    ["a method a subclass replaces by a field", `class A { get(): number { return 1; } } class B extends A { override get = (): number => 2; } const f = (o: { get(): number }): void => { console.log(o.get()); }; f(new B());`, /SC/],
+    ["a method a subclass replaces by a field", `class A { get(): number { return 1; } } class B extends A { override get = (): number => 2; } const f = (o: { get(): number }): void => { console.log(o.get()); }; f(new B());`, /fields shadowing inherited methods/],
   ] as const).map(([what, src, refused], i) => row(`SC-${50 + i} ${what}`, `${src}\nf(new A());`, { refused })),
-  row("SC-60 an abstract method, and a union of two classes", `abstract class A { abstract get(): number; } class B extends A { get(): number { return 1; } }
+  row("SC-62 an abstract method", `abstract class A { abstract get(): number; } class B extends A { get(): number { return 1; } }
 const f = (o: { get(): number }): void => { console.log(o.get()); }; const a: A = new B(); f(a);`, { refused: /'A\.get' is abstract/ }),
   row("SC-61 a union of two classes", `class A { get(): number { return 1; } } class B { get(): number { return 2; } }
 const f = (o: { get(): number }): void => { console.log(o.get()); }; const a: A | B = Math.random() > 2 ? new A() : new B(); f(a);`, { refused: /SC200/ }),
+  // The forms TypeScript itself rejects, let through by `@ts-ignore`.
+  ...([
+    ["a method a subclass replaces by a getter", `class A { get(): number { return 1; } } class B extends A {
+  // @ts-ignore
+  get get(): () => number { return () => 2; }
+}
+const f = (o: { get(): number }): void => { console.log(o.get()); }; const b: A = new B(); f(b);`, /a subclass of 'A' replaces its method 'get' by an accessor/],
+    ["a getter in place of the inherited method", `class Base { get(): number { return 1; } } class A extends Base {
+  // @ts-ignore
+  get get(): () => number { return () => 2; }
+}
+const f = (o: { get(): number }): void => { console.log(o.get()); };`, /'A\.get' is a getter/],
+    ["a method that needs more arguments", `class A { get(a: string, b: number): number { return a.length + (b === undefined ? 100 : b); } }
+const f = (o: { get(a: string): number }): void => { console.log(o.get("ab")); };
+// @ts-ignore`, /'A\.get' needs more arguments/],
+    ["a call with more arguments", `class A { get(a: string): number { return a.length; } }
+const f = (o: { get(a: string): number }): void => {
+  // @ts-ignore
+  console.log(o.get("ab", 1));
+};`, /'o\.get' is called there with more arguments/],
+    ["a call with type arguments", `class A { get(a: string): number { return a.length; } }
+const f = (o: { get(a: string): number }): void => {
+  // @ts-ignore
+  console.log(o.get<number>("ab"));
+};`, /'o\.get' is called there with a spread or type arguments/],
+  ] as const).map(([what, src, refused], i) => row(`SC-${70 + i} ${what}`, `${src}\nf(new A());`, { refused })),
+  row("SC-75 a method that returns its own class where the structure promises itself", `
+class Sum { n = 0; add(k: number): this { this.n += k; return this; } }
+interface Chain { n: number; add(k: number): Chain }
+const f = (o: Chain): void => { console.log(o.add(1).add(2).n); }; f(new Sum());`, { refused: /'o\.add\(…\)' through the parameter's type \(the method returns/ }),
 ]);

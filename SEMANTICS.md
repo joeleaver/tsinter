@@ -11494,14 +11494,19 @@ wider: **an implementation that returns what its overload does not say (a
 string under `get(f: Num): number`) stops the program by name** where Node
 carries on with the value, and so does an argument the method's narrower
 parameter does not hold (TypeScript compares methods bivariantly). A result
-with no such conversion refuses.
+with no such conversion refuses: so does a method that returns its own
+class where the structure promises itself (a builder chain, `add(k):
+Chain` over a class whose `add` returns `this`; linked nodes, `first():
+Node | undefined`), whose result has no record to convert to.
 
 Inside the function such a parameter may be used by its members, compared
-with `===` and `!==`, passed as an argument and captured by a closure; any
-other use (an alias, returned, stored, destructured, spread, cast,
-reassigned, a method read as a value) refuses the call at build time
-(SC2002, naming the use and its line). So do a class whose method is
-generic, async, abstract, a getter, or takes a rest parameter or fewer
+with `===` and `!==`, passed as an argument and captured by a closure
+(`o.hook?.(v)` on a field that holds a function or nothing is Node's: no
+call, and `v` not evaluated, where it holds nothing); any other use (an
+alias, returned, stored, destructured, spread, cast, reassigned, a method
+read as a value) refuses the call at build time (SC2002, naming the use and
+its line). So do a class whose method is generic, async, abstract, a getter
+(or replaced by one in a subclass), or takes a rest parameter or fewer
 parameters than the structure's, a class that lacks a member even an
 optional one, a value of several unrelated classes, and a function reached
 otherwise than by a direct call of its name (a callback). The amendment

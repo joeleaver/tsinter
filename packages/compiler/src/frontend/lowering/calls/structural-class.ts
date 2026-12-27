@@ -16,9 +16,10 @@
  * refuses it (SC2002) and names the reason. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import type { IrExpr, IrStmt, IrType, SrcLoc } from "../../../ir/nodes.js";
+import type { IrExpr, IrType } from "../../../ir/nodes.js";
 import { isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import type { ClassInfo } from "../classes/class-info.js";
 import { type FailureText, noteArmFailure } from "../arm-failures.js";
 import { stripParens } from "../dyn-arm.js";
 import { PoisonError } from "../lower-errors.js";
@@ -29,7 +30,7 @@ import { keyofConstrainedTypeParams } from "./generic-bindings.js";
 import { type GenericFnInfo, instanceParamShapes } from "./generic-instances.js";
 import { bodyReadsArguments } from "./lambdas.js";
 import type { ParamShape } from "./params.js";
-import { isMisfit, structuralBinding } from "./structural-fit.js";
+import { isMisfit, methodAt, structuralBinding } from "./structural-fit.js";
 
 /** Records why the structural call did not build, at its argument. */
 export function noteStructuralFailure(L: Lowerer, arg: ts.Expression, why: FailureText): void {
@@ -115,7 +116,7 @@ function instanceCall(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo, 
 
 /** A direct call of a function literal a module-scope `const` holds, passing
  * a class instance as its structure; null for the ordinary call. */
-export function structuralBindingCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): IrExpr | null {
+export function structuralBindingCall(L: Lowerer, expr: ts.CallExpression): IrExpr | null {
   if (!L.structuralClasses.on || !ts.isIdentifier(expr.expression)) return null;
   const found = constLiteralOf(L, expr.expression);
   if (found === null || !moduleScope(found.decl)) return null;
@@ -127,11 +128,9 @@ export function structuralBindingCall(L: Lowerer, expr: ts.CallExpression, loc: 
   if (bound === null) return null;
   const name = expr.expression.text;
   const info = structuralInfo(L, fn, name, L.qualify(decl.getSourceFile(), (decl.name as ts.Identifier).text), []);
-  const call = instanceCall(L, expr, info, bound, undefined);
-  if (call === null) return null;
-  // Node reads the callee binding before the arguments (its TDZ check).
-  const read: IrStmt = { kind: "exprStmt", expr: L.lowerExpr(expr.expression), loc: locOf(expr.expression) };
-  return { kind: "seqExpr", stmts: [read], result: call, type: call.type, loc };
+  // (The check of the binding's temporal dead zone, ahead of the arguments,
+  // is module-tdz.ts's: it owes one to every read of the name in the source.)
+  return instanceCall(L, expr, info, bound, undefined);
 }
 
 /** A call of the generic module function `info` passing a class instance as
@@ -166,19 +165,26 @@ export function structuralGenericCall(L: Lowerer, expr: ts.CallExpression, info:
   return instanceCall(L, expr, structuralInfo(L, decl, info.baseName, info.qualifiedName, info.typeParams), bound, ret, typeBindings);
 }
 
-/** Is `e` a parameter this instance binds to its argument's class? */
-function structuralReceiver(L: Lowerer, e: ts.Expression): boolean {
-  if (L.structuralParams.size === 0 || L.implicitParamTypes === null || !ts.isIdentifier(e)) return false;
+/** The class this instance binds `e` to, where `e` is such a parameter; null
+ * for any other expression. */
+function structuralReceiver(L: Lowerer, e: ts.Expression): ClassInfo | null {
+  if (L.structuralParams.size === 0 || L.implicitParamTypes === null || !ts.isIdentifier(e)) return null;
   const sym = L.checker.getSymbolAtLocation(e);
-  return sym !== undefined && L.structuralParams.has(sym) && L.implicitParamTypes.has(sym);
+  const bound = sym !== undefined && L.structuralParams.has(sym) ? L.implicitParamTypes.get(sym) : undefined;
+  const ir = bound === undefined ? null : L.mapTypeOf(bound);
+  return ir?.kind === "object" ? L.classes.get(ir.className) ?? null : null;
 }
 
-/** `o.get?.(f)` on such a parameter: the class has the method
- * (structural-fit.ts), so the call is the plain one. Null for other calls. */
+/** `o.get?.(f)` on such a parameter, where `get` is a method of the class: it
+ * is there, whatever the structure says, so the call is the plain one (a
+ * method has no value the chain could test). Null for other calls, one of a
+ * field that holds a function or nothing included: that is an ordinary chain. */
 export function structuralOptionalCall(L: Lowerer, expr: ts.CallExpression): IrExpr | null {
   if (!expr.questionDotToken || L.chainHandled.has(expr)) return null;
   const callee = expr.expression;
-  if (!ts.isPropertyAccessExpression(callee) || !structuralReceiver(L, callee.expression)) return null;
+  if (!ts.isPropertyAccessExpression(callee)) return null;
+  const cls = structuralReceiver(L, callee.expression);
+  if (cls === null || methodAt(cls, callee.name.text) === null) return null;
   L.chainHandled.add(expr);
   L.chainNarrowedType.set(callee, L.checker.getNonNullableType(L.checker.getTypeAtLocation(callee)));
   try {
@@ -196,7 +202,7 @@ export function structuralOptionalCall(L: Lowerer, expr: ts.CallExpression): IrE
  * program by name where it is not what was promised (S122). A result with no
  * such conversion is refused. Null for any other call. */
 export function structuralResult(L: Lowerer, expr: ts.CallExpression | ts.TaggedTemplateExpression, call: IrExpr): IrExpr | null {
-  if (!ts.isCallExpression(expr) || !ts.isPropertyAccessExpression(expr.expression) || !structuralReceiver(L, expr.expression.expression)) return null;
+  if (!ts.isCallExpression(expr) || !ts.isPropertyAccessExpression(expr.expression) || structuralReceiver(L, expr.expression.expression) === null) return null;
   const rsig = L.checker.getResolvedSignature(expr);
   const rdecl = rsig === undefined ? undefined : L.checker.signatureDeclaration(rsig);
   const refuse = (what: string): never =>

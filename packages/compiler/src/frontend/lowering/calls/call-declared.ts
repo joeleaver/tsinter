@@ -114,7 +114,7 @@ export function lowerDeclaredFnCall(L: Lowerer, expr: ts.CallExpression, loc: Sr
       const armed = armBindingCall(L, expr, loc);
       if (armed !== null) return armed;
       // GH #1137: one called with a class instance as its structure.
-      const structural = structuralBindingCall(L, expr, loc);
+      const structural = structuralBindingCall(L, expr);
       if (structural !== null) return structural;
     }
   }
