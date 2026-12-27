@@ -15662,7 +15662,7 @@ Otherwise it is refused with the diagnostics of the first time. This holds
 for a library too, whose calls of its declared host imports are no reason
 against the second compilation (GH #1045). A program that also needs a closed
 slot for a generic interface member (S173) is compiled again with both rules
-on, and must pass the checks of both (`frontend/lowering/lowering-choice.ts`
+on, and must pass the checks of both (`frontend/lowering/last-step.ts`
 has the order, with the crossing of S115). In a compilation that shares:
 
 - everything this entry says of a shared tuple holds, the stops after a
@@ -16518,7 +16518,7 @@ below), rest parameters, an interface with an index signature, `a["get"]`, and r
 
 **Which programs.** Only a program that is refused without the rule, with
 shared tuples (S164) and with the crossing of ambient unions (S115) too, is
-compiled with it (`frontend/lowering/lowering-choice.ts`): the code of a
+compiled with it (`frontend/lowering/last-step.ts`): the code of a
 program that built before does not change. Each refusal must lie at such a
 member or at a tuple that S164 shares, or be gone in one of the compilations
 with those two rules. A program with a JavaScript file is not compiled with
@@ -16718,10 +16718,14 @@ included.
 - Called from dynamic code (`const a: any = api; a.pick(1)`) the member ends
   the program by name (S122, SC1090), and no `catch` sees it. Node goes on.
 
-**How often a program is compiled.** At most ten times: plain, with the
-crossing, with shared tuples and with both; then twice with the slots of the
-generic members, twice with these too, and twice with those of the members
-that name a generic function. A program that builds plain is
+**How often a program is compiled.** The slots come last, after every round
+that lifts a refusal another way (`frontend/lowering/lowering-rounds.ts`). A round
+compiles the program at most four times: plain, with the crossing, with shared
+tuples and with both. Where every round is refused, the step with the slots goes
+through the rounds again, and in one it compiles the program at most twice with
+the slots of the generic members, twice with these too, and twice with those of
+the members that name a generic function. It compiles nothing for a round that
+refuses something no slot lifts. A program that builds plain is
 compiled at most twice, as before, and once more where a `??` lost its default
 (S164). Each of these may be repeated with fields known as optional early
 (S091 (b)), which is not counted here. A function that keeps the interface's type
@@ -17026,15 +17030,16 @@ is not supported yet (SEMANTICS.md S179)", which `try` does not catch. In a
 program without families such a key is lost, as before.
 
 The stop goes by the name of the key, since a dynamic object does not say where it
-comes from. So it also ends programs that Node runs to their end and that would
-lose nothing they read:
+comes from. So it also ends programs that Node runs to their end, some of which never
+read the key:
 
 - JSON text, or any dynamic object, that has nothing to do with a family but has a
   key named like an optional one of a family, read as a general type:
   `id(JSON.parse('{"id":1,"s":"x"}'))` with `id(t: { id: number })` stops where some
   family has `s?`, though only `id` is read.
 - `structuredClone(Object.assign({ z: 1 }, a))`, where the clone's type has no slot
-  for `s`.
+  for `s`. A type with `s?` on the variable that receives the clone does not
+  help: the clone itself has the type of its argument.
 
 **Older gaps that such a program can now reach.** They are no part of families:
 a program with one record type has them too, and one refused before can now run

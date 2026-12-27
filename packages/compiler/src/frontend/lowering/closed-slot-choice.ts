@@ -1,7 +1,7 @@
 /* What closed slots (SEMANTICS.md S173, types/sole-literal.ts) can do for a
  * program that the plain lowering refuses, and whether a lowering with them
  * may be the program. Which lowerings there are, and their order, is
- * lowering-choice.ts's.
+ * last-step.ts's.
  *
  * WHICH PROGRAMS. Every refusal of the plain lowering must be one that a
  * rule of the lowering with closed slots lifts: it lies at a covered member
@@ -76,7 +76,7 @@ export class ClosedSlotChoice {
 
   /** `plain`: the lowering that refused the program; `copies`: what it found
    * of its tuples; `ownModules`: whose types the lowerings have. */
-  constructor(private readonly program: ts.Program, private readonly plain: LowerResult, copies: TupleArms, readonly level: ClosedLevel, ownModules?: OwnModules) {
+  constructor(private readonly program: ts.Program, plain: LowerResult, copies: TupleArms, readonly level: ClosedLevel, ownModules?: OwnModules) {
     this.files = program.getSourceFiles().filter((sf) => !sf.isDeclarationFile && !isJsSourceFile(sf));
     this.sites = closedSlotSites(program.getTypeChecker(), { isStdlibFile: (sf) => program.isSourceFileDefaultLibrary(sf), dynamic: false, ...(ownModules !== undefined ? { ownModules } : {}) }, this.files, level);
     this.needed = plain.diagnostics.some((d) => this.sites.refuses(d) && !copies.places.has(atKey(d.loc)));
@@ -120,14 +120,11 @@ export class ClosedSlotChoice {
     return this.loss === null;
   }
 
-  /** The program refused every way: the plain lowering, which names the
-   * `loss` too, or the function literal that kept a covered member from
-   * being lowered. */
-  refused(): LowerResult {
-    const { plain } = this;
-    const loss = this.loss ?? (this.needed ? this.hintOf(blockedByVoidLiteral(this.files, this.program.getTypeChecker())) : null);
-    if (loss === null) return plain;
-    return { ...plain, diagnostics: plain.diagnostics.map((d, i) => (i === 0 ? { ...d, hint: d.hint === undefined ? loss : `${d.hint}; ${loss}` } : d)) };
+  /** What the refusal of the program is to say besides, where it is refused
+   * every way: the `loss`, or the function literal that kept a covered member
+   * from being lowered. */
+  hint(): string | null {
+    return this.loss ?? (this.needed ? this.hintOf(blockedByVoidLiteral(this.files, this.program.getTypeChecker())) : null);
   }
 
   private hintOf(loss: Pick<VoidLoss, "loc" | "reason"> | null): string | null {

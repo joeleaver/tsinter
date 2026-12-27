@@ -5,7 +5,7 @@
  * `{ w: number }` where `{ w: number; s?: string }` is expected is a copy, and
  * a program that could tell the copy from the object is refused (SEMANTICS.md
  * S125). Such a program is lowered again with the two types as one shape, so
- * that nothing is copied (lowering-choice.ts). A lowering that is refused
+ * that nothing is copied (lowering/last-step.ts). A lowering that is refused
  * notes the pairs here; the next one is given the families they make.
  *
  * Ids are numbered per lowering, so members are named by their structure
@@ -138,11 +138,23 @@ export class RecordFamilies {
       return;
     }
     this.places.set(at, [...(known ?? []), ...pairs.map(([a, b]) => [a.name, b.name] as const)]);
-    for (const [a, b] of pairs) {
-      if (!isPair(a, b) || this.pairs.some((pair) => pair.every((m) => m.name === a.name || m.name === b.name))) continue;
-      this.pairs.push([a, b]);
-      this.grew = true;
+    for (const [a, b] of pairs) if (isPair(a, b)) this.addPair(a, b);
+  }
+
+  /** Takes in what another lowering without families noted, as if this one had
+   * met it next. */
+  absorb(other: RecordFamilies): void {
+    for (const [at, names] of other.places) {
+      const known = this.places.get(at);
+      this.places.set(at, known === null || names === null ? null : [...(known ?? []), ...names]);
     }
+    for (const [a, b] of other.pairs) this.addPair(a, b);
+  }
+
+  private addPair(a: Member, b: Member): void {
+    if (this.pairs.some((pair) => pair.every((m) => m.name === a.name || m.name === b.name))) return;
+    this.pairs.push([a, b]);
+    this.grew = true;
   }
 
   /** Is the refusal at `loc`, which `found` noted, one that these families

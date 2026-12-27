@@ -9,7 +9,8 @@ import { describe, expect, test, vi } from "vitest";
 import { compile } from "../src/index.js";
 import { ClosedSlotChoice } from "../src/frontend/lowering/closed-slot-choice.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
-import { chooseLowering } from "../src/frontend/lowering/lowering-choice.js";
+import { lastStep, RefusedRound } from "../src/frontend/lowering/last-step.js";
+import { chooseLowering, type LowerSettings } from "../src/frontend/lowering/lowering-choice.js";
 import { loadProgram } from "../src/frontend/program.js";
 import { pairSignatures } from "../src/frontend/types/forwarded-member.js";
 import { buildSoleLiteralIndex } from "../src/frontend/types/sole-literal.js";
@@ -313,7 +314,8 @@ console.log(over.get("a").a);
   const TUPLE = `const other: number[] = [3];\nconst share = (t: [number, number] | undefined): number[] => { const r: number[] = t ?? other; r[0] = 5; return r; };\nconsole.log(share([2, 1]), share(undefined));\n`;
   test.each<[string, string, string[]]>([
     ["plain", LAZY, []],
-    ["shared tuples", `${LAZY}${TUPLE}`, ["generic", "forwarded"]],
+    // A round builds it, and the levels are asked for after the last one only.
+    ["shared tuples", `${LAZY}${TUPLE}`, []],
     ["generic", `${LAZY}interface Get { get<T extends string>(k: T): { n: number } }\nconst get: Get = { get(k: string) { return { n: k.length }; } };\nconsole.log(get.get("ab").n);`, ["generic", "forwarded"]],
     ["member", `${LAZY}${OVER}`, ["generic", "member", "forwarded"]],
     ["kept", `${LAZY}interface Echo { of<T>(v: T): T }\nconst echo: Echo = { of(v) { return v; } };\nconsole.log(echo.of(1));`, ["generic", "kept", "forwarded"]],
@@ -331,13 +333,16 @@ console.log(over.get("a").a);
   });
   test("the other lowerings come first, though the level says it is needed", () => {
     const refused = { module: null, diagnostics: [] } as unknown as LowerResult;
-    const choice = (level: string): ClosedSlotChoice => ({ level, needed: level === "forwarded", loss: null, note: () => {}, mayBuild: () => true, isWhole: () => false, refused: () => refused }) as unknown as ClosedSlotChoice;
+    const choice = (level: string): ClosedSlotChoice => ({ level, needed: level === "forwarded", loss: null, note: () => {}, mayBuild: () => true, isWhole: () => false, hint: () => null }) as unknown as ClosedSlotChoice;
     const tried: string[] = [];
-    chooseLowering({}, () => false, ({ tupleArms, closedSlots }) => {
+    const lower = ({ tupleArms, closedSlots }: LowerSettings): LowerResult => {
       tried.push(`${closedSlots.level}${tupleArms.share ? ", shared" : ""}`);
       tupleArms.found = true;
       return refused;
-    }, () => [choice("generic"), choice("forwarded")]);
+    };
+    const round = new RefusedRound();
+    expect(chooseLowering({}, () => false, lower, round)).toBe(refused);
+    expect(lastStep({}, round, lower, () => [choice("generic"), choice("forwarded")])).toEqual({ built: null, hint: null });
     expect(tried).toEqual(["none", "none, shared", "generic, shared", "forwarded, shared"]);
   });
   test("a program that needs it", async () => {

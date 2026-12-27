@@ -29,6 +29,10 @@
  *    a type that has a form more slots (types/record-type.ts). A getter in the
  *    constant's literal for a method of that type does not get so far: only
  *    the lowering of the literal looks at it, after the registration.
+ *    Closed slots and record families (last-step.ts) have none either: a slot
+ *    is for a member of an interface the program owns (types/sole-member.ts),
+ *    a family joins records that have a form, and both leave the form of any
+ *    other type alone.
  *  - No setting gives the constant another type or a dynamic value. That
  *    takes a cast, a spread, a call or a value that is dynamic itself
  *    (dyn-arm.ts dynArmGlobalDecl), and here the value is an object literal

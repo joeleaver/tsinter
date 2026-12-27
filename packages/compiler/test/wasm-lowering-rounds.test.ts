@@ -29,7 +29,7 @@ const lowered = vi.hoisted(() => ({
 
 vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
   const real = await original<typeof import("../src/frontend/lowering/lowering-rounds.js")>();
-  const lowerInRounds: typeof real.lowerInRounds = (program, options, refusalsStand, lower) => {
+  const lowerInRounds: typeof real.lowerInRounds = (program, options, refusalsStand, lower, step) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
@@ -45,7 +45,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
       } finally {
         lowered.seen.push(`${on}: ${end}`);
       }
-    });
+    }, step); // (the step after the last round: wasm-last-step.test.ts)
   };
   return { ...real, lowerInRounds };
 });

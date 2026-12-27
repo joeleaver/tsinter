@@ -139,8 +139,9 @@ export interface LowerResult {
    * without (LowerOptions.keptDefaults). */
   keptDefaults?: boolean;
   /** Set on the module of a refused program that was lowered again with
-   * shared tuples or closed slots (lowering-choice.ts): the plain lowering's
-   * diagnostics, for a module refused after the lowering. */
+   * shared tuples (lowering-choice.ts), closed slots or record families
+   * (last-step.ts): what the program is refused with without them, for a
+   * module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
   /** Set on a module of a round newer than the oldest four
    * (lowering-rounds.ts): the number of the round to go on from if the module

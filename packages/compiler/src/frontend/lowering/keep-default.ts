@@ -139,7 +139,7 @@ function plainDefault(L: Lowerer, e: ts.Expression): ts.Expression | null {
  * (Shared tuples and closed slots, which `refusedAs` tells, have no such second
  * module. They are left out because a tuple enters its slot another way there,
  * and tuple-arms.ts refuseLostDefault refuses such a `??`: closed slots always
- * have shared tuples beside them, lowering-choice.ts.)
+ * have shared tuples beside them, last-step.ts, and are tried outside of this.)
  *
  * So the module that is lowered again is the plain lowering's, and the second
  * one has the plain settings too: no crossing, no shared tuple, no closed

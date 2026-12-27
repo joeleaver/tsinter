@@ -149,6 +149,15 @@ interface B { n: number; s?: string }
 const val = (h: number | A | B): number => (typeof h === "number" ? h : h.n);
 const b: B = { n: 2, s: "b" };
 console.log(val(1), val({ n: 3 }), val(b));`),
+  // The one above builds without a family since GH #1133; this one does not.
+  row("union-of-two-told-apart", `interface A { n: number }
+interface B { n: number; s?: string }
+const val = (h: number | A | B): number => (typeof h === "number" ? h : h.n);
+const a: A = { n: 2 };
+const list: B[] = [{ n: 1, s: "b" }];
+list.push(a);
+a.n = 5;
+console.log(val(1), val(a), val(list[0]!), val(list[1]!), list[1] === a, list);`),
   row("union-by-a-third-type", `${REQUIRED}interface A { w: number }
 const a: A = { w: 2 };
 out.push(a);

@@ -53,6 +53,20 @@
  * program lowered again from the next round on (LowerResult.nextRound,
  * driver/kept-defaults-build.ts buildProgram).
  *
+ * AFTER THE LAST ROUND, where every one is refused, comes one more step
+ * (last-step.ts: closed slots, then record families). It goes through the
+ * rounds again in their order, each time with the switches of one, and leaves
+ * out what the rule above leaves out, by what its own lowerings asked for too:
+ * code that only they compile can hold the first use of a lift. It needs what
+ * the round refused, so a round that threw has none, nor one that the early
+ * stop or --dynamic left out. A use its own lowerings ask for is taken with
+ * the switches of the first round here that has them. What throws in the step
+ * counts as refused.
+ * The step takes no program from a round: a module that fails after the
+ * lowering is followed by the next round, and by nothing after the last. So the
+ * step is made only by a lowering that starts at the first round. If its own
+ * module fails, the program says what it says refused every way.
+ *
  * Within a round nothing is known of the others: its lowering makes all of its
  * own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
 import type * as ts from "../ts7/adapter.js";
@@ -60,6 +74,7 @@ import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { lowerAgain } from "../lib-host.js";
 import { OwnModules } from "../types/own-modules.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
+import { type Stepped, withHint } from "./last-step.js";
 import { RefusedWithoutThem } from "./own-module-types.js";
 import { type Lift, RefusalLifts } from "./refusal-lifts.js";
 
@@ -111,6 +126,9 @@ export interface Tried {
   readonly built: LowerResult | null;
   /** The last round that ran to its end. */
   readonly last: Ended | null;
+  /** By place in the list: the round, or the one it would repeat, if that ran
+   * to its end. */
+  readonly ended: readonly (Ended | undefined)[];
   /** What a program refused in every round says; it can throw. The first round
    * may have to run once more for it. */
   readonly refusal: () => LowerResult;
@@ -201,6 +219,10 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
   const tried = (built: LowerResult | null): Tried => ({
     built,
     last: ran.at(-1) ?? null,
+    ended: rounds.map((_, i) => {
+      const o = outcomes[i];
+      return o !== undefined && "result" in o ? o : undefined;
+    }),
     // From a later round on the driver has the first build's failure to report.
     refusal: () => (from > 1 && ran.length > 0 ? ran.at(-1)!.result : refusal(rounds.length)),
   });
@@ -234,27 +256,85 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
   return tried(null);
 }
 
+/** The step after the last round, in the round `on`, by what `as` refused: that
+ * round, or the one it would repeat. */
+export type RunStep = (on: Round, as: Ended) => Stepped & { readonly asked: ReadonlySet<Switch> };
+
+/** The step after the last round (the header). `ended`: Tried.ended. The first
+ * module, or, by the round's refusal, what the step adds to it. */
+export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: RunStep): { built: LowerResult | null; hints: ReadonlyMap<LowerResult, string> } {
+  const made: Ended[] = [];
+  const hints = new Map<LowerResult, string>();
+  for (const [i, on] of rounds.entries()) {
+    const as = ended[i];
+    if (as === undefined || made.some((m) => repeats(m, on))) continue;
+    const built = lowerAgain(() => {
+      let step: ReturnType<RunStep>;
+      try {
+        step = run(on, as);
+      } catch {
+        return null;
+      }
+      const asked = new Set([...as.asked, ...step.asked].filter((s) => !on.includes(s)));
+      made.push({ on, result: as.result, asked });
+      if (step.hint !== null && !hints.has(as.result)) hints.set(as.result, step.hint);
+      return step.built;
+    });
+    if (built !== null) return { built, hints };
+  }
+  return { built: null, hints };
+}
+
 /** The program as the first of its rounds lowers it that gives a module, from
  * LowerOptions.fromRound on. `lower` lowers it afresh with all its choices, and
  * gives a null module for a refused one. `refusalsStand`: is a refusal in its
- * code one of the build (no --dynamic, no JavaScript)? */
+ * code one of the build (no --dynamic, no JavaScript)? `step`: the step after
+ * the last round, with the switches of one; `as`: the settings of the round
+ * whose refusal it goes by. */
 export function lowerInRounds(
   program: ts.Program,
   options: LowerOptions,
   refusalsStand: () => boolean,
   lower: (settings: RoundSettings) => LowerResult,
+  step?: (settings: RoundSettings, as: RoundSettings) => Stepped,
 ): LowerResult {
   const modules = new OwnModules(program, false);
   const settingsOf = (on: Round): RoundSettings => ({
     ownModules: modules.again(on.includes(OWN_TYPES)),
     refusalLifts: new RefusalLifts(on.filter((s) => s !== OWN_TYPES)),
   });
-  const tried = tryRounds(ROUNDS, options.fromRound ?? 1, (on, mayStop) => {
+  const askedBy = (s: RoundSettings): Set<Switch> => new Set<Switch>([...s.refusalLifts.asked, ...(s.ownModules.found ? [OWN_TYPES] as const : [])]);
+  const settingsBy = new Map<LowerResult, RoundSettings>();
+  const from = options.fromRound ?? 1;
+  const tried = tryRounds(ROUNDS, from, (on, mayStop) => {
     const settings = settingsOf(on);
     if (mayStop) settings.ownModules.mayStop = refusalsStand;
     const result = lower(settings);
-    return { result, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
+    settingsBy.set(result, settings);
+    return { result, asked: askedBy(settings) };
   }, options.dynamic === true);
+  if (tried.built !== null) return tried.built;
   // Here every round is refused, and none has run again for what to say.
-  return tried.built ?? tried.refusal();
+  if (step === undefined || from > 1) return tried.refusal();
+  const { built, hints } = stepAfter(ROUNDS, tried.ended, (on, as) => {
+    const own = settingsBy.get(as.result)!;
+    const settings = on === as.on ? own : settingsOf(on);
+    return { ...step(settings, own), asked: askedBy(settings) };
+  });
+  if (built === null) {
+    const refused = tried.refusal();
+    const hint = hints.get(refused);
+    return hint === undefined ? refused : withHint(refused, hint);
+  }
+  let said = built.refusedAs;
+  // Null: the host imports stay those of the module.
+  lowerAgain(() => {
+    try {
+      said = tried.refusal().diagnostics;
+    } catch {
+      // The refusal its own round gave will do.
+    }
+    return null;
+  });
+  return said === undefined ? built : { ...built, refusedAs: said };
 }

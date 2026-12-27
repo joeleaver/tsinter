@@ -83,7 +83,7 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, added:
   if (built.ok || hasAdded(added)) return built;
   if (without !== undefined) built = await buildExecutable(entryPath, opts, without, sourceTexts, added);
   // A refused program that was lowered again and is refused here: refused
-  // as it was the first time (frontend/lowering/lowering-choice.ts).
+  // as it was the first time (LowerResult.refusedAs).
   return !built.ok && lowered.refusedAs !== undefined ? { ok: false, diagnostics: lowered.refusedAs, sourceTexts } : built;
 }
 

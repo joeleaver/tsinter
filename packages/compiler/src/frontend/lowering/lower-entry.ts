@@ -26,9 +26,10 @@ import { wholeProgramOf } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { chooseLowering } from "./lowering-choice.js";
+import { lastStep, RefusedRound } from "./last-step.js";
 import { familyConversions, stampLostKeys, unsafeFamilies } from "./record-families.js";
 import { ClosedSlotChoice } from "./closed-slot-choice.js";
-import { chooseKeepingDefaults, type KeepingSettings } from "./keep-default.js";
+import { chooseKeepingDefaults, KeptDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import { lowerInRounds, type RoundSettings } from "./lowering-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
@@ -93,12 +94,21 @@ export function lowerToIr(
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
   // A refused program is lowered again with more switched on; each time with
   // all the choices below.
-  return lowerInRounds(program, options, () => options.dynamic !== true && !hasJs(program, moduleOrder, options), (round) =>
-    chooseKeepingDefaults(
-      options,
-      (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower, (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules)),
-      (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round }),
-    ));
+  const js = (): boolean => hasJs(program, moduleOrder, options);
+  const lower = (settings: KeepingSettings, round: RoundSettings): LowerResult =>
+    lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round });
+  /** What each round leaves for the step after the last one (last-step.ts). */
+  const left = new Map<RoundSettings, RefusedRound>();
+  return lowerInRounds(program, options, () => options.dynamic !== true && !js(), (round) => {
+    const refused = new RefusedRound();
+    left.set(round, refused);
+    return chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => lower(settings, round));
+  }, (round, as) => lastStep(
+    options,
+    left.get(as)!,
+    (settings) => lower({ ...settings, keptDefaults: new KeptDefaults(false) }, round),
+    (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules),
+  ));
 }
 
 /** What is on in one lowering, for every pass of it (LowererMode). */

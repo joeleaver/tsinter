@@ -14,7 +14,7 @@
  * it came, so nothing was decided too early. The one difference let through is
  * the mark that makes a dynamic value checked into such a record keep its own
  * key order (IrRecordShape.literalKeys), which the known field brings and the
- * pass before had to do without. Whatever else differs drops the pass for the
+ * pass before can lack (in a further series it has the mark already). Whatever else differs drops the pass for the
  * one before it, which keeps its late field, and no other is tried.
  *
  * So no pass is kept that knew a field early and was not compared with one
