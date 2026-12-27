@@ -116,12 +116,14 @@ export const codeControlPart = {
   },
 
   call(funcIndex: number): void {
+    if (this.tracksCalls) this.openCalls.push(funcIndex);
     this.w.u8(0x10);
     this.w.uleb(funcIndex);
   },
 
   /** Indirect call through a typed function reference. */
   callRef(typeIndex: number): void {
+    if (this.tracksCalls) this.openCalls.push(-1);
     this.w.u8(0x14);
     this.w.uleb(typeIndex);
   },

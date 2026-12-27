@@ -8,7 +8,8 @@ import { IrLibFn } from "../../../ir/nodes.js";
  * JS operation, at the tabled arity -- or, for `variadic` members, at any
  * plain (non-spread) arity: min/max nest the two-argument fold (zero
  * arguments answer its ∓Infinity seed, island/method-calls.ts), hypot is one
- * n-ary call. Arguments are ToNumber'd first (number arguments as they
+ * n-ary call; with a spread among the arguments each is one call over a
+ * number[] (island/math-spread.ts). Arguments are ToNumber'd first (number arguments as they
  * are, `any` ones by ToNumber -- board #263). Per member:
  *  - floor/trunc/ceil/abs are the C functions / wasm instructions, round
  *    is scr_math_round's ECMA rule, min/max the NaN-poisoning ±0-ordered

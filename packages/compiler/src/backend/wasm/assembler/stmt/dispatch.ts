@@ -10,7 +10,7 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const stmtDispatchPart = {
-  walkStmt(s: WStmt): void {
+  walkStmtNode(s: WStmt): void {
     if (this.tuplesOpen && this.walkTupleRegion(s)) return;
     switch (s.kind) {
       case "exprStmt":
@@ -140,7 +140,7 @@ export const stmtDispatchPart = {
 
 declare module "../../emitter.js" {
   interface Assembler {
-    walkStmt: (typeof stmtDispatchPart)["walkStmt"];
+    walkStmtNode: (typeof stmtDispatchPart)["walkStmtNode"];
     walkNested: (typeof stmtDispatchPart)["walkNested"];
   }
 }

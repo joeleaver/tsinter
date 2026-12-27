@@ -1,7 +1,7 @@
 /* Array literals and the spelling of a non-iterable spread. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, F64, IrExpr, IrType, JSVAL, STRING, arrayOf, typeEquals } from "../../../ir/nodes.js";
+import { DYN, IrExpr, IrType, JSVAL, STRING, arrayOf, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { neverTaintedJsType, jsMixedObjectUnion } from "../binding-types.js";
 import { lowerDynArrLit } from "../dyn-array-make.js";
@@ -10,7 +10,7 @@ import { v8ArraySpreadMessage, v8Source } from "../calls/call-printer.js";
 import { underConstAssertion } from "../../types/const-assertion.js";
 import { unitOnlyUnion } from "../../types/type-queries.js";
 import { lowerTernary } from "./conditional.js";
-import { bindOnce } from "./operands.js";
+import { spreadSourceArray } from "./spread-source.js";
 import { undefIterGuard } from "./undef-guards.js";
 import { freshLiteralSlotType } from "../../types/fresh-literal-slot.js";
 import { genDrainCall } from "../gen-drain.js";
@@ -212,19 +212,6 @@ import { genIterableOpenCall } from "../lower-iterables.js";
         let src = ts.isConditionalExpression(srcNode)
           ? lowerTernary(L, srcNode, type)
           : L.lowerExpr(el.expression);
-        // `[...someSet]`: a same-element Set drains into a fresh array in
-        // insertion order (setIntrinsic toArray); the spread machinery
-        // then copies like any array source.
-        if (src.type.kind === "set" && typeEquals(src.type.elem, type.elem)) {
-          src = {
-            kind: "setIntrinsic",
-            method: "toArray",
-            receiver: src,
-            args: [],
-            type: arrayOf(src.type.elem),
-            loc: locOf(el),
-          };
-        }
         // `[...new SymbolIterator]`: a CLASS ITERABLE drains through its
         // own protocol into a fresh element array (classIteratorDrainCall
         // — an infinite iterator loops forever, exactly Node), and the
@@ -248,42 +235,11 @@ import { genIterableOpenCall } from "../lower-iterables.js";
         if (src.type.kind === "string") {
           src = strCharsCall(L, undefIterGuard(L, src, v8ArraySpreadMessage(el.expression), locOf(el)), locOf(el));
         }
-        // `[...typedArray]`: represented typed arrays are dense numeric
-        // iterables, so drain their elements into the fresh number[] that
-        // the surrounding array literal will copy. In particular this is
-        // the Uint8Array-to-Array bridge (`[...u8]`), with element values
-        // read rather than backing bytes for the wider typed-array kinds.
-        if (src.type.kind === "bytes") {
-          src = {
-            kind: "bytesIntrinsic",
-            method: "toArray",
-            receiver: src,
-            args: [],
-            type: arrayOf(F64),
-            loc: locOf(el),
-          };
-        }
-        // `[...tuple]` of a fixed tuple whose elements share one type
-        // (`["-id", id, ...NAMES]` over `readonly [string, string, string]`):
-        // a tuple's array iterator yields its elements in index order, a
-        // fixed count, so the spread is a fresh array of its field reads
-        // (the source read once); the array then spreads, or lifts, below
-        // like any `T[]` source.
-        if (src.type.kind === "record") {
-          const shape = L.shapes.get(src.type.shapeId);
-          const fields = shape?.tuple === true ? [...shape.fields].sort((a, b) => Number(a.name) - Number(b.name)) : [];
-          if (fields.length > 0 && fields.every((f) => typeEquals(f.type, fields[0]!.type))) {
-            const sloc = locOf(el);
-            const elemT = fields[0]!.type;
-            const tupleSrc = src as IrExpr & { type: { kind: "record"; shapeId: string } };
-            src = bindOnce(L, tupleSrc, sloc, (r) => ({
-              kind: "arrayLit",
-              elems: fields.map((f): IrExpr => ({ kind: "recordGet", obj: r, shapeId: tupleSrc.type.shapeId, field: f.name, type: f.type, loc: sloc })),
-              type: arrayOf(elemT),
-              loc: sloc,
-            }));
-          }
-        }
+        // `[...someSet]`, `[...typedArray]` (its element values, not its
+        // bytes) and `[...tuple]` (`["-id", id, ...NAMES]` over `readonly
+        // [string, string]`) drain into a fresh array; it then spreads, or
+        // lifts, below like any `T[]` source.
+        src = spreadSourceArray(L, src, type.elem, locOf(el));
         // A same-family array whose ELEMENT lifts (string[] into a
         // (string | symbol)[] literal — per-element wrap/width copy):
         // the interned width helper reshapes before the spread copies.

@@ -65,7 +65,7 @@ import {
 } from "./reach/core.js";
 import {
   fsCallReachable,
-  spawnSyncMayThrowView,
+  mayThrowView,
   cpCallReachable,
   eventModuleReachable,
   pipeModuleReachable,
@@ -101,7 +101,7 @@ import type { Assembler } from "../emitter.js";
 /** The fields initAssembler sets, in the order it first sets them. */
 export const ASSEMBLER_INIT_FIELDS = [
   "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "classUnions", "idKeys",
-  "integrityLive", "extrasLive", "copyOriginLive", "undefMarksLive", "lateOptional", "engineLive", "lib", "libRandomFunc",
+  "integrityLive", "extrasLive", "copyOriginLive", "undefMarksLive", "engineLive", "lib", "libRandomFunc",
   "libWriteFunc", "writeFunc", "hevSignals", "hevWatch", "fhLive", "hevStdin", "hevModule",
   "nowFunc", "seedFunc", "wallClockFunc", "hostStrFunc", "hostNumFunc", "exitFunc", "killFunc",
   "chdirFunc", "umaskFunc", "fsCallFunc", "cpCallFunc", "cpEventModule", "netModule",
@@ -176,7 +176,6 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.extrasLive = asm.undefSlots ? extrasLiveOf(mod) : NO_EXTRAS_LIVE;
   asm.copyOriginLive = copyOriginLiveOf(mod);
   asm.undefMarksLive = asm.undefSlots && moduleCanLackKey(mod as unknown as { functions: unknown });
-  asm.lateOptional = asIrModule(mod).lateOptional === true;
   setFlatCrossing(asm.nodesLive ? { strType: asm.strType, flat: () => asm.ropes.flat(), flatCast: () => asm.ropes.flatCast() } : null);
   // Phase 2 E0/E1: a module that reaches the island engine carries it
   // (engine.ts), and the engine's code owns memory 0 — so the decision
@@ -590,7 +589,8 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   // IR — reused verbatim to place the pending-exception checks. It runs
   // on the LOWERED module and walks it generically, so the `%async.*`
   // kinds recurse through it like any node it has no case for.
-  const mt = computeMayThrow(asIrModule(spawnSyncMayThrowView(mod)));
+  const view = mayThrowView(mod);
+  const mt = computeMayThrow(asIrModule(view.mod), view.copied);
   asm.mayThrow = mt.fns;
   asm.mayThrowIndirect = mt.indirect;
   // GH #133: the functions whose own body reads the ambient receiver

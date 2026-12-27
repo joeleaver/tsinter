@@ -5,7 +5,9 @@
  * wasm-tuple-arms*.test.ts, ambient-global-own-views.test.ts), and so have
  * the last two together (ambient-union-tuple-arms.test.ts); here is what
  * closed slots do with the others, and which lowerings a program gets
- * (frontend/lowering/lowering-choice.ts, closed-slot-choice.ts). */
+ * (frontend/lowering/lowering-choice.ts, closed-slot-choice.ts). The default
+ * of a `??` that is lost with a tuple on its left (GH #1026, keep-default.ts)
+ * is kept in the plain lowering's module only. */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +17,9 @@ import type { ScrDiagnostic } from "../src/diagnostics/registry/diagnostic.js";
 import { loadProgram } from "../src/frontend/program.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import { lowerToIr } from "../src/frontend/lowering/lower-entry.js";
-import { ClosedSlotChoice } from "../src/frontend/lowering/closed-slot-choice.js";
+import { AmbientUnions } from "../src/frontend/lowering/ambient-union-rounds.js";
+import { ClosedSlotChoice, ClosedSlots } from "../src/frontend/lowering/closed-slot-choice.js";
+import { chooseKeepingDefaults, type KeepingSettings } from "../src/frontend/lowering/keep-default.js";
 import { chooseLowering, type LowerSettings } from "../src/frontend/lowering/lowering-choice.js";
 import { atKey, TupleArms } from "../src/frontend/lowering/tuple-arms.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
@@ -36,6 +40,13 @@ const fill = (p: Parts): Parts => { for (const [key, each] of [["b", 3], ["c", 2
 const SHARE = `const f = (t: [number, number] | undefined): number[] => { const r: number[] = t ?? other; r[0] = 5; return r; };
 `;
 const GET = `api.get("ab").n`;
+
+/** A `??` whose default is lost, or kept in a second lowering. */
+const LIST = `type T = [number, number];
+const l: T[] = [];
+const d = [0];
+`;
+const LOSES = `(l[0] as T | undefined) ?? d`;
 
 const row = (id: string, src: string): Row => ({ id, src: `${src}\nexport {};\n` });
 
@@ -61,6 +72,23 @@ console.log(api.set("abcd", keep), api.set("abcde", undefined), keep, other);`),
   row("union-arm", `${API}${TUPLES}const h = (o: { xs?: number[] }): void => { if (o.xs) o.xs[0] = ${GET}; };\nh({ xs: keep });\nconsole.log(keep);`),
   row("compared-by-arm", `${API}${TUPLES}${SHARE}const a: number[] = keep;\nconst u: number[] | [number, number] = keep;\nconst w: number[] | [number, number] = a;\nconsole.log(f(keep), u === w, new Set([u, w]).size, ${GET});`),
   row("slot-alone", `${API}console.log(${GET});`),
+  // The interface's type is asked for at every step, under two instantiations.
+  row("asked-again-and-again", `interface Field { readonly name: string; readonly width: number }
+interface Schema { choice<N extends string>(name: string): Field & { readonly names?: N }; readonly version: number }
+const schemas: Schema[] = [];
+for (const version of [1, 2, 3]) schemas.push({ choice(name: string) { return { name: name + version, width: version }; }, version });
+class Holder<X> { constructor(readonly schema: Schema, readonly extra: X) {} first(): Schema { return this.schema; } }
+function pick<X>(s: Schema, x: X): { s: Schema; x: X } { return { s, x }; }
+const held = [new Holder(schemas[0]!, 1).first(), new Holder(schemas[1]!, "a").first(), pick(schemas[2]!, true).s, pick(schemas[0]!, "b").s];
+for (const s of held) { const c = s.choice<"red" | "blue">("t"); console.log(c.name, c.width, c.names, s.version, schemas.indexOf(s)); }
+const m = new Map<string, Schema>(held.map((s, i): [string, Schema] => [String(i), s]));
+console.log(m.get("3")?.choice("x").name, m.get("9")?.choice("x").name, held[0] === held[3]);`),
+  // A default behind an element that is no tuple, which both keep.
+  row("default-of-a-string", `const names: string[] = [];
+${API}const s = (names[0] as string | undefined) ?? "x";
+console.log(s, ${GET});`),
+  // No slot needed: the plain lowering's module, with its default kept.
+  row("default-kept-beside-a-class", `interface Api { get<T extends string>(k: T): { n: number }; v: number }\nclass A implements Api { get<T extends string>(k: T): { n: number } { return { n: k.length }; } v = 1; }\nconst api = new A();\n${LIST}const z: number[] = ${LOSES};\nconsole.log(z === d, ${GET}, api.v);`),
   row("tuple-alone", `${TUPLES}${SHARE}console.log(f(keep), keep, f(undefined), other);`),
 ];
 
@@ -68,6 +96,7 @@ console.log(api.set("abcd", keep), api.set("abcde", undefined), keep, other);`),
 const G = "const g: () => void = () => 5;\n";
 
 const refused = (id: string, src: string, more: Partial<Row> = {}): Row => ({ ...row(id, src), refuses: /SC1090/, ...more });
+const SHAPE = /record shapes must match exactly or width-coerce: expected '\{ v: number \}'/;
 const LOST = /this function's result would be lost/;
 const REFUSED: Row[] = [
   // A guard of the tuples (GH #1025), beside a closed slot.
@@ -80,6 +109,14 @@ const REFUSED: Row[] = [
   refused("elsewhere", `import { EventEmitter } from "node:events";\n${API}${TUPLES}${SHARE}console.log(f(keep));\nconst e = new EventEmitter();\ne.on("x", (x: Api) => { console.log(x.get("m").n); });\nconst fs: any = e.listeners("x");\nfs[0](api);`),
   // Only the lowering with closed slots gets to that copy.
   refused("a-keyed-write-stop-of-its-own", `${API}${PARTS}console.log(api.get(String((JSON.parse('{"a":[1]}') as Parts).a.length)).n, fill({ a: [1] }));`),
+  // A default that is lost (GH #1026): no lowering with a slot keeps one, so
+  // none is the program, whichever refusal comes first.
+  refused("lost-default-first", `${LIST}const z: number[] = ${LOSES};\n${API}console.log(z === d, ${GET});`, { refuses: /./, refusesText: SHAPE }),
+  refused("lost-default-last", `${API}console.log(${GET});\n${LIST}const z: number[] = ${LOSES};\nconsole.log(z === d);`, { refuses: /./, refusesText: SHAPE }),
+  refused("lost-default-in-the-member", `${LIST}interface Api { get<T extends string>(k: T): number; v: number }
+const api: Api = { get(k: string) { const z: number[] = ${LOSES}; return z === d ? k.length : 0; }, v: 1 };\nconsole.log(api.get("ab"));`, { refuses: /./, refusesText: SHAPE }),
+  refused("lost-default-as-its-argument", `${LIST}interface Api { get<T extends string>(k: T, xs: number[]): boolean; v: number }
+const api: Api = { get(k: string, xs: number[]) { return xs === d; }, v: 1 };\nconsole.log(api.get("a", ${LOSES}));`, { refuses: /./, refusesText: SHAPE }),
   // The void check (S172), with both rules.
   refused("void-both", `${API}${TUPLES}${SHARE}${G}const v = g();\nconsole.log(f(keep), ${GET}, v === undefined);`, { refuses: /./, refusesHint: LOST }),
 ];
@@ -346,6 +383,38 @@ describe("the lowerings", () => {
 
   test("a build that may not cross keeps the closed slots", async () => {
     expect(await run({ refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "builds" }, false)).toEqual({ tried: ["plain", "slots"], kept: "slots", crossed: false });
+  });
+
+  // Around them all, keep-default.ts asks for a second lowering that keeps the
+  // lost defaults: of the plain module alone, with the plain settings.
+  test.each<[string, { slots: boolean; refused?: true; crossing?: true }, boolean]>([
+    ["the plain one", { slots: false }, true],
+    ["closed slots", { slots: true }, false],
+    ["closed slots and the crossing", { slots: true, crossing: true }, false],
+    ["refused", { slots: false, refused: true }, false],
+  ])("a lost default is lowered again only for the plain module: %s", (_, { slots, refused, crossing }, again) => {
+    const result = {
+      module: refused ? null : { functions: [], records: [], unions: [] },
+      diagnostics: [],
+      runtimeFences: [],
+      wholeProgram: { missing: new Set(), choices: new Set() },
+      // As lowering-choice.ts leaves them.
+      ...(slots ? { refusedAs: [] } : {}),
+      ...(crossing ? { ambientUnions: true } : {}),
+    } as unknown as LowerResult;
+    const seconds: boolean[][] = [];
+    const kept = chooseKeepingDefaults(
+      {},
+      (lower) => lower({ ambientUnions: new AmbientUnions(crossing === true), tupleArms: new TupleArms(slots), closedSlots: new ClosedSlots(slots ? "generic" : "none") }),
+      ({ ambientUnions, tupleArms, closedSlots, keptDefaults }: KeepingSettings) => {
+        // The plain lowering met the `??`, before or beside the refusals.
+        keptDefaults.found = true;
+        if (keptDefaults.on) seconds.push([ambientUnions.on, tupleArms.share, closedSlots.on]);
+        return result;
+      },
+    );
+    expect(seconds).toEqual(again ? [[false, false, false]] : []);
+    expect(kept).toBe(result);
   });
 
   // Only the lowering with the tuples alone asks isWhole.

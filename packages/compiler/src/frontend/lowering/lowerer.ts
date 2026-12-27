@@ -19,6 +19,7 @@ import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { NarrowingAssert } from "./narrowing-assert.js";
 import type {
+  IrExpr,
   IrLocal,
   IrType,
 } from "../../ir/nodes.js";
@@ -32,15 +33,17 @@ import { buildProtoLiteralIndex, type ProtoLiteralIndex } from "../types/proto-l
 import { withMapperHook } from "../types/record-groups.js";
 import { type TypeMapperCtx } from "../types/mapper-ctx.js";
 import { buildSoleLiteralIndex, type SoleLiteralIndex } from "../types/sole-literal.js";
+import { rememberTypes } from "../types/remembered-types.js";
 import { buildDualMemberIndex, type DualMemberIndex } from "../types/dual-members.js";
 import { programHoldsBigint } from "./big-widen.js";
 import { fieldArmParamType } from "./island-views/field-arm.js";
 import { collectDynArmSyms, dynArmResultType } from "./dyn-arm.js";
 import { registerBuiltinEmitterClass, registerBuiltinStreamClasses } from "./classes/builtin-bases.js";
-import { mixinIntersectionInstanceType } from "./lower-mixins.js";
+import { mixinClassInstanceType, mixinIntersectionInstanceType } from "./lower-mixins.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
+import { KeptDefaults } from "./keep-default.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -103,6 +106,11 @@ export class Lowerer extends LowererTypeState {
   readonly emitterStaticRetry = new Set<string>();
   /** LowererMode.tupleArms. */
   readonly tupleArms: TupleArms;
+  /** LowererMode.keptDefaults, the `??` whose default each value lost (null
+   * for one that lost several), and whether this pass kept one. */
+  readonly keptDefaults: KeptDefaults;
+  readonly lostDefaults = new WeakMap<IrExpr, ts.BinaryExpression | null>();
+  keepsDefault = false;
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
@@ -191,8 +199,6 @@ export class Lowerer extends LowererTypeState {
   readonly orderLive: ReadonlySet<string>;
   /** LowererMode.optionalLive: the fields known as optional from the start. */
   readonly optionalLive: ReadonlySet<string>;
-  /** LowererMode.lateOptional, or this pass has such fields (IrModule.lateOptional). */
-  readonly lateOptional: boolean;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
   readonly narrowingAssert: NarrowingAssert | null;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
@@ -237,7 +243,6 @@ export class Lowerer extends LowererTypeState {
     this.orderLive = mode.orderLive ?? new Set();
     this.shapes.orderLive = this.orderLive;
     this.optionalLive = mode.optionalLive ?? new Set();
-    this.lateOptional = mode.lateOptional === true || this.optionalLive.size > 0;
     if (this.optionalLive.size > 0) {
       this.shapes.knownOptional = this.unions.knownOptional = new KnownOptional(this.optionalLive, completeTypes(this));
     }
@@ -251,6 +256,7 @@ export class Lowerer extends LowererTypeState {
     this.generics = mode.generics ?? new GenericLowering(false);
     this.ambientUnions = mode.ambientUnions ?? new AmbientUnions(false);
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
+    this.keptDefaults = mode.keptDefaults ?? new KeptDefaults(false);
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);
@@ -268,10 +274,7 @@ export class Lowerer extends LowererTypeState {
         ? { resolveTypeParamTs: (t: ts.Type) => withMapperHook(() => this.typeParamTsResolver!(t)) }
         : {}),
       genericClassInstance: (decl, ref) => withMapperHook(() => this.genericClassInstanceType(decl, ref)),
-      mixinClassInstance: (decl) =>
-        this.mixinTypeContext && this.mixinTypeContext.classNode === decl
-          ? { kind: "object", className: this.mixinTypeContext.className }
-          : null,
+      mixinClassInstance: (decl) => mixinClassInstanceType(this, decl),
       mixinIntersectionInstance: (widened) => withMapperHook(() => mixinIntersectionInstanceType(this, widened)),
       isStdlibFile: this.isStdlibFile,
       isNpmFile: this.isNpmFile,
@@ -334,6 +337,9 @@ export class Lowerer extends LowererTypeState {
       (this.typeCtx as { es5EmptyDyn?: boolean }).es5EmptyDyn = true;
       (this.typeCtx as { es5DynSymbol?: (s: ts.Symbol) => boolean }).es5DynSymbol = (s) => ctors.has(s);
     }
+    // The context is complete: from here on, what a type maps to is
+    // remembered.
+    rememberTypes(this.typeCtx);
     // Symbol keys (objmodel/keys.ts): a program string LITERAL spelled with
     // the reserved U+D800 '@@' prefix refuses by name, wherever it appears
     // in the whole program — a key, a value later used as one, a JSON text.

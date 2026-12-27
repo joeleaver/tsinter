@@ -159,6 +159,7 @@ export const LIB_FN_SIGS_BASICS = {
   "os.networkInterfaces": { argTypes: [], result: VOID },
   "math.maxArr": { argTypes: [arrayOf(F64)], result: F64 },
   "math.minArr": { argTypes: [arrayOf(F64)], result: F64 },
+  "math.hypotArr": { argTypes: [arrayOf(F64)], result: F64 },
   "math.floor": { argTypes: [F64], result: F64 },
   "math.abs": { argTypes: [F64], result: F64 },
   "math.round": { argTypes: [F64], result: F64 },

@@ -1,0 +1,356 @@
+/* `(list[0] as T | undefined) ?? d` with a tuple type T, whose left is
+ * undefined though its type does not say so: the default is kept where the
+ * value enters an array the tuple can be, or a union with that tuple in it
+ * (GH #1026, frontend/lowering/keep-default.ts). The program is lowered a
+ * second time for it, and stays as it was where the second is not as whole. */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { analyze, compile } from "../src/index.js";
+import type { IrFunction } from "../src/ir/nodes.js";
+import { check, type Row } from "./two-lane-rows.js";
+
+/** What the builds of a test did, and what it asks of them. */
+const build = vi.hoisted(() => ({
+  lowerings: 0,
+  emitted: 0,
+  /** Keep no default, as if there were no such lowering. */
+  never: false,
+  /** What the first module emitted ends in. */
+  first: null as null | "refused" | "dies" | "no module",
+  /** Do this to the functions of the second lowering. */
+  alter: null as null | ((functions: IrFunction[]) => void),
+}));
+
+vi.mock("../src/frontend/lowering/keep-default.js", async (original) => {
+  const real = await original<typeof import("../src/frontend/lowering/keep-default.js")>();
+  const chooseKeepingDefaults: typeof real.chooseKeepingDefaults = (options, choose, lower) =>
+    real.chooseKeepingDefaults(build.never ? { ...options, keptDefaults: false } : options, choose, (settings) => {
+      const second = ++build.lowerings === 2;
+      const lowered = lower(settings);
+      if (second && lowered.module !== null) build.alter?.(lowered.module.functions);
+      return lowered;
+    });
+  return { ...real, chooseKeepingDefaults };
+});
+
+vi.mock("../src/backend/wasm/emitter.js", async (original) => {
+  const real = await original<typeof import("../src/backend/wasm/emitter.js")>();
+  const emitWasmModule: typeof real.emitWasmModule = (...args) => {
+    if (++build.emitted === 1 && build.first !== null) {
+      if (build.first === "refused") throw new real.WasmUnsupportedError("a test's");
+      if (build.first === "dies") throw new Error("in the emitter");
+      return new Uint8Array([1, 2, 3]);
+    }
+    return real.emitWasmModule(...args);
+  };
+  return { ...real, emitWasmModule };
+});
+
+beforeEach(() => {
+  Object.assign(build, { lowerings: 0, emitted: 0, never: false, first: null, alter: null });
+});
+
+const scratch = mkdtempSync(join(tmpdir(), "tsinter-keep-default-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+const T = "type T = [number, number]; const l: T[] = []; const d = [0]; ";
+/** A tuple variable a call clears, or does not. */
+const CLEARED = "type T = [number, number]; let t: T | undefined; const d = [0]; const clear = (): void => { t = undefined; }; t = [1, 2]; ";
+const FIELD = (clears: string): string => `type T = [number, number]; const o: { t: T | undefined } = { t: [1, 2] }; const d = [0]; const clear = (): void => { ${clears} };
+function f(): number[] { if (o.t === undefined) return []; clear(); const r: number[] = (o.t as T | undefined) ?? d; return r; } `;
+const GET = (entries: string): string => `type T = [number, number]; const m: Record<string, T> = {${entries}}; const d = [0]; `;
+
+/** GH #1026's seven, the left undefined. */
+const ABSENT: Record<string, string> = {
+  "a-cleared-variable": `${CLEARED}clear(); const z: number[] = (t as T | undefined) ?? d; console.log(z === d);`,
+  "a-cleared-field": `${FIELD("o.t = undefined;")}console.log(f() === d);`,
+  "an-element": `${T}const z: number[] = (l[0] as T | undefined) ?? d; console.log(z === d); z.push(4); console.log(d);`,
+  "a-returned-value": `${GET("")}const f = (k: string): readonly number[] => (m[k] as T | undefined) ?? d; console.log(f("x") === d);`,
+  "an-argument": `${GET("")}const f = (k: readonly number[]): boolean => k === d; console.log(f((m["x"] as T | undefined) ?? d));`,
+  "null-beside-a-shared-tuple": `${CLEARED}const a: number[] = t; a[0] = 9; clear(); const z = (t as T | undefined) ?? null; console.log(z, a[0]);`,
+  "a-union-beside-a-shared-tuple": `${CLEARED}const a: number[] = t; a[0] = 9; clear(); const z: T | number[] = (t as T | undefined) ?? d; console.log(z === d, a[0]);`,
+};
+
+/** The same with a value on the left: that tuple, the same object. */
+const PRESENT: Record<string, string> = {
+  "a-cleared-variable": `${CLEARED}if (d.length > 5) clear(); const z: number[] = (t as T | undefined) ?? d; z.push(3); console.log(z === d, z.length, t.length);`,
+  "a-cleared-field": `${FIELD("if (d.length > 5) o.t = undefined;")}const r = f(); r[0] = 7; console.log(r === d, o.t![0]);`,
+  "an-element": `${T}l.push([1, 2]); const z: number[] = (l[0] as T | undefined) ?? d; z[0] = 8; console.log(z === d, l[0]![0]);`,
+  "a-returned-value": `${GET("x: [1, 2]")}const f = (k: string): readonly number[] => (m[k] as T | undefined) ?? d; console.log(f("x") === d, f("x")[1]);`,
+  "an-argument": `${GET("x: [1, 2]")}const f = (k: readonly number[]): boolean => k === d; console.log(f((m["x"] as T | undefined) ?? d));`,
+  "null-beside-a-shared-tuple": `${CLEARED}const a: number[] = t; a[0] = 9; if (a.length > 5) clear(); const z = (t as T | undefined) ?? null; console.log(z, a[0]);`,
+  "a-union-beside-a-shared-tuple": `${CLEARED}const a: number[] = t; a[0] = 9; if (a.length > 5) clear(); const z: T | number[] = (t as T | undefined) ?? d; z[1] = 6; console.log(z === d, a, d);`,
+};
+
+/** Other defaults, slots and places. */
+const KEPT: Record<string, string> = {
+  "a-call-runs-once": `${GET("x: [1, 2]")}let n = 0; const get = (k: string): T => { n++; return m[k]!; };
+const a: number[] = (get("x") as T | undefined) ?? d; const b: number[] = (get("y") as T | undefined) ?? d; console.log(n, a === d, b === d, a.length);`,
+  "the-left-writes-the-default": `type T = [number, number]; const l: T[] = []; let d = [0]; const g = (): T => { d = [4, 5, 6]; return l[0]!; }; const z: number[] = (g() as T | undefined) ?? d; console.log(z === d, z.length);`,
+  "a-parameter": `${T}const f = (e: number[]): boolean => { const z: number[] = (l[0] as T | undefined) ?? e; return z === e; }; console.log(f([1]), f(d));`,
+  "a-let-written-later": `type T = [number, number]; const l: T[] = []; let d = [0]; const f = (): number[] => { const z: number[] = (l[0] as T | undefined) ?? d; return z; }; console.log(f() === d); d = [1, 2, 3]; console.log(f() === d, f().length);`,
+  "a-closure's-variable": `type T = [number, number]; const l: T[] = []; const mk = (): (() => number) => { let d = [0]; return () => { const z: number[] = (l[0] as T | undefined) ?? d; z.push(1); return d.length; }; }; const f = mk(); f(); console.log(f());`,
+  "a-loop's-variable": `${GET("a: [1, 2]")}const out: number[] = []; for (const e of [[7], [8, 9]]) for (const k of ["a", "b"]) { const z: number[] = (m[k] as T | undefined) ?? e; out.push(z.length, z[0]!); } console.log(out, d);`,
+  "literals": `type T = [string, number]; const l: T[] = []; const z: T | null = (l[0] as T | undefined) ?? null; const y: T | string = (l[0] as T | undefined) ?? "none"; const x: T | boolean = (l[0] as T | undefined) ?? false; const w = (l[0] as T | undefined) ?? 5; console.log(z, y, x, w);`,
+  "fields-and-elements": `${T}const o: { a: number[] } = { a: (l[0] as T | undefined) ?? d }; const p: number[][] = [(l[0] as T | undefined) ?? d]; console.log(o.a === d, p[0] === d); o.a = [1]; o.a = (l[1] as T | undefined) ?? d; p.push((l[1] as T | undefined) ?? d); console.log(o.a === d, p[1] === d);`,
+  "a-method's-result": `${T}class C { l: T[] = []; get(e: number[]): number[] { return (this.l[0] as T | undefined) ?? e; } } const c = new C(); console.log(c.get(d) === d); c.l.push([1, 2]); console.log(c.get(d) === d, c.get(d), l.length);`,
+  "an-async-result": `${T}const f = async (): Promise<number[]> => (l[0] as T | undefined) ?? d; f().then((z) => console.log(z === d));`,
+  "a-generator's-value": `${T}function* g(): Generator<number[]> { yield (l[0] as T | undefined) ?? d; } for (const x of g()) console.log(x === d);`,
+  // Without the default the emitter refuses it.
+  "an-awaited-left": `${T}const get = async (i: number): Promise<T> => l[i]!; const f = async (): Promise<number[]> => { const z: number[] = ((await get(0)) as T | undefined) ?? d; await null; return z; }; f().then((z) => console.log(z === d));`,
+  // The helper that prints a number holds a NaN and a -0.
+  "beside-an-any": `${T}const v: any = l; const z: number[] = (l[0] as T | undefined) ?? d; console.log(z === d, v, v.length);`,
+  // `h` may throw without the default too.
+  "a-later-variable": `type T = [number, number]; const l: T[] = []; const h = (n: number): number[] => { if (n > 5) throw new Error("n"); const g = (): number[] => (l[0] as T | undefined) ?? d; const d = [n]; return g(); }; console.log(h(1));`,
+  "a-branch": `${T}const z: number[] = d.length > 0 ? (l[0] as T | undefined) ?? d : [9]; console.log(z === d);`,
+  "a-default-not-initialized-yet": `type T = [number, number]; const l: T[] = []; const f = (): number[] => { const r = (): number[] => (l[0] as T | undefined) ?? d; try { r(); } catch (e) { console.log((e as Error).name); } const d = [0]; return r(); }; console.log(f());`,
+};
+
+/** A dynamic value no WeakSet takes: the error is raised, but `add`'s caller
+ * goes on, and the next test for a pending one takes it (GH #1051). */
+const BAD_ADD = `type T = [number, number]; const l: T[] = [[1, 2]]; const ws = new WeakSet<object>(); const bad: any = JSON.parse("1"); function add(): void { ws.add(bad); } let keep = (): number[] => []; let last: number[] = []; `;
+const inner = (call: string): string => `try { add(); try { ${call} } catch { console.log("inner"); } JSON.parse("1"); } catch { console.log("outer"); } console.log("end");`;
+/** The same of an error thrown by a stream's listener. */
+const BAD_READ = `import { Readable } from "node:stream"; type T = [number, number]; const l: T[] = [[1, 2]]; let keep = (): number[] => []; let last: number[] = [];
+const r = new Readable({ read() {} }); r.push("a"); r.on("data", () => { throw new Error("d"); }); `;
+const KEEPS_D = "keep = () => (l[0] as T | undefined) ?? d; const d = [0]; last = d;";
+const OUTER = `try { pull(); console.log("no throw"); } catch (x) { console.log("outer", (x as Error).message); } console.log("end");`;
+/** With the default kept, `h` checks `d` for initialization, so it may throw.
+ * A test behind its call then took an error that is taken a step later without
+ * it. Right as they were, the left having a value: they stay as they were. */
+const MAY_THROW: Record<string, string> = {
+  "a-weak-set": `${BAD_ADD}function h(): void { ${KEEPS_D} } ${inner("h();")}`,
+  // (Another function value throws, so that a call of one is tested anyway.)
+  "a-weak-set-and-a-parameter": `${BAD_ADD}const fs = [(n: number): number => { if (n > 5) throw new Error("x"); return n; }]; fs[0]!(1);
+function h(t: T): void { const g = (): number[] => (t as T | undefined) ?? d; const d = [0]; last = d; keep = g; } ${inner("h([1, 2]);")}`,
+  "a-stream": `${BAD_READ}function h(): void { ${KEEPS_D} } function pull(): void { try { r.read(); } finally { h(); console.log("released"); } } ${OUTER}`,
+  "a-stream-and-no-closure-made": `${BAD_READ}function h(on: boolean): void { if (!on) return; ${KEEPS_D} } function pull(): void { try { r.read(); } finally { h(false); console.log("released"); } } ${OUTER}`,
+};
+
+/** An `any` slot takes a generic function (GH #870), whose awaited left the
+ * emitter refuses without the default. */
+const GENERIC = `const d0 = [0]; const get = async (i: number): Promise<T> => l[i]!; const o: { a: any; b: number } = { a: <X>(x: X): number => { const f = async (): Promise<number[]> => { const z: number[] = ((await get(0)) as T | undefined) ?? d0; await null; return z; }; f(); return 1; }, b: 1 }; console.log(o.b);`;
+/** The build of these goes on to the program without the generic function,
+ * which is right. With the default kept the emitter would refuse nothing, and
+ * the build never came to it. */
+const GENERIC_REFUSED: Record<string, string> = {
+  "a-generic-function-and-a-weak-set": `${MAY_THROW["a-weak-set"]!} ${GENERIC}`,
+  "a-generic-function-and-a-stream": `${MAY_THROW["a-stream-and-no-closure-made"]!} ${GENERIC}`,
+};
+/** The first module builds, and is the program: no second is tried. */
+const GENERIC_BUILDS: Record<string, string> = {
+  "a-generic-function-that-builds": `type T = [number, number]; const l: T[] = [[1, 2]]; const d = [0]; const o: { a: any; b: number } = { a: <X>(x: X): X => x, b: 1 }; const z: number[] = (l[0] as T | undefined) ?? d; console.log(z === d, z.length, o.b, o.a(4));`,
+};
+
+/** What stays as it was. */
+const SAME: Record<string, string> = {
+  // Read once more, `d` could not be copied into `w` (S125).
+  "a-default-copied-elsewhere": `${T}l.push([1, 2]); const z: number[] = (l[0] as T | undefined) ?? d; const w: (number | null)[] = d; w.push(5); console.log(w.length, z.length);`,
+  "a-narrowed-default": `type T = [number, number]; const l: T[] = [[1, 2]]; const e: number[] | string = Math.random() < 2 ? [0] : "a"; if (typeof e !== "string") { const z: number[] = (l[0] as T | undefined) ?? e; console.log(z === e, z.length); }`,
+};
+/** What asks for no second lowering at all. */
+const ONCE: Record<string, string> = {
+  "no-such-default": `${T}l.push([1, 2]); const a: number[] = l[0]!; a.push(1); console.log(l[0]!.length, d);`,
+  "a-result-nothing-takes": `${T}(l[0] as T | undefined) ?? d; void ((l[0] as T | undefined) ?? d); console.log(d.length);`,
+  "a-default-of-the-same-type": `type T = [number, number]; const l: T[] = []; const d: T = [5, 6]; const z: T = (l[0] as T | undefined) ?? d; let t = l[0] as T; t ??= d; console.log(z === d, t === d);`,
+};
+
+const LEFT = "(l[0] as T | undefined) ?? ";
+/** Programs right without the default, through code that met undefined and now
+ * meets the default. That code does what it does for the default written alone:
+ * each row runs a second time without the `??`, and must end the same
+ * (SEMANTICS.md S164). */
+const REACHED: Row[] = [
+  // The code behind the test stops.
+  { id: "a-stop-behind-a-test", src: `${T}const bad = (): void => { const a: any = "x"; const n: number = a; }; const z: number[] = ${LEFT}d; if (z) bad(); console.log("done");`,
+    fence: { text: /expected number, got string/, stdout: "" } },
+  // The result is cast back to the tuple.
+  { id: "b-cast-of-a-number", src: `${T}const mk = (): T | number => ${LEFT}5; const z = mk(); const s = z as T; console.log("done");`,
+    fence: { text: /a 'number' value is not representable in the target union/, stdout: "" } },
+  { id: "b-cast-of-an-array", src: `${T}const mk = (): T | number[] => ${LEFT}d; const z = mk(); const s = z as T; console.log("done");`,
+    fence: { text: /a 'number\[\]' value is not representable in the target union/, stdout: "" } },
+  // The default is read as a whole.
+  { id: "c-holes-mapped", src: `type T = [number, number]; const l: T[] = []; const d: number[] = [1]; d[2] = 3; const z: number[] = ${LEFT}d; if (z) z.map((x) => x); console.log("done");`,
+    fence: { text: /Array\.prototype\.map over an array that may hold holes/, stdout: "" } },
+  { id: "c-holes-printed", src: `type T = [number, number]; const l: T[] = []; const d: number[] = [1]; d[2] = 3; const z: number[] = ${LEFT}d; if (z) console.log(z); console.log("done");`,
+    fence: { text: /printing \(util\.inspect\) over an array that may hold holes/, stdout: "" } },
+  { id: "c-another-length", src: `type T = [number, number]; const l: T[] = []; const p: T = [1, 2]; const a: number[] = p; a.push(3); const f = (q: T | string): void => { const z: T | string = ${LEFT}q; if (z && typeof z !== "string") { const [x, y] = z; } }; f(p); console.log("done");`,
+    fence: { text: /reading a whole tuple of 2 elements whose length an array alias changed/, stdout: "" } },
+  // Later code stops, for what the code behind the test did.
+  { id: "later-an-undefined-printed", src: `${T}const z: number[] = ${LEFT}d; if (z) z[3] = 1; const u: (number | undefined)[] = [undefined]; console.log(u);`,
+    fence: { text: /printing \(util\.inspect\) over an array that may hold holes/, stdout: "" } },
+  { id: "later-a-tuple-read-whole", src: `${T}const t: T = [1, 2]; const a: number[] = t; const z: number[] = ${LEFT}d; if (z) a.push(9); const [p, q] = t; console.log(p, q);`,
+    fence: { text: /reading a whole tuple of 2 elements whose length an array alias changed/, stdout: "" } },
+  // A silent wrong answer.
+  { id: "silent-a-regex-match", nodeTypes: true, src: `import * as assert from "node:assert"; type T = [string]; const l: T[] = []; const m: string[] = /a/.exec("a")!; let s = "differ"; const z: string[] = ${LEFT}m; if (z) { try { assert.deepStrictEqual(z, ["a"]); s = "same"; } catch {} } console.log(s);`,
+    gap: { issue: "GH #1038", stdout: "same\n" } },
+  { id: "silent-two-members-of-a-union", nodeTypes: true, src: `import * as assert from "node:assert"; type T = [number, number]; const l: T[] = []; const d = [0, 0]; const p: T = [0, 0];
+const same = (x: T | number[], y: T | number[]): boolean => { try { assert.deepStrictEqual(x, y); return true; } catch { return false; } };
+const mk = (): T | number[] => ${LEFT}d; const z = mk(); if (z && !same(z, p)) console.log("differ"); console.log("done");`,
+    gap: { issue: "GH #1064", stdout: "differ\ndone\n" } },
+  { id: "silent-another-lost-default", src: `${T}const names: string[] = []; const z: number[] = ${LEFT}d; if (z) { const y = (names[0] as string | undefined) ?? 5; if (y === undefined) console.log("lost"); } console.log("done");`,
+    gap: { issue: "GH #1026, the lefts that are no tuple", stdout: "lost\ndone\n" } },
+];
+
+/** Defaults still lost. */
+const LOST: Row[] = [
+  { id: "lost-an-expression", src: `${T}const z: number[] = ${LEFT}[7]; console.log(z, d);`, gap: { issue: "GH #1026", stdout: "undefined [ 0 ]\n" } },
+  { id: "lost-behind-another-cast", src: `${T}const z: number[] = (${LEFT}d) as number[]; console.log(z === d);`, gap: { issue: "GH #1026", stdout: "false\n" } },
+  { id: "lost-in-a-comma", src: `${T}let n = 0; const z: number[] = (n++, ${LEFT}d); console.log(z === d, n);`, gap: { issue: "GH #1026", stdout: "false 1\n" } },
+  { id: "lost-into-any", src: `${T}const z: any = ${LEFT}d; console.log(z === d);`, gap: { issue: "GH #1026", stdout: "false\n" } },
+  { id: "lost-in-another-default", src: `${T}const k: T[] = []; const z: number[] = ${LEFT}((k[0] as T | undefined) ?? d); console.log(z === d);`, gap: { issue: "GH #1026", stdout: "false\n" } },
+];
+
+const rows = (kind: string, programs: Record<string, string>): Row[] => Object.entries(programs).map(([name, src]) => ({ id: `${kind}-${name}`, src }));
+
+describe.each(["wasm", "wasm-native"] as const)("a default behind a tuple's cast (%s)", (backend) => {
+  for (const row of [...rows("absent", ABSENT), ...rows("present", PRESENT), ...rows("kept", KEPT), ...rows("same", SAME), ...rows("may-throw", MAY_THROW), ...rows("generic", { ...GENERIC_REFUSED, ...GENERIC_BUILDS }), ...rows("once", ONCE)]) {
+    test(row.id, { timeout: 120_000 }, () => check(row, backend));
+  }
+  for (const row of LOST) test(row.id, { timeout: 120_000 }, () => check(row, backend));
+  for (const row of REACHED) {
+    test(`reached-${row.id}`, { timeout: 120_000 }, async () => {
+      expect(row.src.split(LEFT)).toHaveLength(2);
+      await check(row, backend);
+      expect(build.lowerings).toBe(2);
+      await check({ ...row, id: `${row.id}-alone`, src: row.src.replace(LEFT, "") }, backend);
+    });
+  }
+});
+
+/** The program `src` built for `wasm`, under one name, as its bytes can hold it. */
+async function built(src: string): Promise<{ bytes: string }> {
+  const dir = join(scratch, "program");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "main.ts"), src + "\n");
+  const res = await compile(join(dir, "main.ts"), { backend: "wasm", outPath: join(dir, "p.wasm"), outDir: dir });
+  if (!res.ok) throw new Error(res.diagnostics.map((x) => `${x.code} ${x.message}`).join("\n"));
+  return { bytes: readFileSync(res.binaryPath!).toString("base64") };
+}
+async function without(src: string, first: typeof build.first = null): Promise<string> {
+  Object.assign(build, { never: true, first, emitted: 0 });
+  const { bytes } = await built(src);
+  Object.assign(build, { never: false, first: null, lowerings: 0, emitted: 0 });
+  return bytes;
+}
+
+describe("the second lowering", () => {
+  test.each(Object.entries({ ...ABSENT, ...PRESENT }))("is the program: %s", { timeout: 120_000 }, async (_name, src) => {
+    const before = await without(src);
+    expect((await built(src)).bytes).not.toBe(before);
+    expect([build.lowerings, build.emitted]).toEqual([2, 1]);
+  });
+  test.each(Object.entries({ ...SAME, ...MAY_THROW }))("is left out byte for byte: %s", { timeout: 120_000 }, async (_name, src) => {
+    const before = await without(src);
+    expect((await built(src)).bytes).toBe(before);
+    expect([build.lowerings, build.emitted]).toEqual([2, 1]);
+  });
+  test("is left out where it changes code beside the default", { timeout: 120_000 }, async () => {
+    const src = `${ABSENT["an-element"]!} const other = (): number => 41; console.log(other());`;
+    const before = await without(src);
+    const seen: string[] = [];
+    build.alter = (functions) => {
+      for (const f of functions) {
+        const text = JSON.stringify(f.body);
+        if (!text.includes('"value":41')) continue;
+        seen.push(f.name);
+        f.body = JSON.parse(text.replace('"value":41', '"value":42')) as IrFunction["body"];
+      }
+    };
+    expect((await built(src)).bytes).toBe(before);
+    expect([build.lowerings, build.emitted, seen.length]).toEqual([2, 1, 1]);
+  });
+  test.each(Object.entries(ONCE))("is not made: %s", { timeout: 120_000 }, async (_name, src) => {
+    const before = await without(src);
+    expect((await built(src)).bytes).toBe(before);
+    expect(build.lowerings).toBe(1);
+  });
+  test.each([
+    ...Object.entries(GENERIC_REFUSED).map(([name, src]) => [name, src, 2] as const),
+    ...Object.entries(GENERIC_BUILDS).map(([name, src]) => [name, src, 1] as const),
+  ])("is not made beside a generic function's: %s", { timeout: 120_000 }, async (_name, src, emitted) => {
+    const before = await without(src);
+    expect((await built(src)).bytes).toBe(before);
+    expect([build.lowerings, build.emitted]).toEqual([1, emitted]);
+  });
+  // The crossing of an ambient union (GH #1001) is built first. Where that
+  // fails, the program without it is the one a second lowering is held to.
+  test("is held to the program without the crossing where that one fails", { timeout: 120_000 }, async () => {
+    const crossing = "declare function amb(x: number): { n: number } | number; (globalThis as unknown as Record<string, unknown>).amb = (x: number): number => x; const a = amb(3); console.log(typeof a === \"number\" ? a : a.n);";
+    for (const [name, src, kept] of [["a-weak-set", MAY_THROW["a-weak-set"]!, false], ["an-element", ABSENT["an-element"]!, true]] as const) {
+      const program = `${src} ${crossing}`;
+      const crossed = await without(program);
+      expect((await built(program)).bytes, name).toBe(crossed);
+      const before = await without(program, "refused");
+      expect(before, name).not.toBe(crossed);
+      build.first = "refused";
+      expect((await built(program)).bytes === before, name).toBe(!kept);
+      expect(build.emitted, name).toBe(2);
+    }
+  });
+  test("is not made for a coverage report", () => {
+    const entry = join(scratch, "covered.ts");
+    writeFileSync(entry, ABSENT["an-element"]! + "\n");
+    expect(analyze(entry, { backend: "wasm" }).coverage.diagnostics).toEqual([]);
+    expect(build.lowerings).toBe(1);
+  });
+  test.each(["refused", "dies", "no module"] as const)("goes back to the first where its build fails later: %s", { timeout: 120_000 }, async (first) => {
+    const src = ABSENT["an-element"]!;
+    const before = await without(src);
+    build.first = first;
+    expect((await built(src)).bytes).toBe(before);
+    expect([build.lowerings, build.emitted]).toEqual([3, 2]);
+  });
+  test("does not hide a failure of the program's own", async () => {
+    build.first = "refused";
+    await expect(built(ONCE["no-such-default"]!)).rejects.toThrow("a test's");
+    expect([build.lowerings, build.emitted]).toEqual([1, 1]);
+  });
+});
+
+/** The library row of the same name in tests/library-wasm, which that suite
+ * holds to Node: its first module is refused for the generic function, and it
+ * is lowered again without. The bytes are the ones without a kept default. */
+test("a library with a profile and a generic function stays as it was", { timeout: 120_000 }, async () => {
+  const row = join(import.meta.dirname, "../../../tests/library-wasm/keep-default-generic");
+  const bytes = async (name: string): Promise<Buffer> => {
+    const res = await compile(join(row, "main.ts"), { backend: "wasm", outPath: join(scratch, `${name}.wasm`), outDir: scratch, library: { profilePath: join(row, "profile.json") } });
+    if (!res.ok) throw new Error(res.diagnostics.map((x) => `${x.code} ${x.message}`).join("\n"));
+    return readFileSync(res.binaryPath!);
+  };
+  build.never = true;
+  const before = await bytes("profile-without");
+  Object.assign(build, { never: false, lowerings: 0, emitted: 0 });
+  expect((await bytes("profile")).equals(before)).toBe(true);
+  // With the generic function, without it, and that with the default kept.
+  expect([build.lowerings, build.emitted]).toEqual([3, 2]);
+});
+
+describe("a library", () => {
+  const SRC = `type T = [number, number]; const m: Record<string, T> = { x: [1, 2] }; const d = [0, 7, 7];
+export function size(c: boolean): number { const z: number[] = (m[c ? "x" : "y"] as T | undefined) ?? d; return z === d ? 30 + z.length : z.length; }
+`;
+  const library = async (name: string): Promise<Record<string, (...a: number[]) => number>> => {
+    const entry = join(scratch, `${name}.ts`);
+    writeFileSync(entry, SRC);
+    const res = await compile(entry, { backend: "wasm", outPath: join(scratch, `${name}.wasm`), outDir: scratch, library: {} });
+    if (!res.ok) throw new Error(res.diagnostics.map((x) => `${x.code} ${x.message}`).join("\n"));
+    const { instance } = (await WebAssembly.instantiate(readFileSync(res.binaryPath!), {})) as unknown as { instance: WebAssembly.Instance };
+    const exports = instance.exports as Record<string, (...a: number[]) => number>;
+    exports["_initialize"]!();
+    return exports;
+  };
+  test("keeps the default too", async () => {
+    const { size } = await library("kept");
+    expect([size!(1), size!(0)]).toEqual([2, 33]);
+    expect(build.lowerings).toBe(2);
+  });
+  test.each(["refused", "dies", "no module"] as const)("goes back to the first where its build fails later: %s", async (first) => {
+    build.first = first;
+    const { size } = await library("later");
+    expect(size!(1)).toBe(2);
+    expect([build.lowerings, build.emitted]).toEqual([3, 2]);
+  });
+});

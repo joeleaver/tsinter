@@ -47,6 +47,7 @@ import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import { walkPreorder } from "../ts7/ast.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
+import { forgetRememberedTypes, noteContextRead } from "./remembered-types.js";
 
 /** Expression kinds that can carry a class instance into a slot typed by
  * the interface (an argument, initializer, return, element, assignment). */
@@ -264,6 +265,9 @@ export interface SoleClassIndex {
   /** Record shapeId → the interface whose record it is while a class also
    * implements it with methods or accessors (the mixed case). */
   readonly mixedShapes: Map<string, ts.Symbol>;
+  /** The shapes two such interfaces share: mixedShapes names the one
+   * mapped last. */
+  readonly sharedMixedShapes: Set<string>;
   /** The interfaces represented as their class only because the program
    * asks their values for it: what a conflict can still keep as records. */
   readonly storedByTest: Set<ts.Symbol>;
@@ -394,6 +398,7 @@ export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.
     },
     represented: new Map(),
     mixedShapes: new Map(),
+    sharedMixedShapes: new Set(),
     storedByTest,
     takesClass(iface) {
       return !tested.keptAsRecords.has(ifaceKey(checker, iface));
@@ -444,6 +449,19 @@ function programInterface(widened: ts.Type, ctx: TypeMapperCtx): ts.Symbol | und
   return ok ? sym : undefined;
 }
 
+/** `iface` maps to the record `shapeId` in the mixed case. Where another
+ * interface has the same record, the last one mapped is the one a refusal
+ * names, so neither's mapping is remembered (remembered-types.ts). */
+export function noteMixedShape(index: SoleClassIndex, shapeId: string, iface: ts.Symbol): void {
+  const before = index.mixedShapes.get(shapeId);
+  if (before !== undefined && before !== iface && !index.sharedMixedShapes.has(shapeId)) {
+    index.sharedMixedShapes.add(shapeId);
+    forgetRememberedTypes();
+  }
+  if (index.sharedMixedShapes.has(shapeId)) noteContextRead();
+  index.mixedShapes.set(shapeId, iface);
+}
+
 /** mapType's interface rule (map-type-callable.ts, before the record mapping):
  * C's instance type when the interface is represented by its sole class,
  * the interface's record in the mixed case (noting its shape), or
@@ -474,7 +492,7 @@ export function soleClassInterfaceType(
   if (!tested && !impls.converted && mapRecord(widened) !== null) return undefined;
   const mixed = (): IrType | null | undefined => {
     const rec = mapRecord(widened);
-    if (rec !== null && rec.kind === "record") index.mixedShapes.set(rec.shapeId, iface);
+    if (rec !== null && rec.kind === "record") noteMixedShape(index, rec.shapeId, iface);
     return rec ?? undefined;
   };
   if (impls.roots.length !== 1) return mixed();
@@ -484,7 +502,7 @@ export function soleClassInterfaceType(
   if (impls.literals.length > 0) {
     const rec = mapRecord(widened);
     if (rec !== null) {
-      if (rec.kind === "record") index.mixedShapes.set(rec.shapeId, iface);
+      if (rec.kind === "record") noteMixedShape(index, rec.shapeId, iface);
       return rec;
     }
   }

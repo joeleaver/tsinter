@@ -23,6 +23,7 @@ import { keptSlot } from "./kept-member.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { mapType } from "./map-type.js";
 import { foreignDtsDecl } from "./program-dts.js";
+import { noteContextRead } from "./remembered-types.js";
 import type { SoleFn } from "./sole-literal.js";
 
 type FuncT = IrType & { kind: "func" };
@@ -118,6 +119,8 @@ export class SoleMembers {
   ctx: TypeMapperCtx | null = null;
   /** What `slotOf` decided. */
   private readonly slots = new Map<ts.Node, FuncT | null>();
+  /** The members it is deciding. */
+  private readonly deciding = new Set<ts.Node>();
 
   constructor(private readonly checker: ts.TypeChecker, readonly members: ReadonlyMap<ts.Node, SoleMember>) {
     this.names = new Set([...members.values()].map((m) => soleName(m.fn)));
@@ -183,21 +186,23 @@ export class SoleMembers {
     const { ctx } = this;
     if (ctx === null || m?.form !== "given" || (member.flags & ts.SymbolFlags.Optional) !== 0) return null;
     const d = this.checker.declarationsOf(member)[0]!;
+    // (A parameter's type may hold the interface: asked again, it has none.
+    // That is no answer to remember, a later question gets the slot.)
+    if (this.deciding.has(d)) {
+      noteContextRead();
+      return null;
+    }
     const decided = this.slots.get(d);
     if (decided !== undefined) return decided;
-    // (A parameter's type may hold the interface: asked again, it has none.)
-    this.slots.set(d, null);
-    let slot: FuncT | null = null;
-    let settled = false;
+    this.deciding.add(d);
     try {
-      slot = this.decide(member, m.fn, ctx);
-      settled = true;
+      const slot = this.decide(member, m.fn, ctx);
+      this.slots.set(d, slot);
+      return slot;
     } finally {
       // (The mapping of a recursive type starts over by throwing.)
-      if (!settled) this.slots.delete(d);
+      this.deciding.delete(d);
     }
-    this.slots.set(d, slot);
-    return slot;
   }
 
   private decide(member: ts.Symbol, fn: SoleFn, ctx: TypeMapperCtx): FuncT | null {
