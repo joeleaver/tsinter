@@ -4,8 +4,7 @@
  * and dyn nullishness.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrExpr, type IrType, type SrcLoc } from "../../../../ir/nodes.js";
-import { isPlainField, notesNoUndef } from "../../../../ir/stored-undef.js";
+import { type IrExpr, type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS, UNDEF_UNION_TAG } from "../../undef.js";
 import { Code } from "../../code.js";
@@ -204,7 +203,23 @@ export const undefSlotUndefPart = {
    * and only for a value that may hold undefined. */
   emitNoteExplicitUndef(value: WExpr, t: IrType, loc: SrcLoc | undefined): void {
     if (!this.undefMarksLive) return;
-    if (!isPlainField(t) || notesNoUndef(value)) return;
+    if (t.kind === "union" || t.kind === "dyn" || t.kind === "jsval" || t.kind === "void" || t.kind === "caught" || isUnitType(t)) return;
+    const noUndef = (v: WExpr): boolean => {
+      switch (v.kind) {
+        case "numLit": case "strLit": case "boolLit": case "bin": case "unary": case "strConcat": case "toString":
+        case "toBool": case "strEq": case "strCmp": case "unionIsTag": case "isUndef": case "arrayLit": case "recordLit":
+        case "closure": case "new": case "regexLit": case "classRef":
+          return true;
+        // a copy carries keys, not values: a missing key stays missing
+        case "recordGet":
+          return v.spreadCopy === true;
+        case "ternary":
+          return noUndef(v.then as WExpr) && noUndef(v.else_ as WExpr);
+        default:
+          return false;
+      }
+    };
+    if (noUndef(value)) return;
     const vt = this.mapType(t, loc);
     if (vt === null) return;
     const code = this.fn.code;

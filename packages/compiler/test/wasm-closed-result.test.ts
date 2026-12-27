@@ -200,10 +200,17 @@ export {};`, ...refused },
 ];
 
 /** A `?` that the shape gets only after the code that makes or walks its
- * records was compiled: the program is lowered again with it known (GH #1066,
- * wasm-late-optional.test.ts), so the key keeps its place, as in Node. */
+ * records was compiled: the program is lowered again with it known, and used
+ * only if that gives the same code (record-order/late-rounds.ts). Else a key
+ * could be lost, and it is refused. */
 const OWN = "{ k: number; first: Item | undefined }";
 const late = { ...refused, refusesHint: /at main\.ts:\d+ the key 'first' of a record could be lost or out of place/ };
+const PAGE_Z = "{ k: number; z?: number; first?: T }";
+const OWN_Z = "{ k: number; z?: number; first: Item | undefined }";
+/** Another optional field gives the records a key order from the start. */
+const LATE_SAME: Row[] = [
+  store("late-same-code", PAGE_Z, `m(t: string): ${OWN_Z} { const f: Item | undefined = [it].find((i) => i.id === t); return { first: f, k: 1 }; }`, EACH),
+];
 const LATE: Row[] = [
   store("late-loop", PAGE, FIRST, EACH),
   store("late-loop-find", PAGE, "m(t: string) { return { k: 1, first: [it].find((i) => i.id === t) }; }", EACH),
@@ -212,14 +219,13 @@ const LATE: Row[] = [
   store("late-loop-only-z", PAGE, FIRST, `for (const k of ["z"]) { const r = s.m<Item>(k); ${KEYS} }`),
   store("late-callback", PAGE, FIRST, `console.log(["x", "z"].map((k) => { const r = s.m<Item>(k); return Object.keys(r).join(); }).join(" "));`),
   store("late-loop-print", PAGE, FIRST, `for (const k of ["x", "z"]) { const r = s.m<Item>(k); console.log(r); }`),
-  // (`in` of a record that may be missing is not followed: record-order/held.ts)
-  store("late-loop-in", PAGE, FIRST, `for (const k of ["x", "z"]) { const r = s.m<Item>(k); console.log("first" in r); }`, late),
+  store("late-loop-in", PAGE, FIRST, `for (const k of ["x", "z"]) { const r = s.m<Item>(k); console.log("first" in r); }`),
   // The other ways to make a record or to change its keys.
   store("late-write", PAGE, `m(t: string) { const o: ${OWN} = { k: 1, first: it }; if (t === "z") o.first = undefined; return o; }`, EACH),
   store("late-delete", PAGE, `m(t: string) { const o: { first: Item | undefined; k: number } = { first: it, k: 1 }; delete o.first; o.first = it; return o; }`, EACH),
   store("late-rest", PAGE, `m(t: string) { const w = { z: 1, k: 1, first: t === "x" ? it : undefined }; const { z, ...o } = w; return o; }`, EACH),
   // (A rest of an instance does not store its keys: record-order/makers.ts.)
-  store("late-class-rest", PAGE, "m(t: string) { const { z, ...o } = new C(t); return o; }", `class C { z = 1; k = 1; first: Item | undefined; constructor(t: string) { this.first = t === "x" ? it : undefined; } }\n${EACH}`, late),
+  store("late-class-rest", PAGE, "m(t: string) { const { z, ...o } = new C(t); return o; }", `class C { z = 1; k = 1; first: Item | undefined; constructor(t: string) { this.first = t === "x" ? it : undefined; } }\n${EACH}`),
   store("late-assign", PAGE, `m(t: string) { const o: ${OWN} = { k: 1, first: it }; const u: { first: Item | undefined } = { first: undefined }; Object.assign(o, u); return o; }`, EACH),
   // Keys in another order than the shape's.
   store("late-order", PAGE, `m(t: string): ${OWN} { return { first: { id: "q" }, k: 1 }; }`, EACH),
@@ -229,11 +235,13 @@ console.log(show({ k: 1, first: { id: "q" } }));
 for (const k of ["x"]) { const r = s.m<Item>(k); const e: typeof r = { k: 2, first: undefined }; console.log(Object.keys(e).join()); }`),
   store("late-reader-in", PAGE, `m(t: string) { return { k: 1, first: { id: "q" } }; }`, `function show(x: ${OWN}, k: string) { console.log("first" in x, Object.hasOwn(x, k), Object.entries(x).length); }
 show({ k: 1, first: { id: "q" } }, "first");
-for (const q of ["first", "k"]) { const r = s.m<Item>(q); const e: typeof r = { k: 2, first: undefined }; console.log("first" in e, Object.hasOwn(e, q), Object.entries(e).length); }`, late),
-];
+for (const q of ["first", "k"]) { const r = s.m<Item>(q); const e: typeof r = { k: 2, first: undefined }; console.log("first" in e, Object.hasOwn(e, q), Object.entries(e).length); }`),
+  // Another optional field, and still other code: a literal in another order.
+  store("late-other-code", PAGE_Z, `m(t: string): ${OWN_Z} { return { first: { id: "q" }, k: 1 }; }`, EACH),
+].map((r) => ({ ...r, ...late }));
 
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
-  for (const [kind, rows] of [["match", MATCH], ["refused", REFUSED], ["late", LATE]] as const) {
+  for (const [kind, rows] of [["match", MATCH], ["refused", REFUSED], ["late", [...LATE_SAME, ...LATE]]] as const) {
     test.each(rows.map((r) => ({ ...r, id: `result-${kind}-${r.id}` })))("$id", (r) => check(r, backend));
   }
 });

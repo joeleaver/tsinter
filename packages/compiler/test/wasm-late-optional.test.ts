@@ -1,30 +1,29 @@
 /* A key that holds undefined, of a record whose type gets its `?` only after
  * the code that makes, writes or lists the record was lowered (GH #1066,
  * SEMANTICS.md S091 (b)): `{ first: X | undefined }` and `{ first?: X }` are
- * one shape, and the `?` joins it when the second type is first read. The
- * program is lowered again with that field optional from the start
- * (frontend/lowering/record-order/late-rounds.ts), so the key is kept as in
- * Node. The programs with a generic member in a closed slot are in
- * wasm-closed-result.test.ts (`result-late-*`), those with a missing record in
- * late-optional-missing-rows.ts, and those the proof gives up in
- * late-optional-lost-rows.ts. */
+ * one shape, and the `?` joins it when the second type is first read. Most of
+ * these programs lose the key: late-optional-lost-rows.ts has what they print.
+ * Only a program that needs a closed slot is lowered again with the field
+ * optional from the start, to see whether that changes anything
+ * (frontend/lowering/record-order/late-rounds.ts); those rows are in
+ * wasm-closed-result.test.ts (`result-late-*`). The rows with a missing record
+ * are in late-optional-missing-rows.ts. */
 import { mkdtempSync, rmSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import { compile } from "../src/index.js";
 import { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
-import { LateRounds, type LatePass } from "../src/frontend/lowering/record-order/late-rounds.js";
+import { LateRounds, sameModule, type LatePass } from "../src/frontend/lowering/record-order/late-rounds.js";
 import { unnotedShapes } from "../src/frontend/lowering/record-order/makers.js";
 import { noteUndecided } from "../src/frontend/lowering/record-order/undecided.js";
-import type { IrRecordShape, IrStmt, IrType } from "../src/ir/nodes.js";
+import type { IrModule, IrRecordShape, IrStmt, IrType } from "../src/ir/nodes.js";
 import { FLOW } from "./late-optional-flow-rows.js";
-import { LOST, type Lost } from "./late-optional-lost-rows.js";
+import { AS_DEVELOP, LOST, type Lost } from "./late-optional-lost-rows.js";
 import { MISSING, MISSING_STAYS } from "./late-optional-missing-rows.js";
 import { check, type Row } from "./two-lane-rows.js";
-import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const DOOR = `interface Door { id: string; lock: string | undefined }
 interface Saved { id: string; lock?: string }
@@ -37,8 +36,7 @@ const door = (id: string, body: string, last = LAST): Row => ({ id, src: `${DOOR
 const row = (id: string, src: string): Row => ({ id, src: `${src}\nexport {};` });
 
 /** Ten types, each with two fields of the one before: deep equality is a chain
- * of helpers that each call the next twice (late-optional-held.test.ts counts
- * what the proof makes of it). */
+ * of helpers that each call the next twice. */
 const DEEP_TYPES: Row = { nodeTypes: true, id: "deep-types", src: `import { isDeepStrictEqual } from "node:util";
 interface T0 { k: number; first: string | undefined }
 ${Array.from({ length: 10 }, (_, i) => `interface T${i + 1} { a: T${i}; b: T${i}; k${i + 1}: number }`).join("\n")}
@@ -102,9 +100,9 @@ const NEVER = door("never", `function make(): Door { return { id: "a", lock: und
 /** A slot that holds the `any` value itself (S128) was right before too. */
 const HELD = door("held-any", `function conv(d: any): Door { return d; }\nconst d = conv({ id: "a", lock: undefined }); console.log(d.id, Object.keys(d).length);`, `for (const id of ["z"]) { const s: Saved = { id }; console.log(s.id); }`);
 
-/** Records the runtime makes, and the rest of a class instance: they store no keys, so a late `?` of their shape
- * is not made known early, and the key that holds undefined shows as it did
- * (record-order/makers.ts). */
+/** Records the runtime makes, and the rest of a class instance: they store no
+ * keys, so with a `?` known early the key that holds undefined would be lost
+ * (record-order/makers.ts). As it is, it shows. */
 const settled = (id: string, use: string, top = ""): Row => row(id, `type Ok = { status: "fulfilled"; value: string | undefined };
 async function f(x: boolean): Promise<string | undefined> { return x ? "a" : undefined; }
 ${top}async function main() {
@@ -147,24 +145,14 @@ for (const v of g()) console.log(v, Object.keys(v).join());
 for (const k of [2]) { const q: { k: number; first?: string } = { k }; console.log(q); }`),
 ];
 
-describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
-  test.each([...MISSING, ...FLOW].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
-  test.each([...LATE, ...RUNTIME, ...BESIDE, EARLY, NEVER, HELD, ARMS, DEEP_TYPES].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
-  // Node keeps the key; whatever else such a program did (a stop, a crash,
-  // another output) would be worse than develop.
-  test.each(LOST.map(({ stdout, ...r }) => ({ ...r, id: `late-optional-${r.id}`, gap: { issue: "GH #1066", stdout } })))("answers as on develop: $id", (r) => check(r, backend));
-});
-
-interface Built {
-  /** One entry for each time the program was lowered: how many fields were
-   * known as optional. */
-  passes: number[];
-  bytes: Buffer;
-}
-
-/** One place for all: a module names its source file. */
-const dir = mkdtempSync(join(tmpdir(), "tsinter-late-optional-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+/** What stays wrong beside the rows of late-optional-lost-rows.ts. */
+const STAYS: Lost[] = [
+  ...MISSING_STAYS,
+  { ...door("class-field", `class C { d: Door = { id: "a", lock: undefined }; clear() { this.d.lock = undefined; } }\nconst c = new C(); console.log(c); c.d.lock = "v"; c.clear(); console.log(c.d);`), stdout: "C { d: { id: 'a', lock: undefined } }\n{ id: 'a', lock: undefined }\n{ id: 'z', lock: undefined } id\n" },
+  { ...door("clone", `function f(d: Door) { console.log(d, Object.keys(d).join(), "lock" in d); }\nf(structuredClone({ id: "a", lock: undefined } as Door)); f({ id: "b", lock: undefined });`), stdout: "{ id: 'a', lock: undefined } id false\n{ id: 'b', lock: undefined } id false\n{ id: 'z', lock: undefined } id\n" },
+  { ...door("through-any", `function f(d: Door) { const x: any = d; console.log(x, Object.keys(x).join(), "lock" in x); }\nf({ id: "a", lock: undefined });`), stdout: "{ id: 'a' } id false\n{ id: 'z' } id\n" },
+  { ...door("readers", `function f(d: Door) { console.log("lock" in d, Object.hasOwn(d, "lock"), Object.entries(d), Object.values(d)); for (const k in d) console.log(k); }\nf({ id: "a", lock: undefined });`), stdout: "false false [ [ 'id', 'a' ] ] [ 'a' ]\nid\n{ id: 'z' } id\n" },
+];
 
 /** Passed an `any` that a slot holds as it is (S128): the arm rounds lower it
  * again after the first round has built. */
@@ -172,16 +160,45 @@ const ARMS = door("arms", `function make(): Door { return { id: "a", lock: undef
 function given(): any { return { a: 1, b: 2 }; }
 let n: { a: number } = given(); console.log(n, make()); n = { a: 3 }; console.log(n);`);
 
-/** What the proof (record-order/held.ts) does not follow: the key that holds
- * undefined is lost as on a lowering without the known field, not as in Node. */
-const STAYS: Lost[] = [
-  ...MISSING_STAYS,
-  ...LOST,
-  { ...door("class-field", `class C { d: Door = { id: "a", lock: undefined }; clear() { this.d.lock = undefined; } }\nconst c = new C(); console.log(c); c.d.lock = "v"; c.clear(); console.log(c.d);`), stdout: "C { d: { id: 'a', lock: undefined } }\n{ id: 'a', lock: undefined }\n{ id: 'z', lock: undefined } id\n" },
-  { ...door("clone", `function f(d: Door) { console.log(d, Object.keys(d).join(), "lock" in d); }\nf(structuredClone({ id: "a", lock: undefined } as Door)); f({ id: "b", lock: undefined });`), stdout: "{ id: 'a', lock: undefined } id false\n{ id: 'b', lock: undefined } id false\n{ id: 'z', lock: undefined } id\n" },
-  { ...door("through-any", `function f(d: Door) { const x: any = d; console.log(x, Object.keys(x).join(), "lock" in x); }\nf({ id: "a", lock: undefined });`), stdout: "{ id: 'a' } id false\n{ id: 'z' } id\n" },
-  { ...door("readers", `function f(d: Door) { console.log("lock" in d, Object.hasOwn(d, "lock"), Object.entries(d), Object.values(d)); for (const k in d) console.log(k); }\nf({ id: "a", lock: undefined });`), stdout: "false false [ [ 'id', 'a' ] ] [ 'a' ]\nid\n{ id: 'z' } id\n" },
-];
+const id = (r: Row): string => `late-optional-${r.id}`;
+const rows = [...MISSING, ...FLOW, ...LATE, ...RUNTIME, ...BESIDE, EARLY, NEVER, HELD, ARMS, DEEP_TYPES];
+const gap = (r: Row, stdout: string): Row => ({ ...r, id: id(r), gap: { issue: "GH #1066", stdout } });
+
+describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
+  test.each(rows.filter((r) => !AS_DEVELOP.has(r.id)).map((r) => ({ ...r, id: id(r) })))("$id", (r) => check(r, backend));
+  // Node keeps the key; whatever else such a program did (a stop, a crash,
+  // another output) would be worse than develop.
+  test.each([
+    ...rows.filter((r) => AS_DEVELOP.has(r.id)).map((r) => gap(r, AS_DEVELOP.get(r.id)!)),
+    ...[...LOST, ...STAYS].map((r) => gap(r, r.stdout)),
+  ])("answers as on develop: $id", (r) => check(r, backend));
+});
+
+test("every answer in late-optional-lost-rows.ts has its row", () => {
+  expect([...AS_DEVELOP.keys()].filter((k) => !rows.some((r) => r.id === k))).toEqual([]);
+});
+
+interface Built {
+  /** One entry for each time the program was lowered: how many fields were
+   * known as optional. */
+  passes: number[];
+  /** The hints of the errors; null: the program was built. */
+  refused: string | null;
+}
+
+/** One place for all: a module names its source file. */
+const dir = mkdtempSync(join(tmpdir(), "tsinter-late-optional-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+/** Needs a closed slot, and its `?` comes late: `z` already gives the records a
+ * key order, so knowing `first` early changes none of the code. */
+const CLOSED = `interface Base { id: string }
+interface Item extends Base { label?: string }
+const it: Item = { id: "x", label: "L" };
+interface Store { m<T extends Base>(t: string): { k: number; z?: number; first?: T }; n: number }
+const s = { m(t: string): { k: number; z?: number; first: Item | undefined } { const f: Item | undefined = [it].find((i) => i.id === t); return { first: f, k: 1 }; }, n: 1 } as Store;
+for (const k of ["x", "z"]) { const r = s.m<Item>(k); console.log(Object.keys(r).join()); }
+export {};`;
 
 /** `change` alters what a lowering with known fields gives; `see` is shown each
  * lowering without them. */
@@ -197,142 +214,59 @@ async function build(src: string, change = (r: LowerResult, _l: Lowerer): LowerR
     const entry = join(dir, "main.ts");
     await writeFile(entry, src);
     const c = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" });
-    expect(c.ok).toBe(true);
-    return { passes: run.mock.contexts.map((l) => (l as Lowerer).optionalLive.size), bytes: await readFile(join(dir, "p.wasm")) };
+    return { passes: run.mock.contexts.map((l) => (l as Lowerer).optionalLive.size), refused: c.ok ? null : c.diagnostics.map((d) => d.hint ?? "").join("\n") };
   } finally {
     run.mockRestore();
   }
 }
 
 describe("the lowerings", () => {
-  test("a program without a late field takes no further one", async () => {
-    expect((await build(NEVER.src)).passes).toEqual([0]);
-    expect((await build(EARLY.src)).passes).toEqual([0]);
+  // Such a program is what it is on develop: nothing is known early in it.
+  test.each([...rows, ...LOST, ...STAYS].filter((r) => r.nodeTypes !== true))("a program without a closed slot takes no further one: $id", async ({ src }) => {
+    const { passes, refused } = await build(src);
+    expect(refused).toBeNull();
+    expect(passes.filter((n) => n > 0)).toEqual([]);
   });
-  test("a late field takes one more", async () => {
-    expect((await build(LATE[1]!.src)).passes).toEqual([0, 1]);
+  test("with a closed slot, a late field takes one more, which is used if it is the same program", async () => {
+    // (the first is the plain lowering, which refuses it)
+    expect(await build(CLOSED)).toEqual({ passes: [0, 0, 1], refused: null });
   });
-  test("two late fields are found together", async () => {
-    expect((await build(LATE.at(-1)!.src)).passes).toEqual([0, 2]);
-  });
-  test.each(RUNTIME)("a late field of a record the runtime makes takes none: $id", async ({ src }) => {
-    expect((await build(src)).passes).toEqual([0]);
-  });
-  test.each(BESIDE)("what is beside such a record takes one: $id", async ({ src }) => {
-    expect((await build(src)).passes).toEqual([0, 1]);
-  });
-  // Whatever the lowering with the known field cannot build, the program that
-  // built without it still builds, and to the same module.
-  test("a further lowering that is refused, or stops at a new place, is dropped", async () => {
-    const src = LATE[1]!.src;
-    const refused = await build(src, (r) => ({ ...r, module: null }));
-    const stops = await build(src, (r) => ({ ...r, runtimeFences: [{ code: "SC1090", severity: "error", message: "a stop", loc: { file: "main.ts", start: 1, end: 2 } }] }));
-    expect(refused.passes).toEqual([0, 1]);
-    expect(stops.passes).toEqual([0, 1]);
-    expect(stops.bytes.equals(refused.bytes)).toBe(true);
-    expect((await build(src)).bytes.equals(refused.bytes)).toBe(false);
-  });
-  // An arm round is compared with a pass of its own that knows no field.
-  test("each arm round finds its late fields itself", async () => {
-    let late = 0;
-    const second = (r: LowerResult): LowerResult => (++late === 2 ? { ...r, module: null } : r);
-    expect((await build(ARMS.src)).passes).toEqual([0, 1, 0, 1]);
-    expect((await build(ARMS.src, second)).passes).toEqual([0, 1, 0, 1]);
-  });
-  test("only a lowering with known fields says that an order may be asked of a missing record", async () => {
-    const flags: (true | undefined)[] = [];
-    const note = (r: LowerResult): LowerResult => (flags.push(r.module!.lateOptional), r);
-    await build(LATE[1]!.src, note, (_l, r) => void note(r));
-    await build(NEVER.src, note, (_l, r) => void note(r));
-    expect(flags).toEqual([undefined, true, undefined]);
-  });
-  // A reader of the order that does not test its record: the copy of a spread,
-  // its own test taken out, stands for one. The proof fails, so the program
-  // stays as the lowering before made it.
-  const spread = (): string => MISSING.find((r) => r.id === "missing-array")!.src;
-  const untested = (r: LowerResult): LowerResult => {
-    let tests = 0;
-    for (const f of r.module!.functions) {
-      const s = f.body[0];
-      if (f.name.startsWith("%ord.") && s?.kind === "if" && s.cond.kind === "isUndef" && s.cond.operand.type.kind === "record") {
-        f.body.shift();
-        tests++;
-      }
-    }
-    expect(tests).toBeGreaterThan(0);
-    return r;
-  };
-  test("a reader that does not test its record keeps the program on the lowering before", async () => {
-    const before = await build(spread(), (r) => ({ ...r, module: null }));
-    const kept = await build(spread(), untested);
-    // (the lowering with the field takes a second one, for the key order)
-    expect(kept.passes).toEqual([0, 1, 1]);
-    expect(kept.bytes.equals(before.bytes)).toBe(true);
-    expect((await build(spread())).bytes.equals(before.bytes)).toBe(false);
-  });
-  // The program may note both a missing key (the copy) and an explicit
-  // undefined (`ns[5]!`), before and after. The further lowering asks nothing
-  // new, but a new note alone could make an old ask stop the program.
-  test("a further lowering that notes an undefined at a new place is dropped", async () => {
-    const src = door("new-note", `interface R { n: number; s: string }
-const ns: number[] = [1]; const rs: R[] = [{ n: ns[5]!, s: "f" }];
-for (const i of [7, 0]) { const old = rs[i]!; const c = { ...old, s: "s" }; console.log(c.n); }
-function make(): Door { return { id: "new", lock: undefined }; }
-console.log(make());`).src;
-    let noted = 0;
-    const note = (r: LowerResult): LowerResult => {
-      const visit = (v: unknown): void => {
-        if (v === null || typeof v !== "object") return;
-        const field = v as { name?: unknown; value?: { kind: string; value?: unknown; type: IrType; loc: unknown } };
-        if (field.name === "id" && field.value?.kind === "strLit" && field.value.value === "new") {
-          field.value = { kind: "slotUndef", type: field.value.type, loc: field.value.loc };
-          noted++;
-        }
-        for (const [k, x] of Object.entries(v)) if (k !== "loc") visit(x);
-      };
-      visit(r.module!.functions);
-      return r;
-    };
-    const before = await build(src, (r) => ({ ...r, module: null }));
-    expect((await build(src)).bytes.equals(before.bytes)).toBe(false);
-    expect((await build(src, note)).bytes.equals(before.bytes)).toBe(true);
-    expect(noted).toBe(1);
-  });
-  // Should the proof be wrong, the program stops by name. (No proof is asked of
-  // a lowering that says it was given no field.)
-  test("the last guard stops by name", async () => {
-    const wasm = join(dir, "p.wasm");
-    // (a named stop ends the program by a trap as well, but says itself)
-    const stderr = async (): Promise<string> => String((await runWasm(wasm).catch(() => runWasmToTrap(wasm))).stderr);
-    const unproven = (r: LowerResult, l: Lowerer): LowerResult => {
-      l.shapes.knownOptional = null;
-      return untested(r);
-    };
-    await build(spread(), unproven);
-    expect(await stderr()).toMatch(/^tsinter: unsupported: .*key order of a record that is missing/);
-    await build(spread(), (r, l) => {
-      delete unproven(r, l).module!.lateOptional;
-      return r;
-    });
-    expect(await stderr()).toBe("");
-  });
-  // The proof does not reach these: they are built as without the known field.
-  test.each(STAYS)("a program the proof does not cover stays as it was: $id", async ({ src, stdout, passes }) => {
-    const before = await build(src, (r) => ({ ...r, module: null }));
-    const now = await build(src);
-    expect(now.passes).toEqual(passes ?? [0, 1]);
-    expect(now.bytes.equals(before.bytes)).toBe(true);
-    expect((await runWasm(join(dir, "p.wasm"))).stdout).toBe(stdout);
-  });
-  // (known-optional names a shape by its structure, so the pass that knows the
-  // field can meet a maker the one before had not.)
-  test("a further lowering in which the runtime makes such a record is dropped", async () => {
-    const src = LATE[1]!.src;
-    const kept = await build(src, (r) => ({ ...r, module: null }));
+  const LATE_HINT = /the key 'first' of a record could be lost or out of place/;
+  test.each<[string, (r: LowerResult) => LowerResult]>([
+    ["is refused", (r) => ({ ...r, module: null })],
+    ["has one more statement", (r) => {
+      const [f, ...rest] = r.module!.functions;
+      return { ...r, module: { ...r.module!, functions: [{ ...f!, body: [...f!.body, { kind: "block", body: [], loc: f!.loc } as unknown as IrStmt] }, ...rest] } };
+    }],
     // (a copy without the marks of who noted a record's keys: a valid module)
-    const made = await build(src, (r) => ({ ...r, module: structuredClone(r.module) }));
-    expect(made.passes).toEqual([0, 1]);
-    expect(made.bytes.equals(kept.bytes)).toBe(true);
+    ["may hold a record whose maker noted no keys", (r) => ({ ...r, module: structuredClone(r.module) })],
+  ])("a program is refused where the further lowering %s", async (_, change) => {
+    const { passes, refused } = await build(CLOSED, change);
+    expect(passes.slice(0, 3)).toEqual([0, 0, 1]);
+    expect(refused).toMatch(LATE_HINT);
+  });
+  test("two modules are the same only if every node, name and table is", () => {
+    const shape = { id: "r0", fields: [{ name: "k", type: { kind: "f64" } }] };
+    const mod = (over: object = {}): IrModule => ({ entry: "main", functions: [{ name: "main", body: [{ kind: "notKnown", a: [1, { b: undefined }] }] }], records: [shape], ...over }) as unknown as IrModule;
+    const body = (...list: unknown[]): IrModule => mod({ functions: [{ name: "main", body: list }] });
+    expect(sameModule(mod(), mod())).toBe(true);
+    expect(sameModule(mod(), mod({ records: [{ ...shape, literalKeys: true }] }))).toBe(true);
+    const others = [
+      null, mod({ entry: "x" }), mod({ records: [] }), mod({ records: [{ ...shape, id: "r1" }] }), mod({ notKnown: true }), body(),
+      body({ kind: "notKnown", a: [1, {}] }), body({ kind: "notKnown", a: [1, { c: undefined }] }), body({ kind: "notKnown", a: [2, { b: undefined }] }),
+      body({ kind: "notKnown", a: [{ b: undefined }, 1] }), body({ kind: "notKnown", a: { 0: 1, 1: { b: undefined } } }),
+      body({ kind: "notKnown", a: [1, { b: undefined }], literalKeys: true }), body({ kind: "other", a: [1, { b: undefined }] }),
+    ];
+    for (const o of others) {
+      expect(sameModule(mod(), o), JSON.stringify(o)).toBe(false);
+      expect(sameModule(o, mod()), JSON.stringify(o)).toBe(false);
+    }
+    // What cannot be compared is not the same.
+    expect(sameModule(body(new Map([[1, 2]])), body(new Map([[1, 3]])))).toBe(false);
+    let [a, b]: unknown[] = [[], []];
+    for (let i = 0; i < 200_000; i++) [a, b] = [[a], [b]];
+    expect(sameModule(body(a), body(b))).toBe(true);
+    expect(sameModule(body(a), body([b]))).toBe(false);
   });
   // The rule for a maker of records that nobody has listed: any IR node that
   // makers.ts does not know, wherever the shape is in its type.
@@ -378,7 +312,7 @@ console.log(make());`).src;
       shape.fields[0]!.optional = true;
       return { emit, result: { module: { functions: [], entry: "main" }, diagnostics: [], runtimeFences: [] } as unknown as LowerResult };
     };
-    const rounds = new LateRounds();
+    const rounds = new LateRounds(true);
     let before: LatePass | null = null;
     let made = 0;
     for (;;) {

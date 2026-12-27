@@ -199,8 +199,6 @@ export class Lowerer extends LowererTypeState {
   readonly orderLive: ReadonlySet<string>;
   /** LowererMode.optionalLive: the fields known as optional from the start. */
   readonly optionalLive: ReadonlySet<string>;
-  /** LowererMode.lateOptional, or this pass has such fields (IrModule.lateOptional). */
-  readonly lateOptional: boolean;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
   readonly narrowingAssert: NarrowingAssert | null;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
@@ -245,7 +243,6 @@ export class Lowerer extends LowererTypeState {
     this.orderLive = mode.orderLive ?? new Set();
     this.shapes.orderLive = this.orderLive;
     this.optionalLive = mode.optionalLive ?? new Set();
-    this.lateOptional = mode.lateOptional === true || this.optionalLive.size > 0;
     if (this.optionalLive.size > 0) {
       this.shapes.knownOptional = this.unions.knownOptional = new KnownOptional(this.optionalLive, completeTypes(this));
     }

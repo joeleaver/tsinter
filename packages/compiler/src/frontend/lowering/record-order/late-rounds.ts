@@ -1,34 +1,31 @@
 /* Lowering again for the fields that got their `?` late (GH #1066,
- * SEMANTICS.md S091 (b)).
+ * SEMANTICS.md S091 (b), S173).
  *
  * A pass that took a field for a key of every record, and then met a type
  * that makes it optional, may lose the key where it holds undefined
- * (undecided.ts). It is lowered again with those fields optional from the
- * start (types/known-optional.ts), and again while a pass finds more: the set
- * only grows. A pass without such a field, and one that refuses the program,
- * asks for nothing.
+ * (undecided.ts). A lowering with closed slots that still has such a field is
+ * not taken (closed-slot-choice.ts). But often no code of the program depends
+ * on it. To find out, the program is lowered again with those fields optional
+ * from the start (types/known-optional.ts), and again while a pass finds
+ * more: the set only grows.
  *
- * Some code is refused, or stops at run time, only beside an optional field.
- * A program that builds must not come to that by this, so a pass with known
- * fields is kept only if
- * - it builds what the pass before it built, and stops by name nowhere else;
- * - the runtime makes no record of their shapes without noting its keys
- *   (makers.ts);
- * - it asks no record for a key order that may be missing at run time, and
- *   asks for no field, and throws, at no place where the pass before did not
- *   (held.ts);
- * - what both passes do at their places in a function comes in one order.
- * Where only some shapes fail the third, their fields alone are given up. Else
- * the pass is dropped for the one before it, and no other is tried. A field
- * can so stay late: a lowering with closed slots is then not taken
- * (closed-slot-choice.ts), any other keeps the gap S091 names. */
+ * The rule: a further pass is kept only if its module is, node for node, that
+ * of the pass before it. The `?` then changed nothing that was lowered before
+ * it came, so nothing was decided too early. The one difference let through is
+ * the mark that makes a dynamic value checked into such a record keep its own
+ * key order (IrRecordShape.literalKeys), which the known field brings and the
+ * pass before had to do without. Whatever else differs drops the pass for the
+ * one before it, which keeps its late field, and no other is tried.
+ *
+ * Nothing is judged harmless here: a module that does something else is not
+ * taken, whatever it does. A lowering without closed slots takes no further
+ * pass at all, so a program that builds without them is what it was; there
+ * the key stays lost (GH #1066). */
+import type { IrModule } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
-import type { LowerResult, RuntimeFacts } from "../lower-api.js";
-import { passValidBeside } from "../pass-valid.js";
-import { heldRecords, type Held } from "./held.js";
+import type { LowerResult } from "../lower-api.js";
 import { unnotedShapes } from "./makers.js";
 import { lateFieldKeys } from "./undecided.js";
-import { completeTypes, optionalFieldKey, ShapeNames } from "../../types/known-optional.js";
 
 /** One finished pass. */
 export interface LatePass {
@@ -36,45 +33,24 @@ export interface LatePass {
   readonly result: LowerResult;
 }
 
-/** Every round adds a field or gives one up, so this is only a guard. */
+/** Every round adds a field, so this is only a guard. */
 const MAX_ROUNDS = 8;
 
 export class LateRounds {
   /** The fields the next pass knows as optional (LowererMode.optionalLive). */
   live: ReadonlySet<string> = new Set();
   private rounds = 0;
-  private stopped = false;
-  /** The fields given up. */
-  private readonly left = new Set<string>();
-  /** Set where `next` says "again" for a pass that takes the place of the
-   * one it was given, not one that follows it. */
-  instead = false;
 
-  constructor(private readonly facts?: RuntimeFacts) {}
+  /** `on`: does the lowering have closed slots? */
+  constructor(private readonly on: boolean) {}
 
   /** After pass `now`; `before` is the pass it repeats with more fields
    * known, if it does. Says to lower again (`live` has grown), or which of
    * the two to go on with. */
   next(now: LatePass, before: LatePass | null): "again" | LatePass {
-    this.instead = false;
-    if (before !== null) {
-      const drop = !asWhole(now.result, before.result) || !allNoted(now) ? null : unprovenFields(now, before, this.facts);
-      if (drop === null || drop.length > 0) {
-        for (const k of drop ?? []) this.left.add(k);
-        const live = [...this.live].filter((k) => !this.left.has(k));
-        if (drop !== null && this.rounds < MAX_ROUNDS && live.some((k) => !before.emit.optionalLive.has(k))) {
-          this.live = new Set(live);
-          this.rounds++;
-          this.instead = true;
-          return "again";
-        }
-        this.live = before.emit.optionalLive;
-        this.stopped = true;
-        return before;
-      }
-    }
-    if (this.stopped || now.result.module === null || this.rounds >= MAX_ROUNDS) return now;
-    const found = lateFieldKeys(now.emit, now.result.module).filter((k) => !this.live.has(k) && !this.left.has(k));
+    if (before !== null && !(allNoted(now) && sameModule(now.result.module, before.result.module))) return before;
+    if (!this.on || now.result.module === null || this.rounds >= MAX_ROUNDS) return now;
+    const found = lateFieldKeys(now.emit, now.result.module).filter((k) => !this.live.has(k));
     if (found.length === 0) return now;
     this.live = new Set([...this.live, ...found]);
     this.rounds++;
@@ -83,61 +59,36 @@ export class LateRounds {
 }
 
 /** Is every record that has a field the pass was given as optional one whose
- * keys are noted? The pass before said so of its own module; this one may make
- * records that one did not. */
-function allNoted(now: LatePass): boolean {
-  const given = now.emit.shapes.knownOptional?.given;
-  return given === undefined || now.result.module === null || unnotedShapes(now.emit, now.result.module, given).size === 0;
+ * keys are noted (makers.ts)? */
+function allNoted({ emit, result }: LatePass): boolean {
+  const given = emit.shapes.knownOptional?.given;
+  return given === undefined || result.module === null || unnotedShapes(emit, result.module, given).size === 0;
 }
 
-/** Does `now` build all that `before` built, with no stop at a new place?
- * (A stop's text may name the type, which now shows the `?`.) */
-function asWhole(now: LowerResult, before: LowerResult): boolean {
-  if (!passValidBeside(now, before)) return false;
-  const place = (d: LowerResult["runtimeFences"][number]): string => `${d.code}\0${d.loc?.file}\0${d.loc?.start}`;
-  const known = new Set(before.runtimeFences.map(place));
-  return now.runtimeFences.every((d) => known.has(place(d)));
+/** Are the modules the same but for the shapes' `literalKeys`? */
+export function sameModule(a: IrModule | null, b: IrModule | null): boolean {
+  if (a === null || b === null) return false;
+  const shapes = (m: IrModule): unknown => m.records?.map((shape) => ({ ...shape, literalKeys: undefined }));
+  return sameValue({ ...a, records: shapes(a) }, { ...b, records: shapes(b) });
 }
 
-/** The names of the fields given to `now` whose shapes it may ask while the
- * record is missing, where `before` did not; null: all of them, for an ask
- * that none of them accounts for. */
-function unprovenFields(now: LatePass, before: LatePass, facts: RuntimeFacts | undefined): string[] | null {
-  const given = now.emit.shapes.knownOptional?.given;
-  if (given === undefined || now.result.module === null || before.result.module === null) return [];
-  const [n, b] = [heldRecords(now.result.module, facts), heldRecords(before.result.module, facts)];
-  if (n === null || b === null || !sameOrder(n, b)) return null;
-  // `undef.fieldAbsent` stops by what the program noted before it, so a new
-  // note can make one stop that both have (S119 (i)).
-  if (n.notes !== null && (b.notes === null || [...n.notes].some((x) => !b.notes!.has(x)))) return null;
-  const names = new ShapeNames(completeTypes(now.emit));
-  // A place can ask more than once: `before` answers for as many as it has.
-  const known = new Map<string, number>();
-  const at = (a: Held["asks"][number], of: ShapeNames): string => `${a.what}\0${a.place}\0${a.field}\0${of.of(a.shapeId)}`;
-  const old = new ShapeNames(completeTypes(before.emit));
-  for (const a of b.asks) known.set(at(a, old), (known.get(at(a, old)) ?? 0) + 1);
-  const out = new Set<string>();
-  for (const a of n.asks) {
-    const left = known.get(at(a, names)) ?? 0;
-    known.set(at(a, names), left - 1);
-    const fields = given.get(a.shapeId);
-    // (a stop `before` has for a given shape is a new one all the same: it
-    // had no such key to lose)
-    if (left > 0 && (a.what === "member" || fields === undefined)) continue;
-    if (fields === undefined) return null;
-    for (const f of fields) out.add(optionalFieldKey(names.of(a.shapeId)!, f));
-  }
-  return [...out];
-}
-
-/** Does each function do what it did, in one order? (What only `now` asks is
- * unprovenFields' to judge.) */
-function sameOrder(now: Held, before: Held): boolean {
-  for (const [fn, list] of now.effects) {
-    const was = before.effects.get(fn) ?? new Set<string>();
-    if ([...list].some((x) => !was.has(x) && !x.startsWith("ask"))) return false;
-    const both = [...was].filter((x) => list.has(x));
-    if ([...list].filter((x) => was.has(x)).some((x, i) => x !== both[i])) return false;
+/** Structural equality. (Not recursive: a module can nest deeper than the
+ * stack.) */
+function sameValue(a: unknown, b: unknown): boolean {
+  const left: [unknown, unknown][] = [[a, b]];
+  for (let pair = left.pop(); pair !== undefined; pair = left.pop()) {
+    const [x, y] = pair;
+    if (Object.is(x, y)) continue;
+    if (typeof x !== "object" || typeof y !== "object" || x === null || y === null) return false;
+    // A module is plain data. Anything else in one is not looked into.
+    const proto: unknown = Object.getPrototypeOf(x);
+    if (proto !== Object.getPrototypeOf(y) || (proto !== Object.prototype && proto !== Array.prototype)) return false;
+    const [xs, ys] = [Object.entries(x), Object.entries(y)];
+    if (xs.length !== ys.length) return false;
+    for (const [k, v] of xs) {
+      if (!Object.hasOwn(y, k)) return false;
+      left.push([v, (y as Record<string, unknown>)[k]]);
+    }
   }
   return true;
 }

@@ -1,7 +1,9 @@
 /* The rows of wasm-late-optional.test.ts where the record is missing: a slot
  * typed as a record can hold undefined (`m[id]` of a missing key, `xs[i]!`,
- * SEMANTICS.md S119). Known as optional from the start, the field gives the
- * record a key order, which no code may read of a record that is not there. */
+ * SEMANTICS.md S119). A lowering that knows
+ * the field as optional from the start gives the record a key order, which no
+ * code may read of a record that is not there: these programs keep whoever
+ * builds one honest (GH #1066). */
 import type { Row } from "./two-lane-rows.js";
 
 const TYPES = `interface S { k: number; first: string | undefined }
@@ -28,10 +30,10 @@ for (const k of [1, 5]) { const old = m.get(k)!; show({ ...old, k: 7 }); }`),
 for (const i of [0, 1]) { const t: S = { k: 5, first: "t" }; show(Object.assign(t, xs[i]!)); show(t); }`),
 ];
 
-/** Right without the field. Known early, it would bring asks whether `k` is a
+/** Right as they are. Known early, the field would bring asks whether `k` is a
  * missing key, and in a program that has met both a missing key and an
  * explicit undefined such an ask stops it by name (S119 (i)): so did each of
- * these before the proof counted the asks. `k` is the explicit undefined, the
+ * these while lowerings with such asks were used. `k` is the explicit undefined, the
  * copy of a record that is not there the missing key. */
 const NOTED = `const ns: number[] = [1];
 const xs: S[] = [{ k: ns[5]!, first: "f" }];
@@ -39,6 +41,11 @@ const xs: S[] = [{ k: ns[5]!, first: "f" }];
 /** Met before the rest runs: a copy of no record. */
 const GAP = `${NOTED}for (const i of [7]) { const old = xs[i]!; const g: S = { ...old, first: "g" }; console.log(g.first); }\n`;
 const COPY = `const f = (n: S): number => { const s: S = { ...n, first: "s" }; return s.k; };\n`;
+/** As above, with an explicit undefined only where `body` says: a proof that
+ * looked for one there did not find it. */
+const marks = (id: string, body: string): Row => ({ id: `missing-marks-${id}`, src: `${TYPES}const ns: number[] = [1]; const xs: S[] = [{ k: 1, first: "f" }];
+for (const i of [7]) { const old = xs[i]!; const g: S = { ...old, first: "g" }; console.log(g.first); }
+${COPY}${body}\n${QUIET}\nexport {};` });
 const MARKS: Row[] = [
   // One copy for both records, the missing one first.
   missing("marks-copy", `${NOTED}for (const i of [7, 0]) { const old = xs[i]!; const c = { ...old, first: "s" }; console.log(c.k, c.first); }`, "", QUIET),
@@ -53,6 +60,24 @@ const MARKS: Row[] = [
   missing("marks-copy-unasked", `${GAP}const f = (n: S, on: boolean): string => { const c: S = { ...n }; return on ? Object.keys(c).join() : "off"; }; console.log(f(xs[0]!, xs.length > 3));`, "", QUIET),
   // A write, which makes the record's key order out of the keys it has.
   missing("marks-write", `${GAP}const s = xs[0]!; s.first = undefined; s.k = 4; console.log(s.k); s.first = "x"; console.log(s.first, Object.keys(s).join());`, "", QUIET),
+  // The explicit undefined comes through `new`, a call by a method's name, a
+  // setter, or a dynamic call of a function that another one gave.
+  marks("super-natural", `class Shape { state: S; constructor(k: number, first: string) { this.state = { k, first }; } }
+class Unit extends Shape { constructor() { super(1, "unit"); } }
+const sizes = new Map<string, number>([["a", 4]]); const make = (id: string): Shape => new Shape(sizes.get(id)!, id);
+console.log(f(new Unit().state), f(make("a").state), f(make("zz").state));`),
+  marks("super-new", `class B { r: S; constructor(k: number) { this.r = { k, first: "b" }; } }
+class D extends B { constructor() { super(1); } }
+console.log(f(new D().r)); console.log(f(new B(ns[5]!).r));`),
+  marks("super-method", `class B { m(k: number): S { return { k, first: "b" }; } }
+class D extends B { m(k: number): S { return super.m(1); } }
+const bs: B[] = [new D(), new B()]; for (const b of bs) console.log(f(b.m(ns[5]!)));`),
+  marks("super-setter", `class C { r: S = { k: 0, first: "c" }; set v(k: number) { this.r = { k, first: "b" }; } }
+class E extends C { set v(k: number) { super.v = 1; } get v(): number { return 0; } }
+const e = new E(); e.v = 3; const c = new C(); c.v = ns[5]!; console.log(f(e.r), f(c.r));`),
+  marks("boxed-result", `const h = (): ((r: S) => number) => f; const d: any = h; console.log(d()({ k: undefined, first: "z" }));`),
+  marks("boxed-result-missing", `const h = (): ((r: S) => number) => f; const d: any = h; console.log(d()({ first: "z" })); console.log(d()({ k: undefined, first: "z" }));`),
+  marks("boxed-result-deeper", `const h = () => (): ((r: S) => number) => f; const d: any = h; console.log(d()()({ k: undefined, first: "z" }));`),
 ];
 
 /** Node throws a TypeError for these, after the value has run. */
@@ -169,8 +194,7 @@ export {};` },
 ];
 
 export const MISSING: Row[] = [...SOURCES, ...MARKS, ...WRITES, { ...DEEP, nodeTypes: true }, ...NESTED, ...CLOSES, ...REASONS];
-/** The proof does not reach these: they answer as without the known field
- * (wasm-late-optional.test.ts, STAYS). What throws in Node throws here too. */
+/** What throws in Node throws here too. */
 export const MISSING_STAYS: (Row & { stdout: string })[] = [
   { ...TARGET, stdout: [
     "[ 0, 0 ]",

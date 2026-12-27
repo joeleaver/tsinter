@@ -1,8 +1,8 @@
 /* Programs for wasm-late-optional.test.ts: a record that is there on one way
  * through a function and missing on another, for each kind of control flow
- * (the cases on small IR are in late-optional-held-cases.ts). Each is lowered
- * again with `first` known and has to answer as Node. (`switch`, which does
- * not get that lowering, is in late-optional-lost-rows.ts.) */
+ * (`switch` is in late-optional-lost-rows.ts, with what most of these print).
+ * A lowering that knows `first` as optional must not ask the missing record for
+ * its keys. */
 import type { Row } from "./two-lane-rows.js";
 
 const row = (id: string, body: string): Row => ({ id: `flow-${id}`, src: `interface S { k: number; first: string | undefined }

@@ -256,9 +256,6 @@ function lowerSetUp(
   // The shapes found to need each record's own key order (GH #633), kept
   // across the arm rounds: a choice of layout, right for every round.
   let orderLive: ReadonlySet<string> = new Set();
-  // Whether a pass was lowered with fields whose `?` comes late (GH #1066):
-  // it may have grown orderLive.
-  let lateOptional = false;
   // S162 item 8 (events/dyn-family.ts): the emitter families every later
   // pass keeps static, grown by passes whose dynamic mode refused them
   // where the family rule could not know it would (it only grows, so the
@@ -286,7 +283,7 @@ function lowerSetUp(
     // The fields whose `?` came after code that took them for keys of every
     // record (GH #1066). Each arm round finds its own, from a pass without
     // them: a pass that has them is always compared with that one.
-    const late = new LateRounds(options.runtimeFacts);
+    const late = new LateRounds(settings.closedSlots.on);
     let beforeLate: LatePass | null = null;
     for (;;) {
       let l = new Lowerer(program, entry, moduleOrder, dynamic, {
@@ -297,7 +294,6 @@ function lowerSetUp(
         keyedLive,
         orderLive,
         optionalLive: late.live,
-        lateOptional,
         restKeys,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
@@ -386,11 +382,11 @@ function lowerSetUp(
         continue;
       }
       // A field that got its `?` after code had taken it for a key of every
-      // record (record-order/late-rounds.ts): lower again with it known.
+      // record (record-order/late-rounds.ts): with closed slots,
+      // lower again with it known, to see whether it changes anything.
       const settled = late.next({ emit: l, result: r }, beforeLate);
       if (settled === "again") {
-        if (!late.instead) beforeLate = { emit: l, result: r };
-        lateOptional = true;
+        beforeLate = { emit: l, result: r };
         continue;
       }
       beforeLate = null;
@@ -442,7 +438,6 @@ function lowerSetUp(
     keyedLive: emit.keyedLive,
     orderLive: emit.orderLive,
     optionalLive: emit.optionalLive,
-    lateOptional: emit.lateOptional,
     sharedDynamic,
     dynArmSites,
     noSpec,
