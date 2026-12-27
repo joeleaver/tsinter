@@ -72,7 +72,7 @@ function recordProvenanceOk(t: ts.Type, checker: ts.TypeChecker, ctx: TypeMapper
   const tSym = t.getSymbol();
   const decls = tSym ? checker.declarationsOf(tSym) : undefined;
   if (!decls || decls.length === 0) return false;
-  return !decls.some((d) => foreignDtsDecl(d, ctx.isStdlibFile));
+  return !decls.some((d) => foreignDtsDecl(d, ctx));
 }
 
 /** A GENERIC-callable member type (`m<T>(x: T): T` / `f: <T>(x: T) => T` in
@@ -344,7 +344,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       // lib's type world, not a data shape — the per-member provenance rule
       // below, applied here too.
       if (isIteratorMember(p, ctx)) {
-        const libMember = computed && checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx.isStdlibFile));
+        const libMember = computed && checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx));
         const slotT = indexValue === undefined && !libMember ? iteratorSlotType(p, ctx) : null;
         if (slotT === null) return null;
         fields.push({ name: ITERATOR_SLOT, type: slotT, internal: true });
@@ -375,7 +375,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
               (ts.isObjectLiteralExpression(d.parent) ||
                 ts.isInterfaceDeclaration(d.parent) ||
                 d.parent.kind === ts.SyntaxKind.TypeLiteral) &&
-              (!d.getSourceFile().isDeclarationFile || isProgramOwnedDtsDecl(d, ctx.isStdlibFile)) &&
+              (!d.getSourceFile().isDeclarationFile || isProgramOwnedDtsDecl(d, ctx)) &&
               // JS-file literals keep their paths — except, on the WasmGC
               // lanes, an npm package's own literal (@clack/prompts'
               // spinner result `{ start, …, get isCancelled() {} }`): its
@@ -421,7 +421,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       const optionMember = isNodeOptionMember(p, ctx);
       if (
         computed && !optionMember &&
-        checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx.isStdlibFile))
+        checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx))
       ) {
         return null;
       }
