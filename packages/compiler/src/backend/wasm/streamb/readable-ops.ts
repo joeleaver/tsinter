@@ -41,15 +41,17 @@ export const sbReadableOpsPart = {
    * events use (events.ts's `fireMetaHelper`, mirrored here for a
    * zero-element tuple instead of a one-string one). */
   emitNoArgFrom(c: Code, rootLocal: number, name: string, argsScratch: number): void {
-    c.i32Const(0); // the dyn-vec's own `len` field, ahead of `buf`
-    c.arrayNewFixed(this.deps.dynArrBufType(), 0);
-    c.structNew(this.deps.dynArrStructType());
-    c.localSet(argsScratch);
-    c.localGet(rootLocal);
-    this.deps.lit(c, name);
-    c.localGet(argsScratch);
-    c.call(this.deps.emitDispatch());
-    c.drop();
+    this.unlessThrown(c, () => {
+      c.i32Const(0); // the dyn-vec's own `len` field, ahead of `buf`
+      c.arrayNewFixed(this.deps.dynArrBufType(), 0);
+      c.structNew(this.deps.dynArrStructType());
+      c.localSet(argsScratch);
+      c.localGet(rootLocal);
+      this.deps.lit(c, name);
+      c.localGet(argsScratch);
+      c.call(this.deps.emitDispatch());
+      c.drop();
+    });
   },
 
   /** Node's real `emitReadable_` (lift.cjs) — the OP_READABLE tick body,

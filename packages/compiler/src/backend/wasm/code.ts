@@ -36,6 +36,11 @@ export class Code {
    * program's own functions only (tracksCalls). */
   readonly openCalls: number[] = [];
   nodeFrom = 0;
+  /** Can that node leave an exception pending by a call of its own? */
+  nodeThrows = false;
+  /** For each block, loop and `if` arm around the next instruction, the calls
+   * open at its start: a check inside covers only those made since. */
+  readonly armFrom: number[] = [];
   tracksCalls = false;
 
   /** A Code whose traps must not call the reporter (the reporter itself). */

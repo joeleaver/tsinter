@@ -4,7 +4,7 @@
  *
  * Installed on ProcessBuilder.prototype by installPart (process.ts). */
 import { Code } from "../code.js";
-import type { ValType } from "../module.js";
+import { I32, type ValType } from "../module.js";
 import type { ProcessBuilder } from "../process.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -156,6 +156,8 @@ export const processWarningPart = {
       this.pendingWarnNodeType = this.mb.selfStructType("%w.proc.pendingWarn", (self) => [
         { storage: dynRef, mutable: false }, // the warning value
         { storage: { kind: "ref", nullable: true, typeIndex: self }, mutable: true }, // next
+        // Unchecked: was it given a code that Node refuses?
+        ...(this.deps.checked ? [] : [{ storage: I32, mutable: false }]),
       ]);
     }
     return this.pendingWarnNodeType;
@@ -185,7 +187,8 @@ export const processWarningPart = {
     return this.pendingWarnTailGlobal;
   },
 
-  /** `%w.proc.enqueueWarning(warning: dyn) -> void` — appends to the
+  /** `%w.proc.enqueueWarning(warning: dyn) -> void` (in an unchecked module
+   * also `codeRefused: i32`, see refusedCodeCasts) — appends to the
    * pending list, then posts ONE raw marker (`dispatchWarnings`, below)
    * onto nexttick.ts's own queue via `deps.enqueueRaw()`. `ref.func`
    * requires the target in the module's declared-functions element
@@ -193,12 +196,14 @@ export const processWarningPart = {
    * `dispatchWarnings` is taken BY REFERENCE here, so it needs the
    * explicit declaration a plain `call` site gets for free. */
   enqueueWarning(): number {
-    return this.cached("enqueueWarning", [this.deps.dynRef()], [], (idx) => {
+    const { checked } = this.deps;
+    return this.cached("enqueueWarning", checked ? [this.deps.dynRef()] : [this.deps.dynRef(), I32], [], (idx) => {
       const c = new Code();
       const W = 0;
-      const N = 1;
+      const N = checked ? 1 : 2;
       c.localGet(W);
       c.refNull(this.pendingWarnNodeT());
+      if (!checked) c.localGet(1);
       c.structNew(this.pendingWarnNodeT());
       c.localSet(N);
       c.globalGet(this.pendingWarnTailG());
@@ -241,6 +246,7 @@ export const processWarningPart = {
       const c = new Code();
       const N = 0;
       const W = 1;
+      const PENDING = 2;
       c.globalGet(this.pendingWarnHeadG());
       c.localSet(N);
       c.localGet(N);
@@ -263,11 +269,33 @@ export const processWarningPart = {
       // bootstrap 'warning' listener is registered at bootstrap, so
       // ordinary EventEmitter registration order puts it ahead of every
       // user listener.
+      if (!this.deps.checked) {
+        c.localGet(N);
+        c.structGet(this.pendingWarnNodeT(), 2);
+        c.ifVoid();
+        c.localGet(W);
+        c.call(this.deps.refusedCodeCasts());
+        c.end();
+      }
+      const { kindG } = this.deps.excCell();
+      c.globalGet(kindG);
+      c.localSet(PENDING);
       c.localGet(W);
       c.call(this.deps.defaultReportHelper());
+      // The report can run code of the Error's own (a getter). As with any
+      // listener that throws, those after it don't run.
+      c.localGet(PENDING);
+      c.i32Eqz();
+      c.globalGet(kindG);
+      c.i32Const(0);
+      c.i32Ne();
+      c.i32And();
+      c.ifVoid();
+      c.return_();
+      c.end();
       c.localGet(W);
       c.call(this.dispatchWarning());
-      this.mb.setBody(idx, [this.pendingWarnNodeRef(), this.deps.dynRef()], c.bytes());
+      this.mb.setBody(idx, [this.pendingWarnNodeRef(), this.deps.dynRef(), I32], c.bytes());
     });
   },
 } satisfies ThisType<ProcessBuilder> & PartMethods;
