@@ -24,6 +24,7 @@
  * member's type from the outer slot. Everywhere else the literal keeps its
  * checker contextual type. */
 import * as ts from "../ts7/adapter.js";
+import type { StaticAliasIndex } from "./static-alias.js";
 
 /** Skips parentheses upward from `e`. */
 function outerOf(e: ts.Node): ts.Node {
@@ -45,17 +46,23 @@ const INTEGRITY_CALLS = new Set(["freeze", "seal", "preventExtensions"]);
 export type IsStdlibFile = (sf: ts.SourceFile) => boolean;
 
 /** Whether argument `index` of `call` is identity-typed: the call is one
- * of the library's integrity calls, the parameter's declared type is a
+ * of the library's integrity calls (directly, or through a constant that
+ * may spell its own signature, static-alias.ts), the parameter's declared type is a
  * bare type parameter `T` of the signature, and the signature returns `T`
  * or `Readonly<T>`. */
-function identityParam(checker: ts.TypeChecker, isStdlib: IsStdlibFile, call: ts.CallExpression, index: number): boolean {
+function identityParam(checker: ts.TypeChecker, isStdlib: IsStdlibFile, aliases: StaticAliasIndex, call: ts.CallExpression, index: number): boolean {
   const sig = checker.getResolvedSignature(call);
   const decl = sig === undefined ? undefined : checker.signatureDeclaration(sig);
-  if (decl === undefined || !ts.isFunctionLike(decl) || !isStdlib(decl.getSourceFile())) return false;
+  if (decl === undefined || !ts.isFunctionLike(decl)) return false;
   const fn = decl as ts.SignatureDeclaration;
-  if (decl.kind !== ts.SyntaxKind.MethodSignature) return false;
-  const name = (decl as ts.MethodSignature).name;
-  if (!ts.isIdentifier(name) || !INTEGRITY_CALLS.has(name.text)) return false;
+  const alias = aliases.ofCallee(call.expression);
+  if (alias !== null) {
+    if (alias.owner !== "Object" || !INTEGRITY_CALLS.has(alias.member)) return false;
+  } else {
+    if (!isStdlib(decl.getSourceFile()) || decl.kind !== ts.SyntaxKind.MethodSignature) return false;
+    const name = (decl as ts.MethodSignature).name;
+    if (!ts.isIdentifier(name) || !INTEGRITY_CALLS.has(name.text)) return false;
+  }
   const param = fn.parameters[index];
   if (param === undefined || param.dotDotDotToken !== undefined || !param.type || !ts.isTypeReferenceNode(param.type)) return false;
   const tp = checker.getSymbolAtLocation(param.type.typeName);
@@ -93,19 +100,19 @@ function literalFits(checker: ts.TypeChecker, lit: ts.ObjectLiteralExpression | 
 /** The type of the slot `e` (a fresh literal or an identity-typed call)
  * flows into when the identity rule applies somewhere on its way out,
  * else undefined (the caller keeps its own contextual lookup). */
-function identitySlot(checker: ts.TypeChecker, isStdlib: IsStdlibFile, e: ts.Expression, depth: number): ts.Type | undefined {
+function identitySlot(checker: ts.TypeChecker, isStdlib: IsStdlibFile, aliases: StaticAliasIndex, e: ts.Expression, depth: number): ts.Type | undefined {
   if (depth > 8) return undefined;
   const outer = outerOf(e);
   const parent = outer.parent;
   if (parent !== undefined && ts.isCallExpression(parent) && parent.expression !== outer) {
     const index = parent.arguments.indexOf(outer as ts.Expression);
-    if (index < 0 || !identityParam(checker, isStdlib, parent, index)) return undefined;
-    const callSlot = identitySlot(checker, isStdlib, parent, depth + 1) ?? checker.getContextualType(parent);
+    if (index < 0 || !identityParam(checker, isStdlib, aliases, parent, index)) return undefined;
+    const callSlot = identitySlot(checker, isStdlib, aliases, parent, depth + 1) ?? checker.getContextualType(parent);
     return callSlot === undefined ? undefined : soleObjectPart(callSlot);
   }
   if (parent !== undefined && ts.isPropertyAssignment(parent) && parent.initializer === outer && ts.isObjectLiteralExpression(parent.parent)) {
     const lit = parent.parent;
-    const litSlot = identitySlot(checker, isStdlib, lit, depth + 1);
+    const litSlot = identitySlot(checker, isStdlib, aliases, lit, depth + 1);
     if (litSlot === undefined || !literalFits(checker, lit, litSlot)) return undefined;
     const name = ts.isIdentifier(parent.name) || ts.isStringLiteral(parent.name) || ts.isNumericLiteral(parent.name) ? parent.name.text : null;
     const member = name === null ? undefined : checker.getPropertyOfType(litSlot, name);
@@ -119,8 +126,9 @@ function identitySlot(checker: ts.TypeChecker, isStdlib: IsStdlibFile, e: ts.Exp
 export function freshLiteralSlotType(
   checker: ts.TypeChecker,
   isStdlib: IsStdlibFile,
+  aliases: StaticAliasIndex,
   lit: ts.ObjectLiteralExpression | ts.ArrayLiteralExpression,
 ): ts.Type | undefined {
-  const slot = identitySlot(checker, isStdlib, lit, 0);
+  const slot = identitySlot(checker, isStdlib, aliases, lit, 0);
   return slot !== undefined && literalFits(checker, lit, slot) ? slot : undefined;
 }

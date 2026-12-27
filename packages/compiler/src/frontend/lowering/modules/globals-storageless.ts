@@ -49,6 +49,10 @@ export function collectStoragelessDecl(
   // are module functions and its one use, setPrototypeOf, names it
   // statically (proto-literal/).
   if (isProtoLiteralDecl(L, decl)) return true;
+  // `const seal = Object.preventExtensions`, `const { freeze } = Object`:
+  // calls through the constant lower as calls of the static
+  // (calls/static-alias.ts); the statement lowering skips by the same test.
+  if (L.staticAliases.isAliasDecl(decl)) return true;
   // A stored built-in numeric value iterator has no first-class
   // global representation. Its same-%init for-of uses are backed by
   // hidden source/cursor/done locals registered when the declaration

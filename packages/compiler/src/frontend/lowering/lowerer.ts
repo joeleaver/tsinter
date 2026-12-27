@@ -14,6 +14,7 @@
  */
 import * as ts from "../ts7/adapter.js";
 import { isDtsMirrorPath } from "../npm-static.js";
+import { buildStaticAliasIndex, type StaticAliasIndex } from "../types/static-alias.js";
 import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
@@ -298,12 +299,15 @@ export class Lowerer extends LowererTypeState {
     // that class. Built before anything maps a type, so no interface is
     // memoized in its record form first.
     (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], this.testedInterfaces);
+    // The constants standing for library statics (types/static-alias.ts),
+    // which the indexes and scans below read calls through.
+    this.staticAliases = buildStaticAliasIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     // SEMANTICS.md S161: prototype literals. Built before anything maps a
     // type, so their interfaces map to their data records from the start.
-    (this.typeCtx as { protoLiterals?: ProtoLiteralIndex }).protoLiterals = buildProtoLiteralIndex(this.checker, this.isStdlibFile, this.isNpmFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    (this.typeCtx as { protoLiterals?: ProtoLiteralIndex }).protoLiterals = buildProtoLiteralIndex(this.checker, this.isStdlibFile, this.isNpmFile, this.staticAliases, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     // Dual members (types/dual-members.ts): data members a program literal
     // satisfies with an accessor. Built before anything maps a type.
-    (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.staticAliases, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     // Where a `() => void` function's result is kept for a promise to
     // adopt (thenables/void-places.ts). Built before anything maps a type.
     (this.typeCtx as { voidPlaces?: VoidPlaces }).voidPlaces = buildVoidPlaces(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
@@ -338,6 +342,8 @@ export class Lowerer extends LowererTypeState {
     }
   }
 
+  /** The constants that name a library static (types/static-alias.ts). */
+  readonly staticAliases: StaticAliasIndex;
   /** Units U3 + U4 (objmodel/es5-analysis.ts): what the program's JavaScript
    * sources make dynamic. */
   es5: Es5Info | null = null;
