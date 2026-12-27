@@ -40,7 +40,10 @@ export type Lift =
   /** `out.push(...list)` with a list of another element type (GH #1142,
    * containers/array-method.ts), and the copy of a list that is spread where
    * it is made, judged by its elements (width-copies.ts). */
-  | "spread of a converted list";
+  | "spread of a converted list"
+  /** An index record in a slot typed with fixed fields (GH #1135,
+   * index-targets.ts). */
+  | "index record as fixed fields";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

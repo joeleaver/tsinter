@@ -26,13 +26,15 @@
  *    (map-type-structural.ts) refuses such a type before any rule a setting
  *    has a say in: those choose among unions, tuples and `??` defaults, and a
  *    lift (refusal-lifts.ts) compiles a use in a body, or gives the record of
- *    a type that has a form more slots (types/record-type.ts). A getter in the
- *    constant's literal for a method of that type does not get so far: only
- *    the lowering of the literal looks at it, after the registration. Nor do
- *    the two refusals of "spread of a converted list": the push of a spread of
- *    a list of another element type is in a body (containers/array-method.ts),
- *    and S125's refusal of a width copy, where the program spreads a list, is
- *    judged after all bodies (width-copies.ts).
+ *    a type that has a form more slots or the layout of an index record
+ *    (types/record-type.ts). A getter in the constant's literal for a method of
+ *    that type does not get so far, nor does a cast in the body of one of its
+ *    members (types/index-target-shape.ts): only the lowering of the literal
+ *    looks at them, after the registration. Nor do the two refusals of "spread
+ *    of a converted list": the push of a spread of a list of another element
+ *    type is in a body (containers/array-method.ts), and S125's refusal of a
+ *    width copy, where the program spreads a list, is judged after all bodies
+ *    (width-copies.ts).
  *  - No setting gives the constant another type or a dynamic value. That
  *    takes a cast, a spread, a call or a value that is dynamic itself
  *    (dyn-arm.ts dynArmGlobalDecl), and here the value is an object literal

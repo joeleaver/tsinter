@@ -73,6 +73,7 @@ const CTX_READS: Record<keyof TypeMapperCtx, Reads> = {
   engine: "fixed",
   sharedDynamic: "fixed",
   keyedLive: "fixed",
+  indexTargets: "fixed",
   es5EmptyDyn: "fixed",
   es5DynSymbol: "fixed",
   castCallableIfaces: "fixed",

@@ -197,7 +197,9 @@ export interface LowerOptions {
    * its pair, no other. Left out, all rounds from the first. */
   fromRound?: number;
   /** False for a program without the new forms' pair of rounds: a module of an
-   * earlier round has failed (lowering-rounds.ts). */
+   * earlier round has failed, and this is the build without what its lowering
+   * added: the crossing, the kept defaults or a library's generic values
+   * (lowering-rounds.ts). */
   newForms?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
@@ -293,6 +295,9 @@ export interface LowererMode {
    * pass's Object.defineProperty onto an index-signature record named
    * (record-attrs/live.ts): their shapes take the keyed layout. */
   keyedLive?: ReadonlySet<string>;
+  /** The shapes with fixed fields that take the layout of an index record: a
+   * previous pass refused one in a slot of theirs (index-targets.ts). */
+  indexTargets?: ReadonlySet<string>;
   /** The record shapes (record-order/live.ts orderShapeKey) a previous
    * pass found to need each record's own key order. */
   orderLive?: ReadonlySet<string>;

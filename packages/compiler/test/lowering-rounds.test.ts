@@ -18,9 +18,10 @@ const G = "getter for a method";
 /** New forms, made up. */
 const N = "newer" as Lift;
 const M = "newest" as Lift;
-/** The one there is. */
+/** The two there are. */
 const S = "spread of a converted list";
-const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [N]: "N", [M]: "M" };
+const I = "index record as fixed fields";
+const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [I]: "I", [N]: "N", [M]: "M" };
 const nameOf = (on: Round): string => on.map((s) => LETTER[s]).join("") || "-";
 
 /** The rounds before the new forms' pair. */
@@ -31,7 +32,7 @@ const TWO = roundsWith([N, M]);
 
 test("the rounds: six, and one more pair that all new forms share", () => {
   const six = [[], [F], [T], [T, F], [F, G], [T, F, G]];
-  expect(ROUNDS).toEqual([...six, [F, G, S], [T, F, G, S]]);
+  expect(ROUNDS).toEqual([...six, [F, G, S, I], [T, F, G, S, I]]);
   expect(DEVELOPS).toEqual(six);
   expect(ONE).toEqual([...six, [F, G, N], [T, F, G, N]]);
   expect(TWO).toEqual([...six, [F, G, N, M], [T, F, G, N, M]]);
@@ -131,17 +132,19 @@ describe("which rounds run", () => {
     expect(ranFor({ ends: { "-": "stops", T: "throws", TF: "builds" } })).toEqual(["-", "T", "TF"]);
   });
 
-  test("the spread has the last two", () => {
+  test("the spread and the index record have the last two", () => {
     const rounds = ROUNDS;
     expect(ranFor({ rounds })).toEqual(["-", "F", "T", "TF", "FG", "TFG"]);
-    expect(ranFor({ rounds, asks: [S] })).toEqual(["-", "FGS"]);
-    expect(said({ rounds, asks: [S] })).toEqual(["FGS"]);
-    expect(ranFor({ rounds, asks: [T, S] })).toEqual(["-", "T", "FGS", "TFGS"]);
-    expect(said({ rounds, asks: [T, S] })).toEqual(["TFGS"]);
-    expect(ranFor({ rounds, asks: [T, S], noTypes: true })).toEqual(["-", "FGS"]);
+    expect(ranFor({ rounds, asks: [S] })).toEqual(["-", "FGSI"]);
+    expect(said({ rounds, asks: [S] })).toEqual(["FGSI"]);
+    expect(ranFor({ rounds, asks: [T, S] })).toEqual(["-", "T", "FGSI", "TFGSI"]);
+    expect(said({ rounds, asks: [T, S] })).toEqual(["TFGSI"]);
+    expect(ranFor({ rounds, asks: [T, S], noTypes: true })).toEqual(["-", "FGSI"]);
+    expect(ranFor({ rounds, asks: [I] })).toEqual(["-", "FGSI"]);
+    expect(ranFor({ rounds, asks: [T, I] })).toEqual(["-", "T", "FGSI", "TFGSI"]);
     // What an older round builds never meets it.
     const all = ["-", "F", "T", "TF", "FG", "TFG"];
-    for (const name of all) expect(ranFor({ rounds, asks: [T, F, G, S], ends: { [name]: "builds" } }).at(-1)).toBe(name);
+    for (const name of all) expect(ranFor({ rounds, asks: [T, F, G, S, I], ends: { [name]: "builds" } }).at(-1)).toBe(name);
   });
 
   test("the new forms' pair comes last, for a program that asks for one of them", () => {
@@ -330,7 +333,7 @@ test("what the second round throws is never heard where a later round gives a mo
       return { module: ends[name] === "builds" ? fibModule : null, diagnostics: [{ code: name }] } as unknown as LowerResult;
     };
     try {
-      const r = lowerInRounds({} as ts.Program, {}, () => false, lower);
+      const r = lowerInRounds({} as ts.Program, {}, () => false, lower, DEVELOPS);
       return [r.module === null ? "refused" : "built", ...codes(r), r.refusedBefore];
     } catch (e) {
       return (e as Error).message;
@@ -396,7 +399,7 @@ test("the host functions are those of the round that is kept, and each starts wi
     const used = new Map<string, { module: string; name: string }>();
     setLibHost({ used } as unknown as LibHostState);
     try {
-      const tried = tryRounds(ROUNDS, 1, (on, mayStop) => {
+      const tried = tryRounds(DEVELOPS, 1, (on, mayStop) => {
         const name = nameOf(on);
         expect([...used.keys()]).toEqual([]);
         used.set(name, { module: "m", name });
@@ -458,9 +461,10 @@ describe("a build that fails after the lowering", () => {
 
   /** The same through the lowering's rounds, with new forms, for a program
    * whose lowerings ask for everything. `modules`: the rounds that give one;
-   * `crossed`: those that give one with the crossing. All fail but that of
-   * round `works` without it. */
-  const through = async (modules: string[], how: { crossed?: string[]; works?: string; throws?: boolean; dynamic?: boolean } = {}) => {
+   * `crossed`: those that give one with the crossing; `dies`: the round whose
+   * lowering throws. All modules fail but that of round `works` without the
+   * crossing. */
+  const through = async (modules: string[], how: { crossed?: string[]; works?: string; throws?: boolean; dynamic?: boolean; dies?: string } = {}) => {
     const seen: string[] = [];
     const result = await buildProgram(async (added) => {
       const options = { ...addedOptions(added), ...(how.dynamic === true ? { dynamic: true } : {}) };
@@ -475,6 +479,7 @@ describe("a build that fails after the lowering", () => {
         // What refusedBefore lowers again is no round's module.
         if (module !== null) name = at;
         seen.push(at);
+        if (at === how.dies) throw new Error(`died in ${at}`);
         return { module, diagnostics: module === null ? [{ code: at }] : [], ...(crossed ? { ambientUnions: true } : {}) } as unknown as LowerResult;
       }, TWO);
       noteAdded(added, lowered, () => new Map());
@@ -525,6 +530,13 @@ describe("a build that fails after the lowering", () => {
       expect(await through(["TFGNM"], { throws })).toEqual({ seen: upTo("TFGNM"), says: ["TFG"] });
     }
     expect(await through(PAIR, { dynamic: true })).toEqual({ seen: ["-", "F", "FG", "FGNM", "FGNM fails"], says: ["FG"] });
+  });
+
+  test("the pair's module says its own failure where the second round threw", async () => {
+    // There is no refusal to say instead.
+    expect(await through(["TFGNM"], { dies: "F" })).toEqual({ seen: upTo("TFGNM"), says: ["failed TFGNM"] });
+    await expect(through(["TFGNM"], { dies: "F", throws: true })).rejects.toThrow("failed TFGNM");
+    expect(await through(PAIR, { dies: "F" })).toEqual({ seen: [...upTo("FGNM"), "TFGNM", "TFGNM fails"], says: ["failed FGNM"] });
   });
 
   test("not where the module names no round", async () => {

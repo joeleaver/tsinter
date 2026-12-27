@@ -10,7 +10,9 @@
  * lowering to go on from (frontend/lowering/lowering-rounds.ts says which do):
  * while there is such a round, the program is built again from it on. And after
  * a failed module of a round before the new forms' pair, the build without what
- * its lowering added has no such pair. */
+ * its lowering added has no such pair. That goes for a library's second build
+ * too, the one without generic values (compile-wasm-library.ts), which is made
+ * inside this one with the same AddedLowerings. */
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
@@ -49,7 +51,8 @@ interface RoundsBuild {
   next: number;
   /** Has a lowering given a module of a round before the new forms' pair? The
    * next one, which there is only if that module fails, leaves the pair out
-   * (LowerOptions.newForms). */
+   * (LowerOptions.newForms): the one without the crossing, without the kept
+   * defaults, or without a library's generic values. */
   older: boolean;
   /** What a failure of the last module is to say in place of its own
    * (LowerResult.refusedBefore). */
