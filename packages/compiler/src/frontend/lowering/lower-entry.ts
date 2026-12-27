@@ -282,7 +282,8 @@ function lowerSetUp(
     let restRounds = 0;
     // The fields whose `?` came after code that took them for keys of every
     // record (GH #1066). Each arm round finds its own, from a pass without
-    // them: a pass that has them is always compared with that one.
+    // them. A pass that has them is compared with that one, except the pass
+    // that restKeyRound asks for below (GH #1140).
     const late = new LateRounds(settings.closedSlots.on);
     let beforeLate: LatePass | null = null;
     for (;;) {

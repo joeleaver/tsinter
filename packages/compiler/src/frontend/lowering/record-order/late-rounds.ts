@@ -17,6 +17,11 @@
  * pass before had to do without. Whatever else differs drops the pass for the
  * one before it, which keeps its late field, and no other is tried.
  *
+ * One pass is not compared: the one that object rests ask for afterwards
+ * (restKeyRound, GH #307). It knows the fields found by then from its start,
+ * so it has no late field left and is taken as it is. A key can be lost
+ * there (GH #1140).
+ *
  * Nothing is judged harmless here: a module that does something else is not
  * taken, whatever it does. A lowering without closed slots takes no further
  * pass at all, so a program that builds without them is what it was; there
