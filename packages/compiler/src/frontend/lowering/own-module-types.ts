@@ -109,7 +109,7 @@ export function constantsRegistered(L: Lowerer): void {
   if (modules === undefined) return;
   modules.mayStop = null;
   // With the embedded engine every block stays the engine's.
-  if (!L.typeCtx.dynamic) modules.ownsFile ??= (sf) => isProgramOwnedDtsFile(sf, L.isStdlibFile);
+  if (!L.engine) modules.ownsFile ??= (sf) => isProgramOwnedDtsFile(sf, L.isStdlibFile);
   if (modules.on && !L.remainder) judgeImplementedExports(L);
 }
 
