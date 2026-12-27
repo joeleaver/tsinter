@@ -113,6 +113,13 @@ export function pairsOf(cx: WidthCx, name: string, acc: Map<string, { from: IrTy
   const key = `${tkey(f.params[0]!.type)}=>${tkey(f.returnType)}`;
   if (acc.has(key)) return;
   acc.set(key, { from: f.params[0]!.type, to: f.returnType });
+  partPairsOf(cx, name, acc);
+}
+
+/** The pairs of `pairsOf` without the helper's own, unless a part of what it
+ * copies is copied by that pair again: the elements' own lists of a `Wall[]`
+ * where `Wall` is `{ kids: Wall[] }`. */
+export function partPairsOf(cx: WidthCx, name: string, acc: Map<string, { from: IrType; to: IrType }>): void {
   const inner = (n: unknown): void => {
     if (n === null || typeof n !== "object") return;
     if (Array.isArray(n)) {
@@ -126,7 +133,7 @@ export function pairsOf(cx: WidthCx, name: string, acc: Map<string, { from: IrTy
       inner(r[key]);
     }
   };
-  inner(f.body);
+  inner(cx.byName.get(name)?.body);
 }
 
 /** The key and class questions a lowering answered statically (a folded

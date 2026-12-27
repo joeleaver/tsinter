@@ -10,7 +10,7 @@ import { readonlyCopyUnobserved } from "./readonly-copies.js";
 import { copiedFields, deepFresh, destBinding, fresh, isWritten, judgeValue, keysDiffer, printDiffer, retagArgsFresh, soleCopyUse, sourceIsSole } from "./width-copy-fresh.js";
 import { IDENTITY, isComposite, KEYS, tkey, UNKNOWN, WRITE_FROM, WRITE_TO } from "./width-copy-tables.js";
 import type { Site, WidthCx } from "./width-cx.js";
-import { callReach, pairsOf } from "./width-reach.js";
+import { callReach, pairsOf, partPairsOf } from "./width-reach.js";
 import { boxesPart, refsOf } from "./width-uses.js";
 
 /** A copy that is compared by identity stands for what it was made of: the
@@ -56,7 +56,13 @@ export function judgeWidthSites(cx: WidthCx): ScrDiagnostic[] {
   const pairsAt = (s: Site): { from: IrType; to: IrType }[] => {
     const acc = new Map<string, { from: IrType; to: IrType }>();
     pairsOf(cx, s.callee, acc);
-    return [...acc.values()];
+    const pairs = [...acc.values()];
+    if (s.spread !== true || !cx.spreadParts || pairs.length === 0) return pairs;
+    // Only the spread list itself is no one else's (below). A list of the same
+    // types inside an element is a pair of its own, judged as a nested one.
+    const parts = new Map<string, { from: IrType; to: IrType }>();
+    partPairsOf(cx, s.callee, parts);
+    return [pairs[0]!, ...parts.values()];
   };
   if (cx.L.tupleArms.share) identityOfCopied(cx, cx.sites.flatMap(pairsAt));
   for (const s of cx.sites) {

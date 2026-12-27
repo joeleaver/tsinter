@@ -110,6 +110,32 @@ console.log(g.push(...fs), g[0] === f, u.push(...cs), u[0] === cs[0]);`,
   },
 ];
 
+/** A type that holds a list of itself: the lists inside the elements are
+ * copied by the same pair of types as the list that is spread. */
+const TREE = `interface Wall { n: number; m: number; kids: Wall[] }
+interface Piece { n: number; kids: Piece[] }
+const walls: Wall[] = [{ n: 1, m: 2, kids: [] }];
+const out: Piece[] = [];`;
+
+/** Recursive types whose copies no one can tell. */
+const TREES: Row[] = [
+  {
+    // Nothing else holds the literal, nor the lists in it.
+    id: "tree-of-a-literal",
+    src: `${TREE}
+out.push(...[{ n: 1, m: 2, kids: [{ n: 3, m: 4, kids: [] }] }] as Wall[]);
+out[0]!.kids.push({ n: 5, kids: [] });
+console.log(out.length, out[0]!.kids.map((k) => k.n).join());`,
+  },
+  {
+    id: "chain-without-lists",
+    src: `interface Wall { n: number; m: number; next?: Wall }
+interface Piece { n: number; next?: Piece }
+const walls: Wall[] = [{ n: 1, m: 2, next: { n: 3, m: 4 } }], out: Piece[] = [];
+console.log(out.push(...walls), out.push(...walls), out[1]!.next!.n, out[1]!.next!.next === undefined);`,
+  },
+];
+
 const missing = (id: string, make: string, to = "Piece"): Row[] => {
   const say = `console.log(out.length, out[0] === undefined, out[1] === undefined, out[2] === undefined);`;
   return [
@@ -192,8 +218,36 @@ const REFUSED: Row[] = [
   // An object of an element boxed into `unknown` is a copy S125 does not see.
   refused("object-into-an-unknown-field", `${T}\nconst u: { at: unknown }[] = [];\nu.push(...walls);\nwalls[0]!.at.push(9);\nconsole.log((u[0]!.at as number[]).length);`, /pushing a spread of/),
   refused("object-into-an-unknown-field-rest", `${T}\nconst f = (...l: { at: unknown }[]): void => { l.push(l[0]!); walls[0]!.at.push(9); console.log((l[0]!.at as number[]).length); };\nf(...walls);`, /would hold a COPY/),
+  // The same where the copy boxes a part by another road than list to list or record to record.
+  refused("object-into-an-unknown-field-of-a-union", `interface W { at: number[]; m: number }\ninterface P { at: unknown }\nconst w: W[] = [{ at: [1], m: 1 }], o: (P | string)[] = [];\no.push(...w);\nw[0]!.at.push(2);\nconst e = o[0]!;\nconsole.log(typeof e === "string" ? 0 : (e.at as number[]).length);`, /pushing a spread of/),
+  refused("class-field-into-an-unknown-field", `class C { m = 1; at = [1]; }\nconst w = [new C()], o: { at: unknown }[] = [];\no.push(...w);\nw[0]!.at.push(2);\nconsole.log((o[0]!.at as number[]).length);`, /pushing a spread of/),
   refused("a-union-of-records", `${T}\ninterface Board { kind: string; at: number[]; wide: string }\nconst edges: (Wall | Board)[] = [A, { kind: "c", at: [3], wide: "w" }];\nout.push(...edges);\nconsole.log(show(out));`, /pushing a spread of .*only a same-element-type array spreads/),
   refused("a-set", `const s = new Set<number>([1]);\nconst o: (number | string)[] = [];\no.push(...s);\nconsole.log(o);`, /pushing a spread of 'Set<number>'/),
+];
+
+/** The lists inside the elements, written on one side, as the loop is refused. */
+const INSIDE = /would hold a COPY .* writes to (values of the slot's type|the original's fields)/;
+const tree = (id: string, rest: string, types = TREE): Row => ({ id: `tree-${id}`, src: `${types}\n${rest}`, refuses: /^SC1090/, refusesWith: INSIDE });
+const KID = `{ n: 3, m: 4, kids: [] }`;
+const REFUSED_TREES: Row[] = [
+  tree("written-through-the-original", `out.push(...walls);\nwalls[0]!.kids.push(${KID});\nconsole.log(out[0]!.kids.length);`),
+  tree("written-through-the-original-loop", `for (const w of walls) out.push(w);\nwalls[0]!.kids.push(${KID});\nconsole.log(out[0]!.kids.length);`),
+  tree("written-through-the-copy", `out.push(...walls);\nout[0]!.kids.push({ n: 3, kids: [] });\nconsole.log(walls[0]!.kids.length);`),
+  tree("fresh-list", `out.push(...walls.slice());\nout[0]!.kids.push({ n: 3, kids: [] });\nconsole.log(walls[0]!.kids.length);`),
+  tree("rest-written-through-the-original", `const f = (...l: Piece[]): number => { l.push({ n: 8, kids: [] }); walls[0]!.kids.push(${KID}); return l[0]!.kids.length; };\nconsole.log(f(...walls));`),
+  tree("rest-written-through-the-copy", `const f = (...l: Piece[]): void => { l[0]!.kids.push({ n: 3, kids: [] }); };\nf(...walls);\nconsole.log(walls[0]!.kids.length);`),
+  tree("array-literal", `const l: Piece[] = [...walls];\nl.push({ n: 8, kids: [] });\nl[0]!.kids.push({ n: 3, kids: [] });\nconsole.log(walls[0]!.kids.length);`),
+  tree("two-types", `out.push(...walls);\ng.items.push({ n: 3, m: 4, grp: { items: [], g: 2 } });\nconsole.log(out[0]!.grp.items.length);`, `interface G { items: Wall[]; g: number }
+interface Wall { n: number; m: number; grp: G }
+interface H { items: Piece[] }
+interface Piece { n: number; grp: H }
+const g: G = { items: [], g: 1 }, walls: Wall[] = [{ n: 1, m: 2, grp: g }], out: Piece[] = [];`),
+  tree("classes", `out.push(...walls);\nwalls[0]!.add(new Wall(2));\nconsole.log(out[0]!.kids.length);`, `class Wall { m = 1; kids: Wall[] = []; constructor(public n: number) {} add(c: Wall): void { this.kids.push(c); } }
+interface Piece { n: number; kids: Piece[] }
+const walls = [new Wall(1)], out: Piece[] = [];`),
+  // Nothing is written but `out`, a list of the same type as those inside: refused, as the loop is.
+  tree("only-read", `out.push(...walls);\nconsole.log(out[0]!.kids.length);`),
+  tree("only-read-loop", `for (const w of walls) out.push(w);\nconsole.log(out[0]!.kids.length);`),
 ];
 
 /** Stops by name here, not in Node: tells which lowering is the program. */
@@ -260,7 +314,7 @@ const LIFT = "spread of a converted list";
 
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`a spread of a converted list (${backend})`, () => {
-    for (const row of [...PUSHES, ...HOLES, ...RESTS, ...REFUSED, ...BUILT]) test(row.id, () => check(row, backend), 120_000);
+    for (const row of [...PUSHES, ...HOLES, ...RESTS, ...TREES, ...REFUSED, ...REFUSED_TREES, ...BUILT]) test(row.id, () => check(row, backend), 120_000);
   });
 }
 
