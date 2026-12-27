@@ -40,8 +40,9 @@
  * as the oldest four have it; the one without if it did not, or if the other
  * threw or holds an internal error.
  * What the first round throws goes out at once: no use is lifted in a program
- * that was not refused. What the second throws goes out once every round is
- * refused. A later one that throws counts as refused.
+ * that was not refused. What the second throws, where the first asked for its
+ * lift, goes out once every round is refused. Any other that throws counts as
+ * refused.
  *
  * A MODULE CAN FAIL AFTER THE LOWERING (the validator, the emitter, the link).
  * One of the oldest four rounds is the answer all the same: its failure was the
