@@ -1,0 +1,251 @@
+/* Record families (SEMANTICS.md S174, GH #993, #994): flat record types that
+ * differ only in optional fields are one shape, in a program every other
+ * lowering refuses (frontend/lowering/record-family-choice.ts). */
+import { readFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { compile } from "../src/index.js";
+import { RecordFamilies } from "../src/frontend/types/record-families.js";
+import { check, type Row } from "./two-lane-rows.js";
+
+const row = (id: string, src: string, more: Partial<Row> = {}): Row => ({ id, src: `${src}\nexport {};\n`, ...more });
+
+/** Two types of one family, and a copy that S125 refuses: `list[0]` must be
+ * `a` itself, and see what is written to it. */
+const TWO = `interface A { w: number }
+interface B { w: number; s?: string }
+const a: A = { w: 1 };
+const list: B[] = [];
+list.push(a);
+a.w = 5;
+console.log(list[0] === a, list[0]);
+`;
+/** The same where one type requires what the other lets a record lack. */
+const REQUIRED = `interface S { w: number; s: string }
+interface W { w: number; s?: string }
+const e: S = { w: 1, s: "x" };
+const out: W[] = [];
+out.push(e);
+e.w = 5;
+console.log(out[0] === e, out[0]);
+`;
+/** A record without \`s\` that a type guard calls an S. */
+const LIE = `${REQUIRED}const isS = (x: W): x is S => x.w > 0;
+const bare: W = { w: 7 };
+`;
+const LIE_OUT = `true { w: 5, s: 'x' }\n`;
+const STOPS = { text: /a record without a field that its type requires/, stdout: LIE_OUT };
+
+const MATCH: Row[] = [
+  row("wider", `${TWO}console.log(Object.keys(list[0]!), "s" in list[0]!, JSON.stringify(list), { ...list[0] });`),
+  row("required", `${REQUIRED}console.log(e.s.length, out[0]!.s?.length);`),
+  row("set-of-both", `${TWO}const seen = new Set<B>([a]);\nconsole.log(seen.has(a), seen.has({ w: 5 }), new Map<B, number>([[a, 1]]).get(a));`),
+  row("written-through-either", `${TWO}const b = list[0]!;\nb.w = 8;\nb.s = "new";\nconsole.log(a, a.w, Object.keys(a), JSON.stringify(a));`),
+  row("explicit-undefined", `${TWO}const u: B = { w: 2, s: undefined };\nlist.push(u);\nconsole.log(list, Object.keys(u), Object.keys(a), "s" in u, "s" in a);`),
+  row("frozen", `interface A { readonly w: number }
+interface B { readonly w: number; readonly s?: string }
+const made = new Map<number, A>();
+const get = (w: number): A => { const had = made.get(w); if (had !== undefined) return had; const h: A = Object.freeze({ w }); made.set(w, h); return h; };
+const wide = (w: number): B => get(w);
+console.log(wide(1) === wide(1), wide(1), Object.isFrozen(wide(2)), Object.keys(wide(2)));`),
+  row("listed-keys", `interface Field { readonly name: string; readonly width: number }
+interface Choice { readonly name: string; readonly width: number; readonly names?: string }
+const describe = (f: Field): string => f.name + " " + Object.keys(f).join(",");
+const c: Choice = { name: "team", width: 5, names: "red" };
+console.log(describe(c));`),
+  row("three-types", `${TWO}interface C { w: number; s?: string; t?: boolean }\nconst c: C[] = [];\nc.push(a);\nconst l: B[] = [];\nconst d: C = { t: true, w: 3 };\nc.push(d);\nfor (const x of c) l.push(x);\nconsole.log(c[0] === a, c, l[1] === d, l);`),
+  row("key-order", `interface S { w: number; g?: boolean; s: string }
+interface W { s?: string; w: number; g?: boolean }
+const p: W = { w: 1, g: true };
+const e: S = { ...p, s: "last" };
+const out: W[] = [];
+out.push(e);
+e.w = 4;
+console.log(out[0] === e, out, Object.keys(e), JSON.stringify(out));`),
+  row("union-of-two", `interface A { n: number }
+interface B { n: number; s?: string }
+const val = (h: number | A | B): number => (typeof h === "number" ? h : h.n);
+const b: B = { n: 2, s: "b" };
+console.log(val(1), val({ n: 3 }), val(b));`),
+  row("union-with-another", `${REQUIRED}interface K { kind: string; k: number }
+const isK = (x: W | K): x is K => "kind" in x;
+const all: (W | K)[] = [e, { kind: "k", k: 2 }];
+for (const x of all) if (isK(x)) console.log(x.k); else console.log(x.w, x === e);`),
+  row("destructured", `${REQUIRED}const { s, ...rest } = e;\nconst { s: t = "none", w } = out[0]!;\nlet v = "";\n({ s: v } = e);\nconsole.log(s, rest, t, w, v, Object.values(e), Object.entries(out[0]!).length);`),
+  row("spread", `${REQUIRED}interface T { w: number; s: string; x: number }\nconst t: T = { ...e, x: 1 };\nconst u: W = { ...out[0]!, w: 0 };\nconsole.log(t, u, { ...{ w: 9 }, ...u });`),
+  row("compound", `interface S { w: number; n: number }
+interface W { w: number; n?: number }
+const e: S = { w: 1, n: 1 };
+const out: W[] = [];
+out.push(e);
+e.n += 2;
+e.n++;
+const k = "n";
+e[k] *= 2;
+console.log(out[0] === e, out[0]!.n ?? 0, e.n, out);`),
+  row("text", `${REQUIRED}console.log(String(e), \`\${e}\`, e !== out[0], out.indexOf(e), out.includes(e));`),
+  // Gap 2: one body for both would read \`held\` as the first caller's type.
+  ...["show(s); show(w);", "show(w); show(s);"].map((calls, i) => row(`generic-${i}`, `interface S { k: number; held: boolean }
+interface W { k: number; held?: boolean }
+const s: S = { k: 1, held: true };
+const all: W[] = [];
+all.push(s);
+s.k = 2;
+const w: W = { k: 3 };
+const show = <T,>(x: { k: number; held: T }): void => { console.log(x.held); };
+const pick = <T, K extends keyof T>(x: T, key: K): void => { console.log(x[key]); };
+${calls.replace("show(w)", "show(w as { k: number; held: boolean | undefined })")}
+pick(w, "held");
+pick(s, "held");
+console.log(all[0] === s);`)),
+  row("in-a-callback", `${REQUIRED}const each = (f: (x: W) => string): string => out.map(f).join();\nconst take = (x: S): string => x.s;\nconsole.log(each((x) => x.s ?? "none"), [e].map(take));`),
+  // No lowering may be left out because a TYPE refused the program: the read of
+  // the union is refused without sharing, and the lowering that shares the
+  // tuple builds, because it puts \`h\` on the dynamic arm.
+  row("refused-by-type-then-shared", `interface A { n: number }
+interface B { n: number; s?: string }
+type U = number | A | B;
+const raw: any = JSON.parse(process.argv.length > 50 ? "5" : "{\\"n\\":7}");
+type P = [number, number];
+const get = (k: number): P | undefined => (k > 0 ? [k, 2] : undefined);
+const pick = (xs: number[], v: any): any => (xs.push(1), v);
+const h = pick(get(process.argv.length) ?? [3], raw) as U;
+if (typeof h !== "number") h.n = 9;
+console.log(typeof h === "number" ? h : h.n, raw.n, h === raw);`, { nodeTypes: true }),
+];
+
+const STOP: Row[] = [
+  row("read", `${LIE}if (isS(bare)) console.log(bare.s.length);`, { fence: STOPS }),
+  row("read-in-try", `${LIE}try { if (isS(bare)) { const t: string = bare.s; console.log(t); } } catch { console.log("caught"); }`, { fence: STOPS }),
+  row("read-by-key", `${LIE}if (isS(bare)) console.log(bare["s"] + "!");`, { fence: STOPS }),
+  row("destructured-in-try", `${LIE}try { if (isS(bare)) { const { s } = bare; console.log(s); } } catch { console.log("caught"); }`, { fence: STOPS }),
+  row("assigned-pattern", `${LIE}let v = "";\nif (isS(bare)) { ({ s: v } = bare); console.log(v); }`, { fence: STOPS }),
+  row("parameter-pattern", `${LIE}const f = ({ s }: S): string => s + "!";\nif (isS(bare)) console.log(f(bare));`, { fence: STOPS }),
+  row("spread-into-a-type", `${LIE}interface T { w: number; s: string; x: number }\nif (isS(bare)) { const t: T = { ...bare, x: 1 }; console.log(t); }`, { fence: STOPS }),
+  row("generic", `${LIE}const g = <T extends S>(x: T): string => x.s + "!";\nif (isS(bare)) console.log(g(bare));`, { fence: STOPS }),
+  row("through-an-adapter", `${LIE}const take = (x: S): string => x.s + "!";\nconst call = (f: (x: S, n: number) => string | number, x: S): string | number => f(x, 1);\nif (isS(bare)) console.log(call(take, bare));`, { fence: STOPS }),
+];
+
+const S125 = /SC1090/;
+const REFUSED: Row[] = [
+  row("own-toString", `interface A { w: number; toString: string }
+interface B { w: number; toString: string; s?: string }
+const a: A = { w: 1, toString: "t" };
+const list: B[] = [];
+list.push(a);
+a.w = 5;
+console.log(list[0] === a);`, { refuses: S125, refusesText: /would hold a COPY/ }),
+  row("two-types-for-one-name", `interface A { w: number; s?: string }
+interface B { w: number; s: number }
+interface C { w: number }
+const a: C = { w: 1 };
+const as: A[] = [];
+const bs: B[] = [];
+as.push(a);
+a.w = 5;
+const b: B = { w: 1, s: 2 };
+const cs: C[] = [];
+cs.push(b);
+b.w = 6;
+console.log(as[0] === a, cs[0] === b, bs.length);`, { refuses: S125, refusesText: /would hold a COPY/ }),
+  row("record-in-a-field", `interface A { w: number; in: { x: number } }
+interface B { w: number; in: { x: number }; s?: string }
+const a: A = { w: 1, in: { x: 1 } };
+const list: B[] = [];
+list.push(a);
+a.w = 5;
+console.log(list[0] === a);`, { refuses: S125, refusesText: /would hold a COPY/ }),
+  // Gap 3: a value that was the other arm's could be taken for the family's.
+  row("json-into-a-union", `${REQUIRED}interface O { w: number; o: number }
+const x = JSON.parse('{"w":1,"o":2}') as S | O;
+console.log("o" in x ? x.o : x.s);`, { refuses: S125, refusesText: /would hold a COPY/ }),
+  // A maker the guard does not know.
+  row("unknown-maker", `${REQUIRED}console.log(structuredClone(e).s);`, { refuses: S125, refusesText: /would hold a COPY/ }),
+];
+
+/** Programs that build without families, one for each lowering that may build
+ * them: none may be lowered with families, and none may change. */
+const CHOICE = `interface Handle { readonly name: string; readonly width: number }
+interface Choice { readonly name: string; readonly width: number; readonly names?: string }
+`;
+const skipped = (body: string): string => `interface A { n: number }
+interface B { n: number; s?: string }
+type U = number | A | B;
+const raw: any = JSON.parse(process.argv.length > 50 ? "5" : "{\\"n\\":7}");
+type P = [number, number];
+const get = (k: number): P | undefined => (k > 0 ? [k, 2] : undefined);
+const pick = (xs: number[], v: any): any => (xs.push(1), v);
+${body}`;
+const ENTERS = "const h = pick(get(process.argv.length) ?? [3], raw) as U;";
+const LOGS = "console.log(typeof h === \"number\" ? h : h.n, h === raw);";
+const KEPT: { id: string; src: string }[] = [
+  { id: "a-copy-nobody-sees", src: "interface A { w: number }\ninterface B { w: number; s?: string }\nconst a: A = { w: 1 };\nconst b: B = a;\nconsole.log(b.w);" },
+  { id: "a-result-that-stops", src: `${CHOICE}interface Api { choice(name: string): Choice; readonly version: number }
+const cache = new Map<string, Handle>();
+const handle = (name: string): Handle => {
+  const had = cache.get(name); if (had !== undefined) return had;
+  const h: Handle = Object.freeze({ name, width: 5 }); cache.set(name, h); return h;
+};
+const api: Api = { choice(name: string) { return handle(name); }, version: 1 };
+const c = api.choice("team");
+console.log(c.name, c.width, api.choice("team") === c);` },
+  { id: "shared-d3", src: skipped(`${ENTERS}\nif (typeof h !== "number") h.n = 9;\nconsole.log(typeof h === "number" ? h : h.n, raw.n, h === raw);`) },
+  { id: "shared-d4", src: skipped(`${ENTERS}\n${LOGS}`) },
+  { id: "shared-d6", src: skipped(`const f = (): void => { ${ENTERS}\n${LOGS} };\nf();`) },
+  { id: "closed", src: `${CHOICE}interface Api { get<T extends string>(k: T): Choice; v: number }
+const api: Api = { get(k: string) { return { name: k, width: 1 }; }, v: 1 };
+const h: Handle = api.get("ab");
+console.log(h.name);` },
+  { id: "javascript", src: "import { f } from \"./other.js\";\ninterface A { w: number }\ninterface B { w: number; s?: string }\nconst a: A = { w: 1 };\nconst b: B = a;\nconsole.log(f(b.w));" },
+];
+
+describe.each(["wasm", "wasm-native"] as const)("record families on %s", (backend) => {
+  test.each(MATCH)("$id matches Node", (r) => check(r, backend), 120_000);
+  test.each(STOP)("$id stops by name", (r) => check(r, backend), 120_000);
+  test.each(REFUSED)("$id is still refused", (r) => check(r, backend), 120_000);
+});
+
+describe("which lowering a program gets", () => {
+  let dir: string;
+  beforeAll(async () => { dir = await mkdtemp(join(tmpdir(), "families-")); });
+  afterAll(() => rm(dir, { recursive: true, force: true }));
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Builds the program; says how many lowerings had families. */
+  async function build(id: string, src: string): Promise<{ bytes: Buffer | null; text: string; asked: number }> {
+    const entry = join(dir, `${id}.ts`);
+    await writeFile(entry, `${src.includes("process.") ? "declare const process: { argv: string[] };\n" : ""}${src}\nexport {};\n`);
+    if (id === "javascript") await writeFile(join(dir, "other.js"), "export const f = (x) => x + 1;\n");
+    const asked = vi.spyOn(RecordFamilies.prototype, "get");
+    const outPath = join(dir, `${id}.wasm`);
+    const r = await compile(entry, { outPath, outDir: dir, backend: "wasm" });
+    const n = asked.mock.calls.length;
+    asked.mockRestore();
+    return { bytes: r.ok ? readFileSync(outPath) : null, text: r.ok ? "" : r.diagnostics.map((d) => `${d.message}\n${d.hint}`).join("\n"), asked: n };
+  }
+  async function without(id: string, src: string): Promise<{ bytes: Buffer | null; text: string }> {
+    const off = vi.spyOn(RecordFamilies.prototype, "on", "get").mockReturnValue(false);
+    try { return await build(id, src); } finally { off.mockRestore(); }
+  }
+
+  test.each(KEPT)("$id is built as without families", async ({ id, src }) => {
+    const now = await build(id, src);
+    expect(now.text).toBe("");
+    expect(now.asked).toBe(0);
+    expect((await without(id, src)).bytes!.equals(now.bytes!)).toBe(true);
+  }, 240_000);
+
+  test.each(REFUSED)("$id says what it said without families", async ({ id, src }) => {
+    const now = await build(id, src);
+    expect(now.text).toBe((await without(id, src)).text);
+  }, 240_000);
+
+  test("a program that needs families is refused without them", async () => {
+    expect((await without("needs", TWO)).bytes).toBeNull();
+    const now = await build("needs", TWO);
+    expect(now.bytes).not.toBeNull();
+    expect(now.asked).toBeGreaterThan(0);
+  }, 240_000);
+});
