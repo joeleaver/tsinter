@@ -11552,7 +11552,9 @@ of that element, and judged. A converted list that is also stored, passed or
 returned is judged as a copy. So are the lists of a program that builds without
 this rule, whose code stays as it was (frontend/lowering/refusal-lifts.ts). A
 push that would box an object of an element into an `unknown` field stays
-refused.
+refused. In a program compiled under this rule, `out.push(...list)` with a list
+of the same type only reads that list, too: it does not count as a write to
+the list's elements.
 
 **Rationale:** sharing needs one representation for both
 types; making every record field access dispatch over representations
