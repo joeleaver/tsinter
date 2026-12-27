@@ -37,6 +37,10 @@ const LIFTS = [
   /** `r.n` on a union the checker narrowed to its records (GH #1133,
    * exprs/field-read.ts armsRuledOut). */
   "field of the records left",
+  /** `out.push(...list)` with a list of another element type (GH #1142,
+   * containers/array-method.ts), and the copy of a list that is spread where
+   * it is made, judged by its elements (width-copies.ts). */
+  "spread of a converted list",
 ] as const;
 
 export type Lift = (typeof LIFTS)[number];

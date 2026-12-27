@@ -11541,7 +11541,18 @@ away with GH #706.
 The width pass leaves spreads, `Object.assign` and `structuredClone`
 alone: they copy in JavaScript too. (A comparison across unions still
 refuses a `structuredClone`, or an `Object.assign` with a fresh target,
-as a source off the list.) **Rationale:** sharing needs one representation for both
+as a source off the list.)
+
+A list converted where it is spread (`out.push(...walls)`, a rest argument
+`f(...walls)`, `[...walls]`) is a list no one else sees, as JavaScript's
+spread reads its source on the spot: its elements are judged, each as in
+`for (const w of walls) out.push(w)`, and the list itself is not (GH #1142). A
+converted list that is also stored, passed or returned is judged as a copy.
+So are the lists of a program that builds without this rule, whose code stays
+as it was (frontend/lowering/refusal-lifts.ts). A push that would box an
+object of an element into an `unknown` field stays refused.
+
+**Rationale:** sharing needs one representation for both
 types; making every record field access dispatch over representations
 would slow every field read of the affected shapes, and the per-call-site
 instance covers the dominant spelling (an interface- or record-typed
