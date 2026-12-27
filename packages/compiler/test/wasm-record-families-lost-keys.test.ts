@@ -44,6 +44,18 @@ const qs: Q[] = [];
 qs.push(Object.assign({ z: 2 }, a));
 const f = async (): Promise<Q> => Object.assign({ z: 3 }, a);
 console.log(m, qs, await f());`),
+  // The type converted to is a union.
+  row("into-a-union", `${PAIR}let q: Q | undefined;
+q = Object.assign({ z: 1 }, a);
+const show = (x: Q | null): void => console.log(x);
+show(Object.assign({ z: 2 }, a));
+const get = (n: number): Q | string => { if (n > 0) return Object.assign({ z: 3 }, a); return "no"; };
+console.log(q, get(1), get(0));`),
+  // The object passes through an `any`, and through the arm of a conditional.
+  row("as-any", `${PAIR}const q: Q = Object.assign({ z: 1 }, a) as any;\nconsole.log(q);`),
+  row("one-of-two", `${PAIR}const as: A[] = [a];
+const mk = (n: number): Q => (n > 0 ? Object.assign({ z: 1 }, ...as) : JSON.parse('{"z":1,"w":2,"k":3}'));
+console.log(mk(1), mk(0));`),
   // The key is there, and holds undefined.
   row("holds-undefined", `${UNDEFINED}const q: Q = Object.assign({ z: 1 }, a);\nconst d: { z: number; w: number; k: number; s?: string } = Object.assign({ z: 1 }, a);
 console.log(q, Object.keys(q), d, "s" in d);`),
@@ -55,6 +67,12 @@ const FENCED: Row[] = [
   row("json-into-another-type", `${PAIR}const f = (): { w: number; k: number; x?: number } => JSON.parse(JSON.stringify(a));
 console.log("before");
 try { console.log(f()); } catch { console.log("caught"); }`, { fence: { text: /a value that has the key 's', as a record whose type does not declare it .*S179/, stdout: "before\n" } }),
+  // The stop goes by the key's name: this object is no family's, and only `id` is read.
+  row("json-into-a-general-type", `${PAIR}const id = (t: { id: number }): number => t.id;
+console.log(a);
+console.log(id(JSON.parse('{"id":1,"s":"x"}')));`, { fence: { text: /a value that has the key 's', as a record whose type does not declare it .*S179/, stdout: "{ w: 1, k: 2, s: 'S' }\n" } }),
+  row("a-clone", `${PAIR}console.log("before");
+console.log(structuredClone(Object.assign({ z: 1 }, a)));`, { fence: { text: /a value that has the key 's', as a record whose type does not declare it .*S179/, stdout: "before\n" } }),
 ];
 
 describe.each(["wasm", "wasm-native"] as const)("dynamic copies of records of a family on %s", (backend) => {
