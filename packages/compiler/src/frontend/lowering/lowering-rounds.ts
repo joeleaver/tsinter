@@ -390,7 +390,7 @@ export function lowerInRounds(
   const modules = new OwnModules(program, false);
   const settingsOf = (on: Round): RoundSettings => ({
     ownModules: modules.again(on.includes(OWN_TYPES)),
-    refusalLifts: new RefusalLifts(on.filter((s) => s !== OWN_TYPES)),
+    refusalLifts: new RefusalLifts(on.filter((s) => s !== OWN_TYPES), refusalsStand),
   });
   const askedBy = (s: RoundSettings): Set<Switch> => new Set<Switch>([...s.refusalLifts.asked, ...(s.ownModules.found ? [OWN_TYPES] as const : [])]);
   const settingsBy = new Map<LowerResult, RoundSettings>();
@@ -398,10 +398,10 @@ export function lowerInRounds(
   const tried = tryRounds(ROUNDS, from, (on, mayStop) => {
     const settings = settingsOf(on);
     if (mayStop === "without the types") settings.ownModules.mayStop = refusalsStand;
-    if (mayStop === "for sure") settings.refusalLifts.mayStop = refusalsStand;
+    settings.refusalLifts.mayStop = mayStop === "for sure";
     const result = lower(settings);
     settingsBy.set(result, settings);
-    return { result, asked: askedBy(settings), final: settings.refusalLifts.final && refusalsStand() };
+    return { result, asked: askedBy(settings), final: settings.refusalLifts.final };
   }, options.dynamic === true, options.skipRefused);
   if (tried.built !== null) return tried.built;
   // Here every round is refused, and none has run again for what to say.

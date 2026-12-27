@@ -86,25 +86,26 @@ async function alike(name: string, files: Record<string, string>): Promise<{ off
  * that come to a constant none of their lowerings compiles. */
 const MADE: Record<ProgramName, { off: string; on: string; final: string; refused?: true }> = {
   "a slot": { off: "-, step -", on: "-, step -", final: "-" },
-  "a lift": { off: "-, F, step -, step F", on: "-, (F), step -, F, step F", final: "-, F" },
-  "a getter": { off: "-, G, step -, step G", on: "-, (G), step -, G, step G", final: "-, G" },
-  "a getter, a lift, a family": { off: "-, F, G, step -, step F, step G", on: "-, (F), (G), step -, F, step F, G, step G", final: "-, F, G" },
-  "own types": { off: "-, T, step -, step T", on: "-, (T), step -, T, step T", final: "-, T" },
+  "a lift": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), step -, F, step F", final: "-, F" },
+  "a getter": { off: "-, G, step -, step G", on: "-, (G), (GT), step -, G, step G", final: "-, G" },
+  "a getter, a lift, a family": { off: "-, F, G, step -, step F, step G", on: "-, (F), (FT), (G), (GT), step -, F, step F, G, step G", final: "-, F, G" },
+  "own types": { off: "-, T, step -, step T", on: "-, (T), (FT), (GT), step -, T, step T", final: "-, T" },
   "own types, a getter, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT" },
-  "own types, a lift, a family": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, (F), (T), (FT), step -, F, step F, T, step T, FT, step FT", final: "-, F, T, FT" },
-  "own types asked for that would do harm, a tuple, a family": { off: "-, T, step -", on: "-, (T), step -", final: "-, T" },
+  "own types, a lift, a family": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T, FT, step FT", final: "-, F, T, FT" },
+  "own types asked for that would do harm, a tuple, a family": { off: "-, T, step -", on: "-, (T), (FT), (GT), step -", final: "-, T" },
   "the crossing": { off: "-, step -", on: "-, step -", final: "-" },
   "the crossing, a tuple, a family": { off: "-, step -", on: "-, step -", final: "-" },
-  "a lift asked for": { off: "-, F, step -", on: "-, (F), step -", final: "-, F" },
-  "a lift asked for, a family": { off: "-, F, step -", on: "-, (F), step -", final: "-, F" },
-  "a lift asked for, two families": { off: "-, F, step -", on: "-, (F), step -", final: "-, F" },
-  "a lift asked for, a tuple, a hidden family": { off: "-, F, step -", on: "-, (F), step -", final: "-, F" },
-  "a lift asked for, the crossing, a tuple, a family": { off: "-, F, step -", on: "-, (F), step -", final: "-, F" },
-  "everything asked for": { off: "-, F, T, FT, step -, step F, step T", on: "-, (F), (T), (FT), step -, F, step F, T, step T", final: "-, F, T, FT" },
-  "a lift asked for, then needed": { off: "-, F, step -, step F", on: "-, (F), step -, F, step F", final: "-, F" },
+  "a lift asked for": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), step -", final: "-, F" },
+  "a lift asked for, a family": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), step -", final: "-, F" },
+  "a lift asked for, two families": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), step -", final: "-, F" },
+  "a lift asked for, a tuple, a hidden family": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), step -", final: "-, F" },
+  "a lift asked for, the crossing, a tuple, a family": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), step -", final: "-, F" },
+  "everything asked for": { off: "-, F, T, FT, step -, step F, step T", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T", final: "-, F, T, FT" },
+  "a lift asked for, then needed": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), step -, F, step F", final: "-, F" },
+  "a lift, and JavaScript": { off: "-, F, step -, step F", on: "-, F, step -, step F", final: "", refused: true },
   "two literals": { off: "-, step -", on: "-, step -", final: "-", refused: true },
-  "two literals, a lift asked for": { off: "-, F, step -, step F", on: "-, (F), step -, F, step F", final: "-, F", refused: true },
-  "a Proxy, everything asked for": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, (F), (T), (FT), step -, F, step F, T, step T, FT, step FT", final: "-, F, T, FT", refused: true },
+  "two literals, a lift asked for": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), step -, F, step F", final: "-, F", refused: true },
+  "a Proxy, everything asked for": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T, FT, step FT", final: "-, F, T, FT", refused: true },
   "a Proxy, a getter, own types, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT", refused: true },
   "a tuple builds it": { off: "-", on: "-", final: "" },
   "any before the method": { off: "-, step -", on: "-, step -", final: "" },
@@ -118,13 +119,15 @@ describe("the same program", () => {
   });
 });
 
-/** Which round builds it. No constant of these is refused for good. */
-const BUILT_IN: Record<string, string> = {};
+/** Which round builds it. None of these has a constant refused for good. */
+const builtIn = (name: string): string => /lift/.test(name) ? "-, F" : name.endsWith("a getter") ? "-, G" : "-";
 describe("a constant refused in one lowering of a round and compiled in a later one", () => {
   test.for(Object.keys(CLASS_OR_RECORD))("%s", { timeout: 300_000 }, async (name) => {
-    const { out, ...made } = await alike(name, { "main.ts": `${CLASS_OR_RECORD[name]!}export {};\n` });
-    expect(out).toBeTypeOf("string");
-    expect(made).toEqual({ off: BUILT_IN[name], on: BUILT_IN[name], final: "" });
+    const { out, on, off, final, refused } = await alike(name, { "main.ts": `${CLASS_OR_RECORD[name]!}export {};\n` });
+    expect([on, final]).toEqual([off, ""]);
+    // (No form takes the getter's one function for a dynamic `m`.)
+    if (/: getter/.test(name)) expect(refused, JSON.stringify(out)).toBe(true);
+    else expect([refused, on]).toEqual([undefined, builtIn(name)]);
   });
 });
 
@@ -133,7 +136,10 @@ describe("the question adds nothing to what a refused program says", () => {
     const { source, groups } = TOO_BIG[name]!;
     if (groups !== undefined) vi.stubEnv("TSINTER_RECURSIVE_GROUPS", groups);
     const { out } = await alike(name, { "main.ts": `${source}export {};\n` });
-    expect((out as { code: string; message: string }[]).map((d) => `${d.code} ${d.message}`)).toEqual([]);
+    expect((out as { code: string; message: string }[]).map((d) => [d.code, d.message.slice(0, d.message.indexOf(": I > "))])).toEqual([
+      ["SC1090", "a type whose static mapping expands past 200000 steps (v"],
+      ["SC1090", "a type whose static mapping expands past 200000 steps (the type 'I'"],
+    ]);
   });
 });
 

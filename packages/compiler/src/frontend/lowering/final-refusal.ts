@@ -101,9 +101,9 @@ export const LOWERED_AGAIN_WITH: Readonly<Record<keyof LowererMode, string>> = {
  * compile it, and leaves the round if it may stop (RefusalLifts.mayStop). */
 export function stopIfNeverStored(L: Lowerer, decl: ts.VariableDeclaration): void {
   const round = L.refusalLifts;
-  if (round.final || !neverStored(L, decl)) return;
+  if (round.final || !neverStored(L, decl) || !round.refusalsStand()) return;
   round.final = true;
-  if (round.mayStop?.() === true) throw new RefusedForSure();
+  if (round.mayStop) throw new RefusedForSure();
 }
 
 /** Is `decl`, which asks for storage, refused in every lowering without closed

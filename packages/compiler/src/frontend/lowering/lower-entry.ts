@@ -100,14 +100,13 @@ export function lowerToIr(
     lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round });
   /** What each round leaves for the step after the last one (last-step.ts). */
   const left = new Map<RoundSettings, RefusedRound>();
-  const refusalsStand = (): boolean => options.dynamic !== true && !js();
-  return lowerInRounds(program, options, refusalsStand, (round) => {
+  return lowerInRounds(program, options, () => options.dynamic !== true && !js(), (round) => {
     const refused = new RefusedRound();
     left.set(round, refused);
     const kept = chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => lower(settings, round));
     // Not one lowering of a round that came to such a constant may give a
     // module, kept or not.
-    if (options.skipRefused === "check" && round.refusalLifts.final && refusalsStand() && refused.made.some((m) => m.refusal === null)) throw new NotFinal("a lowering of the same round");
+    if (options.skipRefused === "check" && round.refusalLifts.final && refused.made.some((m) => m.refusal === null)) throw new NotFinal("a lowering of the same round");
     return kept;
   }, (round, as) => lastStep(
     options,

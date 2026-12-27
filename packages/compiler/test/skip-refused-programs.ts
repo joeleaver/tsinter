@@ -106,7 +106,7 @@ function fm(x: number): number;
 function fm(x: any): any { return x; }
 `;
 const VALUES = { arrow: "m: (x: any): any => x", method: "m(x: any): any { return x; }", fn: "m: idf", getter: "get m() { return idf; }" };
-const LIFTED = { "": "", ", a lift asked for": READ.replace("s: string", "s?: string"), ", a lift": READ, ", a getter": GETTER };
+const LIFTED = { "": "", ", a lift, optional": READ.replace("s: string", "s?: string"), ", a lift": READ, ", a getter": GETTER };
 /** The value that makes J a record enters it in the statement that a lift
  * compiles: every lowering of the first round refuses the constant. */
 const later = (value: string, s: string): string => `${J}${ID}${FM}const both = (n: number, r: Map<string, J>): string => n + t(r.get("a")!);
@@ -118,7 +118,7 @@ console.log(read(b), read(3));
 ${bagOf("J", value)}`;
 const LATER = { arrow: VALUES.arrow, fn: VALUES.fn, overloaded: "m: fm", getter: "get m() { return fm; }" };
 
-/** Programs that an earlier rule called refused for good, and that build. */
+/** Programs that a rule over mapped types calls refused for good. */
 export const CLASS_OR_RECORD: Readonly<Record<string, string>> = Object.fromEntries([
   ...Object.entries(VALUES).flatMap(([v, value]) => [
     ...Object.entries(LIFTED).map(([l, more]) => [`class, then record: ${v}${l}`, J + REREAD + ID + bagOf("J", value) + more]),
@@ -164,6 +164,7 @@ const SOURCES = {
   "a lift asked for, the crossing, a tuple, a family": OVER + ASK + AMBIENT + TUPLE + FAMILY,
   "everything asked for": OVER + ASK + ADD + AMBIENT + TUPLE + FAMILY,
   "a lift asked for, then needed": OVER + ASK + READ,
+  "a lift, and JavaScript": `import { js } from "./js.js";\nconsole.log(js);\n${OVER}${READ}`,
   "two literals": OVER + TWO,
   "two literals, a lift asked for": OVER + ASK + TWO + FAMILY,
   "a Proxy, everything asked for": OVER + PROXY + ADD + READ + TUPLE + AMBIENT,
@@ -187,6 +188,7 @@ function withTypes(src: string): Record<string, string> {
     head += `/// <reference path="./g.d.ts" />\n`;
     files["g.d.ts"] = `declare function amb(x: unknown): { n: number } | number;\n${src.includes("gp.x") ? `declare var gp: import("@x/pt").Pt;\n` : ""}`;
   }
+  if (src.includes("./js.js")) files["js.js"] = "export const js = 1;\n";
   if (src.includes("Pt") || src.includes("gp.x")) {
     head += `/// <reference path="./pt.d.ts" />\n`;
     files["pt.d.ts"] = PT;

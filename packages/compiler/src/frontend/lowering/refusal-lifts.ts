@@ -45,12 +45,12 @@ export class RefusalLifts {
   /** Did a lowering of the round come to a constant that none of them compiles
    * (final-refusal.ts)? */
   final = false;
-  /** May the round be left there: is a refusal one of the build? Null where it
-   * is to run to its end. */
-  mayStop: (() => boolean) | null = null;
+  /** May the round be left there, or is it to run to its end? */
+  mayStop = false;
 
-  /** `on`: the refusals lifted. */
-  constructor(private readonly on: readonly Lift[] = []) {}
+  /** `on`: the refusals lifted. `refusalsStand`: is the refusal of a constant one
+   * of the build (no JavaScript, no --dynamic)? */
+  constructor(private readonly on: readonly Lift[] = [], readonly refusalsStand: () => boolean = () => false) {}
 
   /** Is the use to be compiled? If not, it is to be refused as ever. */
   takes(lift: Lift): boolean {
