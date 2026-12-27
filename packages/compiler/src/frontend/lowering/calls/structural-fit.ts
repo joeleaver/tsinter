@@ -148,8 +148,8 @@ const hiddenText = (cls: ClassInfo, m: string): string => `a subclass of '${cls.
 /** Why a bound argument does not fit after all, asked once all bodies are
  * lowered, or null. An instantiation of a generic subclass is only known once a
  * body names it. If that is after the first call, the function's instance calls
- * the methods of `cls` as if no such subclass had its own. That is right for a
- * `new` of the class itself. */
+ * the methods of `cls` as if no such subclass had its own, as any call does
+ * (GH #962). That is right for a `new` of the class itself. */
 export function lateMisfit(L: Lowerer, { arg, cls, shapeId, overridden }: StructuralArg): FailureText | null {
   if (exactInstanceClassOf(L, arg) === cls) return null;
   for (const f of L.shapes.get(shapeId)?.fields ?? []) {
