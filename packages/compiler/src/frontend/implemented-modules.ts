@@ -115,7 +115,8 @@ type Known = Omit<UsedExport, "use">;
 export class ExportLinks {
   /** The block's symbols (as exported, and what they name) of used exports. */
   private readonly links = new Map<Sym, UsedExport>();
-  private readonly modules = new Map<Sym, Sym>();
+  /** Each block, and the module that runs for it. */
+  private readonly modules = new Map<ts.Node, Sym>();
   private readonly known = new Map<Sym, Known>();
   private readonly byDeclared = new Map<Sym, UsedExport>();
   /** Every value export of a block, and the file's export of the name. */
@@ -148,7 +149,7 @@ export class ExportLinks {
     const declaredModule = checker.getSymbolAtLocation(blocks[0]!.name);
     const madeModule = checker.getSymbolAtLocation(file);
     if (declaredModule === undefined || madeModule === undefined) return { blocks, declared: [] };
-    this.modules.set(declaredModule, madeModule);
+    for (const b of blocks) this.modules.set(b, madeModule);
     const exports = new Map(checker.raw.getExportsOfModule(madeModule).map((s) => [s.name, s]));
     const declared = checker.raw.getExportsOfModule(declaredModule).filter((s) => (this.named(s).flags & ts.SymbolFlags.Value) !== 0);
     for (const s of declared) this.exportOf.set(s, exports.get(s.name));
@@ -298,9 +299,16 @@ export class ExportLinks {
     return this.links.get(s)?.made ?? null;
   }
 
-  /** The module that runs for the module symbol `s` of a block, or null. */
+  /** The module that runs for the module symbol `s` of a block, or null.
+   * Found by the block: where a module has a default export, the checker
+   * gives each `import * as` a copy of its symbol. */
   moduleFor(s: Sym): Sym | null {
-    return this.modules.get(s) ?? null;
+    if (!(s.flags & ts.SymbolFlags.ValueModule) || this.modules.size === 0) return null;
+    for (const d of this.program.getTypeChecker().rawDeclarationsOf(s)) {
+      const module = this.modules.get(d);
+      if (module !== undefined) return module;
+    }
+    return null;
   }
 }
 

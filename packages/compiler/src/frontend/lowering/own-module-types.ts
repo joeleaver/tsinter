@@ -52,6 +52,8 @@
  * imports are dropped (lowerAgain), and its types, unions and shapes are its
  * own. The modules only an `import()` reaches join the shared order with
  * --dynamic alone. */
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { iceDiag } from "../../diagnostics/registry/process.js";
 import * as ts from "../ts7/adapter.js";
 import { lowerAgain } from "../lib-host.js";
 import { OwnModules } from "../types/own-modules.js";
@@ -65,28 +67,35 @@ class RefusedWithoutThem extends Error {}
 
 /** `lower` lowers the program afresh. `refusalsStand`: is a refusal in its
  * code one of the build (no --dynamic, no JavaScript)? */
-export function lowerWithOwnModules<R extends { module: unknown }>(
+export function lowerWithOwnModules<R extends { module: unknown; diagnostics: ScrDiagnostic[] }>(
   program: ts.Program,
   refusalsStand: () => boolean,
   lower: (ownModules: OwnModules) => R,
 ): R {
   const noted = new OwnModules(program, false);
   /** With the types; null where that throws: the refusal without them is
-   * this program's answer then. */
+   * this program's answer then, with the fault named beside it (`refused`). */
+  let fault: string | null = null;
   const withThem = (): R | null => lowerAgain(() => {
     try {
       const on = noted.turnedOn();
       return withExportLinks(program, on.implementingFiles(), () => lower(on));
-    } catch {
+    } catch (e) {
+      fault = e instanceof Error ? e.message : String(e);
       return null;
     }
   });
+  const refused = (result: R): R => {
+    const at = result.diagnostics.at(-1);
+    if (fault === null || at === undefined) return result;
+    return { ...result, diagnostics: [...result.diagnostics, iceDiag(`lowering with the types of the program's own modules failed: ${fault}`, at.loc)] };
+  };
   const first = untilRefused(noted, refusalsStand, lower);
   // Lowered to its end where the types are no help, for its diagnostics.
-  if (first === null) return withThem() ?? lowerAgain(() => lower(noted))!;
+  if (first === null) return withThem() ?? refused(lowerAgain(() => lower(noted))!);
   if (first.module !== null) return first;
   if (!noted.found && (noted.ownsFile === null || noted.implementingFiles().size === 0)) return first;
-  return withThem() ?? first;
+  return withThem() ?? refused(first);
 }
 
 /** The lowering without the types, or null where it stopped at a refusal. */
