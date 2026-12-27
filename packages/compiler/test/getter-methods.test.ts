@@ -119,6 +119,9 @@ const REFUSED: Row[] = [
   { id: "generic-method", src: "interface A { press<T>(x: T): T }\nconst a: A = { get press() { return <T>(x: T): T => x; } };\nconsole.log(a.press(1));", refuses: /SC/ },
   { id: "this-in-the-getter", src: `${API}const api: Api = { get press() { const v = this.version; return () => v; }, version: 1 };\nconsole.log(api.press());`, refuses: /SC1090/, refusesText: /references to 'this' in object literal get\/set accessors/ },
   { id: "standard-library-method", src: 'const p: PromiseLike<number> = { get then() { return ((f: (x: number) => void) => { f(4); }) as PromiseLike<number>["then"]; } };\n(async () => { console.log(await p); })();', refuses: /SC1090/, refusesText: /accessor satisfying the data property 'then'/ },
+  // Left out by declaredMethod alone: each builds, and answers as Node, without its condition there.
+  { id: "generic-method-mapped-to-data", src: "interface A { id<T>(x: T): T; v: number }\ntype Flags = { [K in keyof A]: boolean };\nconst f: Flags = { get id() { return true; }, v: true };\nconsole.log(f.id, f.v);", refuses: /SC1090/, refusesText: /accessor satisfying the data property 'id'/ },
+  { id: "standard-library-method-inherited", src: 'interface Mine extends Pick<Date, "getTime"> { n: number }\nconst a: Mine = { get getTime() { return () => 5; }, n: 1 };\nconsole.log(a.getTime(), a.n);', refuses: /SC1090/, refusesText: /accessor satisfying the data property 'getTime'/ },
   { id: "json", src: `${API}const api: Api = ${LITERAL};\nconsole.log(JSON.stringify(api));`, refuses: /SC1090/, refusesText: /JSON\.stringify of/ },
   { id: "to-json", src: "interface A { toJSON(): number; v: number }\nconst a: A = { get toJSON() { return () => 7; }, v: 1 };\nconsole.log(JSON.stringify({ a }));", refuses: /SC1090/, refusesText: /JSON\.stringify of/ },
   // The second lowering's refusal: what is left to say.

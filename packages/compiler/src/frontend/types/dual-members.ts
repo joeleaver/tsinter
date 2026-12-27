@@ -73,8 +73,14 @@ function declaredDataMember(checker: ts.TypeChecker, p: ts.Symbol): readonly ts.
 
 /** Whether `p` is a required METHOD of an interface or type literal of the
  * program, with one signature that is not generic: one closure slot holds
- * it, as it holds a data member of function type. The standard library's own
- * (`Iterator.next`) are read by code that knows no getter. */
+ * it, as it holds a data member of function type.
+ *
+ * Two are left out to be safe, and stay refused. A generic method has no slot
+ * in its own interface (record-type.ts isGenericCallableMemberType), so there
+ * it could not be dual; the condition decides for a mapped type that gives the
+ * member another type (`{ [K in keyof A]: boolean }`). A method of the standard
+ * library may be read by code that knows no getter; the condition decides for
+ * an interface of the program that inherits one. */
 function declaredMethod(checker: ts.TypeChecker, isStdlib: IsStdlibFile, p: ts.Symbol): readonly ts.Node[] | null {
   if ((p.flags & ts.SymbolFlags.Optional) !== 0) return null;
   const decls = checker.declarationsOf(p);

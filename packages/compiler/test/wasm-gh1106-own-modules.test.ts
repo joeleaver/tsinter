@@ -81,6 +81,15 @@ console.log(len(s), JSON.stringify(s), JSON.stringify(vec.zero), mk(5, 6).y, nam
 const at = (p: number | Pt | P3): number => (typeof p === "number" ? p : p.x);
 console.log(at({ x: 1, y: 2 }), at({ x: 3, z: "z" }), at(5));
 `),
+  row("OM-61 the types, and a getter for a method (GH #1134), of the program's interface and of the block's", `/// <reference path="./types/more.d.ts" />\n` + TYPES + `import type { Dev } from "@x/geo";
+interface Api { at(): Pt }
+let n = 0;
+const api: Api = { get at() { n++; return () => ({ x: n, y: 2 }); } };
+const dev: Dev = { get press() { n++; return () => n * 10; }, version: 1 };
+console.log(api.at().x, api.at().y, dev.press(), dev.version, n);
+`, {
+    "types/more.d.ts": `declare module "@x/geo" { export interface Dev { press(): number; readonly version: number } }\n`,
+  }),
   row("OM-03 records, functions, tuples and a class type fed by a class of the program", TYPES + `const p: Pt = { x: 1, y: 2 };
 const f: Fn = (q) => q.x + q.y;
 const v: Vec = [3, 4];
