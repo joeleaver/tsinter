@@ -19,6 +19,7 @@ import { FnSig, ParamShape, isThisParameter } from "./calls/params.js";
 import { GenericFnInfo, GenericInstance, instanceBoundExceeded, instanceParent } from "./calls/generic-instances.js";
 import { arrayParamUsesBindable, castsParam, implicitDeclaredReturn, paramWrittenInBody } from "./calls/implicit-instances.js";
 import { bodyReadsArguments } from "./calls/lambdas.js";
+import { familyInstanceKey } from "./record-families.js";
 import { carriesFields } from "./calls/filter-narrow.js";
 
 /** M0: why a failed instance failed, for the later sites that reuse it. */
@@ -212,7 +213,8 @@ export function widthInstance(L: Lowerer, info: GenericFnInfo, shapes: ParamShap
     const b = typeBindings.get(tp);
     return b === undefined ? "" : typeKey(b);
   });
-  const key = shapes.map((s) => typeKey(s.type)).join(",") + (retOverride !== undefined ? `|ret=${typeKey(retOverride)}` : "") + (bound.length > 0 ? `|tp=${bound.join(",")}` : "");
+  const key = shapes.map((s) => typeKey(s.type)).join(",") + (retOverride !== undefined ? `|ret=${typeKey(retOverride)}` : "") + (bound.length > 0 ? `|tp=${bound.join(",")}` : "") +
+    familyInstanceKey(L, [...argTypes.values()].map((t) => [L.mapTypeOf(t), t]));
   const existing = info.instances.get(key);
   if (existing) {
     if (existing.implicitState === "failed") {

@@ -11,6 +11,7 @@ import { keyofConstrainedTypeParams } from "./generic-bindings.js";
 import { implicitCallInstance } from "./implicit-instances.js";
 import { armGenericCall } from "./arm-generic-calls.js";
 import type { ParamShape } from "./params.js";
+import { familyInstanceKey } from "../record-families.js";
 import { fenceGenericSignatureResult } from "./signatures.js";
 
 /** Instantiation cap per generic CLASS (generic functions use MAX_GENERIC_DEPTH
@@ -315,13 +316,17 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
     // (extraKey): the IR signature alone under-discriminates there — two
     // literals can map to one IR signature while their bodies read
     // different fields.
-    const key = `${params.map((s) => typeKey(s.type)).join(",")}=>${typeKey(returnType)}${opts?.extraKey ?? ""}`;
+    const given = opts?.tsBindings ?? new Map<ts.Symbol, ts.Type>();
+    // (with record families, a type parameter's own type: record-families.ts)
+    const own = L.shapes.families === null ? null : makeBindings(given);
+    const family = own === null ? "" : familyInstanceKey(L, info.typeParams.map((tp) => [own.get(tp) ?? null, given.get(tp)]));
+    const key = `${params.map((s) => typeKey(s.type)).join(",")}=>${typeKey(returnType)}${opts?.extraKey ?? ""}${family}`;
     let inst = info.instances.get(key);
     if (!inst) {
       const bound = instanceBoundExceeded(info, "generic");
       if (bound !== null) L.unsupported("SC1090", blame, bound);
-      const tsBindings = opts?.tsBindings ?? new Map<ts.Symbol, ts.Type>();
-      const bindings = makeBindings(tsBindings);
+      const tsBindings = given;
+      const bindings = own ?? makeBindings(tsBindings);
       const rendered = info.typeParams
         .map((tp) => {
           // A literal-bound keyof parameter renders its literal — the

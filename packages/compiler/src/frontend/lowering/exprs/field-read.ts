@@ -18,6 +18,7 @@ import {
   unionFuncSetArmsOk,
 } from "../../../ir/nodes.js";
 import { classViewOf, viewableClass } from "../class-views.js";
+import { noteFamilyUnion } from "../record-families.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { classUnionMember, overOnce } from "../lower-class-unions.js";
@@ -282,6 +283,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     // GH #171: class arms, or a union the checker narrowed part of the way.
     const member = classUnionMember(L, expr, value);
     if (member) return member;
+    noteFamilyUnion(L, def.arms, locOf(expr));
     L.unsupported(
       "SC1090",
       expr,

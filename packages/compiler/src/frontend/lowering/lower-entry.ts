@@ -26,6 +26,7 @@ import { wholeProgramOf } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { chooseLowering } from "./lowering-choice.js";
+import { unsafeFamilies } from "./record-families.js";
 import { ClosedSlotChoice } from "./closed-slot-choice.js";
 import { chooseKeepingDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
@@ -423,7 +424,10 @@ function lowerSetUp(
   const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
   const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : lowered;
   settings.closedSlots.late = lateFields(emit)[0] ?? null;
-  if (result.module !== null) dropMarks(result.module);
+  if (result.module !== null) {
+    settings.recordFamilies.unsafe ??= unsafeFamilies(emit, result.module);
+    dropMarks(result.module);
+  }
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);

@@ -36,6 +36,7 @@ import { bindOnce } from "../exprs/operands.js";
 import { intoNullSlot } from "../exprs/non-null.js";
 import { mayHoldRow, noteDynCrossing } from "../regex/match-crossing.js";
 import type { Lowerer } from "../lowerer.js";
+import { checkedRead } from "../record-families.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwCoercePart = {
@@ -497,6 +498,8 @@ export const lwCoercePart = {
         expected.kind !== "void" &&
         this.armTag(expr.type.unionId, expected) >= 0
       ) {
+        const checked = checkedRead(this, expr, expected, expr.loc);
+        if (checked !== null) return checked;
         const helper = this.narrowedArmHelper(expr.type.unionId, expected, expr.loc);
         if (helper) {
           return { kind: "call", callee: helper, args: [expr], type: expected, loc: expr.loc };

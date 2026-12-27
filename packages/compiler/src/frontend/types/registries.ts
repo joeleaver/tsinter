@@ -155,9 +155,11 @@ export class ShapeRegistry {
     const family = this.families === null || tuple || indexValue !== undefined ? null : this.families.of(fields);
     if (family !== null) {
       // A record of a family notes its keys, so that one without an optional
-      // key is told from one that holds undefined there.
+      // key is told from one that holds undefined there. (It has a place for
+      // them, whoever made the shape first: some field is optional.)
       const all = declaredOrder && [...declaredOrder, ...family.map((f) => f.name).filter((n) => !declaredOrder.includes(n))];
-      const id = this.internPlain(family, false, undefined, all, undefined, true);
+      const id = this.internPlain(family, false, undefined, all);
+      this.byId.get(id)!.literalKeys = true;
       this.families!.made(id, fields);
       return id;
     }

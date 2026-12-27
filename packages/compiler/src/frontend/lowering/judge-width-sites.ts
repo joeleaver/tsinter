@@ -11,6 +11,7 @@ import { IDENTITY, isComposite, KEYS, tkey, UNKNOWN, WRITE_FROM, WRITE_TO } from
 import type { Site, WidthCx } from "./width-cx.js";
 import { callReach, pairsOf } from "./width-reach.js";
 import { atKey } from "./tuple-arms.js";
+import { noteFamilyPairs } from "./record-families.js";
 import { tupleOverArray } from "./tuple-pairs.js";
 import { refsOf } from "./width-uses.js";
 
@@ -155,6 +156,7 @@ export function judgeWidthSites(cx: WidthCx): void {
       const tuple = tupleOverArray(cx.L, from);
       return tuple !== null && to.kind === "array" && typeEquals(tuple.elem, to.elem);
     })) cx.L.tupleArms.places.add(atKey(s.loc));
+    noteFamilyPairs(cx.L, pairs, s.loc);
     const nested = blame !== top ? ` (inside it, '${cx.L.fmt(blame.from)}' into '${cx.L.fmt(blame.to)}')` : "";
     cx.L.pushDiag(
       unsupportedDiag(

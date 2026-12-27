@@ -10,6 +10,7 @@
  * Ids are numbered per lowering, so members are named by their structure
  * (ShapeNames), and a field's type is kept as its arms, which hold no id. */
 import { accessorSlotProp, isUnitType, typeEquals, typeKey, UNDEFINED_T, type IrRecordShape, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import type * as ts from "../ts7/adapter.js";
 import { type CompleteTypes, ShapeNames } from "./known-optional.js";
 
 type Fields = IrRecordShape["fields"];
@@ -87,8 +88,8 @@ export class RecordFamilies {
   /** Members by name: the fields of the family each belongs to. */
   private readonly families = new Map<string, readonly FamilyField[]>();
   /** The refused places of the pairs (tuple-arms.ts atKey), each with a
-   * member, and whether the types alone refuse it. */
-  private readonly places = new Map<string, { member: string; byType: boolean }>();
+   * member of every pair, or null where something else is refused there too. */
+  private readonly places = new Map<string, readonly string[] | null>();
   private readonly pairs: [Member, Member][];
   /** Did this lowering find a pair that the ones before it did not? */
   grew = false;
@@ -110,27 +111,30 @@ export class RecordFamilies {
     return this.families.size > 0;
   }
 
-  /** Notes that the program is refused at `loc` for a value of the one shape
-   * where the other is meant. False where they are no pair. */
-  note(shapes: readonly [string, string], loc: SrcLoc, types: CompleteTypes, byType: boolean): boolean {
+  /** Notes that the program is refused at `loc` for values of the one shape
+   * where the other is meant, for each of `shapes`; null where what is
+   * refused there is not only that. */
+  note(shapes: readonly (readonly [string, string])[] | null, loc: SrcLoc, types: CompleteTypes): void {
     const names = new ShapeNames(types);
-    const [a, b] = shapes.map((id) => memberOf(types.shape(id), types, names));
-    if (!a || !b || !isPair(a, b)) return false;
+    const pairs = shapes?.map(([a, b]): [Member | null, Member | null] => [memberOf(types.shape(a), types, names), memberOf(types.shape(b), types, names)]) ?? [];
     const at = `${loc.file}\0${loc.start}`;
-    this.places.set(at, { member: a.name, byType: byType || this.places.get(at)?.byType === true });
-    if (!this.pairs.some(([x, y]) => (x.name === a.name && y.name === b.name) || (x.name === b.name && y.name === a.name))) {
+    const known = this.places.get(at);
+    if (known === null || pairs.length === 0 || !pairs.every(([a, b]) => a !== null && b !== null && isPair(a, b))) {
+      this.places.set(at, null);
+      return;
+    }
+    this.places.set(at, [...(known ?? []), ...pairs.map(([a]) => a!.name)]);
+    for (const [a, b] of pairs as [Member, Member][]) {
+      if (this.pairs.some((pair) => pair.every((m) => m.name === a.name || m.name === b.name))) continue;
       this.pairs.push([a, b]);
       this.grew = true;
     }
-    return true;
   }
 
   /** Is the refusal at `loc`, which `found` noted, one that these families
-   * lift? "byType": and one that the types alone make, so that no lowering
-   * without families is without it. */
-  lifts(loc: { file: string; start: number }, found: RecordFamilies): "byType" | "yes" | null {
-    const place = found.places.get(`${loc.file}\0${loc.start}`);
-    return place === undefined || !this.families.has(place.member) ? null : place.byType ? "byType" : "yes";
+   * lift? */
+  lifts(loc: { file: string; start: number }, found: RecordFamilies): boolean {
+    return found.places.get(`${loc.file}\0${loc.start}`)?.every((m) => this.families.has(m)) === true;
   }
 
   /** The fields every member with these fields has in this lowering. */
@@ -145,9 +149,13 @@ export class ShapeFamilies {
   /** By the id of a family's shape: the fields that a record may lack and
    * some member requires. */
   private readonly loose = new Map<string, Set<string>>();
+  /** Reads of a field a record may lack that need no check: the program tests
+   * the field, or calls it optional. */
+  readonly tested = new WeakSet<object>();
+  private readonly numbers = new Map<ts.Type, number>();
 
   /** `union` interns the arms of a union. */
-  constructor(private readonly table: RecordFamilies, types: CompleteTypes, private readonly union: (arms: IrType[]) => string) {
+  constructor(private readonly table: RecordFamilies, private readonly types: CompleteTypes, private readonly union: (arms: IrType[]) => string) {
     this.names = new ShapeNames(types);
   }
 
@@ -164,8 +172,15 @@ export class ShapeFamilies {
   /** The shape `id` stands for a member with `fields`. */
   made(id: string, fields: Fields): void {
     const loose = this.loose.get(id) ?? new Set();
-    for (const f of fields) if (f.optional !== true) loose.add(f.name);
+    for (const f of fields) if (f.optional !== true && !holdsUndefined(f.type, this.types)) loose.add(f.name);
     this.loose.set(id, loose);
+  }
+
+  /** A number for a type of the program, the same each time. */
+  numberOf(t: ts.Type): number {
+    const n = this.numbers.get(t) ?? this.numbers.size;
+    this.numbers.set(t, n);
+    return n;
   }
 
   /** Takes over what a pass whose shapes this one adopts found. */

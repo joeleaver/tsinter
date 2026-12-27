@@ -1,0 +1,166 @@
+/* What a lowering with record families (types/record-families.ts, SEMANTICS.md
+ * S174) owes its records. Which lowering that is: record-family-choice.ts.
+ *
+ * A record of a family may lack a field that the program's type of it calls
+ * required: a type guard or a cast that lies let it through. Node reads
+ * undefined there. So a read of such a field as a required one is checked, and
+ * ends the program by name (checkedRead). When the lowering is over,
+ * unsafeFamilies looks for what the checks cannot see. */
+import * as ts from "../ts7/adapter.js";
+import { BOOL, type IrExpr, type IrModule, type IrType, type SrcLoc, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
+import { completeTypes } from "../types/known-optional.js";
+import type { Lowerer } from "./lowerer.js";
+import { type Kind, unnotedShapes } from "./record-order/makers.js";
+
+/** Does `t` hold a type `hit` says yes to? */
+function reaches(L: Lowerer, t: IrType, hit: (t: IrType) => boolean, seen = new Set<string>()): boolean {
+  const key = typeKey(t);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  if (hit(t)) return true;
+  const any = (ts: Iterable<IrType>): boolean => [...ts].some((x) => reaches(L, x, hit, seen));
+  switch (t.kind) {
+    case "record": {
+      const shape = L.shapes.get(t.shapeId);
+      return shape !== undefined && any([...shape.fields.map((f) => f.type), ...(shape.indexValue === undefined ? [] : [shape.indexValue])]);
+    }
+    case "union": return any(L.unions.get(t.unionId)?.arms ?? []);
+    case "object": case "classval": return any(L.classes.get(t.className)?.fields.values() ?? []);
+    case "array": case "set": return any([t.elem]);
+    case "map": return any([t.key, t.value]);
+    case "promise": return any([t.inner]);
+    case "func": return any([...t.params, t.ret]);
+    case "generator": return any([t.yieldT, t.retT, t.nextT]);
+    default: return false;
+  }
+}
+
+const isFamily = (L: Lowerer, t: IrType): boolean => t.kind === "record" && [...(L.shapes.families?.shapes ?? [])].includes(t.shapeId);
+
+/** Is `field` (any field, for null) of a value of type `t` one a record of a
+ * family may lack? */
+function mayLack(L: Lowerer, t: IrType, field: string | null): boolean {
+  if (t.kind === "union") return (L.unions.get(t.unionId)?.arms ?? []).some((a) => mayLack(L, a, field));
+  const shape = t.kind === "record" ? L.shapes.get(t.shapeId) : undefined;
+  return shape?.fields.some((f) => (field === null || f.name === field) && L.shapes.families!.isLoose(shape, f.name)) === true;
+}
+
+/** Notes the pairs of record types in `pairs`, what a refused copy at `loc`
+ * copies with all it holds (SEMANTICS.md S125): arrays and unions around them
+ * come to nothing once the records are one shape, any other pair stays. */
+export function noteFamilyPairs(L: Lowerer, pairs: readonly { from: IrType; to: IrType }[], loc: SrcLoc): void {
+  const records = pairs.flatMap(({ from, to }) => (from.kind === "record" && to.kind === "record" ? [[from.shapeId, to.shapeId] as const] : []));
+  const around = (t: IrType): boolean => t.kind === "array" || t.kind === "union";
+  const only = pairs.every(({ from, to }) => (from.kind === "record" && to.kind === "record") || (around(from) && around(to)));
+  L.recordFamilies.note(only ? records : null, loc, completeTypes(L));
+}
+
+/** Notes the record arms of a union whose field is refused at `loc`. */
+export function noteFamilyUnion(L: Lowerer, arms: readonly IrType[], loc: SrcLoc): void {
+  const [first, ...more] = arms.flatMap((a) => (a.kind === "record" ? [a.shapeId] : []));
+  L.recordFamilies.note(more.map((id) => [first!, id]), loc, completeTypes(L));
+}
+
+/** Is `e` itself the read of such a field? */
+function readsLoose(L: Lowerer, e: IrExpr): boolean {
+  switch (e.kind) {
+    case "recordGet": return mayLack(L, { kind: "record", shapeId: e.shapeId }, e.field);
+    case "unionDisc": return mayLack(L, e.value.type, e.field);
+    case "recordKeyGet": return mayLack(L, { kind: "record", shapeId: e.shapeId }, null);
+    case "seqExpr": return readsLoose(L, e.result);
+    default: return false;
+  }
+}
+
+/** `value`, the read of a field that a record of a family may lack, where a
+ * `target` is expected: it ends the program if the field is not there. Null
+ * where it is no such read. `node`: where the program reads it, if that is an
+ * expression, which may call the field optional and have tested it. */
+export function checkedRead(L: Lowerer, value: IrExpr, target: IrType, loc: SrcLoc, node?: ts.Node): IrExpr | null {
+  if (L.shapes.families === null || value.type.kind !== "union") return null;
+  const access = node !== undefined && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) ? node : null;
+  const field = access === null ? null : ts.isPropertyAccessExpression(access) ? access.name.text
+    : ts.isStringLiteralLike(access.argumentExpression) ? access.argumentExpression.text : null;
+  const from = access === null ? null : L.mapTypeOf(L.typeOf(access.expression));
+  if (!readsLoose(L, value) && !(from !== null && mayLack(L, from, field))) return null;
+  const { unionId } = value.type;
+  const [tag, none] = [L.armTag(unionId, target), L.armTag(unionId, UNDEFINED_T)];
+  if (tag < 0 || none < 0) return null;
+  if (access !== null && field !== null && callsOptional(L, access.expression, field)) {
+    const read: IrExpr = { kind: "unionNarrow", unionId, tag, value, type: target, loc };
+    L.shapes.families.tested.add(read);
+    return read;
+  }
+  const key = `family:${unionId}:${tag}`;
+  let name = L.narrowHelpers.get(key);
+  if (name === undefined) {
+    name = `%family.read.${L.narrowHelpers.size}`;
+    L.narrowHelpers.set(key, name);
+    const u: IrExpr = { kind: "varRef", localId: "u.0", type: value.type, loc };
+    L.liftedFns.push({
+      name,
+      params: [{ localId: "u.0", name: "u", type: value.type }],
+      returnType: target,
+      locals: [{ id: "u.0", name: "u", type: value.type, mutable: false }],
+      body: [
+        {
+          kind: "if",
+          cond: { kind: "unionIsTag", unionId, tag: none, negated: false, value: u, type: BOOL, loc },
+          then: [{ kind: "runtimeFence", code: "SC1090", message: "a record without a field that its type requires: a type guard or a cast let it through (SEMANTICS.md S174) [SC1090 at a read of the field]", loc }],
+          else_: null,
+          loc,
+        },
+        { kind: "return", value: { kind: "unionNarrow", unionId, tag, value: u, type: target, loc }, loc },
+      ],
+      loc,
+    });
+  }
+  return { kind: "call", callee: name, args: [value], type: target, loc };
+}
+
+/** Does the type of `receiver` say that `field` may be undefined? */
+function callsOptional(L: Lowerer, receiver: ts.Expression, field: string): boolean {
+  const prop = L.checker.getPropertyOfType(L.checker.getNonNullableType(L.typeOf(receiver)), field);
+  if (prop === undefined) return false;
+  const t = L.checker.getTypeOfSymbol(prop);
+  return (prop.flags & ts.SymbolFlags.Optional) !== 0 || (t.isUnionType() ? t.getTypes() : [t]).some((a) => (a.flags & ts.TypeFlags.Undefined) !== 0);
+}
+
+/** What tells apart, with families, two instances of a generic function that
+ * have the same parameters: one body reads a field as required, the other not.
+ * Empty without families. */
+export function familyInstanceKey(L: Lowerer, bound: Iterable<readonly [IrType | null, ts.Type | undefined]>): string {
+  const families = L.shapes.families;
+  if (families === null) return "";
+  return [...bound].map(([t, type]) => `|${t === null ? "" : typeKey(t)}${type !== undefined && (t === null || reaches(L, t, (x) => isFamily(L, x))) ? `#${families.numberOf(type)}` : ""}`).join("");
+}
+
+/** The nodes that take a record of a family and make or change none, beside
+ * makers.ts's own: a text, a number or a truth value is all they give, and no
+ * member of a family has a `toString` of its own. Only for families: in other
+ * lowerings the list decides which passes are made. */
+const HARMLESS: ReadonlySet<Kind> = new Set(["toString", "bin"]);
+
+/** Why the finished module of a lowering with families may do something else
+ * than the program, or null. */
+export function unsafeFamilies(L: Lowerer, mod: IrModule): string | null {
+  const families = L.shapes.families;
+  if (families === null) return null;
+  const optional = new Map([...families.shapes].map((id) => [id, new Set(L.shapes.get(id)!.fields.filter((f) => f.optional === true).map((f) => f.name))]));
+  if (unnotedShapes(L, mod, optional, HARMLESS).size > 0) return "a record made without a note of its keys";
+  // A union where a record that belongs to another arm may now fit the family's.
+  const mixed = (t: IrType): boolean => {
+    const records = t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []).filter((a) => a.kind === "record") : [];
+    return records.length > 1 && records.some((a) => isFamily(L, a));
+  };
+  let found: string | null = null;
+  const left: unknown[] = [mod.functions];
+  for (let v = left.pop(); left.length > 0 || v !== undefined; v = left.pop()) {
+    if (v === null || typeof v !== "object") continue;
+    const e = v as IrExpr;
+    if (e.kind === "unionNarrow" && readsLoose(L, e.value) && !families.tested.has(e)) found = "a field read without a check";
+    if ((e.kind === "dynCheck" || e.kind === "jsExit" || e.kind === "jsFits") && reaches(L, e.kind === "jsFits" ? e.target : e.type, mixed)) found = "a dynamic value checked into a union";
+    for (const [k, x] of Object.entries(v)) if (k !== "type" && k !== "loc") left.push(x);
+  }
+  return found;
+}

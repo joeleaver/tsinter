@@ -46,7 +46,7 @@ export function dropMarks(mod: IrModule): void {
 
 const notesKeys = (node: object, shapeId: string): boolean => (node as { [NOTED]?: string })[NOTED] === shapeId;
 
-type Kind = (IrExpr | IrStmt)["kind"];
+export type Kind = (IrExpr | IrStmt)["kind"];
 type Node = { kind: Kind; type?: IrType } & Record<string, unknown>;
 
 /** The nodes that make no record and store into none, whatever types they
@@ -89,8 +89,9 @@ export type ShapeFields = ReadonlyMap<string, ReadonlySet<string>>;
 
 /** The shapes of `wanted` some of whose records may hold undefined in one of
  * the fields named with it and have no note of their keys: all that some
- * maker in the module can reach. */
-export function unnotedShapes(L: Lowerer, mod: IrModule, wanted: ShapeFields): Set<string> {
+ * maker in the module can reach. `harmless`: further kinds of nodes that the
+ * caller knows to make none of them (record-families.ts). */
+export function unnotedShapes(L: Lowerer, mod: IrModule, wanted: ShapeFields, harmless: ReadonlySet<Kind> = new Set()): Set<string> {
   const found = new Set<string>();
   if (wanted.size === 0) return found;
   const functions = new Set(mod.functions.map((f) => f.name));
@@ -137,7 +138,7 @@ export function unnotedShapes(L: Lowerer, mod: IrModule, wanted: ShapeFields): S
 
   /** Does this node make or change no record without noting its keys? */
   const carries = (n: Node): boolean => {
-    if (CARRIES.has(n.kind)) return true;
+    if (CARRIES.has(n.kind) || harmless.has(n.kind)) return true;
     const ops = CARRYING_OPS.get(n.kind);
     if (ops !== undefined) return ops.has((n["method"] ?? n["name"] ?? n["fn"]) as string);
     const e = n as unknown as IrExpr | IrStmt;

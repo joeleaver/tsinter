@@ -301,6 +301,7 @@ export function lowerUnionSourceSpread(
         thenVal = { kind: "call", callee: retag, args: [fRead()], type: targetType, loc: locOf(prop) };
       } else if (ftDef && ftDef.arms.length === 2 && L.armTag(f.type.unionId, targetType) >= 0) {
         thenVal = { kind: "unionNarrow", unionId: f.type.unionId, tag: L.armTag(f.type.unionId, targetType), value: fRead(), type: targetType, loc: locOf(prop) };
+        L.shapes.families?.tested.add(thenVal);
       } else {
         L.pushDiag(recordShapeMismatchDiag(L.fmt(type), L.fmt(recArm), locOf(prop), `spread field '${f.name}': '${L.fmt(f.type)}' cannot narrow into '${L.fmt(targetType)}' behind the present-test`));
         throw new PoisonError();
