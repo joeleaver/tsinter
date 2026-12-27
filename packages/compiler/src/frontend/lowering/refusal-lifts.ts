@@ -14,11 +14,11 @@
  * rounds and why they are in that order). A program that meets no such use is
  * lowered as if there were no lifts.
  *
- * TO LIFT ANOTHER REFUSAL: add its name to Lift and its rounds to ROUNDS
- * (lowering-rounds.ts says how), and where the refusal is about to be made,
- * compile the use only `if (L.refusalLifts.takes("name"))`. Ask before anything
- * that leaves a trace in the lowering (mapping a type numbers its unions): the
- * refusing lowering can be the one that is kept.
+ * TO LIFT ANOTHER REFUSAL: add its name to Lift and to NEW_FORMS
+ * (lowering-rounds.ts says when that will do), and where the refusal is about
+ * to be made, compile the use only `if (L.refusalLifts.takes("name"))`. Ask
+ * before anything that leaves a trace in the lowering (mapping a type numbers
+ * its unions): the refusing lowering can be the one that is kept.
  *
  * `takes` or `lifted`? `takes` belongs where the refusal is made: where the
  * answer is no, it notes that the use was met, and only a noted use has the
