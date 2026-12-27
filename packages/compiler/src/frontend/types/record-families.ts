@@ -163,6 +163,9 @@ export class ShapeFamilies {
   /** Reads of a field a record may lack that need no check: the program tests
    * the field, or calls it optional. */
   readonly tested = new WeakSet<object>();
+  /** Did this pass lower a copy of a record that has no slot for one of the
+   * record's fields? (lowering/record-families.ts copyFamilyKeys) */
+  lost = false;
   private readonly numbers = new Map<ts.Type, number>();
 
   /** `union` interns the arms of a union. */

@@ -16844,11 +16844,20 @@ passed on, printed, serialized or listed, the answer is Node's.
 
 **Spreads.** `{ ...d, ...e }` copies each key that `e` has, as Node does: one
 that holds undefined replaces `d`'s value, and one that is not there keeps
-it. This is so for records of a family only, whose keys are always noted. For
-all others an optional field that holds undefined still does not replace the
-earlier value (GH #176), in a program with families too: the rest `r` of
-`({ w, ...r }: W)` and a copy `{ ...u, k: 1 }` are records of their own types,
-which are in no family.
+it. This is so for records of a family only, whose keys are always noted, and
+for a key that a copy of one has from another type of the family (next
+paragraph). For all others an optional field that holds undefined still does
+not replace the earlier value (GH #176), in a program with families too.
+
+**Copies.** The rest `r` of `({ w, ...r }: A)`, a literal `{ ...a, k: 1 }` and
+`Object.assign({ k: 1 }, a)` are new records of their own types, and those name
+the fields of one type of the family only. The copy has the fields that the
+other types declare as well, where `a` has them: `r` prints, lists, serializes
+and copies on `s`, in Node's order, one that holds undefined included. For this
+the copy's type gets a slot for each such field, as for a key added to a rest
+(S091), in one more round of the compilation. A program where such a slot
+cannot be given is refused as before, never compiled with a copy that has lost
+a field.
 
 **Older gaps that such a program can now reach.** They are no part of families:
 a program with one record type has them too, and one refused before can now run
@@ -16861,4 +16870,5 @@ into them.
   key that is there and holds undefined (S091, GH #1161).
 
 **Tested by:** `packages/compiler/test/wasm-record-families.test.ts`,
-`wasm-record-families-arrays.test.ts` and `wasm-record-families-results.test.ts`; the older gaps are measured, not pinned.
+`wasm-record-families-arrays.test.ts`, `wasm-record-families-results.test.ts` and
+`wasm-record-families-copies.test.ts`; the older gaps are measured, not pinned.

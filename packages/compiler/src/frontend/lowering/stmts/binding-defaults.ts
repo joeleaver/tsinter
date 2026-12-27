@@ -2,7 +2,7 @@
  * undefined arm), array positions, tuple tails and object rests. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { testedRead } from "../record-families.js";
+import { absentFamilyFields, copyFamilyKeys, testedRead } from "../record-families.js";
 import { noteRecordRest } from "../class-rest.js";
 import { copyAddedKeys, refuseAddedKeyRest } from "../rest-keys.js";
 import { orderNoteCopy } from "../record-order/copies.js";
@@ -12,7 +12,7 @@ import { dynUndefinedExpr } from "../binding-types.js";
 import { bindOnce } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
-import { patternBindingType } from "./destructure-common.js";
+import { patternBindingType, patternKeyNameOf } from "./destructure-common.js";
 
 /** `x = dflt` on a pattern position whose source value always EXISTS
    * (tuple positions, record fields): JS evaluates the default exactly
@@ -344,6 +344,13 @@ import { patternBindingType } from "./destructure-common.js";
     return { consumed, computedSibling };
   }
 
+  /** The same keys where the source is a record of a family: a computed one
+   * by the name it folds to (one that folds to none has been refused). */
+  function namesBeside(L: Lowerer, el: ts.BindingElement): Set<string> {
+    const siblings = ts.isObjectBindingPattern(el.parent) ? el.parent.elements.filter((s) => s.dotDotDotToken === undefined && s.name !== undefined) : [];
+    return new Set(siblings.flatMap((s) => patternKeyNameOf(L, (s.propertyName ?? s.name) as ts.PropertyName) ?? []));
+  }
+
   /** The fresh record for `{ a, ...rest }` over a RECORD source: the
    * checker's rest type names exactly the unconsumed fields, and each
    * copies out of the source at destructure time (JS's CopyDataProperties
@@ -380,7 +387,8 @@ import { patternBindingType } from "./destructure-common.js";
         );
       }
       // (Added keys, GH #307, keep their source's order.)
-      const added = rem.some((f) => f.added === true);
+      // (So do those of a record of a family, S179: one may hold undefined.)
+      const added = shape.family === true || rem.some((f) => f.added === true);
       const order = added ? shape.declaredOrder?.filter((n) => rem.some((f) => f.name === n)) : undefined;
       const packedT: IrType & { kind: "record" } = { kind: "record", shapeId: L.shapes.intern(rem.map((f) => shapeFieldCopy(f)), false, undefined, order) };
       const plain: IrExpr = {
@@ -411,12 +419,15 @@ import { patternBindingType } from "./destructure-common.js";
       L.unsupported("SC1031", el, "rest bindings over index-signature shapes (the undeclared entries would need overflow packing)");
     }
     copyAddedKeys(L, srcType, restT);
+    const family = shape.family === true;
     // The rest's shape may have a slot for an added key (GH #307) that this
     // pattern takes: it stays absent here.
-    const { consumed: taken, computedSibling } = takenBeside(el);
+    const { consumed: taken, computedSibling } = family ? { consumed: namesBeside(L, el), computedSibling: false } : takenBeside(el);
+    copyFamilyKeys(L, srcType, restT, taken);
     const hidden = restShape.fields.filter((f) => f.added === true && shape.fields.some((s) => s.name === f.name));
     if (hidden.length > 0 && computedSibling) refuseAddedKeyRest(L, el);
-    const fields = restShape.fields.filter((f) => f.added !== true || (hidden.includes(f) && !taken.has(f.name))).map((f) => {
+    const absent = absentFamilyFields(L, restT.shapeId, new Set(shape.fields.map((f) => f.name).filter((n) => !taken.has(n))), loc);
+    const fields = restShape.fields.filter((f) => (f.added !== true || (hidden.includes(f) && !taken.has(f.name))) && !absent.some((a) => a.name === f.name)).map((f) => {
       if (accessorSlotProp(f.name) !== null) return { name: f.name, value: { kind: "slotUndef", type: f.type, loc } satisfies IrExpr };
       const srcField = shape.fields.find((s) => s.name === f.name);
       if (!srcField) {
@@ -427,5 +438,5 @@ import { patternBindingType } from "./destructure-common.js";
     });
     // GH #132: the rest object takes the source's remaining keys in the
     // source's own order.
-    return orderNoteCopy(L, { kind: "recordLit", fields, type: restT, loc }, restT.shapeId, srcRef(), srcType.shapeId, loc, taken);
+    return orderNoteCopy(L, { kind: "recordLit", fields: [...fields, ...absent], type: restT, loc }, restT.shapeId, srcRef(), srcType.shapeId, loc, taken);
   }

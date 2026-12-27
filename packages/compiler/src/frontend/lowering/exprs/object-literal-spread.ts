@@ -15,7 +15,7 @@ import { locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { PoisonError } from "../lower-errors.js";
 import { spreadFieldPresent } from "./holes.js";
-import { familySpread } from "../record-families.js";
+import { copyFamilyKeys, familySpread } from "../record-families.js";
 import { copyAddedKeys, refuseAddedKeys } from "../rest-keys.js";
 import { literalComputedKey, propNameText } from "./object-literal-keys.js";
 import { refuseSpreadDrop, fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
@@ -149,7 +149,10 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
       if (entry !== null) fields.push(entry);
     }
   }
-  if (type.kind === "record") copyAddedKeys(L, srcType, type, laterNames);
+  if (type.kind === "record") {
+    copyAddedKeys(L, srcType, type, laterNames);
+    copyFamilyKeys(L, srcType, type, laterNames);
+  }
   for (const f of srcShape.fields) {
     if (laterNames.has(f.name)) continue;
     const targetType = fieldTypes.get(f.name);
@@ -159,7 +162,7 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
     // Node's object would have the key, and dropping it silently
     // would be a wrong answer (GH #148) — refused by name.
     // (an added key asks for a slot instead: copyAddedKeys)
-    if (!targetType && f.added === true) continue;
+    if (!targetType && (f.added === true || (srcShape.family === true && type.kind === "record"))) continue;
     if (!targetType) refuseSpreadDrop(L, prop, f.name, type);
     const lift = typeEquals(f.type, targetType)
       ? null

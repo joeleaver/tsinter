@@ -2,7 +2,7 @@
  * dispatches here). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { familyStop, testedRead } from "../record-families.js";
+import { familyStop, ofFamily, testedRead } from "../record-families.js";
 import { markTypedSlot, writesGenericMember } from "../exprs/object-literal-generic.js";
 import { lowerArrayExtrasKeys } from "../array-extras/keys.js";
 import { lowerArrayExtrasValues } from "../array-extras/values.js";
@@ -262,7 +262,7 @@ export function lowerObjectKeysValuesEntries(L: Lowerer, call: ts.CallExpression
       // GH #132: off the fast path a listed key is present, holding
       // undefined or not. (In a record family undefined may have no place in
       // the result: SEMANTICS.md S179.)
-      const slowElse = undefPush ?? (shape.family === true ? familyStop(loc) : null);
+      const slowElse = undefPush ?? (ofFamily(L, argIr.shapeId, f.name) ? familyStop(loc) : null);
       slowOf.set(
         f.name,
         guardUndefTag !== null && f.type.kind === "union"

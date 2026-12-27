@@ -10,6 +10,7 @@ import * as ts from "../ts7/adapter.js";
 import { BOOL, type IrExpr, type IrModule, type IrStmt, type IrType, type SrcLoc, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
 import { completeTypes } from "../types/known-optional.js";
 import type { Lowerer } from "./lowerer.js";
+import { noteRestKey } from "./rest-keys.js";
 import { hasOwnField } from "./record-order/copies.js";
 import { type Kind, unnotedShapes } from "./record-order/makers.js";
 
@@ -141,6 +142,13 @@ function neverUndefined(L: Lowerer, value: IrExpr, unionId: string, target: IrTy
   return { kind: "call", callee: name, args: [value], type: target, loc };
 }
 
+/** Is the field one of a family's record, or one that a copy of such a record
+ * has from it (copyFamilyKeys)? It may be there and hold undefined. */
+export function ofFamily(L: Lowerer, shapeId: string, field: string): boolean {
+  const shape = L.shapes.get(shapeId);
+  return shape?.family === true || (L.shapes.families !== null && shape?.fields.some((f) => f.name === field && f.added === true) === true);
+}
+
 /** `read`, a spread's copy of an optional field of a family's record into a
  * field of type `target`, over an earlier value: is its key there, and what
  * does it give? As in Node, a key that is there replaces the earlier value,
@@ -153,6 +161,44 @@ export function familySpread(L: Lowerer, read: IrExpr & { kind: "recordGet" }, t
   if (present === null) return null;
   const holds = target.kind === "dyn" || (target.kind === "union" && L.armTag(target.unionId, UNDEFINED_T) >= 0);
   return { present, value: holds ? read : neverUndefined(L, read, type.unionId, type, loc) };
+}
+
+/** A fresh object of type `to` made of `from`, a record of a family, by a
+ * spread or an object rest. The type the program gives `to` names the fields
+ * of one type of the family, and the record may have those of the others too,
+ * which Node copies. Each that `to` has no slot for asks for one, as a key a
+ * class rest adds does (rest-keys.ts), and the pass that has none is no
+ * program: unsafeFamilies refuses it if it is the one that is kept. `dead`:
+ * the keys that are not copied. */
+export function copyFamilyKeys(L: Lowerer, from: IrType & { kind: "record" }, to: IrType & { kind: "record" }, dead: ReadonlySet<string>): void {
+  const source = L.shapes.get(from.shapeId);
+  if (source?.family !== true) return;
+  const { fields: slots, indexValue } = L.shapes.get(to.shapeId)!;
+  if (indexValue !== undefined) return; // takes any key
+  for (const f of source.fields) {
+    if (f.added === true || dead.has(f.name) || slots.some((s) => s.name === f.name)) continue;
+    noteRestKey(L, to, f);
+    L.shapes.families!.lost = true;
+  }
+}
+
+/** The same for a copy that is made as a dynamic object and read as `to`, the
+ * type the program gives it: `from` is what is copied, a record or arrays and
+ * unions of them. */
+export function copyFamilyKeysOf(L: Lowerer, from: IrType, to: IrType | null): void {
+  if (to?.kind !== "record") return;
+  if (from.kind === "record") copyFamilyKeys(L, from, to, new Set());
+  else if (from.kind === "array") copyFamilyKeysOf(L, from.elem, to);
+  else if (from.kind === "union") for (const a of L.unions.get(from.unionId)?.arms ?? []) copyFamilyKeysOf(L, a, to);
+}
+
+/** The fields of a family's shape `to` that an object rest leaves out: those
+ * that only other types of the family have, or that the pattern takes. Such a
+ * rest has no key of that name. */
+export function absentFamilyFields(L: Lowerer, to: string, given: ReadonlySet<string>, loc: SrcLoc): { name: string; value: IrExpr }[] {
+  const shape = L.shapes.get(to);
+  if (shape?.family !== true) return [];
+  return shape.fields.flatMap((f) => (f.optional === true && !given.has(f.name) ? [{ name: f.name, value: L.unassignedSlotInit(f.type, loc)! }] : []));
 }
 
 /** `read`, the value of a field that the code around it has tested. Kept by
@@ -191,6 +237,7 @@ const HARMLESS: ReadonlySet<Kind> = new Set(["toString", "bin"]);
 export function unsafeFamilies(L: Lowerer, mod: IrModule): string | null {
   const families = L.shapes.families;
   if (families === null) return null;
+  if (families.lost) return "a copy without a field of the record";
   const optional = new Map([...families.shapes].map((id) => [id, new Set(L.shapes.get(id)!.fields.filter((f) => f.optional === true).map((f) => f.name))]));
   if (unnotedShapes(L, mod, optional, HARMLESS).size > 0) return "a record made without a note of its keys";
   // A union where a record that belongs to another arm may now fit the family's.

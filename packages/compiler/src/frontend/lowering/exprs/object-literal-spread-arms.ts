@@ -19,7 +19,7 @@ import { dynUndefinedExpr } from "../binding-types.js";
 import { literalComputedKey, propNameText } from "./object-literal-keys.js";
 import { refuseSpreadDrop, fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
 import { noteRecordRest } from "../class-rest.js";
-import { familySpread } from "../record-families.js";
+import { copyFamilyKeys, familySpread } from "../record-families.js";
 import { copyAddedKeys, refuseAddedKeys } from "../rest-keys.js";
 import { mayRunGetter, pureReemittable } from "./operands.js";
 import { probeLower } from "./probes.js";
@@ -251,13 +251,16 @@ export function lowerUnionSourceSpread(
     const entry = spreadSnapshotEntry(L, prop, held, recArm.shapeId, shape.id, locOf(prop), present);
     if (entry !== null) fields.push(entry);
   }
-  if (type.kind === "record") copyAddedKeys(L, recArm, type, laterNames);
+  if (type.kind === "record") {
+    copyAddedKeys(L, recArm, type, laterNames);
+    copyFamilyKeys(L, recArm, type, laterNames);
+  }
   for (const f of srcShape.fields) {
     if (laterNames.has(f.name)) continue;
     const targetType = fieldTypes.get(f.name);
     // No slot on the target shape: refused, as in the plain-record
     // spread in lowerSpreadMember (GH #148).
-    if (!targetType && f.added === true) continue;
+    if (!targetType && (f.added === true || (srcShape.family === true && type.kind === "record"))) continue;
     if (!targetType) refuseSpreadDrop(L, prop, f.name, type);
     if (conditionalNames.has(f.name)) {
       L.unsupported(

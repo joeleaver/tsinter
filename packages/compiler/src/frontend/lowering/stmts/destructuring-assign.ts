@@ -5,6 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { classInstanceRestValue, noteRecordRest } from "../class-rest.js";
 import { copyAddedKeys } from "../rest-keys.js";
+import { absentFamilyFields } from "../record-families.js";
 import { orderNoteCopy } from "../record-order/copies.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING, SrcLoc, isUnitType, shapeFieldCopy } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
@@ -432,10 +433,10 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
         const remaining = left.filter((f) => slots.some((s) => s.name === f.name));
         const packed: IrExpr = orderNoteCopy(L, {
           kind: "recordLit",
-          fields: remaining.map((f) => ({
+          fields: [...remaining.map((f) => ({
             name: f.name,
             value: L.coerceInto(prop, { kind: "recordGet", obj: { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, shapeId: srcType.shapeId, field: f.name, type: f.type, loc: locOf(prop) }, slots.find((s) => s.name === f.name)!.type),
-          })),
+          })), ...absentFamilyFields(L, restShapeId, new Set(remaining.map((f) => f.name)), locOf(prop))],
           type: { kind: "record", shapeId: restShapeId },
           loc: locOf(prop),
         }, restShapeId, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, srcType.shapeId, locOf(prop), consumed); // GH #132
