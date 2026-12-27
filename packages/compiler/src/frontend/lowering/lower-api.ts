@@ -145,7 +145,7 @@ export interface LowerResult {
    * module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
   /** Set on a module of the step after the last round where rounds were put off
-   * and never lowered (lowering-rounds.ts): `refusedAs` is then not worked out,
+   * and never lowered to their end (lowering-rounds.ts): `refusedAs` is then not worked out,
    * and what a failure after the lowering says takes the program lowered
    * without that (LowerOptions.skipRefused). */
   skipped?: true;
@@ -202,8 +202,10 @@ export interface LowerOptions {
   /** False where the step after the last round (last-step.ts) has to wait: an
    * earlier module failed after the lowering and left rounds to go on from. */
   lastStep?: false;
-  /** What to do with rounds known to be refused before they are lowered
-   * (final-refusal.ts); left out, "on". */
+  /** What to do with a round that comes to a constant none of its lowerings
+   * compiles (final-refusal.ts). Left out, "off": with "on" the caller has to be
+   * able to lower the program once more (LowerResult.skipped, NotFinal), as
+   * driver/kept-defaults-build.ts buildProgram does. */
   skipRefused?: SkipRefused;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null

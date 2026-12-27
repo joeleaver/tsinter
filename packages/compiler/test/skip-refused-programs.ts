@@ -1,4 +1,4 @@
-/* The programs of wasm-skip-refused.test.ts: a module constant that no lowering
+/* The programs of the wasm-skip-refused tests: a module constant that no lowering
  * without closed slots compiles (OVER), beside what makes the lowerings after
  * the first matter. The pieces are put together by name; the files a program
  * needs are found by the types it uses. */
@@ -86,6 +86,66 @@ const bag = (members: string, value: string): string =>
   `${TYPES}${F}interface Bag { ${members} }\nexport const bag: Bag = { ${value} };\nconsole.log(bag.a, bag.get("x").blueprint);\n`;
 const GET = "get(n: string): One; get(n: string, r: string): Row";
 
+/** The interface's member J is stored as its class C in the first lowering of a
+ * round, where the constant is refused at the method after it, and as its record,
+ * which is dynamic, in the second: the constant compiles then (S157). */
+const J = `interface J { name: string; x: any }
+class C implements J { name = "c"; x: any = 1; hidden = 2; }
+function t(v: J): string { return v instanceof C ? "C" + v.hidden : "r" + v.name; }
+console.log(t(new C()));
+const m = new Map<string, { name: string; x: any }>([["a", { name: "m", x: 2 }]]);
+`;
+const bagOf = (a: string, value: string): string => `interface Bag { a: ${a}; m(x: string): string; m(x: number): number }
+export const bag: Bag = { a: new C(), ${value} };
+console.log(bag.a.name, bag.m("q"), bag.m(4));
+`;
+const ID = "const idf = (x: any): any => x;\n";
+const REREAD = "const r: Map<string, J> = m;\nconsole.log(t(r.get(\"a\")!));\n";
+const FM = `function fm(x: string): string;
+function fm(x: number): number;
+function fm(x: any): any { return x; }
+`;
+const VALUES = { arrow: "m: (x: any): any => x", method: "m(x: any): any { return x; }", fn: "m: idf", getter: "get m() { return idf; }" };
+const LIFTED = { "": "", ", a lift asked for": READ.replace("s: string", "s?: string"), ", a lift": READ, ", a getter": GETTER };
+/** The value that makes J a record enters it in the statement that a lift
+ * compiles: every lowering of the first round refuses the constant. */
+const later = (value: string, s: string): string => `${J}${ID}${FM}const both = (n: number, r: Map<string, J>): string => n + t(r.get("a")!);
+interface A { n: number }
+interface B { n: number; ${s}: string }
+const b: B = { n: 2, s: "x" };
+const read = (r: number | A | B): string => (typeof r === "number" ? "" + r : both(r.n, m));
+console.log(read(b), read(3));
+${bagOf("J", value)}`;
+const LATER = { arrow: VALUES.arrow, fn: VALUES.fn, overloaded: "m: fm", getter: "get m() { return fm; }" };
+
+/** Programs that an earlier rule called refused for good, and that build. */
+export const CLASS_OR_RECORD: Readonly<Record<string, string>> = Object.fromEntries([
+  ...Object.entries(VALUES).flatMap(([v, value]) => [
+    ...Object.entries(LIFTED).map(([l, more]) => [`class, then record: ${v}${l}`, J + REREAD + ID + bagOf("J", value) + more]),
+    [`any: ${v}`, J + REREAD + ID + bagOf("any", value)],
+  ]),
+  ...Object.entries(LATER).flatMap(([v, value]) => [
+    [`record by a lift: ${v}`, later(value, "s")],
+    [`record by a lift, optional: ${v}`, later(value, "s?")],
+  ]),
+]);
+
+/** Types whose mapping runs out of steps: asking for one reports. */
+const graph = (kind: "type" | "interface"): string => {
+  const at = (k: number): string => `N${k % 30}`;
+  return Array.from({ length: 30 }, (_, i) => {
+    const body = `{ kind: "n${i}"; left: ${at(i + 1)} | ${at(i + 2)} | null; right: Array<${at(i + 3)} | ${at(i + 5)}>; meta: { start: number; inner: ${at(i + 7)} | ${at(i + 11)} | null } }`;
+    return kind === "type" ? `type N${i} = ${body};\n` : `interface N${i} ${body}\n`;
+  }).join("");
+};
+const BIG = `interface I { a: N0 | null; n: number }\nexport const v: I = { a: null, n: 1 };\nconsole.log(v.n);\n`;
+/** `groups`: TSINTER_RECURSIVE_GROUPS. */
+export const TOO_BIG: Readonly<Record<string, { source: string; groups?: "off" }>> = {
+  "type literals": { source: graph("type") + BIG },
+  "type literals, then an overloaded method": { source: `${graph("type")}${TYPES}${F}interface I { a: N0 | null; ${GET} }\nexport const v: I = { a: null, get: f };\nconsole.log(v.a);\n` },
+  "interfaces": { source: graph("interface") + BIG, groups: "off" },
+};
+
 const SOURCES = {
   "a slot": OVER,
   "a lift": OVER + READ,
@@ -117,7 +177,10 @@ export type ProgramName = keyof typeof SOURCES;
 
 /** The files of a program, the entry `main.ts` first. */
 export function filesOf(name: ProgramName): Record<string, string> {
-  const src: string = SOURCES[name];
+  return withTypes(SOURCES[name]);
+}
+
+function withTypes(src: string): Record<string, string> {
   const files: Record<string, string> = {};
   let head = "";
   if (src.includes("amb(") || src.includes("gp.x")) {

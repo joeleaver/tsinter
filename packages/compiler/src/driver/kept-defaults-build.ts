@@ -15,7 +15,7 @@
  * The step after the last round (lowering/last-step.ts) then waits: it comes
  * once the rounds that are left have failed too, in one more build.
  *
- * Around all of it: a lowering can leave out rounds that are refused for sure
+ * Around all of it: a lowering can put off rounds that are refused for sure
  * (lowering-rounds.ts, WHAT IS PUT OFF), and what a build that failed says may
  * need them. So where one did and no module is left, the whole of it is done
  * again with nothing left out, and that is the answer. */

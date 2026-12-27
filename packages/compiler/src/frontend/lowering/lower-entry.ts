@@ -105,7 +105,8 @@ export function lowerToIr(
     const refused = new RefusedRound();
     left.set(round, refused);
     const kept = chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => lower(settings, round));
-    // Not one lowering of the round may give a module, kept or not.
+    // Not one lowering of a round that came to such a constant may give a
+    // module, kept or not.
     if (options.skipRefused === "check" && round.refusalLifts.final && refusalsStand() && refused.made.some((m) => m.refusal === null)) throw new NotFinal("a lowering of the same round");
     return kept;
   }, (round, as) => lastStep(

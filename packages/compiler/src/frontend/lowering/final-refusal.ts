@@ -1,44 +1,44 @@
-/* Where one refused lowering of a program settles that the others are refused
- * too, so that they need not be made before the step after the last round
- * (last-step.ts) has been tried. lowering-rounds.ts puts the rounds off by it.
- *
- * FINAL is a refusal at the registration of a module constant
+/* Where a round of lowerings (lowering-rounds.ts) can stop: at a module
+ * constant that no lowering without closed slots (S173) compiles.
  *
  *   export const v: I = { … };
  *
- * where I is a plain interface of the program, and its first member without a
- * compiled form is an overloaded method, with no `any` member before it. No
- * lowering without closed slots (S173) builds the program:
+ * I is a plain interface of the program with an overloaded method, and nothing
+ * before that method can make the interface dynamic. A round that comes to such
+ * a constant is refused, whatever else its lowerings have on:
  *  - Every pass of every lowering registers the constants of the whole program
- *    before it lowers a body (own-module-types.ts, whose early stop rests on
- *    the same), and an exported constant with a type always asks for storage.
- *    So the refusal is always met, and always one of the build: not so in a
- *    program with JavaScript or with --dynamic, where nothing is final
- *    (lowerInRounds).
- *  - A member with several signatures has a form only in a closed slot
- *    (types/map-type-callable.ts), which that decides by the number of
- *    signatures, before it looks at any type.
- *  - Then the interface has none, unless an `any` member before the method
- *    makes the whole of it dynamic. A generic member takes no field. A
- *    prototype literal's interface (S161) has no field for its methods either,
- *    so there the method is not why it is refused.
- *  - Shared tuples, the crossing and generic values change the types of
- *    variables, parameters and results in bodies, not the declared type of a
- *    module constant. Which lifts leave it alone is said beside their names
- *    (refusal-lifts.ts LIFTS). The types of own modules can make a member
- *    before the method `any`; lowering-rounds.ts minds that.
+ *    before it lowers a body, and a refusal there is one of the build (not in a
+ *    program with JavaScript, nor with --dynamic: lowerInRounds).
+ *  - The members of an interface are mapped in their order, up to the first that
+ *    has no form (the interface then has none) or is `any` (the whole of it is
+ *    then dynamic, and compiles; types/record-type.ts).
+ *  - A method with several signatures has a form only in a closed slot, and that
+ *    is decided by their number, before any type is looked at
+ *    (types/map-type-callable.ts).
  *
- * NOT ENOUGH is that the plain lowering is refused at a member a closed slot
- * could cover: a shared tuple can make the receiver of such a use `any`, and
- * the program then builds without closed slots. */
+ * `neverStored` ANSWERS FROM THE SOURCE ALONE. It reads declarations and what
+ * names mean, and maps no type: so it reports nothing, throws nothing, leaves no
+ * type or union behind, and says the same in every pass of every lowering. That
+ * is what makes the first registration of the constant in a round its last one:
+ * a later pass or lowering of the round can store it differently only by a type
+ * the answer does not rest on. The choices they differ in are the fields of
+ * LowererMode, and LOWERED_AGAIN_WITH says of each why it does not matter. The
+ * one that did, for an answer taken from mapped types: an interface that a class
+ * implements is stored as the class or as its record (S157), which a statement
+ * in a body decides, and one of the two can be `any`.
+ *
+ * So the members before the method are held to a list of what is never `any`,
+ * and whatever is not on it says no: a refusal seen too late costs time, one
+ * claimed wrongly costs a program. */
 import * as ts from "../ts7/adapter.js";
-import { isGenericCallableMemberType } from "../types/record-type.js";
-import { inPlainInterface } from "../types/sole-member.js";
+import { foreignDtsDecl, stringNamedAmbientModuleOf } from "../types/program-dts.js";
+import type { LowererMode } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
 
-/** What is done with the lowerings a final refusal says are refused: put off
- * ("on"), made as if there were no such rule ("off"), or made and held to it
- * ("check": NotFinal is thrown where one gives a module). */
+/** What is done with a round that comes to such a constant: it is left there and
+ * put off ("on"), lowered to its end as if there were no such rule ("off"), or
+ * lowered to its end and held to the rule ("check": NotFinal is thrown where one
+ * of its lowerings gives a module). */
 export type SkipRefused = "on" | "off" | "check";
 
 /** The setting of this process. For tests and measurements: a program comes out
@@ -48,56 +48,131 @@ export function skipRefusedSetting(): SkipRefused {
   return v === "off" || v === "check" ? v : "on";
 }
 
-/** A lowering that a final refusal says is refused gave a module: the rule
- * above is wrong. */
+/** The rule above is wrong. */
 export class NotFinal extends Error {
   constructor(what: string) {
-    super(`internal error: ${what} gives a module after a refusal called final (lowering/final-refusal.ts)`);
+    super(`internal error: ${what} goes on after a refusal called final (lowering/final-refusal.ts)`);
   }
 }
 
-/** Registering `decl` has just failed, and reported from `diagsBefore` on.
- * Notes where that is final (RefusalLifts.final). */
-export function noteFinalRefusal(L: Lowerer, decl: ts.VariableDeclaration, diagsBefore: number): void {
-  if (L.typeCtx.soleLiterals !== undefined) return;
-  // Deferred to run time, or put aside: no refusal of the build.
-  if (L.diagSink !== null || L.diags.length <= diagsBefore) return;
-  if (isTypedLiteral(decl) && overloadedFirst(L, L.checker.getTypeAtLocation(decl.name))) L.refusalLifts.final = true;
+/** A round, left at a constant that none of its lowerings compiles. */
+export class RefusedForSure extends Error {}
+
+/** Why each thing that the lowerings of one program differ in leaves a constant
+ * refused that `neverStored` names. The type check fails until a new one has its
+ * reason here: it may neither give such a constant another type or a dynamic
+ * value, nor take its storage away, nor give an overloaded method a form, nor
+ * make a member on the list of `neverAny` dynamic. */
+export const LOWERED_AGAIN_WITH: Readonly<Record<keyof LowererMode, string>> = {
+  reachable: "which bodies are lowered; constants are registered before",
+  remainder: "coverage's own pass, after the lowering has ended",
+  alreadyFlushed: "which deferred diagnostics are said again",
+  sharedDynamic: "off only with --dynamic, where no refusal is final",
+  startupCrash: "a throw at the start of %main",
+  dynArmSites: "a constant is dynamic by a cast, a spread, a call or a dynamic value (dyn-arm.ts dynArmGlobalDecl), not by a plain object literal",
+  noSpec: "as dynArmSites: a speculative constant has a dynamic value (dyn-arm-spec.ts specGlobalTarget)",
+  exactSites: "how a value crosses into a slot that has a type",
+  armFailures: "a record of failed crossings",
+  emitterStatic: "event emitters are classes, and no class is on the list",
+  generics: "the generic functions given to `any` slots",
+  ambientUnions: "unions, and none is on the list",
+  tupleArms: "tuples in unions and `??`, and neither is on the list",
+  recordFamilies: "only in the step after the last round; joins records that have a form",
+  closedSlots: "only in the step after the last round, which never stops",
+  keptDefaults: "`??` in bodies and initializers",
+  ownModules: "types of `declare module` blocks, and none is on the list",
+  refusalLifts: "a read in a body; slots beside those of a method that has a form (types/dual-members.ts)",
+  externalFns: "which functions are called from outside",
+  classUnionChecks: "checks of narrowed reads",
+  subclassChecks: "checks of narrowed reads",
+  testedInterfaces: "S157: class or record, of an interface that a class implements, and none is on the list",
+  extrasLive: "slots beside those of array types",
+  matchRows: "the type of a match result",
+  keyedLive: "the layout of records with an index signature, and none is on the list",
+  orderLive: "the key order of records that have a form",
+  optionalLive: "which fields of a record are optional; no optional member is on the list",
+  restKeys: "slots for the keys of a subclass",
+  narrowingFacts: "narrowed reads; a declared name with one type is none",
+  narrowingMarks: "as narrowingFacts",
+  narrowingOwed: "as narrowingFacts",
+};
+
+/** Registering `decl` has just failed. Notes where no lowering of the round can
+ * compile it, and leaves the round if it may stop (RefusalLifts.mayStop). */
+export function stopIfNeverStored(L: Lowerer, decl: ts.VariableDeclaration): void {
+  const round = L.refusalLifts;
+  if (round.final || !neverStored(L, decl)) return;
+  round.final = true;
+  if (round.mayStop?.() === true) throw new RefusedForSure();
 }
 
-/** `export const v: I = { … }` at the top of a module, without a spread. */
-function isTypedLiteral(decl: ts.VariableDeclaration): boolean {
-  const stmt = decl.parent.parent;
-  if (!ts.isVariableStatement(stmt) || !ts.isSourceFile(stmt.parent)) return false;
-  if ((stmt.declarationList.flags & ts.NodeFlags.BlockScoped) !== ts.NodeFlags.Const) return false;
-  if (stmt.modifiers?.length !== 1 || stmt.modifiers[0]!.kind !== ts.SyntaxKind.ExportKeyword) return false;
-  const { name, type, initializer: init } = decl;
-  return ts.isIdentifier(name) && type !== undefined && ts.isTypeReferenceNode(type)
-    && init !== undefined && ts.isObjectLiteralExpression(init) && !init.properties.some((p) => ts.isSpreadAssignment(p));
-}
-
-/** Is `type` an interface whose first member without a form is an overloaded
- * method, with no `any` before it? Asks for the types the registration asked
- * for, in its order (types/record-type.ts). */
-export function overloadedFirst(L: Pick<Lowerer, "checker" | "typeCtx" | "mapTypeOf">, type: ts.Type): boolean {
-  const { checker, typeCtx } = L;
-  const symbol = type.getSymbol();
-  const decls = symbol === undefined ? [] : checker.declarationsOf(symbol);
-  if (symbol === undefined || decls.length === 0 || !decls.every((d) => ts.isInterfaceDeclaration(d))) return false;
-  if (typeCtx.protoLiterals?.ofIface(symbol) !== undefined) return false;
-  if (checker.getCallSignatures(type).length > 0 || checker.getIndexInfosOfType(type).length > 0) return false;
-  for (const p of checker.getPropertiesOfType(type)) {
-    // Accessors and symbol keys have rules of their own.
-    if ((p.flags & (ts.SymbolFlags.GetAccessor | ts.SymbolFlags.SetAccessor)) !== 0 || p.name.startsWith("__@")) return false;
-    const t = checker.getTypeOfSymbol(p);
-    if (isGenericCallableMemberType(t, checker)) continue;
-    const mapped = L.mapTypeOf(t);
-    if (mapped === null) {
-      const of = checker.declarationsOf(p);
-      return of.length > 1 && of.every((d) => d.kind === ts.SyntaxKind.MethodSignature && inPlainInterface(d, typeCtx))
-        && checker.getCallSignatures(t).length === of.length;
-    }
-    if (mapped.kind === "jsval") return false;
+/** Is `decl`, which asks for storage, refused in every lowering without closed
+ * slots (the header)? */
+export function neverStored(L: Pick<Lowerer, "checker" | "typeCtx">, decl: ts.VariableDeclaration): boolean {
+  const init = decl.initializer;
+  // Any other value can be dynamic, and the constant with it.
+  if (init === undefined || !ts.isObjectLiteralExpression(init) || init.properties.some((p) => ts.isSpreadAssignment(p))) return false;
+  // (The registration has asked for this type.)
+  const symbol = L.checker.getTypeAtLocation(decl.name).getSymbol();
+  const members = symbol === undefined ? null : plainMembers(L, symbol);
+  if (members === null) return false;
+  for (const m of members) {
+    if (isOverloaded(m)) return true;
+    if (!neverAny(L, m, new Set([symbol!]))) return false;
   }
   return false;
+}
+
+/** One declaration of a member. */
+type Member = ts.PropertySignatureDeclaration | ts.MethodSignature;
+
+/** The members, in their order and by their declarations, of an interface that
+ * is stored as a record of them all if at all; null for any other type. */
+function plainMembers(L: Pick<Lowerer, "checker" | "typeCtx">, symbol: ts.Symbol): (readonly Member[])[] | null {
+  const { checker, typeCtx } = L;
+  // A class that implements it can be its form (S157), and a prototype literal's
+  // methods are no members of it (S161).
+  if (typeCtx.soleClass?.of(symbol) !== undefined || typeCtx.protoLiterals?.ofIface(symbol) !== undefined) return null;
+  const decls = checker.declarationsOf(symbol);
+  const d = decls[0];
+  // Of several declarations the order of the members is not written here, nor
+  // are the members of a base.
+  if (d === undefined || decls.length !== 1 || !ts.isInterfaceDeclaration(d) || d.heritageClauses !== undefined) return null;
+  // An own module's types are not the program's in every round. (Asked first:
+  // the other question notes that a type of one was met.)
+  if (stringNamedAmbientModuleOf(d) !== null || foreignDtsDecl(d, typeCtx)) return null;
+  const members = new Map<string, Member[]>();
+  for (const m of d.members) {
+    // (Neither an accessor, nor a call or index signature.)
+    if ((!ts.isPropertySignature(m) && !ts.isMethodSignatureDeclaration(m)) || !ts.isIdentifier(m.name)) return null;
+    const same = members.get(m.name.text);
+    if (same === undefined) members.set(m.name.text, [m]);
+    else same.push(m);
+  }
+  // One without members holds any value.
+  return members.size === 0 ? null : [...members.values()];
+}
+
+const isMethod = (member: readonly Member[]): member is readonly ts.MethodSignature[] =>
+  member.every((d) => ts.isMethodSignatureDeclaration(d) && d.postfixToken === undefined);
+
+/** A method with several signatures. Generic ones take no field if all are. */
+function isOverloaded(member: readonly Member[]): boolean {
+  return member.length > 1 && isMethod(member) && member.some((d) => d.typeParameters === undefined);
+}
+
+/** The list: does the member have a static form or none, whatever the lowering?
+ * `within`: the interfaces being asked about. */
+function neverAny(L: Pick<Lowerer, "checker" | "typeCtx">, member: readonly Member[], within: ReadonlySet<ts.Symbol>): boolean {
+  if (isMethod(member)) return true;
+  const d = member[0]!;
+  if (member.length !== 1 || !ts.isPropertySignature(d) || d.postfixToken !== undefined || (d.type as ts.TypeNode | undefined) === undefined) return false;
+  const kind = d.type.kind;
+  if (kind === ts.SyntaxKind.NumberKeyword || kind === ts.SyntaxKind.StringKeyword || kind === ts.SyntaxKind.BooleanKeyword) return true;
+  if (!ts.isTypeReferenceNode(d.type)) return false;
+  let of = L.checker.getSymbolAtLocation(d.type.typeName);
+  if (of !== undefined && (of.flags & ts.SymbolFlags.Alias) !== 0) of = L.checker.getAliasedSymbol(of);
+  if (of === undefined) return false;
+  if (within.has(of)) return true;
+  return plainMembers(L, of)?.every((m) => neverAny(L, m, new Set([...within, of]))) ?? false;
 }

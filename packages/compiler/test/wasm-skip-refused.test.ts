@@ -5,21 +5,21 @@
  * on, every round is lowered and none it calls refused may give a module. The
  * order over made-up lowerings: lowering-rounds.test.ts.
  *
- * A new lift adds its own programs here (refusal-lifts.ts LIFTS). */
+ * A new lift adds its own programs here. The rule by itself:
+ * wasm-never-stored.test.ts. */
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
-import type { SkipRefused } from "../src/frontend/lowering/final-refusal.js";
+import { RefusedForSure, type SkipRefused } from "../src/frontend/lowering/final-refusal.js";
 import type { RoundSettings } from "../src/frontend/lowering/lowering-rounds.js";
-import type * as TS from "../src/frontend/ts7/adapter.js";
-import { compile } from "../src/index.js";
-import { filesOf, NAMES, type ProgramName } from "./skip-refused-programs.js";
+import { analyze, compile } from "../src/index.js";
+import { CLASS_OR_RECORD, filesOf, NAMES, type ProgramName, TOO_BIG } from "./skip-refused-programs.js";
 
-/** The rounds and the steps after them, as they are made; the rounds with a
- * final refusal; what the rule says of the type of `bag`. */
-const seen = vi.hoisted(() => ({ made: [] as string[], final: [] as string[], bag: [] as boolean[] }));
+/** The rounds and the steps after them, as they are made (in brackets: a round
+ * that was left); the rounds with a constant none of their lowerings compiles. */
+const seen = vi.hoisted(() => ({ made: [] as string[], final: [] as string[] }));
 
 vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
   const real = await original<typeof import("../src/frontend/lowering/lowering-rounds.js")>();
@@ -27,93 +27,118 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     [refusalLifts.lifted("getter for a method") ? "G" : refusalLifts.lifted("field of the records left") ? "F" : "", ownModules.on ? "T" : ""].join("") || "-";
   const lowerInRounds: typeof real.lowerInRounds = (program, options, refusalsStand, lower, step) =>
     real.lowerInRounds(program, options, refusalsStand, (round) => {
-      seen.made.push(on(round));
-      const r = lower(round);
-      if (round.refusalLifts.final) seen.final.push(on(round));
-      return r;
+      const at = seen.made.push(on(round)) - 1;
+      try {
+        return lower(round);
+      } catch (e) {
+        if (e instanceof RefusedForSure) seen.made[at] = `(${on(round)})`;
+        throw e;
+      } finally {
+        if (round.refusalLifts.final) seen.final.push(on(round));
+      }
     }, (round, as) => {
       seen.made.push(`step ${on(round)}`);
       return step!(round, as);
     });
   return { ...real, lowerInRounds };
 });
-vi.mock("../src/frontend/lowering/own-module-types.js", async (original) => {
-  const real = await original<typeof import("../src/frontend/lowering/own-module-types.js")>();
-  const { overloadedFirst } = await import("../src/frontend/lowering/final-refusal.js");
-  const constantsRegistered: typeof real.constantsRegistered = (L) => {
-    for (const s of L.moduleOrder.at(-1)?.statements ?? []) {
-      const decl = (s as TS.VariableStatement).declarationList?.declarations[0];
-      if (decl !== undefined && (decl.name as TS.Identifier).text === "bag") seen.bag.push(overloadedFirst(L, L.checker.getTypeAtLocation(decl.name)));
-    }
-    real.constantsRegistered(L);
-  };
-  return { ...real, constantsRegistered };
-});
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-skip-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 afterEach(() => vi.unstubAllEnvs());
 
-/** What the program comes to: its module's hash, or all that its diagnostics
- * say. In one folder for every setting: a module holds its source paths. */
-async function build(name: ProgramName, setting: SkipRefused): Promise<{ out: unknown; made: string; final: string }> {
-  vi.stubEnv("TSINTER_SKIP_REFUSED", setting);
-  const dir = join(scratch, String(NAMES.indexOf(name)));
+const FOLDERS = [...NAMES, ...Object.keys(CLASS_OR_RECORD), ...Object.keys(TOO_BIG)];
+/** Writes the program to its folder, one for every setting: a module holds its
+ * source paths. */
+function folderOf(name: string, files: Record<string, string>): string {
+  const dir = join(scratch, String(FOLDERS.indexOf(name)));
   mkdirSync(dir, { recursive: true });
-  for (const [file, text] of Object.entries(filesOf(name))) writeFileSync(join(dir, file), text);
-  seen.made.length = seen.final.length = seen.bag.length = 0;
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+  seen.made.length = seen.final.length = 0;
+  return dir;
+}
+
+/** What the program comes to: its module's hash, or all that its diagnostics
+ * say. */
+async function build(name: string, setting: SkipRefused, files: Record<string, string>): Promise<{ out: unknown; made: string; final: string }> {
+  vi.stubEnv("TSINTER_SKIP_REFUSED", setting);
+  const dir = folderOf(name, files);
   const outPath = join(dir, "out.wasm");
   const r = await compile(join(dir, "main.ts"), { outPath, outDir: dir, backend: "wasm" });
   const out = r.ok ? createHash("sha256").update(readFileSync(outPath)).digest("hex") : r.diagnostics;
   return { out, made: seen.made.join(", "), final: seen.final.join(", ") };
 }
 
+/** The same with each setting. The check throws where a round goes on that the
+ * rule calls refused. */
+async function alike(name: string, files: Record<string, string>): Promise<{ off: string; on: string; final: string; refused?: true; out: unknown }> {
+  const off = await build(name, "off", files);
+  const on = await build(name, "on", files);
+  const check = await build(name, "check", files);
+  expect(on.out).toEqual(off.out);
+  expect(check.out).toEqual(off.out);
+  expect(check.made).toBe(off.made);
+  return { off: off.made, on: on.made, final: check.final, ...(typeof off.out === "string" ? {} : { refused: true }), out: off.out };
+}
+
 /** What is made with nothing put off and with rounds put off, by the switches
  * of each: F and G the lifts (G has F too), T the types; `final`: the rounds
- * that meet a final refusal. */
+ * that come to a constant none of their lowerings compiles. */
 const MADE: Record<ProgramName, { off: string; on: string; final: string; refused?: true }> = {
   "a slot": { off: "-, step -", on: "-, step -", final: "-" },
-  "a lift": { off: "-, F, step -, step F", on: "-, step -, F, step F", final: "-, F" },
-  "a getter": { off: "-, G, step -, step G", on: "-, step -, G, step G", final: "-, G" },
-  "a getter, a lift, a family": { off: "-, F, G, step -, step F, step G", on: "-, step -, F, step F, G, step G", final: "-, F, G" },
-  "own types": { off: "-, T, step -, step T", on: "-, T, step -, step T", final: "-, T" },
-  "own types, a getter, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, T, step -, F, step F, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT" },
-  "own types, a lift, a family": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, T, step -, F, step F, step T, FT, step FT", final: "-, F, T, FT" },
-  "own types asked for that would do harm, a tuple, a family": { off: "-, T, step -", on: "-, T, step -", final: "-, T" },
+  "a lift": { off: "-, F, step -, step F", on: "-, (F), step -, F, step F", final: "-, F" },
+  "a getter": { off: "-, G, step -, step G", on: "-, (G), step -, G, step G", final: "-, G" },
+  "a getter, a lift, a family": { off: "-, F, G, step -, step F, step G", on: "-, (F), (G), step -, F, step F, G, step G", final: "-, F, G" },
+  "own types": { off: "-, T, step -, step T", on: "-, (T), step -, T, step T", final: "-, T" },
+  "own types, a getter, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT" },
+  "own types, a lift, a family": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, (F), (T), (FT), step -, F, step F, T, step T, FT, step FT", final: "-, F, T, FT" },
+  "own types asked for that would do harm, a tuple, a family": { off: "-, T, step -", on: "-, (T), step -", final: "-, T" },
   "the crossing": { off: "-, step -", on: "-, step -", final: "-" },
   "the crossing, a tuple, a family": { off: "-, step -", on: "-, step -", final: "-" },
-  "a lift asked for": { off: "-, F, step -", on: "-, step -", final: "-, F" },
-  "a lift asked for, a family": { off: "-, F, step -", on: "-, step -", final: "-, F" },
-  "a lift asked for, two families": { off: "-, F, step -", on: "-, step -", final: "-, F" },
-  "a lift asked for, a tuple, a hidden family": { off: "-, F, step -", on: "-, step -", final: "-, F" },
-  "a lift asked for, the crossing, a tuple, a family": { off: "-, F, step -", on: "-, step -", final: "-, F" },
-  "everything asked for": { off: "-, F, T, FT, step -, step F, step T", on: "-, T, step -, F, step F, step T", final: "-, F, T, FT" },
-  "a lift asked for, then needed": { off: "-, F, step -, step F", on: "-, step -, F, step F", final: "-, F" },
+  "a lift asked for": { off: "-, F, step -", on: "-, (F), step -", final: "-, F" },
+  "a lift asked for, a family": { off: "-, F, step -", on: "-, (F), step -", final: "-, F" },
+  "a lift asked for, two families": { off: "-, F, step -", on: "-, (F), step -", final: "-, F" },
+  "a lift asked for, a tuple, a hidden family": { off: "-, F, step -", on: "-, (F), step -", final: "-, F" },
+  "a lift asked for, the crossing, a tuple, a family": { off: "-, F, step -", on: "-, (F), step -", final: "-, F" },
+  "everything asked for": { off: "-, F, T, FT, step -, step F, step T", on: "-, (F), (T), (FT), step -, F, step F, T, step T", final: "-, F, T, FT" },
+  "a lift asked for, then needed": { off: "-, F, step -, step F", on: "-, (F), step -, F, step F", final: "-, F" },
   "two literals": { off: "-, step -", on: "-, step -", final: "-", refused: true },
-  "two literals, a lift asked for": { off: "-, F, step -, step F", on: "-, step -, F, step F", final: "-, F", refused: true },
-  "a Proxy, everything asked for": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, T, step -, F, step F, step T, FT, step FT", final: "-, F, T, FT", refused: true },
-  "a Proxy, a getter, own types, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, T, step -, F, step F, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT", refused: true },
+  "two literals, a lift asked for": { off: "-, F, step -, step F", on: "-, (F), step -, F, step F", final: "-, F", refused: true },
+  "a Proxy, everything asked for": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, (F), (T), (FT), step -, F, step F, T, step T, FT, step FT", final: "-, F, T, FT", refused: true },
+  "a Proxy, a getter, own types, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT", refused: true },
   "a tuple builds it": { off: "-", on: "-", final: "" },
   "any before the method": { off: "-, step -", on: "-, step -", final: "" },
   "any after the method": { off: "-, step -", on: "-, step -", final: "-" },
 };
 
-describe("the same program, in no more lowerings", () => {
+describe("the same program", () => {
   test.for(NAMES)("%s", { timeout: 300_000 }, async (name) => {
-    const off = await build(name, "off");
-    const on = await build(name, "on");
-    // The check throws where a lowering called refused gives a module.
-    const check = await build(name, "check");
-    expect(on.out).toEqual(off.out);
-    expect(check.out).toEqual(off.out);
-    expect(check.made).toBe(off.made);
-    expect({ off: off.made, on: on.made, final: check.final, ...(typeof off.out === "string" ? {} : { refused: true }) }).toEqual(MADE[name]);
+    const { out: _, ...made } = await alike(name, filesOf(name));
+    expect(made).toEqual(MADE[name]);
   });
 });
 
-test("an any member before the method makes the interface dynamic, one after it does not", { timeout: 300_000 }, async () => {
-  await build("any before the method", "off");
-  expect(new Set(seen.bag)).toEqual(new Set([false]));
-  await build("any after the method", "off");
-  expect(seen.bag[0]).toBe(true);
+/** Which round builds it. No constant of these is refused for good. */
+const BUILT_IN: Record<string, string> = {};
+describe("a constant refused in one lowering of a round and compiled in a later one", () => {
+  test.for(Object.keys(CLASS_OR_RECORD))("%s", { timeout: 300_000 }, async (name) => {
+    const { out, ...made } = await alike(name, { "main.ts": `${CLASS_OR_RECORD[name]!}export {};\n` });
+    expect(out).toBeTypeOf("string");
+    expect(made).toEqual({ off: BUILT_IN[name], on: BUILT_IN[name], final: "" });
+  });
+});
+
+describe("the question adds nothing to what a refused program says", () => {
+  test.for(Object.keys(TOO_BIG))("%s", { timeout: 300_000 }, async (name) => {
+    const { source, groups } = TOO_BIG[name]!;
+    if (groups !== undefined) vi.stubEnv("TSINTER_RECURSIVE_GROUPS", groups);
+    const { out } = await alike(name, { "main.ts": `${source}export {};\n` });
+    expect((out as { code: string; message: string }[]).map((d) => `${d.code} ${d.message}`)).toEqual([]);
+  });
+});
+
+test("analyze(), which lowers a program once, has every round run to its end", { timeout: 300_000 }, async () => {
+  vi.stubEnv("TSINTER_SKIP_REFUSED", "on");
+  await analyze(join(folderOf("a lift", filesOf("a lift")), "main.ts"), { backend: "wasm" });
+  expect(seen.made.join(", ")).toBe(MADE["a lift"].off);
 });

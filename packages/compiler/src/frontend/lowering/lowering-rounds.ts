@@ -36,23 +36,26 @@
  * The first round may also stop early (own-module-types.ts): that proves every
  * round without the types refused.
  *
- * WHAT IS PUT OFF. A refusal in the first round can settle that later rounds
- * are refused as well (final-refusal.ts). They are not lowered then, and the step
- * after the last round (below) starts with the first round, which it reads
- * nothing else for. Put off is not left out: a round is lowered, with those
- * before it, as soon as something asks what it came to: the step, once it failed
- * for every round before; a round that is not put off and could repeat it; and
- * what the program is refused with. All of that comes out as if the rounds had
- * been lowered in turn.
- * The evidence holds for the rounds that have the same switches of those that
- * can change a constant: the types, and a lift that says so (refusal-lifts.ts
- * LIFTS). It holds for a round with the types too where the round it comes from
- * never asked for them, as that round lowers its constants the same with them.
- * Only a build that starts at the first round puts any off.
+ * WHAT IS PUT OFF. A round after the first is left as soon as it comes to a
+ * module constant that none of its lowerings can compile (final-refusal.ts):
+ * nothing is said of a round before it has come there itself. The first round
+ * runs to its end, as the step after the last one (below) starts with it and
+ * reads what it refused. Put off is not left out: a round left like that owes
+ * what it asked for, what its step reads and what it says, so it is lowered
+ * afresh and to its end, with those before it, as soon as something asks for
+ * that: the step, once it failed for every round before, or what the program is
+ * refused with. All of that comes out as if the rounds had been lowered in turn.
+ * Whether a round comes to such a constant is a matter of the source alone. So
+ * where one does, those after it do; if one does not, the rule is wrong, and
+ * NotFinal has the program built once more with nothing put off.
+ * Only a build that starts at the first round puts any off: a later start has
+ * no step, and says what its last round said.
  * If the step gives a module while rounds are put off, what the program is
  * refused with is not known. Should that module fail, the driver has the
  * program built once more with nothing put off (LowerResult.skipped,
- * driver/kept-defaults-build.ts buildProgram).
+ * driver/kept-defaults-build.ts buildProgram). A caller that cannot build again
+ * has every round run to its end, which is the default
+ * (LowerOptions.skipRefused).
  *
  * REFUSED IN EVERY ROUND, the program says what it always said, or, if it asked
  * for a lift that came later, what a round of that lift says: the uses compiled
@@ -106,8 +109,8 @@ import { OwnModules } from "../types/own-modules.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { type Stepped, withHint } from "./last-step.js";
 import { RefusedWithoutThem } from "./own-module-types.js";
-import { NotFinal, type SkipRefused } from "./final-refusal.js";
-import { type Lift, LIFTS, RefusalLifts } from "./refusal-lifts.js";
+import { NotFinal, RefusedForSure, type SkipRefused } from "./final-refusal.js";
+import { type Lift, RefusalLifts } from "./refusal-lifts.js";
 
 const OWN_TYPES = "types of own modules";
 const FIELD: Lift = "field of the records left";
@@ -145,15 +148,19 @@ export interface Ended {
   readonly on: Round;
   readonly result: LowerResult;
   readonly asked: ReadonlySet<Switch>;
-  /** Was it refused at a constant that no lowering without closed slots
-   * compiles (final-refusal.ts)? */
+  /** Did it come to a constant that none of its lowerings compiles
+   * (final-refusal.ts)? */
   readonly final?: boolean;
 }
 type Outcome = Ended | { readonly error: unknown };
 
-/** Lowers the program afresh with `on`. With `mayStop` it may leave by
- * RefusedWithoutThem. */
-export type RunRound = (on: Round, mayStop: boolean) => Omit<Ended, "on">;
+/** Where a round may be left: at a refusal that stands without the types
+ * (RefusedWithoutThem), or at a constant that it never compiles
+ * (RefusedForSure). */
+export type MayStop = "without the types" | "for sure" | null;
+
+/** Lowers the program afresh with `on`. */
+export type RunRound = (on: Round, mayStop: MayStop) => Omit<Ended, "on">;
 
 export interface Tried {
   /** The answer, or null where every round is refused. */
@@ -177,24 +184,10 @@ const broken = (r: LowerResult): boolean => r.diagnostics.some((d) => d.code ===
 const repeats = (earlier: Ended, on: Round): boolean =>
   !broken(earlier.result) && earlier.on.every((s) => on.includes(s)) && !on.some((s) => !earlier.on.includes(s) && earlier.asked.has(s));
 
-/** Does a final refusal stand whether the switch is on or not? */
-const keepsConstants = (s: Switch): boolean => s !== OWN_TYPES && LIFTS[s].keepsConstants;
-
-/** Does the final refusal of `o` hold in the round `on` (the header)? */
-const holdsIn = (o: Ended, on: Round, keeps: (s: Switch) => boolean): boolean =>
-  [...on.filter((s) => !o.on.includes(s)), ...o.on.filter((s) => !on.includes(s))]
-    .every((s) => keeps(s) || (s === OWN_TYPES && on.includes(s) && !o.asked.has(s)));
-
-/** What tryRounds does with rounds known to be refused. */
-export interface PutOff {
-  readonly skip: SkipRefused;
-  /** Does a final refusal stand whether the switch is on or not? */
-  readonly keeps?: (s: Switch) => boolean;
-}
-
 /** Tries `rounds` from number `from` on. `noTypes`: those with the types are
- * left out (--dynamic). */
-export function tryRounds(rounds: readonly Round[], from: number, run: RunRound, noTypes = false, { skip, keeps = keepsConstants }: PutOff = { skip: "on" }): Tried {
+ * left out (--dynamic). `skip`: what is done with a round that comes to a
+ * constant it never compiles. */
+export function tryRounds(rounds: readonly Round[], from: number, run: RunRound, noTypes = false, skip: SkipRefused = "off"): Tried {
   /** By place: those that ran to their end. */
   const ranAt: (Ended | undefined)[] = [];
   const ranBefore = (end: number): Ended[] => ranAt.slice(0, end).filter((r) => r !== undefined);
@@ -203,9 +196,17 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
   let stopped = false;
   /** The places of the rounds put off. */
   const pending = new Set<number>();
-  const knownRefused = (i: number): boolean => from === 1 && skip !== "off" && ranBefore(i).some((r) => r.final === true && holdsIn(r, rounds[i]!, keeps));
+  /** Round `i` came to `o` and was not left. Holds it to the rule. */
+  const held = (i: number, o: Outcome): void => {
+    if (from > 1 || skip === "off") return;
+    const met = pending.size > 0 || ranBefore(i).some((r) => r.final === true);
+    const wrong = skip === "on"
+      ? i > 0 && met
+      : "result" in o && ((o.final === true && o.result.module !== null) || (ranBefore(i).length > 0 && met !== (o.final === true)));
+    if (wrong) throw new NotFinal(`round ${i + 1}`);
+  };
 
-  const attempt = (i: number, mayStop: boolean): Outcome => {
+  const attempt = (i: number, mayStop: MayStop): Outcome => {
     const on = rounds[i]!;
     try {
       return { on, ...run(on, mayStop) };
@@ -215,9 +216,9 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
     }
   };
   /** Is the round not to run: left out, or known to be refused or to fail as an
-   * earlier one did, of those before place `end`? */
-  const settled = (i: number, end = i): Ended | "left out" | undefined =>
-    (rounds[i]!.includes(OWN_TYPES) ? noTypes : stopped) ? "left out" : ranBefore(end).find((r) => repeats(r, rounds[i]!));
+   * earlier one did? */
+  const settled = (i: number): Ended | "left out" | undefined =>
+    (rounds[i]!.includes(OWN_TYPES) ? noTypes : stopped) ? "left out" : ranBefore(i).find((r) => repeats(r, rounds[i]!));
   /** Lowers the rounds put off before place `end`, as if each had been lowered
    * in its turn. */
   const catchUp = (end: number): void => {
@@ -231,7 +232,7 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
       }
       // Null: the host imports stay those of the lowering before.
       lowerAgain(() => {
-        const o = attempt(i, false);
+        const o = attempt(i, null);
         outcomes[i] = o;
         if ("error" in o) return null;
         if (o.result.module !== null) throw new NotFinal(`round ${i + 1}`);
@@ -260,7 +261,7 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
     // round is heard only where the one before it asked for what it adds, and
     // the ones with the types only if none of them threw.
     const ended = (i: number): Ended => {
-      const o = outcomes[i] ?? lowerAgain(() => attempt(i, false))!;
+      const o = outcomes[i] ?? lowerAgain(() => attempt(i, null))!;
       if ("error" in o) throw o.error;
       return o;
     };
@@ -308,40 +309,32 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
     refusal: () => ((from > 1 ? ranBefore(rounds.length).at(-1)?.result : undefined) ?? refusal(rounds.length)),
   });
   for (let i = from - 1; i < rounds.length; i++) {
-    const refused = knownRefused(i);
-    let known = settled(i, Math.min(i, ...pending));
-    if (known === undefined && refused && skip === "on") {
-      pending.add(i);
-      continue;
-    }
-    if (known === undefined && pending.size > 0) {
-      // One of them may be the round that this one would repeat.
-      if ([...pending].some((p) => rounds[p]!.every((s) => rounds[i]!.includes(s)))) catchUp(i);
-      known = settled(i);
-    }
+    const known = settled(i);
     if (known !== undefined) {
       if (known !== "left out") outcomes[i] = known;
       continue;
     }
     const module = lowerAgain(() => {
-      const o = attempt(i, i === 0);
+      const o = attempt(i, i === 0 ? "without the types" : from === 1 && skip === "on" ? "for sure" : null);
       if ("error" in o && o.error instanceof RefusedWithoutThem) {
         stopped = true;
         return null;
       }
+      if ("error" in o && o.error instanceof RefusedForSure) {
+        pending.add(i);
+        return null;
+      }
+      held(i, o);
       outcomes[i] = o;
       if ("error" in o) {
         if (i === 0) throw o.error;
         return null;
       }
-      if (refused && o.result.module !== null) throw new NotFinal(`round ${i + 1}`);
       ranAt[i] = o;
       return o.result.module === null ? null : o.result;
     });
     if (module === null) continue;
     if (i < OLDEST) return tried(module);
-    // What follows needs what each round before it came to.
-    catchUp(i);
     let next = i + 1;
     while (next < rounds.length && settled(next) !== undefined) next++;
     const before = from === 1 ? refusedBefore(i) : undefined;
@@ -404,11 +397,12 @@ export function lowerInRounds(
   const from = options.fromRound ?? 1;
   const tried = tryRounds(ROUNDS, from, (on, mayStop) => {
     const settings = settingsOf(on);
-    if (mayStop) settings.ownModules.mayStop = refusalsStand;
+    if (mayStop === "without the types") settings.ownModules.mayStop = refusalsStand;
+    if (mayStop === "for sure") settings.refusalLifts.mayStop = refusalsStand;
     const result = lower(settings);
     settingsBy.set(result, settings);
-    return { result, asked: askedBy(settings), final: result.module === null && settings.refusalLifts.final && refusalsStand() };
-  }, options.dynamic === true, { skip: options.skipRefused ?? "on" });
+    return { result, asked: askedBy(settings), final: settings.refusalLifts.final && refusalsStand() };
+  }, options.dynamic === true, options.skipRefused);
   if (tried.built !== null) return tried.built;
   // Here every round is refused, and none has run again for what to say.
   if (step === undefined || from > 1 || options.lastStep === false) return tried.refusal();

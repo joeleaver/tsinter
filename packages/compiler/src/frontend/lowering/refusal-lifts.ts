@@ -14,8 +14,8 @@
  * rounds and why they are in that order). A program that meets no such use is
  * lowered as if there were no lifts.
  *
- * TO LIFT ANOTHER REFUSAL: add its name to Lift, what LIFTS asks about it, and
- * its rounds to ROUNDS (lowering-rounds.ts says how), and where the refusal is about to be made,
+ * TO LIFT ANOTHER REFUSAL: add its name to Lift and its rounds to ROUNDS
+ * (lowering-rounds.ts says how), and where the refusal is about to be made,
  * compile the use only `if (L.refusalLifts.takes("name"))`. Ask before anything
  * that leaves a trace in the lowering (mapping a type numbers its unions): the
  * refusing lowering can be the one that is kept.
@@ -38,31 +38,16 @@ export type Lift =
    * #1134, types/dual-members.ts declaredMethod). */
   | "getter for a method";
 
-/** What has to be known of each lift. The type check fails until a new one has
- * its answer, and the test of the answer is the setting "check"
- * (final-refusal.ts) over the lift's own programs. */
-export const LIFTS: Readonly<Record<Lift, {
-  /** Does a refusal called final (final-refusal.ts) stand with the lift on? So
-   * it does if the lift gives no form to a method with several signatures,
-   * makes no member of an interface `any`, does not change which module
-   * constants are registered, and lets no refused one pass. If not, a round
-   * with the lift is lowered and judged by itself. */
-  readonly keepsConstants: boolean;
-}>> = {
-  // Acts on reads in bodies.
-  "field of the records left": { keepsConstants: true },
-  // Adds hidden slots to a record that has a form, for methods with one
-  // signature.
-  "getter for a method": { keepsConstants: true },
-};
-
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */
 export class RefusalLifts {
   private readonly met = new Set<Lift>();
-  /** Was a constant refused that no lowering without closed slots compiles,
-   * whatever lifts it has on (final-refusal.ts)? */
+  /** Did a lowering of the round come to a constant that none of them compiles
+   * (final-refusal.ts)? */
   final = false;
+  /** May the round be left there: is a refusal one of the build? Null where it
+   * is to run to its end. */
+  mayStop: (() => boolean) | null = null;
 
   /** `on`: the refusals lifted. */
   constructor(private readonly on: readonly Lift[] = []) {}
