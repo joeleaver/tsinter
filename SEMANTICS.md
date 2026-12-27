@@ -16812,6 +16812,12 @@ family has an index signature, an accessor, a required field that may be
 undefined, or a field with a name that `Object.prototype` has too, such as
 `toString`.
 
+No family has an integer key either, required or optional: a name from `"0"` to
+`"4294967294"` as Node writes the number, so not `"01"` or `"-1"`. Node lists such
+a key before all others, in ascending order, whenever it was made, and a family's
+shape or a copy of its record listed one that it added last (GH #1165). A program
+that needs such a family is refused as without families.
+
 **Which programs.** Only one that every other compilation refuses
 (`frontend/lowering/record-family-choice.ts`), so a program that built before
 keeps its code. The compilation with families must have no stop at run time
@@ -16869,6 +16875,17 @@ the program ends with "Dynamic code handing typed code a value that has the key
 is not supported yet (SEMANTICS.md S179)", which `try` does not catch. In a
 program without families such a key is lost, as before.
 
+The stop goes by the name of the key, since a dynamic object does not say where it
+comes from. So it also ends programs that Node runs to their end and that would
+lose nothing they read:
+
+- JSON text, or any dynamic object, that has nothing to do with a family but has a
+  key named like an optional one of a family, read as a general type:
+  `id(JSON.parse('{"id":1,"s":"x"}'))` with `id(t: { id: number })` stops where some
+  family has `s?`, though only `id` is read.
+- `structuredClone(Object.assign({ z: 1 }, a))`, where the clone's type has no slot
+  for `s`.
+
 **Older gaps that such a program can now reach.** They are no part of families:
 a program with one record type has them too, and one refused before can now run
 into them.
@@ -16883,5 +16900,7 @@ into them.
   Object.assign({ z: 1 }, a)` prints no `w`, unless `a` is of a family.
 
 **Tested by:** `packages/compiler/test/wasm-record-families.test.ts`,
-`wasm-record-families-arrays.test.ts`, `wasm-record-families-results.test.ts` and
-`wasm-record-families-copies.test.ts`; the older gaps are measured, not pinned.
+`wasm-record-families-arrays.test.ts`, `wasm-record-families-results.test.ts`,
+`wasm-record-families-copies.test.ts`, `wasm-record-families-lost-keys.test.ts`,
+`wasm-record-families-integer-keys.test.ts` and `wasm-late-rest-rounds.test.ts`; the
+older gaps are measured, not pinned.
