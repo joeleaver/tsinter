@@ -16774,7 +16774,7 @@ The third is GH #1030, above.
 `packages/compiler/test/wasm-closed-forwarded.test.ts`; the library row
 `p5-ambient-union-closed-slot`.
 
-## S176 — Record types that differ only in optional fields are one shape in a program that is refused otherwise; there, reading a field that a type guard or a cast wrongly promises ends the program *(wasm and wasm-native)*
+## S176 — Record types that differ only in optional fields are one shape in a program that is refused otherwise; there, reading undefined from a field whose type has none ends the program *(wasm and wasm-native)*
 
 ```ts
 interface A { w: number }
@@ -16821,12 +16821,21 @@ interface W { w: number; s?: string }
 const isS = (x: W): x is S => true;    // wrong for { w: 7 }
 ```
 
-Node reads `undefined` where the program was promised a string. Here such a
-read ends the program with "a record without a field that its type requires",
-and `try` does not catch it. That holds for each read as a required field: a
-property, a destructuring, a spread into a type that requires it, a compound
-write, in generic code and in a function called through another type. Where the
-record is only passed on, printed, serialized or listed, the answer is
-Node's.
+Node reads `undefined` where the program was promised a string. A cast can do
+the same, and so can a write through the other type, with no wrong guard or
+cast: `w.s = undefined` on a `W` that is also held as an `S`. Here such a
+read ends the program with "a record gives undefined where its type says a
+value", and `try` does not catch it. That holds for each read as a required
+field: a property, a destructuring, a spread into a type that requires it, a
+compound write, `Object.values` and `Object.entries` where their result has
+no place for undefined, a copy into an index signature of such a type, in
+generic code and in a function called through another type. Where the record is only
+passed on, printed, serialized or listed, the answer is Node's.
+
+**Spreads.** `{ ...d, ...e }` copies each key that `e` has, as Node does: one
+that holds undefined replaces `d`'s value, and one that is not there keeps
+it. This is so for records of a family only, whose keys are always noted. For
+all others an optional field that holds undefined still does not replace the
+earlier value (GH #176).
 
 **Tested by:** `packages/compiler/test/wasm-record-families.test.ts`.

@@ -7,9 +7,10 @@
  * ends the program by name (checkedRead). When the lowering is over,
  * unsafeFamilies looks for what the checks cannot see. */
 import * as ts from "../ts7/adapter.js";
-import { BOOL, type IrExpr, type IrModule, type IrType, type SrcLoc, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
+import { BOOL, type IrExpr, type IrModule, type IrStmt, type IrType, type SrcLoc, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
 import { completeTypes } from "../types/known-optional.js";
 import type { Lowerer } from "./lowerer.js";
+import { hasOwnField } from "./record-order/copies.js";
 import { type Kind, unnotedShapes } from "./record-order/makers.js";
 
 /** Does `t` hold a type `hit` says yes to? */
@@ -90,7 +91,19 @@ export function checkedRead(L: Lowerer, value: IrExpr, target: IrType, loc: SrcL
     const read: IrExpr = { kind: "unionNarrow", unionId, tag, value, type: target, loc };
     return testedRead(L, read);
   }
-  const key = `family:${unionId}:${tag}`;
+  return neverUndefined(L, value, unionId, target, loc);
+}
+
+/** The end of the program where a record of a family holds undefined and its
+ * type there has none. */
+export function familyStop(loc: SrcLoc): IrStmt {
+  return { kind: "runtimeFence", code: "SC1090", message: "a record gives undefined where its type says a value: a type guard, a cast or a write through another type let it through (SEMANTICS.md S176) [SC1090 at a read of the field]", loc };
+}
+
+/** `value`, of the union `unionId` with undefined, as its arm `target` or as it
+ * is, where undefined ends the program. */
+function neverUndefined(L: Lowerer, value: IrExpr, unionId: string, target: IrType, loc: SrcLoc): IrExpr {
+  const key = `family:${unionId}:${typeKey(target)}`;
   let name = L.narrowHelpers.get(key);
   if (name === undefined) {
     name = `%family.read.${L.narrowHelpers.size}`;
@@ -104,17 +117,31 @@ export function checkedRead(L: Lowerer, value: IrExpr, target: IrType, loc: SrcL
       body: [
         {
           kind: "if",
-          cond: { kind: "unionIsTag", unionId, tag: none, negated: false, value: u, type: BOOL, loc },
-          then: [{ kind: "runtimeFence", code: "SC1090", message: "a record without a field that its type requires: a type guard or a cast let it through (SEMANTICS.md S176) [SC1090 at a read of the field]", loc }],
+          cond: { kind: "unionIsTag", unionId, tag: L.armTag(unionId, UNDEFINED_T), negated: false, value: u, type: BOOL, loc },
+          then: [familyStop(loc)],
           else_: null,
           loc,
         },
-        { kind: "return", value: { kind: "unionNarrow", unionId, tag, value: u, type: target, loc }, loc },
+        { kind: "return", value: target.kind === "union" ? u : { kind: "unionNarrow", unionId, tag: L.armTag(unionId, target), value: u, type: target, loc }, loc },
       ],
       loc,
     });
   }
   return { kind: "call", callee: name, args: [value], type: target, loc };
+}
+
+/** `read`, a spread's copy of an optional field of a family's record into a
+ * field of type `target`, over an earlier value: is its key there, and what
+ * does it give? As in Node, a key that is there replaces the earlier value,
+ * also when it holds undefined; a `target` without undefined then ends the
+ * program. Null for a record of no family (GH #176 is about those). */
+export function familySpread(L: Lowerer, read: IrExpr & { kind: "recordGet" }, target: IrType, loc: SrcLoc): { present: IrExpr; value: IrExpr } | null {
+  const { type } = read;
+  if (L.shapes.get(read.shapeId)?.family !== true || type.kind !== "union" || L.armTag(type.unionId, UNDEFINED_T) < 0) return null;
+  const present = hasOwnField(L, read.obj, read.shapeId, read.field, loc);
+  if (present === null) return null;
+  const holds = target.kind === "dyn" || (target.kind === "union" && L.armTag(target.unionId, UNDEFINED_T) >= 0);
+  return { present, value: holds ? read : neverUndefined(L, read, type.unionId, type, loc) };
 }
 
 /** `read`, the value of a field that the code around it has tested. */

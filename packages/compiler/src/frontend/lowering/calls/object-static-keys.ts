@@ -2,7 +2,7 @@
  * dispatches here). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { testedRead } from "../record-families.js";
+import { familyStop, testedRead } from "../record-families.js";
 import { markTypedSlot, writesGenericMember } from "../exprs/object-literal-generic.js";
 import { lowerArrayExtrasKeys } from "../array-extras/keys.js";
 import { lowerArrayExtrasValues } from "../array-extras/values.js";
@@ -260,11 +260,13 @@ export function lowerObjectKeysValuesEntries(L: Lowerer, call: ts.CallExpression
         }
       }
       // GH #132: off the fast path a listed key is present, holding
-      // undefined or not.
+      // undefined or not. (In a record family undefined may have no place in
+      // the result: SEMANTICS.md S176.)
+      const slowElse = undefPush ?? (shape.family === true ? familyStop(loc) : null);
       slowOf.set(
         f.name,
         guardUndefTag !== null && f.type.kind === "union"
-          ? [{ kind: "if", cond: { kind: "unionIsTag", unionId: f.type.unionId, tag: guardUndefTag, negated: true, value: raw, type: BOOL, loc }, then: [pushStmt], else_: undefPush === null ? null : [undefPush], loc }]
+          ? [{ kind: "if", cond: { kind: "unionIsTag", unionId: f.type.unionId, tag: guardUndefTag, negated: true, value: raw, type: BOOL, loc }, then: [pushStmt], else_: slowElse === null ? null : [slowElse], loc }]
           : [pushStmt],
       );
       fast.push(

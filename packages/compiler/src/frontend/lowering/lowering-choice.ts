@@ -39,7 +39,7 @@
  *
  * After all of these, where each is refused and one of them met two record
  * types that may be one shape, at most two lowerings with record families
- * (record-family-choice.ts, S176). None of the eight is left out for that,
+ * (record-family-choice.ts, S176). None of the ten is left out for that,
  * whatever refused the program: sharing can lift the refusal of a read, by
  * putting its variable on the dynamic arm.
  *
@@ -81,7 +81,7 @@ export function chooseLowering(
   const off = new AmbientUnions(false);
   const copies = new TupleArms(false);
   const none = new ClosedSlots("none");
-  // No family in any of the eight: they only note the pairs that make one.
+  // No family in any of the ten: they only note the pairs that make one.
   const recordFamilies = new RecordFamilies(null);
   const plain = lower({ ambientUnions: off, tupleArms: copies, closedSlots: none, recordFamilies });
   const refused: RefusedLowering[] = [{ result: plain, tupleArms: copies, crossing: false }];

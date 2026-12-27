@@ -49,8 +49,12 @@ console.log(out[0] === e, out[0]);
 const LIE = `${REQUIRED}const isS = (x: W): x is S => x.w > 0;
 const bare: W = { w: 7 };
 `;
+/** The other way to such a record, without a wrong guard or cast. */
+const CLEARED = `${REQUIRED}out[0]!.s = undefined;
+const d: S = { w: 0, s: "d" };
+`;
 const LIE_OUT = `true { w: 5, s: 'x' }\n`;
-const STOPS = { text: /a record without a field that its type requires/, stdout: LIE_OUT };
+const STOPS = { text: /a record gives undefined where its type says a value/, stdout: LIE_OUT };
 
 const WIDENED = `type A = { enabled?: boolean; n?: number };
 type W = A & { max?: number };
@@ -230,6 +234,54 @@ const pick = (xs: number[], v: any): any => (xs.push(1), v);
 const h = pick(get(process.argv.length) ?? [3], raw) as U;
 if (typeof h !== "number") h.n = 9;
 console.log(typeof h === "number" ? h : h.n, raw.n, h === raw);`, { nodeTypes: true }),
+  // A key that is there and holds undefined, and one that is not there.
+  row("spread-undefined", `${CLEARED}const t = { ...d, ...e };\nconsole.log(t, "s" in t);`),
+  row("spread-by-each-type", `${REQUIRED}const d: S = { w: 0, s: "d" };
+const u: W = { w: 2, s: undefined };
+const m = (a: W, b: W): W => ({ ...a, ...b });
+const n = (a: S, b: W): W => ({ ...a, ...b });
+const o = (a: W, b: S): W => ({ ...a, ...b });
+const p = (a: S, b: W): { w: number; s?: string; x: number } => ({ ...a, ...b, x: 1 });
+console.log(m(d, u), n(d, u), o(d, u as S), p(d, u));
+console.log(m(d, { w: 3 }), o(d, { w: 4 } as W as S), Object.keys(m({ w: 5 }, { s: undefined, w: 6 })));`),
+  row("spread-of-written", `interface Cfg { name: string; size?: number }
+interface Full { name: string; size: number }
+const base: Full = { name: "d", size: 1 };
+const seen: Cfg[] = [];
+seen.push(base);
+base.size = 2;
+const fill = (c: Cfg): Full => ({ ...base, ...c });
+console.log(seen[0] === base, fill({ name: "m", size: undefined }), fill({ name: "n" }));`),
+  row("spread-partial", `interface Cfg { name: string; size?: number; on?: boolean }
+type Full = Required<Cfg>;
+const base: Full = { name: "d", size: 1, on: true };
+const fill = (c: Cfg): Full => ({ ...base, ...c });
+const seen: Cfg[] = [];
+seen.push(base);
+base.size = 2;
+console.log(seen[0] === base, fill({ name: "n" }), fill({ name: "n", size: 5 }));
+const z = fill({ name: "m", size: undefined });
+console.log(Object.keys(z), z);`),
+  row("spread-of-maybe", `${CLEARED}const fill = (o?: W): W => ({ ...d, ...o });
+const same = (o?: S): S => ({ ...d, ...o });
+console.log(fill(), fill({ w: 2 }), fill({ w: 3, s: "z" }), fill({ w: 4, s: undefined }), same(), same(e));`),
+  row("assigned", `${CLEARED}console.log(Object.assign(d, e), Object.keys(d));`),
+  row("values-without-the-key", `${LIE}const l = bare as S;\nconsole.log(Object.values(l), Object.entries(l), Object.values(out[0]!));`),
+  row("captured-without-the-key", `${LIE.replace(/interface (\w) /g, "type $1 = ")}const keys = (m: Record<string, string | number>): string[] => Object.keys(m);\nconsole.log(keys(bare as S), keys(e));`),
+  row("captured-undefined", `type S = { a: string; s: string };
+type W = { a: string; s?: string };
+const e: S = { a: "1", s: "x" };
+const out: W[] = [];
+out.push(e);
+e.a = "5";
+const u: W = { a: "2", s: undefined };
+const bare: W = { a: "3" };
+const count = (m: Record<string, string | undefined>): number => Object.keys(m).length;
+console.log(out[0] === e, count(e), count(u), count(bare));`),
+  row("forwarded-too", `${TWO}interface Api { m<T>(x: T): T; readonly version: number }
+const m = <T,>(x: T): T => x;
+const api: Api = { get m() { return m; }, version: 1 };
+console.log(api.m(3) + 1, api.m(a) === list[0], api.m("a").length);`),
 ];
 
 const STOP: Row[] = [
@@ -248,6 +300,28 @@ if (isS(bare)) { more(bare); console.log(bare.w); }`, { fence: { ...STOPS, stdou
   row("cloned", `${LIE}if (isS(bare)) { const t: string = structuredClone(bare).s; console.log(t); }`, { fence: STOPS }),
   row("generic", `${LIE}const g = <T extends S>(x: T): string => x.s + "!";\nif (isS(bare)) console.log(g(bare));`, { fence: STOPS }),
   row("through-an-adapter", `${LIE}const take = (x: S): string => x.s + "!";\nconst call = (f: (x: S, n: number) => string | number, x: S): string | number => f(x, 1);\nif (isS(bare)) console.log(call(take, bare));`, { fence: STOPS }),
+  row("written-undefined", `${CLEARED}console.log(e.s);`, { fence: STOPS }),
+  row("values", `${CLEARED}console.log(Object.values(e).length);`, { fence: STOPS }),
+  row("entries", `${CLEARED}for (const [k, v] of Object.entries(e)) console.log(k, v);`, { fence: STOPS }),
+  row("values-of-a-guarded", `${LIE}bare.s = undefined;\ntry { if (isS(bare)) console.log(Object.values(bare).length); } catch { console.log("caught"); }`, { fence: STOPS }),
+  row("spread-undefined-then-read", `${CLEARED}const t = { ...d, ...e };\nconst n: string = t.s;\nconsole.log(n);`, { fence: STOPS }),
+  row("spread-undefined-into-a-type", `${CLEARED}const t: { w: number; s: string; x: number } = { ...d, ...e, x: 1 };\nconsole.log(t);`, { fence: STOPS }),
+  row("spread-of-maybe-into-a-type", `${CLEARED}const f = (o?: S): { w: number; s: string; x: number } => ({ ...d, ...o, x: 1 });\nconsole.log(f(e));`, { fence: STOPS }),
+  // (a field that no type of the family requires)
+  row("spread-undefined-of-an-optional", `${REQUIRED.replaceAll("string }", "string; n?: number }")}const d = { w: 0, s: "d", n: 9, x: 1 };
+const f = (o: S): { w: number; s: string; n: number; x: number } => ({ ...d, ...o });
+e.n = undefined;
+try { console.log(f(e)); } catch { console.log("caught"); }`, { fence: STOPS }),
+  row("captured-by-key", `type S = { a: string; s: string };
+type W = { a: string; s?: string };
+const e: S = { a: "1", s: "x" };
+const out: W[] = [];
+out.push(e);
+e.a = "5";
+console.log(out[0] === e);
+out[0]!.s = undefined;
+const n = (m: Record<string, string>): number => Object.keys(m).length;
+console.log(n(e));`, { fence: { ...STOPS, stdout: "true\n" } }),
 ];
 
 const S125 = /SC1090/;
@@ -272,6 +346,17 @@ const cs: C[] = [];
 cs.push(b);
 b.w = 6;
 console.log(as[0] === a, cs[0] === b, bs.length);`, { refuses: S125, refusesText: /would hold a COPY/ }),
+  // The same where both types have the field as optional.
+  row("two-types-in-two-pairs", `interface C { w: number }
+interface D { w: number; s?: number }
+interface A { w: number; s?: string }
+const c: C = { w: 1 };
+const ds: D[] = [];
+const as: A[] = [];
+ds.push(c);
+as.push(c);
+c.w = 5;
+console.log(as[0] === c, ds[0] === c, c, as.length, ds[0]!.w);`, { refuses: S125 }),
   row("record-in-a-field", `interface A { w: number; in: { x: number } }
 interface B { w: number; in: { x: number }; s?: string }
 const a: A = { w: 1, in: { x: 1 } };

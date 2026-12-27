@@ -15,6 +15,7 @@ import { locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { PoisonError } from "../lower-errors.js";
 import { spreadFieldPresent } from "./holes.js";
+import { familySpread } from "../record-families.js";
 import { copyAddedKeys, refuseAddedKeys } from "../rest-keys.js";
 import { literalComputedKey, propNameText } from "./object-literal-keys.js";
 import { refuseSpreadDrop, fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
@@ -217,6 +218,9 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
     // S119 (i): where this spread may lack the key, what an earlier
     // contributor put there stays (Node copies own keys only).
     const rawRead = value;
+    const at = fields.findIndex((x) => x.name === f.name);
+    const inFamily = at < 0 || rawRead.kind !== "recordGet" ? null : familySpread(L, rawRead, targetType, locOf(prop));
+    if (inFamily !== null) value = inFamily.value;
     // A liftable field widens into the target slot (arm wrap,
     // re-tag, nested reshape) — the same per-field rule the slot
     // coercion applies.
@@ -228,10 +232,10 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
         `spread of '${f.name}' over an earlier conditional spread (the desugar keeps one entry per name — restructure so each name has one contributor)`,
       );
     }
-    const at = fields.findIndex((x) => x.name === f.name);
     // (GH #307: with added keys about, an optional key may be there and
     // hold undefined, which Node copies.)
     const present = at < 0 || rawRead.kind !== "recordGet" ? null
+      : inFamily !== null ? inFamily.present
       : L.restKeysOn && f.optional === true ? hasOwnField(L, rawRead.obj, rawRead.shapeId, f.name, locOf(prop))
       : spreadFieldPresent(L, rawRead, locOf(prop));
     if (at >= 0 && heldSpreadSource(cx, srcLowered)) {
