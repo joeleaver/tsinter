@@ -133,19 +133,21 @@ describe("which rounds run", () => {
     expect(ranFor({ ends: { "-": "stops", T: "throws", TF: "builds" } })).toEqual(["-", "T", "TF"]);
   });
 
-  test("the spread and the index record have the last two", () => {
+  test("the spread, the index record and the `in` have the last two", () => {
     const rounds = ROUNDS;
     expect(ranFor({ rounds })).toEqual(["-", "F", "T", "TF", "FG", "TFG"]);
-    expect(ranFor({ rounds, asks: [S] })).toEqual(["-", "FGSI"]);
-    expect(said({ rounds, asks: [S] })).toEqual(["FGSI"]);
-    expect(ranFor({ rounds, asks: [T, S] })).toEqual(["-", "T", "FGSI", "TFGSI"]);
-    expect(said({ rounds, asks: [T, S] })).toEqual(["TFGSI"]);
-    expect(ranFor({ rounds, asks: [T, S], noTypes: true })).toEqual(["-", "FGSI"]);
-    expect(ranFor({ rounds, asks: [I] })).toEqual(["-", "FGSI"]);
-    expect(ranFor({ rounds, asks: [T, I] })).toEqual(["-", "T", "FGSI", "TFGSI"]);
+    expect(ranFor({ rounds, asks: [S] })).toEqual(["-", "FGSIB"]);
+    expect(said({ rounds, asks: [S] })).toEqual(["FGSIB"]);
+    expect(ranFor({ rounds, asks: [T, S] })).toEqual(["-", "T", "FGSIB", "TFGSIB"]);
+    expect(said({ rounds, asks: [T, S] })).toEqual(["TFGSIB"]);
+    expect(ranFor({ rounds, asks: [T, S], noTypes: true })).toEqual(["-", "FGSIB"]);
+    expect(ranFor({ rounds, asks: [I] })).toEqual(["-", "FGSIB"]);
+    expect(ranFor({ rounds, asks: [T, I] })).toEqual(["-", "T", "FGSIB", "TFGSIB"]);
+    expect(ranFor({ rounds, asks: [B] })).toEqual(["-", "FGSIB"]);
+    expect(ranFor({ rounds, asks: [T, B] })).toEqual(["-", "T", "FGSIB", "TFGSIB"]);
     // What an older round builds never meets it.
     const all = ["-", "F", "T", "TF", "FG", "TFG"];
-    for (const name of all) expect(ranFor({ rounds, asks: [T, F, G, S, I], ends: { [name]: "builds" } }).at(-1)).toBe(name);
+    for (const name of all) expect(ranFor({ rounds, asks: [T, F, G, S, I, B], ends: { [name]: "builds" } }).at(-1)).toBe(name);
   });
 
   test("the new forms' pair comes last, for a program that asks for one of them", () => {

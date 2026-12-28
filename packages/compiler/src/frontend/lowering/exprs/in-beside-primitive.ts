@@ -33,6 +33,9 @@ export function primitiveArmsTaken(L: Lowerer, expr: ts.BinaryExpression, unionI
   }
   if (primitives.length === 0 || others.length === 0 || isJsSourceFile(expr.getSourceFile())) return [];
   // Without the others' answers the test is refused with the lift too.
+  // Asked before `takes`, so in the older rounds too, where the use was refused
+  // without a look at a class arm. That is harmless: armHasKey reads
+  // declarations and asks the checker for symbols, and writes nothing in `L`.
   if (primitives.some((p) => p.tag < 0) || others.some((arm) => armHasKey(L, unionId, arm, key) === null)) return [];
   return L.refusalLifts.takes("in beside a primitive") ? primitives : [];
 }

@@ -270,6 +270,22 @@ for (let i = 0; i < 5; i++) attempt(() => "v" in next().tok!);
 console.log(n);`,
   },
   {
+    id: "variable: a plain one, module, local, parameter and captured",
+    src: `${TOKENS}
+let cur: Tok | null = null;
+const put = (t: Tok | null): void => { cur = t; };
+function param(t: Tok | null): boolean { return "v" in t!; }
+for (const t of [...toks, null]) {
+  let own: Tok | null = t;
+  put(t);
+  attempt(() => "v" in cur!);
+  attempt(() => param(t));
+  attempt(() => "v" in own!);
+  try { console.log("v" in own!); } catch (e) { show(e); }
+  own = null;
+}`,
+  },
+  {
     id: "index with ++",
     src: `${TOKENS}
 const some: { tok: Tok | null }[] = [...toks.map((tok) => ({ tok })), { tok: null }];
@@ -359,6 +375,73 @@ c.add(wide); wide.push({ tok: { v: 3 }, line: 9 }); wide[2]!.tok = { v: 4 }; c.a
   },
 ];
 
+const FIELDS = `interface A { a: number }
+interface C { c: number }
+`;
+/** `has()`: what `test` gives, or the message of what it throws. */
+const has = (test: string): string => `const has = (): string => { try { return String(${test}); } catch (e) { return (e as Error).message; } };\n`;
+
+/** The variable is read before its first assignment (SEMANTICS.md S119, GH
+ * #970): at no arm, so its undefined is no object either. */
+const unassignedRows: Row[] = [
+  { id: "unset-let", src: `${FIELDS}let v!: A | C | null;\ntry { console.log("a" in v!); } catch (e) { console.log((e as Error).message); }\nconsole.log("end");` },
+  {
+    id: "unset-local",
+    src: `${FIELDS}function f(go: boolean): string { let v!: A | C | null; if (go) v = { a: 1 }; try { return String("a" in v!); } catch (e) { return (e as Error).message; } }
+console.log(f(true)); console.log(f(false));`,
+  },
+  { id: "unset-guarded", src: `${FIELDS}let cur: A | C | null;\nconst has = (): boolean => !!cur && "a" in cur;\nconsole.log(has()); cur = { a: 1 }; console.log(has()); cur = null; console.log(has());` },
+  { id: "unset-null-checked", src: `${FIELDS}let cur: A | C | null;\n${has(`cur !== null && "a" in cur`)}console.log(has()); cur = { a: 1 }; console.log(has());` },
+  { id: "unset-number", src: `${FIELDS}let cur: A | C | number;\n${has(`typeof cur !== "number" && "a" in cur`)}console.log(has()); cur = { a: 1 }; console.log(has()); cur = 4; console.log(has());` },
+  { id: "unset-var", src: `${FIELDS}${has(`"a" in v!`)}console.log(has()); var v: A | C | null = { a: 1 }; console.log(has());` },
+  { id: "unset-several", src: `type T4 = { v: number } | { v: string } | { op: string } | { end: boolean } | null;\nlet t!: T4;\ntry { console.log("v" in t!); } catch (e) { console.log((e as Error).message); }\nconsole.log("end");` },
+  {
+    id: "unset-deleted",
+    src: `interface A { a: number; o?: number }\ninterface C { c: number }\nlet v!: A | C | null;
+try { console.log("a" in v!); } catch (e) { console.log((e as Error).message); }
+v = { a: 1, o: 2 }; delete v.o; console.log("a" in v);`,
+  },
+];
+
+/** Programs that need this form and another of the same pair of rounds
+ * (lowering-rounds.ts). */
+const LISTS = `interface Wall { kind: string; at: number[]; along: number[] }
+interface Piece { kind: string; at: number[] }
+interface Door { swing: number }
+const walls: Wall[] = [{ kind: "a", at: [1], along: [3] }, { kind: "b", at: [2], along: [4] }];
+const out: Piece[] = [];
+`;
+const CAST = `const r: Record<string, number> = { q: 8, w: 1 };
+const g = (): { q: number; w: number } => r as { q: number; w: number };
+`;
+const GETTER = `interface Api { press(): number; readonly at: { x: number } }
+const two: Api = { get press() { return () => 9; }, at: { x: 1 } };
+`;
+const pairRows: Row[] = [
+  {
+    id: "with-spread: beside a converted list, and over a list of numbers spread into the union",
+    src: `${CATCH}${LISTS}interface C { c: number }
+console.log(out.push(...walls), out[1]!.kind);
+const n = [1, 2], l: (number | Door | C)[] = [{ swing: 1 }, { c: 2 }];
+console.log(l.push(...n));
+for (const x of l) attempt(() => "swing" in (x as Door | C));`,
+  },
+  {
+    id: "with-index: beside a record that holds the cast value",
+    src: `${CATCH}${CAST}interface H { box: { q: number; w: number } }
+const vs: (H | { d: number } | null)[] = [{ box: g() }, { d: 1 }, null];
+for (const v of vs) attempt(() => "box" in v!);
+const h = vs[0]!;
+if ("box" in h) { h.box.q = 5; console.log(r, h.box === g()); }`,
+  },
+  {
+    id: "with-getter: over a union with the getter's type",
+    src: `${CATCH}${GETTER}const vs: (Api | { d: number } | null)[] = [two, { d: 1 }, null];
+for (const v of vs) attempt(() => "press" in v!);
+console.log(two.press());`,
+  },
+];
+
 const SLOT = `interface A { n: number }
 interface B { n: number; s: string }
 type U = number | A | B;
@@ -432,6 +515,18 @@ describe.each(["wasm", "wasm-native"] as const)("in over a field of a computed v
 
 describe.each(["wasm", "wasm-native"] as const)("in without a primitive arm, over a wider array (%s)", (lane) => {
   test.each(wideRows)("$id", async (row) => {
+    await check(row, lane);
+  }, 120_000);
+});
+
+describe.each(["wasm", "wasm-native"] as const)("a variable read before its first assignment (%s)", (lane) => {
+  test.each(unassignedRows)("$id", async (row) => {
+    await check(row, lane);
+  }, 120_000);
+});
+
+describe.each(["wasm", "wasm-native"] as const)("with another new form (%s)", (lane) => {
+  test.each(pairRows)("$id", async (row) => {
     await check(row, lane);
   }, 120_000);
 });
