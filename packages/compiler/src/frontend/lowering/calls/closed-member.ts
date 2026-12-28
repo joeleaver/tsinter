@@ -10,15 +10,16 @@
  * would be a second object, so where one would be needed the call is
  * refused, also where a call elsewhere may copy (S125).
  *
- * A generic member's literals are built the same way where this file's
- * `valueKept` and `argumentsSpelledOut` say they can be (closed-slot.ts); its other
- * arguments may be copied as anywhere. */
+ * A generic member's literals are built the same way in a call where this
+ * file's `entersWhole` and `argumentsSpelledOut` hold for every argument
+ * (closed-slot.ts); in any other call its arguments may be copied as anywhere. */
 import * as ts from "../../ts7/adapter.js";
 import { type IrExpr, type IrType, type SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { freshLiteralSlotType } from "../../types/fresh-literal-slot.js";
 import { esOwnKeyOrder } from "../../types/type-queries.js";
 import { cleanFuncAdaptable } from "../fn-value-arity.js";
 import type { Lowerer } from "../lowerer.js";
+import { resolveObjectLiteralTarget } from "../exprs/object-literal-target.js";
 import { orderedShape, orderFields } from "../record-order/shape.js";
 import { omittedArgFor } from "./params.js";
 
@@ -94,18 +95,30 @@ function into(L: Lowerer, node: ts.Expression, value: IrExpr, to: IrType): IrExp
 
 const isScalar = (t: IrType): boolean => t.kind === "f64" || t.kind === "string" || t.kind === "bool" || isUnitType(t);
 
-/** Does a value of type `from` enter a `to` as itself: no object copied? */
-function keeps(L: Lowerer, from: IrType, to: IrType): boolean {
+/** Does a value of type `from` enter a `to` as itself: no object copied?
+ * `calls`: nor one that a function among them takes or gives, when called? */
+function keeps(L: Lowerer, from: IrType, to: IrType, calls = false): boolean {
   if (typeEquals(from, to)) return true;
   if (from.kind === "union") {
     const arms = L.unions.get(from.unionId)?.arms;
-    return arms !== undefined && arms.every((a) => keeps(L, a, to));
+    return arms !== undefined && arms.every((a) => keeps(L, a, to, calls));
   }
-  if (to.kind === "union") return L.unions.get(to.unionId)?.arms.some((a) => keeps(L, from, a)) === true;
+  if (to.kind === "union") return L.unions.get(to.unionId)?.arms.some((a) => keeps(L, from, a, calls)) === true;
   if (isScalar(from)) return to.kind === "dyn" || to.kind === "jsval" || to.kind === from.kind;
   if (from.kind === "object" && to.kind === "object") return L.isSubclassOf(from.className, to.className);
   // (A result that `to` calls void would be lost.)
-  return from.kind === "func" && to.kind === "func" && cleanFuncAdaptable(L, from, to) && (to.ret.kind !== "void" || from.ret.kind === "void");
+  return from.kind === "func" && to.kind === "func" && cleanFuncAdaptable(L, from, to) && (to.ret.kind !== "void" || from.ret.kind === "void") && !(calls && copiesInCalls(L, from, to));
+}
+
+/** May a call of a `from` function through a `to` slot copy a record into
+ * another record type? Of all that the adapter converts (coercibleValue) only
+ * one union into another does; what it cannot convert stops the program by name. */
+function copiesInCalls(L: Lowerer, from: FuncT, to: FuncT): boolean {
+  if (typeEquals(from, to)) return false;
+  // (A rest list is packed by other code.)
+  if (from.rest === true || to.rest === true) return true;
+  const copied = (a: IrType, b: IrType): boolean => a.kind === "union" && b.kind === "union" && !keeps(L, a, b, true);
+  return copied(from.ret, to.ret) || from.params.some((p, i) => to.params[i] !== undefined && copied(to.params[i], p));
 }
 
 type Literal = ts.ObjectLiteralExpression | ts.ArrayLiteralExpression;
@@ -117,12 +130,12 @@ export function literalOf(e: ts.Expression): Literal | null {
   return ts.isObjectLiteralExpression(x) || ts.isArrayLiteralExpression(x) ? x : null;
 }
 
-/** Is `lit` built as a `slot` with each object in it kept? */
-function builtAs(L: Lowerer, lit: Literal, slot: IrType): boolean {
+/** Is `lit` built as a `slot` with each object in it kept? (`calls`: keeps.) */
+function builtAs(L: Lowerer, lit: Literal, slot: IrType, calls = false): boolean {
   if (ts.isArrayLiteralExpression(lit)) {
-    if (slot.kind === "array") return lit.elements.every((e) => valueKept(L, e, slot.elem));
+    if (slot.kind === "array") return lit.elements.every((e) => valueKept(L, e, slot.elem, calls));
     const shape = slot.kind === "record" ? L.shapes.get(slot.shapeId) : undefined;
-    return shape?.tuple === true && lit.elements.every((e, i) => shape.fields[i] !== undefined && valueKept(L, e, shape.fields[i]!.type));
+    return shape?.tuple === true && lit.elements.every((e, i) => shape.fields[i] !== undefined && valueKept(L, e, shape.fields[i]!.type, calls));
   }
   const shape = slot.kind === "record" ? L.shapes.get(slot.shapeId) : undefined;
   if (shape === undefined || shape.tuple === true) return false;
@@ -132,32 +145,39 @@ function builtAs(L: Lowerer, lit: Literal, slot: IrType): boolean {
     const field = shape.fields.find((f) => f.name === name)?.type;
     // (For a generic member `keysSpelledOut` finds such a key too.)
     if (field === undefined) return false;
-    if (ts.isPropertyAssignment(p)) return valueKept(L, p.initializer, field);
+    if (ts.isPropertyAssignment(p)) return valueKept(L, p.initializer, field, calls);
     if (!ts.isMethodDeclaration(p) && !ts.isShorthandPropertyAssignment(p)) return false;
     const symbol = ts.isShorthandPropertyAssignment(p) ? L.checker.getShorthandAssignmentValueSymbol(p) : undefined;
     const own = L.mapTypeOf(symbol === undefined ? L.checker.getTypeAtLocation(p) : L.checker.getTypeOfSymbol(symbol));
-    return own !== null && keeps(L, own, field);
+    return own !== null && keeps(L, own, field, calls);
   });
 }
 
 /** Does the value `e`, written in a literal or in a call, enter a place of
- * type `slot` as itself? */
-export function valueKept(L: Lowerer, e: ts.Expression, slot: IrType): boolean {
-  if (ts.isParenthesizedExpression(e)) return valueKept(L, e.expression, slot);
+ * type `slot` as itself? (`calls`: keeps.) */
+function valueKept(L: Lowerer, e: ts.Expression, slot: IrType, calls = false): boolean {
+  if (ts.isParenthesizedExpression(e)) return valueKept(L, e.expression, slot, calls);
   // (A hole stops the program by name, whatever its list is built as.)
   if (ts.isSpreadElement(e) || ts.isOmittedExpression(e)) return false;
-  // (Both arms: one let in wrongly would be converted, which S125 judges.)
-  if (ts.isConditionalExpression(e)) return valueKept(L, e.whenTrue, slot) && valueKept(L, e.whenFalse, slot);
+  if (ts.isConditionalExpression(e)) return valueKept(L, e.whenTrue, slot, calls) && valueKept(L, e.whenFalse, slot, calls);
   const lit = literalOf(e);
   if (lit === null) {
     const own = L.mapTypeOf(L.typeOf(e));
-    return own !== null && keeps(L, own, slot);
+    return own !== null && keeps(L, own, slot, calls);
   }
   const own = builtType(L, lit);
-  return own !== null && keeps(L, own, slot) && builtAs(L, lit, own);
+  return own !== null && keeps(L, own, slot, calls) && builtAs(L, lit, own, calls);
 }
 
-/** The type `lit` is built as (exprs/object-literal-target.ts, array-literal.ts). */
+/** Does the argument `a` of a generic member's call enter the function's
+ * parameter, a `to`, with no record copied into another type: a value that has
+ * the type, a literal that is built as it, or a function whose calls copy none? */
+export function entersWhole(L: Lowerer, a: ts.Expression, to: IrType): boolean {
+  return valueKept(L, a, to, true);
+}
+
+/** The type that the place of `lit` asks for. A literal is built as it but in
+ * the cases of exprs/object-literal-target.ts and array-literal.ts. */
 function builtType(L: Lowerer, lit: Literal): IrType | null {
   const context = freshLiteralSlotType(L.checker, L.isStdlibFile, L.staticAliases, lit, L.typeCtx.soleLiterals?.own) ?? L.checker.getContextualType(lit) ?? L.typeOf(lit);
   // (A call that infers a kept member's types has the bare type parameter as
@@ -194,7 +214,17 @@ function spelledOut(L: Lowerer, e: ts.Node): boolean {
     // (A spread in a cast list has no length here; such a list is refused later too.)
     if (shape?.tuple === true && (e.elements.length !== shape.fields.length || e.elements.some((x) => ts.isSpreadElement(x)))) return false;
   }
+  if ((ts.isAsExpression(e) || ts.isTypeAssertion(e)) && !castKeeps(L, e)) return false;
   return ts.forEachChild(e, (child) => !spelledOut(L, child) || undefined) === undefined;
+}
+
+/** Is the value of the cast `e` the one that is cast? A cast into another type
+ * is a copy here, which may have a key more. (A literal is built as the cast's
+ * type: it is looked at itself.) */
+function castKeeps(L: Lowerer, e: ts.AsExpression | ts.TypeAssertion): boolean {
+  if (literalOf(e.expression) !== null) return true;
+  const [from, to] = [L.mapTypeOf(L.typeOf(e.expression)), L.mapTypeOf(L.typeOf(e))];
+  return from !== null && to !== null && (isScalar(to) || keeps(L, from, to, true));
 }
 
 const isFunctionOrClass = (e: ts.Node): boolean => ts.isArrowFunction(e) || ts.isFunctionExpression(e) || ts.isMethodDeclaration(e) || ts.isClassExpression(e);
@@ -219,9 +249,12 @@ function givesSpelledOut(L: Lowerer, fn: ts.Node): boolean {
 
 function keysSpelledOut(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
   const context = builtType(L, lit);
-  // (A place that says nothing of its keys: the literal's own type.)
-  const own = context?.kind === "dyn" || context?.kind === "jsval" ? L.mapTypeOf(L.typeOf(lit)) : context;
-  const shape = own?.kind === "record" ? L.shapes.get(own.shapeId) : undefined;
+  // Asked of the code that builds it: behind `satisfies`, and with a key that
+  // its place lacks, a literal is built as its own type, not as its place's. In
+  // a place that says nothing of its keys that is right; else it is converted.
+  const own = context === null || context.kind === "union" ? null : resolveObjectLiteralTarget(L, lit).mapped;
+  if (own === null || context === null || !(context.kind === "dyn" || context.kind === "jsval" || typeEquals(own, context))) return false;
+  const shape = own.kind === "record" ? L.shapes.get(own.shapeId) : undefined;
   if (shape === undefined) return false;
   const spelled = new Set<string>();
   for (const p of lit.properties) {
@@ -231,8 +264,7 @@ function keysSpelledOut(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
   const fields = orderFields(shape);
   if (fields.some((f) => f.optional !== true && !spelled.has(f.name))) return false;
   const listed = fields.map((f) => f.name).filter((n) => spelled.has(n));
-  // (More keys than the type, behind a cast: built as its own type and copied,
-  // which S125 judges.)
+  // (None that the type lacks: the check above leaves no such literal.)
   if (listed.length !== spelled.size) return false;
   // (Without an optional field a record stores its order only where other code
   // needs that, record-order/live.ts: not relied on here.)
