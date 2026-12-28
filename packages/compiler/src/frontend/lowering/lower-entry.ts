@@ -286,6 +286,7 @@ function lowerSetUp(
         narrowingOwed: narrowing.owed,
         sharedDynamic,
         startupCrash,
+        namesPastBlocks: options.namesPastBlocks ?? false,
         dynArmSites,
         noSpec,
         exactSites,

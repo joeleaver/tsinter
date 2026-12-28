@@ -97,23 +97,21 @@ function storedAlike(L: Lowerer, a: ts.Type, b: ts.Type): boolean {
     // No type of a value: each overload by itself.
     if (as.length !== bs.length || L.checker.getPropertiesOfType(a).length + L.checker.getPropertiesOfType(b).length > 0) return false;
     if (!as.every((s, i) => overloadAlike(L, s, bs[i]!))) return false;
-  } else {
-    const at = L.mapTypeOf(a);
-    const bt = L.mapTypeOf(b);
-    if (at === null || bt === null || !typeEquals(at, bt)) return false;
-  }
-  return new OptionalMarks(L.checker).agree(a, b);
+  } else if (!oneType(L, a, b)) return false;
+  return new OptionalMarks(L.checker, (x, y) => oneType(L, x, y)).agree(a, b);
+}
+
+/** Do both types map to one IR type? */
+function oneType(L: Lowerer, a: ts.Type, b: ts.Type): boolean {
+  const at = L.mapTypeOf(a);
+  const bt = L.mapTypeOf(b);
+  return at !== null && bt !== null && typeEquals(at, bt);
 }
 
 function overloadAlike(L: Lowerer, a: ts.Signature, b: ts.Signature): boolean {
   const as = a.getParameters();
   const bs = b.getParameters();
   if (as.length !== bs.length || a.getTypeParameters().length + b.getTypeParameters().length > 0) return false;
-  const alike = (x: ts.Type, y: ts.Type): boolean => {
-    const xt = L.mapTypeOf(x);
-    const yt = L.mapTypeOf(y);
-    return xt !== null && yt !== null && typeEquals(xt, yt);
-  };
-  return as.every((p, i) => alike(L.checker.getTypeOfSymbol(p), L.checker.getTypeOfSymbol(bs[i]!))) &&
-    alike(L.checker.getReturnTypeOfSignature(a), L.checker.getReturnTypeOfSignature(b));
+  return as.every((p, i) => oneType(L, L.checker.getTypeOfSymbol(p), L.checker.getTypeOfSymbol(bs[i]!))) &&
+    oneType(L, L.checker.getReturnTypeOfSignature(a), L.checker.getReturnTypeOfSignature(b));
 }

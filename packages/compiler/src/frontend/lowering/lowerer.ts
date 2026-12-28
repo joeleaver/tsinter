@@ -215,6 +215,8 @@ export class Lowerer extends LowererTypeState {
   readonly dynamic: boolean;
   /** LowererMode.startupCrash — buildMain opens %main with the throw. */
   readonly startupCrash: StartupCrash | null;
+  /** LowererMode.namesPastBlocks: block-reads.ts looks at the reads. */
+  readonly namesPastBlocks: boolean;
   /** Diagnostics converted into runtimeFence statements (JS sources —
    * see lowerStmts): off the build, preserved here so coverage reporting
    * can still name every deferred fence. */
@@ -247,6 +249,7 @@ export class Lowerer extends LowererTypeState {
     this.shapes.orderLive = this.orderLive;
     this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true, mode.narrowingOwed) : null;
     this.startupCrash = mode.startupCrash ?? null;
+    this.namesPastBlocks = mode.namesPastBlocks ?? false;
     this.dynArmSites = mode.dynArmSites ?? new Set();
     this.noSpec = mode.noSpec ?? new Set();
     this.exactSites = mode.exactSites ?? new Set();

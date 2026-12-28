@@ -27,9 +27,10 @@ import { evaluationOrder, resolutionCrash } from "./evaluation-order.js";
  * themselves — the lowering consumes them directly) and returns the
  * preflight diagnostics. The lowerer runs only on programs that pass. */
 export function checkPreflight(load: LoadResult): ScrDiagnostic[] {
-  const { diags, moduleOrder, startupCrash } = preflight7(load);
+  const { diags, moduleOrder, startupCrash, namesPastBlocks } = preflight7(load);
   load.moduleOrder = moduleOrder;
   load.startupCrash = startupCrash;
+  load.namesPastBlocks = namesPastBlocks;
   return [...diags, ...declaredOnlyExportUses(load), ...starConflictUses(load)];
 }
 
@@ -60,6 +61,8 @@ interface Preflight {
   diags: ScrDiagnostic[];
   moduleOrder: ts.SourceFile[];
   startupCrash: StartupCrash | null;
+  /** LoadResult.namesPastBlocks */
+  namesPastBlocks: boolean;
 }
 
 /** One pass over the load, and a second one with the other lowering program
@@ -135,7 +138,7 @@ function preflightOnce(load: LoadResult): Preflight {
   refuseTypeShapingSites(load, checkerErrors, shapingSites, order, diags);
   const resolveCrash = resolutionCrash(entry, moduleEdges, diags);
 
-  const linkCrash = resolveCrash !== null ? null : cjsNamedImportLinkCheck(program, entry, order, diags);
+  const link = resolveCrash !== null ? null : cjsNamedImportLinkCheck(program, entry, order, diags);
 
-  return { diags, moduleOrder: order, startupCrash: resolveCrash ?? linkCrash };
+  return { diags, moduleOrder: order, startupCrash: resolveCrash ?? link?.crash ?? null, namesPastBlocks: link?.namesPastBlocks ?? false };
 }

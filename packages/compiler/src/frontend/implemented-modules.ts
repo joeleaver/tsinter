@@ -329,6 +329,12 @@ export class ExportLinks {
     return this.links.get(s)?.made ?? null;
   }
 
+  /** Is `s` a used export of a block (or what it names), which
+   * implemented-exports.ts compares with the file's? */
+  compares(s: Sym): boolean {
+    return this.links.has(s);
+  }
+
   /** The module that runs for the module symbol `s` of a block, or null.
    * Found by the block: where a module has a default export, the checker
    * gives each `import * as` a copy of its symbol. */
