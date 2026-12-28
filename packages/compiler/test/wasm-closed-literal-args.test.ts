@@ -114,7 +114,41 @@ m.push({ kind: "v" });
 console.log(all[0] === m, all[0]!.length);`, "const all: Name[][] = [];"),
 ];
 
+const LEFT_OUT = `console.log(Object.keys(d).join(), "o" in d, d);`;
 const aliased = (id: string, use: string): Row => ({ ...on(id, use), refuses: /SC2009|SC2002|SC1090/ });
+/** `lib.put({ l, q, p })`: `q` comes from a call, so the program builds only
+ * where the literal is built for the function; `p` is written as `value`. */
+const beside = (id: string, value: string, type = "P"): Row => put(id, `(d: { l: T[]; q: P; p: ${type} })`, `(d: { l: Name[]; q: P; p: ${type} })`, `d.l.push({ kind: "w" }); console.log(JSON.stringify(d), d);`,
+  `lib.put({ l: ["a"], q: mk({ a: 1, b: 2 }), p: ${value} });`, `type P = { a: number; b: number };\ntype Q = { a: number; b?: number };\nconst more = { b: 1 };\nconst mk = (p: P): P => p;`);
+/** `P`'s keys in the type's order, and the other way round. */
+const [P, SWAPPED] = ["{ a: 3, b: 4 }", "{ b: 4, a: 3 }"];
+const wrapped = (kind: string, p: string): Row[] => [
+  beside(`${kind}-plain`, p),
+  beside(`${kind}-as`, `${p} as P`),
+  beside(`${kind}-satisfies`, `${p} satisfies P`),
+  beside(`${kind}-in-a-list`, `[${p}, ${p} as P]`, "P[]"),
+  beside(`${kind}-in-a-call`, `mk(${p})`),
+  beside(`${kind}-conditional`, `other.length > 1 ? mk(${p}) : ${p}`),
+  beside(`${kind}-from-a-callback`, `[1].map(() => (${p}))`, "P[]"),
+  beside(`${kind}-returned`, `[1].map((n) => { if (n > 1) return ${P}; return ${p}; })`, "P[]"),
+];
+/** The same with `p` as another argument. */
+const besideArg = (id: string, value: string): Row => put(id, "(p: P, d: { l: T[]; q: P })", "(p: P, d: { l: Name[]; q: P })", `d.l.push({ kind: "w" }); console.log(p, d);`,
+  `lib.put(${value}, { l: ["a"], q: mk({ a: 1, b: 2 }) });`, `type P = { a: number; b: number };\nconst mk = (p: P): P => p;`);
+MATCH.push(
+  besideArg("ordered-other-argument", P),
+  put("function-beside", "(d: { l: T[]; q: P }, f: (n: number) => P)", "(d: { l: Name[]; q: P }, f: (n: number) => P)", `d.l.push({ kind: "w" }); console.log(d, f(1).a);`,
+    `lib.put({ l: ["a"], q: mk({ a: 1, b: 2 }) }, (n) => ({ b: n, a: n + 1 }));`, `type P = { a: number; b: number };\nconst mk = (p: P): P => p;`),
+  ...wrapped("ordered", P),
+  // A callback's own literals are like any elsewhere.
+  beside("callback-local", `[1].map((n) => { const x: P = { b: n, a: n + 1 }; return { a: x.a, b: x.b }; })`, "P[]"),
+  // (Node lists the key "1" first, as the record does.)
+  put("integer-key", `(d: { b: T; q: { n: number }; "1": T[] })`, `(d: { b: Name; q: { n: number }; "1": Name[] })`, `d["1"].push({ kind: "w" }); console.log(Object.keys(d).join(), d);`, `const mk = (q: { n: number }): { n: number } => q;\nlib.put({ b: "b", q: mk({ n: 1 }), "1": ["1"] });`),
+  // `stringify`'s parameter says nothing of the keys: the literal's own type.
+  beside("in-stringify", "JSON.stringify({ z: 1, a: 2 })", "string"),
+  put("whole-tuple", "(t: T, d: { p: string[] })", "(t: string, d: { p: [string, string] })", "console.log(d.p.length, d);", `lib.put("t", { p: ["a", "b"] });`),
+);
+
 /** Everything here would hand the function a copy that the program can tell. */
 const REFUSES: Row[] = [
   aliased("variable", `const l = ["ab"]; lib.on("a", { inc: l, events: [ev] }); l.push("c"); console.log(kept[0]!.inc!.length);`),
@@ -130,6 +164,38 @@ const REFUSES: Row[] = [
   // A record with no optional field cannot keep the literal's key order.
   { ...put("key-order-lost", "(d: { l: readonly T[]; b: T; c: readonly T[] })", "(d: { c: readonly Name[]; b: Name; l: readonly Name[] })", "console.log(JSON.stringify(d));", `lib.put({ b: "1", c: ["2"], l: ["a"] });`), refuses: /SC2009|SC2002|SC1090/ },
   { ...put("key-order-lost-inside", "(d: { p?: { l: readonly T[]; b: T; c: readonly T[] } })", "(d: { p?: { c: readonly Name[]; b: Name; l: readonly Name[] } })", "console.log(JSON.stringify(d));", `lib.put({ p: { b: "1", c: ["2"], l: ["a"] } });`), refuses: /SC2009|SC2002|SC1090/ },
+  ...[
+    ...wrapped("swapped", SWAPPED),
+    besideArg("swapped-other-argument", SWAPPED),
+    besideArg("swapped-other-argument-as", `${SWAPPED} as P`),
+    // Not spelled out, behind a cast that TypeScript lets through.
+    beside("cast-of-more-keys", "{ a: 1, z: 3 } as Q", "Q"),
+    beside("cast-spread", "{ ...more, a: 2 } as Q", "Q"),
+    beside("cast-spread-in-a-tuple", `[...["x", "y"]] as [string]`, "[string]"),
+    // The function's type requires a key that the literal leaves out: Node has
+    // no such key, and the record would.
+    put("left-out", "(t: T, d: { l: string[] })", "(t: string, d: { l: string[]; o: string | undefined })", LEFT_OUT, `lib.put("a", { l: ["a"] });`),
+    put("left-out-unknown", "(t: T, d: { l: string[] })", "(t: string, d: { l: string[]; o: unknown })", LEFT_OUT, `lib.put("a", { l: ["a"] });`),
+    put("left-out-inside", "(t: T, d: { p: { l: string[] } })", "(t: string, d: { p: { l: string[]; o: string | undefined } })", "console.log(Object.keys(d.p).join(), d);", `lib.put("a", { p: { l: ["a"] } });`),
+    put("left-out-inside-unknown", "(t: T, d: { p: { l: string[] } })", "(t: string, d: { p: { l: string[]; o: unknown } })", "console.log(Object.keys(d.p).join(), d);", `lib.put("a", { p: { l: ["a"] } });`),
+    put("left-out-in-a-list", "(t: T, d: { l: string[] }[])", "(t: string, d: { l: string[]; o: string | undefined }[])", "console.log(d);", `lib.put("a", [{ l: ["a"] }]);`),
+    beside("left-out-as", "{ a: 1 } as { a: number; o: string | undefined }", "{ a: number; o: string | undefined }"),
+    // Built for the function, a list too short for its tuple would stop the
+    // program where it runs.
+    put("tuple-short", "(t: T, l: string[])", "(t: string, l: [string, string])", "console.log(l.length, l);", `lib.put("a", ["a"]);`),
+    put("tuple-short-inside", "(t: T, d: { p: string[] })", "(t: string, d: { p: [string, string] })", "console.log(d);", `lib.put("a", { p: ["a"] });`),
+    ...["{ n: 2 } : held", "held : { n: 2 }"].map((arms, i) => put(`conditional-held-${i}`, "(d: { l: T[]; q: O; o: O })", "(d: { l: Name[]; q: O; o: { n: number; s?: string } })", `d.l.push({ kind: "w" }); console.log(d.o.n);`,
+      `const held: O = { n: 1 };\nlib.put({ l: ["a"], q: mk({ n: 1 }), o: other.length > ${2 - i} ? ${arms} });`, "type O = { n: number };\nconst mk = (o: O): O => o;")),
+    // One call for a type that fits and one that does not: decided for each.
+    // The second is copied, so the program is refused as without the first.
+{ id: "two-types-one-wide", src: `interface P { n: number }
+interface Lib { on<X extends { n: number }, H extends string = never>(d: { readonly e: X; readonly l?: readonly H[] }): number; readonly v: number }
+const lib: Lib = { on(d: { readonly e: P; readonly l?: readonly (string | { readonly event: string })[] }) { console.log(d.e.n, d.l === undefined); return 1; }, v: 1 };
+const reg = <X extends { n: number }>(x: X): number => lib.on({ e: x });
+const p: P = { n: 1 }; reg(p);
+const big = { n: 7, z: 1 }; reg(big);
+export {};` },
+  ].map((row) => ({ ...row, refuses: /SC2009|SC2002|SC1090/ })),
 ];
 
 /** Programs that build whether or not a literal is built for the function. */
@@ -145,6 +211,8 @@ const KEPT: Row[] = [
 ];
 const STOPS: Row[] = [
   { ...quiet("stops-variable", `const l = ["ab"]; lib.on("a", { inc: l }); l.push("c"); console.log(kept[0]!.inc!.length);`), fence: { text: /./, stdout: "" } },
+  { ...put("stops-hole", "(d: { l: (T | undefined)[]; q: { n: number } })", "(d: { l: (Name | undefined)[]; q: { n: number } })", "console.log(1 in d.l, d);", `const mk = (q: { n: number }): { n: number } => q;\nlib.put({ l: ["a", , "b"], q: mk({ n: 1 }) });`), fence: { text: /./, stdout: "2\n" } },
+  { ...put("stops-number-for-a-text", "(t: T, d: { l: string[]; n: number | string })", "(t: string, d: { l: string[]; n: string })", "console.log(typeof d.n, d);", `lib.put("a", { l: ["a"], n: 5 });`), fence: { text: /./, stdout: "2\n" } },
   { ...quiet("stops-one-of-two", `const l = ["ab"]; lib.on("a", { inc: l, exc: ["c"] });`), fence: { text: /./, stdout: "" } },
 ];
 

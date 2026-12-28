@@ -11,16 +11,15 @@
  * refused, also where a call elsewhere may copy (S125).
  *
  * A generic member's literals are built the same way where this file's
- * `valueKept` says they can be (closed-slot.ts); its other arguments may be
- * copied as anywhere. */
+ * `valueKept` and `argumentsSpelledOut` say they can be (closed-slot.ts); its other
+ * arguments may be copied as anywhere. */
 import * as ts from "../../ts7/adapter.js";
 import { type IrExpr, type IrType, type SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { freshLiteralSlotType } from "../../types/fresh-literal-slot.js";
 import { esOwnKeyOrder } from "../../types/type-queries.js";
 import { cleanFuncAdaptable } from "../fn-value-arity.js";
 import type { Lowerer } from "../lowerer.js";
-import { canKeepOrder } from "../record-order/live.js";
-import { orderFields } from "../record-order/shape.js";
+import { orderedShape, orderFields } from "../record-order/shape.js";
 import { omittedArgFor } from "./params.js";
 
 type FuncT = IrType & { kind: "func" };
@@ -131,6 +130,7 @@ function builtAs(L: Lowerer, lit: Literal, slot: IrType): boolean {
     if (ts.isSpreadAssignment(p) || p.name === undefined || !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) return false;
     const name = p.name.text;
     const field = shape.fields.find((f) => f.name === name)?.type;
+    // (For a generic member `keysSpelledOut` finds such a key too.)
     if (field === undefined) return false;
     if (ts.isPropertyAssignment(p)) return valueKept(L, p.initializer, field);
     if (!ts.isMethodDeclaration(p) && !ts.isShorthandPropertyAssignment(p)) return false;
@@ -144,7 +144,9 @@ function builtAs(L: Lowerer, lit: Literal, slot: IrType): boolean {
  * type `slot` as itself? */
 export function valueKept(L: Lowerer, e: ts.Expression, slot: IrType): boolean {
   if (ts.isParenthesizedExpression(e)) return valueKept(L, e.expression, slot);
+  // (A hole stops the program by name, whatever its list is built as.)
   if (ts.isSpreadElement(e) || ts.isOmittedExpression(e)) return false;
+  // (Both arms: one let in wrongly would be converted, which S125 judges.)
   if (ts.isConditionalExpression(e)) return valueKept(L, e.whenTrue, slot) && valueKept(L, e.whenFalse, slot);
   const lit = literalOf(e);
   if (lit === null) {
@@ -163,22 +165,77 @@ function builtType(L: Lowerer, lit: Literal): IrType | null {
   return L.mapTypeOf(L.checker.getNonNullableType(context)) ?? L.mapTypeOf(L.typeOf(lit));
 }
 
-/** Does every object literal that is `e` or a value in it list its keys as
- * Node does? A record whose type has no optional field lists them in its
- * type's order, however the literal spells them (S041). */
-export function keysInOrder(L: Lowerer, e: ts.Expression): boolean {
-  if (ts.isConditionalExpression(e)) return keysInOrder(L, e.whenTrue) && keysInOrder(L, e.whenFalse);
-  const lit = literalOf(e);
-  if (lit === null) return !ts.isParenthesizedExpression(e) || keysInOrder(L, e.expression);
-  if (ts.isArrayLiteralExpression(lit)) return lit.elements.every((x) => keysInOrder(L, x));
-  const own = builtType(L, lit);
+/** `spelledOut` for all the arguments of `call`. (A function among them is made
+ * for the program to run: its literals are like any elsewhere.) */
+export function argumentsSpelledOut(L: Lowerer, call: ts.CallExpression): boolean {
+  return call.arguments.every((a) => {
+    let e = a;
+    while (ts.isParenthesizedExpression(e)) e = e.expression;
+    return isFunctionOrClass(e) || spelledOut(L, e);
+  });
+}
+
+/** Does every object and array literal in the argument `e` spell out what it is
+ * built as: every key that its type does not call optional, in the order in
+ * which the record lists them, and every element of a tuple?
+ *
+ * TypeScript lets the function's parameter ask for more than the interface's
+ * does, and such a key would be there, holding undefined, where Node has none.
+ * A record whose type has no optional field lists its keys in its type's order,
+ * however the literal spells them (S041). Literals inside a cast, an operator
+ * or another call count too, and those that a function gives such a call back;
+ * the others in a function are like any elsewhere in the program. */
+function spelledOut(L: Lowerer, e: ts.Node): boolean {
+  if (isFunctionOrClass(e)) return !isPartOfCall(e) || givesSpelledOut(L, e);
+  if (ts.isObjectLiteralExpression(e) && !keysSpelledOut(L, e)) return false;
+  if (ts.isArrayLiteralExpression(e)) {
+    const own = builtType(L, e);
+    const shape = own?.kind === "record" ? L.shapes.get(own.shapeId) : undefined;
+    // (A spread in a cast list has no length here; such a list is refused later too.)
+    if (shape?.tuple === true && (e.elements.length !== shape.fields.length || e.elements.some((x) => ts.isSpreadElement(x)))) return false;
+  }
+  return ts.forEachChild(e, (child) => !spelledOut(L, child) || undefined) === undefined;
+}
+
+const isFunctionOrClass = (e: ts.Node): boolean => ts.isArrowFunction(e) || ts.isFunctionExpression(e) || ts.isMethodDeclaration(e) || ts.isClassExpression(e);
+
+/** Is `e` an argument of a call, or what it calls? */
+function isPartOfCall(e: ts.Node): boolean {
+  let at = e.parent;
+  while (ts.isParenthesizedExpression(at)) at = at.parent;
+  return ts.isCallExpression(at) || ts.isNewExpression(at);
+}
+
+/** `spelledOut` for what the function `fn` returns. */
+function givesSpelledOut(L: Lowerer, fn: ts.Node): boolean {
+  if (ts.isArrowFunction(fn) && !ts.isBlock(fn.body)) return spelledOut(L, fn.body);
+  const visit = (n: ts.Node): true | undefined => {
+    if (isFunctionOrClass(n) || ts.isFunctionDeclaration(n) || ts.isClassDeclaration(n)) return undefined;
+    if (ts.isReturnStatement(n)) return n.expression !== undefined && !spelledOut(L, n.expression) ? true : undefined;
+    return ts.forEachChild(n, visit);
+  };
+  return ts.forEachChild(fn, visit) === undefined;
+}
+
+function keysSpelledOut(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
+  const context = builtType(L, lit);
+  // (A place that says nothing of its keys: the literal's own type.)
+  const own = context?.kind === "dyn" || context?.kind === "jsval" ? L.mapTypeOf(L.typeOf(lit)) : context;
   const shape = own?.kind === "record" ? L.shapes.get(own.shapeId) : undefined;
   if (shape === undefined) return false;
-  // (`valueKept` lets in no other kind of name, and no spread.)
-  const spelled = new Set(lit.properties.flatMap((p) => (!ts.isSpreadAssignment(p) && p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? [p.name.text] : [])));
+  const spelled = new Set<string>();
+  for (const p of lit.properties) {
+    if (ts.isSpreadAssignment(p) || p.name === undefined || !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) return false;
+    spelled.add(p.name.text);
+  }
   const fields = orderFields(shape);
+  if (fields.some((f) => f.optional !== true && !spelled.has(f.name))) return false;
   const listed = fields.map((f) => f.name).filter((n) => spelled.has(n));
-  const storesOrder = canKeepOrder(shape) && fields.some((f) => f.optional === true);
-  return (storesOrder || esOwnKeyOrder([...spelled]).every((n, i) => n === listed[i]))
-    && lit.properties.every((p) => !ts.isPropertyAssignment(p) || keysInOrder(L, p.initializer));
+  // (More keys than the type, behind a cast: built as its own type and copied,
+  // which S125 judges.)
+  if (listed.length !== spelled.size) return false;
+  // (Without an optional field a record stores its order only where other code
+  // needs that, record-order/live.ts: not relied on here.)
+  const storesOrder = fields.some((f) => f.optional === true) && orderedShape(L, shape.id) !== null;
+  return storesOrder || esOwnKeyOrder([...spelled]).every((n, i) => n === listed[i]);
 }

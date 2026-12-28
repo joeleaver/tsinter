@@ -16608,10 +16608,22 @@ lib.put({ names });                 // `names` would be copied: see below
 Parentheses do not matter. One part that cannot enter as itself is enough for the
 whole argument to be passed like any other: a variable, call or cast with an
 object of another type, a spread, a hole, `? :` with a list literal of another
-type, a list of such lists, or a key that the function's type lacks. So is an
-object literal whose keys stand in another order than in the function's type,
-where that type has no optional field: its records list their keys in the type's
-order (S041).
+type, a list of such lists, or a key that the function's type lacks. And no
+argument of the call is built for the function where one literal anywhere in the
+arguments, also behind `as` or in another call but not in a function, does not
+spell out what it is built as:
+
+- It leaves out a key that the function's type requires
+  (`{ l: string[]; o: string | undefined }` where the interface has
+  `{ l: string[] }`, which TypeScript allows): the key would be there, holding
+  `undefined`, where Node has none.
+- Its keys stand in another order than in its type, where that type has no
+  optional field: such records list their keys in the type's order (S041).
+- It has more or fewer elements than the tuple it is built as.
+
+An object made before the call is not looked at in this way: `const p: P = { b: 1,
+a: 2 }` lists its keys in the order of `P` wherever it goes (S041).
+
 The choice is made for each call that is compiled, so in generic code once for
 each of its types. A function literal in the call keeps the interface's types.
 

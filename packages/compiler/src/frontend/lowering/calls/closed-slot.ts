@@ -10,7 +10,7 @@ import { type SoleFn, writtenResult } from "../../types/sole-literal.js";
 import { soleName } from "../../types/sole-member.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteFamilyResult } from "../record-families.js";
-import { keysInOrder, literalOf, valueKept } from "./closed-member.js";
+import { argumentsSpelledOut, literalOf, valueKept } from "./closed-member.js";
 import { forwardedValue } from "./forwarded-member.js";
 import { keptMemberOf, keptValue } from "./kept-member.js";
 
@@ -53,15 +53,21 @@ function soleFnOf(L: Lowerer, call: ts.CallExpression): SoleFn | null {
 /** Runs `lower`, which lowers the arguments of `call` through the closed slot
  * `t`. An object or array literal written as one of them is built as the
  * parameter of the member's function from the start, where every object in it
- * stays itself and its keys keep their order: nobody else holds a literal, so
- * no one can tell. Any other argument keeps the type it has in the interface,
- * and is converted.
+ * stays itself and has the keys it has in Node, in their order: nobody else
+ * holds a literal, so no one can tell. Any other argument keeps the type it
+ * has in the interface, and is converted.
+ *
+ * Where one literal in the call's arguments would have other keys than in Node,
+ * none is built for the function: most such calls are refused then, and else
+ * they would show those keys.
  *
  * Generic code lowers one call once for each of its types, so what is decided
  * here holds for this lowering alone. */
 export function withLiteralsForFunction<T>(L: Lowerer, call: ts.CallExpression, t: IrType & { kind: "func" }, lower: () => T): T {
   const own = L.typeCtx.soleLiterals?.own;
-  const fn = own === undefined || t.rest === true || t.restAbi !== undefined || call.arguments.some((a) => ts.isSpreadElement(a)) ? null : soleFnOf(L, call);
+  // (Behind a spread, an argument is not the parameter's with its number. A
+  // closed slot has no rest parameter: types/sole-literal.ts.)
+  const fn = own === undefined || call.arguments.some((a) => ts.isSpreadElement(a)) ? null : soleFnOf(L, call);
   if (own === undefined || fn === null || soleName(fn) !== t.sole) return lower();
   const params = L.checker.getSignatureFromDeclaration(fn)?.getParameters() ?? [];
   const before = new Map(own.forFunction);
@@ -73,10 +79,12 @@ export function withLiteralsForFunction<T>(L: Lowerer, call: ts.CallExpression, 
       const type = L.checker.getTypeOfSymbol(param);
       if (L.mapTypeOf(type) === null) return;
       own.forFunction.set(a, type);
-      if (!valueKept(L, a, to) || !keysInOrder(L, a)) own.forFunction.delete(a);
+      if (!valueKept(L, a, to)) own.forFunction.delete(a);
     });
+    if (!argumentsSpelledOut(L, call)) for (const a of call.arguments) own.forFunction.delete(a);
     return lower();
   } finally {
+    // (Also after a refusal: lowering goes on with the next statement.)
     own.forFunction.clear();
     for (const [a, type] of before) own.forFunction.set(a, type);
   }
