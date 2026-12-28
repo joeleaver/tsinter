@@ -2,18 +2,22 @@
  * S119): every operand whose rule acts on a missing value, and that isn't
  * surely there, is wrapped in `present`; a bigint operator lists the
  * operands to test once both have run. It also drops a `present` the
- * lowering made around a value that surely is there. */
+ * lowering made around a value that surely is there, and notes whether a
+ * bigint or symbol may be missing at all (`mayMiss`). */
 import type { IrExpr, IrFunction, IrModule } from "../../../ir/nodes.js";
+import { mayMissOf } from "./may-miss.js";
 import { actingOperands } from "./operands.js";
 import { isPresent, presentLocals } from "./proof.js";
 
 type AnyNode = Record<string, unknown> & { kind: string };
 
 /** `mod` with its checks. Shares what doesn't change; a module that needs
- * none is returned itself. */
+ * none, and can hold no missing bigint or symbol, is returned itself. */
 export function addPresence(mod: IrModule): IrModule {
   const functions = mapSame(mod.functions, addToFunction);
-  return functions === mod.functions ? mod : { ...mod, functions };
+  const checked = functions === mod.functions ? mod : { ...mod, functions };
+  const mayMiss = mayMissOf(checked);
+  return mayMiss.bigint || mayMiss.symbol ? { ...checked, mayMiss } : checked;
 }
 
 function addToFunction(fn: IrFunction): IrFunction {

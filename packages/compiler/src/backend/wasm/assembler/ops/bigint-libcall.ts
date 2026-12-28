@@ -152,25 +152,27 @@ export const opsBigintLibcallPart = {
         const kind = strArg(3);
         const recv = this.acquireScratch(this.bytesB.bytesRef());
         const off = this.acquireScratch(F64);
-        const value = this.acquireScratch(big.bigRef());
         const bits = this.acquireScratch(I64);
         this.walkExpr(e.args[0]!);
         code.localSet(recv);
         this.walkExpr(e.args[1]!);
-        code.localSet(value);
         this.walkExpr(e.args[2]!);
         code.localSet(off);
-        code.localGet(value);
-        code.refIsNull();
-        this.openIf();
-        code.localGet(recv);
-        code.localGet(off);
-        code.call(this.bytesB.readNumFloatHelper(kind.endsWith("le") ? "f64le" : "f64be", true));
-        code.drop();
-        this.emitPendingCheck();
-        throwType(MIXED_BIGINT_MSG);
-        this.close();
-        code.localGet(value);
+        if (this.mayMiss.bigint === true) {
+          const value = this.acquireScratch(big.bigRef());
+          code.localTee(value);
+          code.refIsNull();
+          this.openIf();
+          code.localGet(recv);
+          code.localGet(off);
+          code.call(this.bytesB.readNumFloatHelper(kind.endsWith("le") ? "f64le" : "f64be", true));
+          code.drop();
+          this.emitPendingCheck();
+          throwType(MIXED_BIGINT_MSG);
+          this.close();
+          code.localGet(value);
+          this.releaseScratch(big.bigRef(), value);
+        }
         code.call(big.toBitsChecked(kind.startsWith("i")));
         code.localSet(bits);
         this.emitPendingCheck();
@@ -179,7 +181,6 @@ export const opsBigintLibcallPart = {
         code.localGet(off);
         code.call(this.bytesB.writeNumFloatHelper(kind.endsWith("le") ? "f64le" : "f64be", true));
         this.releaseScratch(I64, bits);
-        this.releaseScratch(big.bigRef(), value);
         this.releaseScratch(F64, off);
         this.releaseScratch(this.bytesB.bytesRef(), recv);
         this.emitPendingCheck();
@@ -199,6 +200,16 @@ export const opsBigintLibcallPart = {
         // (bytes, offset, value, le): ToIndex(offset), ToBigUint64 (which
         // wraps), then setFloat64's ladder. A missing value throws after
         // ToIndex, whose RangeError is the ladder's own.
+        if (this.mayMiss.bigint !== true) {
+          this.walkExpr(e.args[0]!);
+          this.walkExpr(e.args[1]!);
+          this.walkExpr(e.args[2]!);
+          code.call(big.toBitsWrap());
+          this.walkExpr(e.args[3]!);
+          code.call(this.bytesB.dvSetFloatHelper("dvSetFloat64", true));
+          this.emitPendingCheck();
+          return true;
+        }
         const off = this.acquireScratch(F64);
         const value = this.acquireScratch(big.bigRef());
         const le = this.acquireScratch(I32);

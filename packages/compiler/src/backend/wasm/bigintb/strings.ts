@@ -148,15 +148,11 @@ export const bigStringsPart = {
   /** (big) -> an element's text in Array.prototype.join: "" for a missing
    * one. */
   toStrForJoin(): number {
-    const S = this.deps.strRef();
-    return this.def("toStrForJoin", [this.bigRef()], [S], [], (c) => {
-      this.missing(c, 0);
-      c.ifResult(S);
-      this.deps.lit(c, "");
-      c.else_();
+    if (!this.deps.mayMiss) return this.toStr10();
+    return this.def("toStrForJoin", [this.bigRef()], [this.deps.strRef()], [], (c) => {
+      this.ifMissing(c, 0, () => this.deps.lit(c, ""));
       c.localGet(0);
       c.call(this.toStr10());
-      c.end();
     });
   },
 
@@ -164,11 +160,7 @@ export const bigStringsPart = {
   inspect(): number {
     const S = this.deps.strRef();
     return this.def("inspect", [this.bigRef()], [S], [], (c) => {
-      this.missing(c, 0);
-      c.ifVoid();
-      this.deps.lit(c, "undefined");
-      c.return_();
-      c.end();
+      this.ifMissing(c, 0, () => this.deps.lit(c, "undefined"));
       c.localGet(0);
       c.call(this.toStr10());
       this.deps.lit(c, "n");

@@ -159,6 +159,24 @@ describe("the validator", () => {
   });
 });
 
+describe("whether a bigint or symbol may be missing, which its helpers then test for", () => {
+  const two: IrExpr = { kind: "libCall", fn: "big.lit", args: [{ kind: "strLit", value: "2", type: STRING, loc }], type: BIGINT_T, loc };
+  const same = (a: IrExpr, b: IrExpr): IrExpr => ({ kind: "libCall", fn: "big.eq", args: [a, b], type: BOOL, loc });
+  const list = (elems: IrExpr[], holes?: true): IrExpr => ({ kind: "arrayLit", elems, ...(holes ? { holes } : {}), type: { kind: "array", elem: BIGINT_T }, loc });
+  const mayMiss = (e: IrExpr): IrModule["mayMiss"] => addPresence(moduleOf(e)).mayMiss;
+
+  test("not where every one is present", () => {
+    expect(mayMiss(same(two, two))).toBeUndefined();
+    expect(mayMiss(list([two]))).toBeUndefined();
+  });
+
+  test("where an expression may be missing, or an array may have a hole", () => {
+    expect(mayMiss(same(two, missing(BIGINT_T)))).toEqual({ bigint: true });
+    expect(mayMiss(list([two], true))).toEqual({ bigint: true });
+    expect(mayMiss(missing({ kind: "array", elem: { kind: "symbol" } }))).toEqual({ symbol: true });
+  });
+});
+
 test("the operands nobody has read: this number may only fall", () => {
   const count = (rules: object): number => Object.values(rules).filter((r) => r === "unreviewed").length;
   const slots = [...Object.values(EXPR_RULES), ...Object.values(STMT_RULES)].reduce((n, rules) => n + count(rules), 0);

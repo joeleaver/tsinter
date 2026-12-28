@@ -37,12 +37,10 @@ export const bigFixedWidthPart = {
       c.refNull(this.bigType);
       c.return_();
       c.end();
-      this.missing(c, 1);
-      c.ifVoid();
-      this.throwType(c, MISSING_TO_BIGINT_MSG);
-      c.refNull(this.bigType);
-      c.return_();
-      c.end();
+      this.ifMissing(c, 1, () => {
+        this.throwType(c, MISSING_TO_BIGINT_MSG);
+        c.refNull(this.bigType);
+      });
       c.localGet(D);
       c.f64Const(0);
       c.f64Eq();

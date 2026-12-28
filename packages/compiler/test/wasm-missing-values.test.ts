@@ -132,6 +132,7 @@ use(new WeakMap(), new WeakSet()); use(missMap(), missSet()); console.log("end")
     number: `console.log(Number(x));`,
     json: `console.log(JSON.stringify(x));`,
     key: `const m = new Map<bigint, number>([[x, 1]]); console.log(m.get(x), m.has(x), m.has(8n), m.size);`,
+    pairs: `const m = new Map<bigint, number>([[x, 1], [3n, 2], [x, 3]]); console.log(m.size, m.get(x), [...m.keys()].length, m);`,
     element: `const s = new Set<bigint>([x, x, 3n]); console.log(s.size, s.has(x), s.has(3n));`,
     convert: `console.log(BigInt(x));`,
     asUintN: `console.log(BigInt.asUintN(8, x));`,
@@ -149,6 +150,7 @@ use(new WeakMap(), new WeakSet()); use(missMap(), missSet()); console.log("end")
     valueOf: `console.log(x.valueOf());`,
     keyFor: `console.log(Symbol.keyFor(x));`,
     key: `const m = new Map<symbol, number>([[x, 1]]); console.log(m.get(x), m.has(Symbol.for("t")), m.size);`,
+    pairs: `const m = new Map<symbol, number>([[x, 1], [Symbol.for("t"), 2], [x, 3]]); console.log(m.size, m.get(x), [...m.keys()].length, m);`,
     element: `const s = new Set<symbol>([x, x]); console.log(s.size, s.has(x), [...s].length, s);`,
     elementAdded: `const s = new Set<symbol>(); s.add(x).add(Symbol.for("t")); console.log(s.size, s.has(x), s);`,
     unknown: `const f = (p: unknown): void => console.log(typeof p, p === undefined, p); f(x);`,
@@ -189,6 +191,14 @@ try { v.y += 1n; console.log(v); } catch (e) { console.log((e as Error).message)
 try { console.log(v.y); } catch (e) { console.log((e as Error).message); }`,
   "a missing key of a Record: big eq": `const v: Record<string, bigint> = {};
 try { console.log(v.y === 1n); } catch (e) { console.log((e as Error).message); }`,
+  "the starting elements of a WeakSet and a WeakMap": `${HEAD}const key = { a: 1 };
+let u: { a: number }; const miss = (): { a: number } => u;
+function use(x: { a: number }): void {
+  caught("set", () => { console.log(new WeakSet<object>([key, x]).has(x)); });
+  caught("map", () => { console.log(new WeakMap<object, number>([[key, 1], [x, 2]]).get(x)); });
+}
+use(key); use(miss()); console.log("end"); u = key;
+`,
   "an element past the end of an array": `const bigs: bigint[] = []; const big = 10n;
 console.log(bigs[0] === big, Object.is(bigs[0], big), bigs[0] === bigs[1]);
 const marks: symbol[] = []; console.log(marks[0], marks[0] === Symbol.for("s"));

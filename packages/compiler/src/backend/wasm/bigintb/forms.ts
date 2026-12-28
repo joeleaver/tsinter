@@ -10,11 +10,17 @@ import type { BigBuilder } from "../bigint.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bigFormsPart = {
-  /** Is the value in `local` missing (the slot's undefined: SEMANTICS.md
-   * S119)? */
-  missing(c: Code, local: number): void {
+  /** The helper returns what `answer` pushes if the value in `local` is
+   * missing (the slot's undefined: SEMANTICS.md S119). Nothing in a program
+   * that can't hold one. */
+  ifMissing(c: Code, local: number, answer: () => void): void {
+    if (!this.deps.mayMiss) return;
     c.localGet(local);
     c.refIsNull();
+    c.ifVoid();
+    answer();
+    c.return_();
+    c.end();
   },
 
   /** The literal `<value>n`: an immutable global, built once per module per
@@ -114,11 +120,7 @@ export const bigFormsPart = {
    * missing one hashes as 0. */
   hash(): number {
     return this.def("hash", [this.bigRef()], [I32], [], (c) => {
-      this.missing(c, 0);
-      c.ifVoid();
-      c.i32Const(0);
-      c.return_();
-      c.end();
+      this.ifMissing(c, 0, () => c.i32Const(0));
       this.isSmall(c, 0);
       c.ifResult(I32);
       c.localGet(0);
@@ -142,7 +144,7 @@ export const bigFormsPart = {
 
 declare module "../bigint.js" {
   interface BigBuilder {
-    missing: (typeof bigFormsPart)["missing"];
+    ifMissing: (typeof bigFormsPart)["ifMissing"];
     literal: (typeof bigFormsPart)["literal"];
     toIa: (typeof bigFormsPart)["toIa"];
     fromIa: (typeof bigFormsPart)["fromIa"];

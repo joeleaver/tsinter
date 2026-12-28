@@ -53,11 +53,14 @@
  * (null unless it came from this registry), so it is exactly `sym.desc`'s
  * shape with a different field, dispatched inline in emitter.ts the same
  * way. */
-import { symToStringHelper } from "./symbol-text.js";
+import { missingIsUndefinedText, symToStringHelper } from "./symbol-text.js";
 import { Code } from "./code.js";
 import { I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 
 export interface SymDeps {
+  /** May the program hold a missing symbol (S119)? The helpers test for
+   * one only then. */
+  mayMiss: boolean;
   /** The string valtype (module-shared). */
   strRef: () => ValType;
   /** The string array type's own index — `ref.null` needs the heap type,
@@ -315,12 +318,7 @@ export class SymBuilder {
     const K = 5;
     const ks = this.keyStrs();
     const kt = this.keyStrsT();
-    c.localGet(0);
-    c.refIsNull();
-    c.ifVoid();
-    this.deps.lit(c, "undefined");
-    c.return_();
-    c.end();
+    missingIsUndefinedText(c, this.deps);
     c.localGet(0);
     c.structGet(this.symType, ID);
     c.localSet(ID_);

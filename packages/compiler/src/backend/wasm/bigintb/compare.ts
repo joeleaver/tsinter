@@ -13,16 +13,11 @@ export const bigComparePart = {
   eq(): number {
     const B = this.bigRef();
     return this.def("eq", [B, B], [I32], [], (c) => {
-      this.missing(c, 0);
-      c.ifVoid();
-      this.missing(c, 1);
-      c.return_();
-      c.end();
-      this.missing(c, 1);
-      c.ifVoid();
-      c.i32Const(0);
-      c.return_();
-      c.end();
+      this.ifMissing(c, 0, () => {
+        c.localGet(1);
+        c.refIsNull();
+      });
+      this.ifMissing(c, 1, () => c.i32Const(0));
       this.isSmall(c, 0);
       c.ifVoid();
       this.isSmall(c, 1);
@@ -55,13 +50,8 @@ export const bigComparePart = {
   cmp(): number {
     const B = this.bigRef();
     return this.def("cmp", [B, B], [I32], [], (c) => {
-      this.missing(c, 0);
-      this.missing(c, 1);
-      c.i32Or();
-      c.ifVoid();
-      c.i32Const(2);
-      c.return_();
-      c.end();
+      this.ifMissing(c, 0, () => c.i32Const(2));
+      this.ifMissing(c, 1, () => c.i32Const(2));
       this.bothSmall(c, 0, 1);
       c.ifVoid();
       c.localGet(0);
@@ -94,12 +84,11 @@ export const bigComparePart = {
       c.localGet(1);
       c.localGet(1);
       c.f64Ne();
-      this.missing(c, 0);
-      c.i32Or();
       c.ifVoid();
       c.i32Const(2);
       c.return_();
       c.end();
+      this.ifMissing(c, 0, () => c.i32Const(2));
       // |v| <= 2^53 converts exactly: compare as doubles
       this.isSmall(c, 0);
       c.ifVoid();
@@ -134,11 +123,7 @@ export const bigComparePart = {
   toF64(): number {
     const B = this.bigRef();
     return this.def("toF64", [B], [F64], [], (c) => {
-      this.missing(c, 0);
-      c.ifVoid();
-      c.f64Const(NaN);
-      c.return_();
-      c.end();
+      this.ifMissing(c, 0, () => c.f64Const(NaN));
       this.isSmall(c, 0);
       c.ifResult(F64);
       c.localGet(0);

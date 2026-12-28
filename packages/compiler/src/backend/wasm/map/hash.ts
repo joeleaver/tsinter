@@ -122,14 +122,16 @@ export const mapHashPart = {
     }
     if (m.keyKind === "sym") {
       // Unit U (SEMANTICS.md S119): an undefined key (null) hashes as 0.
-      c.localGet(KL);
-      c.refIsNull();
-      c.ifResult(I32);
-      c.i32Const(0);
-      c.else_();
+      if (this.deps.symMayMiss) {
+        c.localGet(KL);
+        c.refIsNull();
+        c.ifResult(I32);
+        c.i32Const(0);
+        c.else_();
+      }
       c.localGet(KL);
       this.deps.readSymId(c);
-      c.end();
+      if (this.deps.symMayMiss) c.end();
       c.i64ExtendI32U();
       c.i64Const(HASH_MIX);
       c.i64Mul();
