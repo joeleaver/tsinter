@@ -185,6 +185,8 @@ console.log(api.each([a], (x) => { x.w = 0; }), list, list[0] === a);
 const REFUSED: [Row, string[]][] = [
   [row("no-later-level-either", `${FAMILY}${OTHER}${CALL}`), ["first: member: refused", "later: forwarded: refused"]],
   [row("no-later-level-either-crossed", `${REF}${FAMILY}${OTHER}${CALL}${INSTALL}${USE}`, AMBIENT), ["first: member, crossed: refused", "first: member: refused", "later: forwarded, crossed: refused", "later: forwarded: refused"]],
+  // The later level gives a module, but one that loses a function's result (S172).
+  [row("a-later-module-that-is-not-whole", `${FAMILY}${API}${CALL}const g: () => void = () => 5;\nconst v = g();\nconsole.log(v === undefined);\n`), ["first: member: refused", "later: forwarded: built"]],
   [row("elsewhere", `${FAMILY}${API}${CALL}console.log(typeof new Proxy({}, {}));\n`), []],
 ];
 
