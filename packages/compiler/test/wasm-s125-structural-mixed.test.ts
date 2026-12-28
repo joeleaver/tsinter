@@ -109,7 +109,7 @@ const run = (): void => { for (const a of all) f(a); }; run();
 const more = (): void => { all.push(new G<string>("x")); }; more(); run();`, { refused: /a subclass of 'A' with its own 'get' of another kind is first met/ }),
   row("GS-09 a class expression", `${A}${F}const all: A[] = [new A()];
 const run = (): void => { for (const a of all) f(a); }; run();
-all.push(new (class extends A { override get(): number { return 2; } })()); run();`, { refused: LATE }),
+const B = class extends A { override get(): number { return 2; } }; all.push(new B()); run();`, { refused: LATE }),
   row("GS-10 'new' of a parameter, which may hold a subclass", `${A}${G}${F}const go = (K: new () => A): void => { f(new K()); };
 go(A); go(class extends A { override get(): number { return 2; } });`, { refused: LATE }),
   row("GS-11 'new' of a const that holds a class from a list", `${A}${F}const kinds: (typeof A)[] = [A];
@@ -129,6 +129,15 @@ class Store { items: P[] = [new P()]; all(): P[] { return this.items; } }
 const f = <K>(o: { all(): P[] }, k: K): void => { for (const p of o.all()) console.log(k, ${use}); };
 const s = new Store(); f(s, "k"); s.items.push(new G<string>()); f(s, "k");`;
 const met = (what: string): Partial<Row> => ({ refused: new RegExp(`a subclass of 'P' with ${what} is first met after code that relies on there being none`) });
+/** The same with a class expression: nothing stands for it before it is met. */
+const expression = (p: string, g: string, use: string, more = ""): string => `class P { ${p} }
+${more}class Store { items: P[] = [new P()]; all(): P[] { return this.items; } }
+const f = <K>(o: { all(): P[] }, k: K): void => { for (const p of o.all()) console.log(k, ${use}); };
+const s = new Store(); f(s, "k"); const G = class extends P { ${g} }; s.items.push(new G()); f(s, "k");`;
+const statics = (p: string, g: string, use: string): string => `class P { ${p} }
+class Reg { list: (typeof P)[] = [P]; all(): (typeof P)[] { return this.list; } }
+const f = <K>(o: { all(): (typeof P)[] }, k: K): void => { for (const c of o.all()) console.log(k, ${use}); };
+const r = new Reg(); f(r, 1); const G = class extends P { ${g} }; r.list.push(G); f(r, 1);`;
 const STORE = `class P { m(): number { return 1; } }
 class G<T> extends P { v?: T; override m(): number { return 2; } }
 class Store { items: P[] = [new P()]; all(): P[] { return this.items; } }\n`;
@@ -138,17 +147,24 @@ defineRows("S125 (a) a class instance as its structure, and what its body takes 
   row("LB-02 a getter", late("get m(): number { return 1; }", "override get m(): number { return 2; }", "p.m"), met("its own 'get:m'")),
   row("LB-03 a setter", late("n = 0; set m(v: number) { this.n = v; }", "override set m(v: number) { this.n = -v; }", "((p.m = 5), p.n)"), met("its own 'set:m'")),
   row("LB-04 a method the method calls", late("i(): number { return 1; } m(): number { return this.i(); }", "override i(): number { return 2; }", "p.m()"), met("its own 'i'")),
-  row("LB-05 fields to print", late("a = 1;", "b = 2;", "p"), met("any body")),
+  row("LB-05 fields to print", expression("a = 1;", "b = 2;", "p"), met("any body")),
   row("LB-06 a generic method", late("m<U>(u: U): string { return `p${String(u)}`; }", "override m<U>(u: U): string { return `g${String(u)}`; }", "p.m(1)"), met("its own generic 'm'")),
   row("LB-07 a subclass that changes nothing asked for", late("a = 1; m(): number { return 1; }", "b = 2;", "p.m()")),
   // The subclass is named by the function's own body, the call stands in a
   // body that is lowered before it.
-  row("LB-08 a call outside the function", `${STORE}class Sum { constructor(readonly s: Store) {} sum(): number { let n = 0; for (const p of this.s.items) n += p.m(); return n; } }
+  row("LB-08 a call outside the function", `${STORE.replace("all():", "all(n = 0):")}class Sum { constructor(readonly s: Store) {} sum(): number { let n = 0; for (const p of this.s.items) n += p.m(); return n; } }
 function add(o: { all(): P[] }): void { o.all().push(new G<string>()); }
 const s = new Store(); console.log(new Sum(s).sum()); add(s); console.log(new Sum(s).sum());`, met("its own 'm'")),
   row("LB-09 a function lowered only because the body calls it", `${STORE}function tot(ps: P[]): number { return ps.reduce((a, p) => a + p.m(), 0); }
 const f = <K>(o: { all(): P[] }, k: K): void => { console.log(k, tot(o.all())); };
 const s = new Store(); f(s, 1); const later = (): P => new G<number>(); s.items.push(later()); f(s, 1);`, met("its own 'm'")),
+  row("LB-10 the keys of the instance as 'any'", expression("a = 1;", "b = 2;", "((x: any) => x.b)(p)"), met("any body")),
+  row("LB-11 the same where the class has a subclass already", expression("a = 1;", "b = 2;", "((x: any) => x.b)(p)", "class Q extends P { c = 3; }\nconsole.log(new Q().c);\n"), met("a view of its own")),
+  row("LB-12 a key asked for with 'in'", expression("a = 1;", "b = 2;", '"b" in p'), met("a key 'b'")),
+  row("LB-13 a static method through a class value", statics("static n(): number { return 1; }", "static override n(): number { return 2; }", "c.n()"), met("its own static 'n'")),
+  row("LB-14 a static field written through a class value", statics("static n = 1;", "x = 1;", "((c.n = 5 + P.n), P.n)"), met("any body")),
+  row("LB-15 the same calls where the parameter's class gets no subclass later", `${STORE}const f = <K>(o: { all(): P[] }, k: K): void => { for (const p of o.all()) console.log(k, p.m()); };
+const s = new Store(); s.items.push(new G<string>()); f(s, 1);`),
 ]);
 
 const AB = `type AB = { a: number; b: number };\n`;

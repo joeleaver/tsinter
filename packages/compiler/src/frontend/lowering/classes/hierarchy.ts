@@ -81,7 +81,7 @@ import { askBelow, otherMemberBelow } from "./late-classes.js";
     // The runtime emitter class is ALWAYS a hierarchy member: ScrEmitter
     // carries its vtable word whether or not the program subclasses it
     // (the runtime allocates bare instances with scr_emitter_vt).
-    return info.base !== null || info.subclasses.length > 0 || info.builtinEmitter === true;
+    return info.base !== null || info.builtinEmitter === true || askBelow(L, info, "any body", () => info.subclasses.length > 0);
   }
 
 const overridden = (c: ClassInfo, name: string): boolean => c.subclasses.some((s) => {

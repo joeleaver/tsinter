@@ -11525,11 +11525,17 @@ alias, returned, stored, destructured, spread, cast, reassigned, a method
 read as a value) refuses the call at build time (SC2002, naming the use and
 its line). So do a class whose method is generic, async, abstract, a getter
 (or replaced by one in a subclass), or takes a rest parameter or fewer
-parameters than the structure's, a class with a generic subclass that
-overrides the method and is first instantiated after the call (unless the
-argument is a `new` of the class itself, or a `const` holding one), a class
-that lacks a member even an optional one, a value of several unrelated classes, and a function reached
-otherwise than by a direct call of its name (a callback). The amendment
+parameters than the structure's, a class that lacks a member even an
+optional one, a value of several unrelated classes, and a function reached
+otherwise than by a direct call of its name (a callback). A program with such a
+call is also refused where a subclass is met too late: a generic subclass that
+a body first instantiates, or a class expression, after a body was compiled
+that relies on there being none (it calls a method straight, reads a getter,
+asks for a key, prints the instance). That holds for every body of the program,
+not only the called function's. A call on an argument that is a `new` naming
+the class declaration itself, or on a `const` holding one, relies on nothing;
+a `new` of a class held by a variable or parameter does (GH #962 is the wrong
+answer such code gives where no such call is in the program). The amendment
 applies only to a program that is refused without it: one that builds
 without is compiled exactly as before
 (frontend/lowering/lowering-rounds.ts). It is a rule of TypeScript code: a
