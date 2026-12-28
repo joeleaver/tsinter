@@ -22,7 +22,7 @@ defineRows("S125 (a) a class instance as its structure, beside JavaScript", [
   row("JS-01 a JavaScript class whose method is asked for nothing", `import { Host } from "./host.js";
 const f = (o: { put(f: string): void }): void => { o.put("abc"); o.put("d"); };
 f(new Host());`, {
-    files: { "host.js": `export class Host { constructor() { this.n = 0; } put(f) { this.n += f.length; console.log("put", f, this.n); } }` },
+    files: { "host.js": `export class Host { put(f) { console.log("put", f); } }` },
   }),
   // (What a JavaScript method returns is dynamic, whatever its JSDoc says.)
   row("JS-10 a JavaScript class with JSDoc types", `import { Host } from "./host.js";\n${USE}f(new Host());`, {
