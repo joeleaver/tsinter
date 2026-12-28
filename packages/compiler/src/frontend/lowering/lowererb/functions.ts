@@ -103,7 +103,8 @@ export const lwFunctionsPart = {
    * analysis never guards `any` reads, so a jsval slot IS readable before
    * any assignment and must never stay a C-level NULL (a validated exit
    * or engine op on NULL is memory-unsafe, not a TypeError). Null for
-   * every other type: tsc rejects their pre-assignment reads. */
+   * every other type: a union's undefined is the backend's to give
+   * (unassignedGlobalInit), the rest start as null, their undefined. */
   unassignedSlotInit(type: IrType, loc: SrcLoc): IrExpr | null {
     if (type.kind === "jsval") {
       return { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc };
@@ -111,10 +112,18 @@ export const lwFunctionsPart = {
     // GH #255: on the WasmGC lanes a number or boolean binding with no
     // initializer (`let n!: number`, `var b: boolean`, one a closure reads
     // before the write) starts as its slot's undefined, as in Node — not
-    // the zero value 0 / false. (Every ref-typed slot starts null, which
-    // is already its undefined; S119.)
+    // the zero value 0 / false. (Every other ref-typed slot but a
+    // union's starts null, which is already its undefined; S119.)
     if (type.kind === "f64" || type.kind === "bool") return { kind: "slotUndef", type, loc };
     return this.wrappedUndefined(type, loc);
+  },
+
+  /** What a module variable without an initializer starts as, or null where
+   * its slot's null already is that undefined. A union with no undefined arm
+   * holds its undefined too (S119); as a local, one is given it by the
+   * backend, where it can be read first (wasm/unassigned-unions.ts). */
+  unassignedGlobalInit(type: IrType, loc: SrcLoc): IrExpr | null {
+    return this.unassignedSlotInit(type, loc) ?? (type.kind === "union" ? { kind: "slotUndef", type, loc } : null);
   },
 
   undefinedArgFor(type: IrType, loc: SrcLoc, blame: ts.Node): IrExpr {
@@ -256,6 +265,7 @@ declare module "../lowerer.js" {
     completeArgs: (typeof lwFunctionsPart)["completeArgs"];
     wrappedUndefined: (typeof lwFunctionsPart)["wrappedUndefined"];
     unassignedSlotInit: (typeof lwFunctionsPart)["unassignedSlotInit"];
+    unassignedGlobalInit: (typeof lwFunctionsPart)["unassignedGlobalInit"];
     undefinedArgFor: (typeof lwFunctionsPart)["undefinedArgFor"];
     admitFunctionValue: (typeof lwFunctionsPart)["admitFunctionValue"];
     bodyReturnType: (typeof lwFunctionsPart)["bodyReturnType"];
