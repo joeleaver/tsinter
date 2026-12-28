@@ -1,6 +1,6 @@
 /* Cheap whole-module may-throw analysis (see computeMayThrow). Pure function
  * of the IR module; the emitter consults the result to place unwind checks. */
-import type { IrArrIntrinsicMethod, IrBytesIntrinsicMethod, IrLibFn, IrModule } from "../../ir/nodes.js";
+import type { IrArrIntrinsicMethod, IrBytesIntrinsicMethod, IrLibFn, IrModule, Missing } from "../../ir/nodes.js";
 import { mayBeSlotUndef } from "../wasm/assembler/ir-facts.js";
 import type { WExpr } from "../wasm/smb/wir.js";
 import { libFnThrows, nodeThrows, SHARED_CHECKS, type CallsRead } from "./runtime-throws.js";
@@ -251,11 +251,15 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
         case "libCall":
           // Throwing runtime calls (fs.*, json.parse) count exactly like a
           // `throw` statement (the table in runtime-throws.ts).
-          if (libFnThrows(rec["fn"] as IrLibFn, how)) f.throws = true;
+          if (libFnThrows(rec["fn"] as IrLibFn, how) || rec["checked"] !== undefined) f.throws = true;
+          break;
+        case "present":
+          // Its error is catchable; a named stop ends the program.
+          if (!("stop" in (rec["why"] as Missing))) f.throws = true;
           break;
         case "mapIntrinsic":
         case "setIntrinsic":
-          if (how.checked && nodeThrows(rec as { kind: string })) f.throws = true;
+          if ((how.checked && nodeThrows(rec as { kind: string })) || rec["checked"] !== undefined) f.throws = true;
           break;
         case "bytesNew": {
           // The size form (`new Uint8Array(n)`) throws Node's "Invalid
