@@ -89,6 +89,9 @@ const REFUSED: Row[] = [
     ["callback-in-field", "{ f: () => A | undefined }", "{ f: () => U | undefined }", "console.log(p.f());", "const f = (): A | undefined => held;\nlib.put(t, { f });"],
     ["callback-given", "{ on(u: U | undefined): void }", "{ on(u: A | undefined): void }", "p.on({ a: 4 });", "lib.put(t, { on(u) { console.log(u); } });"],
     ["callback-given-rest", "{ on(u: U | null): void }", "{ on(u: A | null): void }", "p.on({ a: 4 });", "lib.put(t, { on: (...us: (U | null)[]) => { console.log(us); } });"],
+    ["callback-given-rest-after", "{ on(n: number, u: U | null): void }", "{ on(n: number, u: A | null): void }", "p.on(1, { a: 4 });", "lib.put(t, { on(n: number, ...us: (U | null)[]) { console.log(n, us); } });"],
+    ["callback-given-rest-two", "{ on(u: U | null, w: U | null): void }", "{ on(u: A | null, w: A | null): void }", "p.on({ a: 4 }, { a: 5 });", "lib.put(t, { on(...us: (U | null)[]) { console.log(us); } });"],
+    ["callback-given-rest-held", "{ on(n: number, u: U | null): void }", "{ on(n: number, u: A | null): void }", "p.on(1, { a: 4 });", "const on = (n: number, ...us: (U | null)[]): void => { console.log(n, us); };\nlib.put(t, { on });"],
     ["callback-list", "() => A[]", "() => U[]", "console.log(p());", "lib.put(t, () => [held]);"],
     // The member itself, read as another function.
     ["as-a-value", "A | undefined", "U | undefined", `if (p) { ${show("p")} }`, "const f: (t: string, p: A | undefined) => number = lib.put;\nf(t, held);", "= lib.put"],
@@ -116,6 +119,10 @@ const REFUSED: Row[] = [
     ["callback-typed", "() => A | undefined", "() => U | undefined", CALLED, "lib.put(t, (): A | undefined => held);"],
     ["callback-cond", "() => A | undefined", "() => U | undefined", CALLED, "lib.put(t, held.a > 0 ? () => held : () => undefined);"],
     ["callback-gives-cond", "() => A | undefined", "() => U | undefined", CALLED, "lib.put(t, () => (held.a > 0 ? held : undefined));"],
+    ["callback-literal-cond", "() => A | undefined", "() => U | undefined", CALLED, "lib.put(t, () => (held.a > 0 ? { a: 1 } : undefined));"],
+    ["callback-literal-coalesce", "() => A | undefined", "() => U | undefined", CALLED, "const none = (): A | undefined => (held.a > 5 ? held : undefined);\nlib.put(t, () => none() ?? { a: 2 });"],
+    ["callback-literal-or", "() => A | undefined", "() => U | undefined", CALLED, "const none = (): A | undefined => (held.a > 5 ? held : undefined);\nlib.put(t, () => none() || { a: 2 });"],
+    ["callback-literal-comma", "() => A | undefined", "() => U | undefined", CALLED, "lib.put(t, () => (held.a, { a: 2 }));"],
     ["callback-held", "() => A | undefined", "() => U | undefined", CALLED, "const f = (): A | undefined => held;\nlib.put(t, f);"],
     ["callback-in-field", "{ f: () => A | undefined }", "{ f: () => U | undefined }", "console.log(p.f());", "const f = (): A | undefined => held;\nlib.put(t, { f });"],
     ["callback-given", "{ on(u: U | undefined): void }", "{ on(u: A | undefined): void }", "p.on({ a: 4 });", "lib.put(t, { on(u) { console.log(u); } });"],
@@ -134,16 +141,20 @@ const REFUSED: Row[] = [
   refused("may-lack-has-it", generic("O", MORE, show("p"), "const h: O = { a: 1, o: \"x\" };\nlib.put(t, h);"), "put(t"),
   // A literal counts only where its text writes the key: each of these has one that does not, or that may not.
   ...([
-    ["list", "O[]", `(${MORE})[]`, "console.log(p);", "lib.put(t, [{ a: 1, o: \"x\" }, { a: 2 }]);"],
+    ["list", "O[]", `(${MORE})[]`, "console.log(p);", "lib.put(t, [{ a: 1, o: \"x\" }, h]);"],
     ["list-spread", "O[]", `(${MORE})[]`, "console.log(p);", "lib.put(t, [{ a: 1, o: \"x\" }, ...[h]]);"],
-    ["tuple", "[O, O]", `[${MORE}, ${MORE}]`, "console.log(p);", "lib.put(t, [{ a: 1, o: \"x\" }, { a: 2 }]);"],
-    ["nested", "{ q: O }", `{ q: ${MORE} }`, "console.log(p);", "lib.put(t, { q: { a: 1 } });"],
+    ["tuple", "[O, O]", `[${MORE}, ${MORE}]`, "console.log(p);", "lib.put(t, [{ a: 1, o: \"x\" }, h]);"],
+    ["nested", "{ q?: O }", `{ q: ${MORE} | undefined; z?: number }`, "console.log(p);", "lib.put(t, { q: { a: 1 } });"],
+    ["nested-cond", "{ q: O }", `{ q: ${MORE} }`, "console.log(p);", "lib.put(t, { q: h.a > 5 ? { a: 1, o: \"x\" } : { a: 2 } });"],
     ["nested-held", "{ q: O }", `{ q: ${MORE} }`, "console.log(p);", "lib.put(t, { q: h });"],
     ["nested-shorthand", "{ h: O }", `{ h: ${MORE} }`, "console.log(p);", "lib.put(t, { h });"],
     ["nested-named-alike", "{ o: O }", `{ o: ${MORE} }`, "console.log(p);", "lib.put(t, { o: h });"],
     ["callback", "() => O | undefined", `() => ${MORE} | undefined`, CALLED, "lib.put(t, () => { if (held.a > 5) return { a: 2, o: \"y\" }; return { a: 1 }; });"],
-    ["two-places", "{ q: O; r: O }", `{ q: ${MORE}; r: ${MORE} }`, "console.log(p);", "lib.put(t, { q: { a: 1, o: \"x\" }, r: { a: 2 } });"],
-    // (Node prints the same: the key is there, but only a spread brings it.)
+    ["two-places", "{ q: O; r: O }", `{ q: ${MORE}; r: ${MORE} }`, "console.log(p);", "lib.put(t, { q: { a: 1, o: \"x\" }, r: h });"],
+    ["callback-list", "() => O[]", `() => (${MORE})[]`, "console.log(p());", "lib.put(t, () => [{ a: 1, o: \"x\" }, { a: 2 }]);"],
+    ["two-arms", "O | { b: number; o?: string }", `${MORE} | { b: number; o: string | undefined; q?: number }`, "console.log(p);", "lib.put(t, h.a > 5 ? { a: 1, o: \"x\" } : { b: 1 });"],
+    // (Node prints the same for these two: the key is there, but only a spread brings it, or could replace what holds it.)
+    ["beside-a-spread", "{ q: O }", `{ q: ${MORE}; z?: number }`, "console.log(p);", "const r: { q?: O } = { q: h };\nlib.put(t, { ...r, q: { a: 1, o: \"x\" } });"],
     ["spread-has-it", "O", MORE, show("p"), "const k = { a: 1, o: \"k\" };\nlib.put(t, { ...k });"],
   ] as const).map(([id, asks, takes, body, calls]) => refused(`may-lack-in-${id}`, generic(asks, takes, body, MAY + calls), "put(t")),
   // In a program with record families.
@@ -157,6 +168,19 @@ const REFUSED: Row[] = [
   refused("result-nested", gives("{ q: U }", "return { q: { a: 1 } };", `const p = lib.get("t").q; ${show("p")}`), "return { q"),
   refused("result-list", gives("{ q: U[] }", "return { q: [{ a: 1 }] };", `const p = lib.get("t").q[0]!; ${show("p")}`), "return { q"),
   refused("result-as-a-value", gives("U", "return { a: 1 };", `const f: (t: string) => U = lib.get;\nconst p = f("t"); ${show("p")}`), "return { a"),
+  // A result that only the call's own types make one with the key.
+  ...([
+    ["parameter", "<T extends A>(t: string): T", "{ a: 1 }", "lib.get<U>(\"t\")"],
+    ["in-field", "<T extends A>(t: string): { x: T }", "{ x: { a: 1 } }", "lib.get<U>(\"t\").x"],
+    ["conditional", "<T extends string>(t: T): T extends \"u\" ? U : A", "{ a: 1 }", "lib.get(\"u\")"],
+    ["index", "<T extends \"u\" | \"a\">(t: T): { u: U; a: A }[T]", "{ a: 1 }", "lib.get(\"u\")"],
+  ] as const).map(([id, sig, literal, call]): Row => ({ id: `result-by-${id}`, refuses: /^SC(2002|1090|2009|1043)( SC(2002|1090|2009|1043))*$/, refusesHint: /an object without the key 'o' would get it/, src: `type A = { a: number };
+type U = { a: number; o: string | undefined };
+interface Lib { get${sig}; readonly v: number }
+const lib = { get(t: string) { return ${literal}; }, v: 1 } as Lib;
+const p = ${call};
+console.log(p);
+export {};` })),
   // A member that keeps its type parameter.
   refused("kept-result", `interface Save { put<T>(x: T): { x: T; o: string | undefined }; readonly v: number }
 const save = { put(x) { return { x }; }, v: 1 } as Save;
@@ -186,11 +210,10 @@ const MATCH: Row[] = [
   // The value's type has the key with a `?`.
   { id: "may-lack-same", src: generic("O", "U", show("p"), `${MAY}lib.put(t, h);`) },
   { id: "may-lack-unread", src: generic("O", MORE, "console.log(p.a, p.o);", `${MAY}lib.put(t, h);`) },
-  { id: "may-lack-written", src: generic("O", MORE, show("p"), "lib.put(t, { a: 1, o: \"x\" }); const k = { a: 1, o: \"k\" }; lib.put(t, k); lib.put(t, held.a > 5 ? { a: 1, o: \"y\" } : ({ o: \"z\", a: 3 }));") },
+  { id: "may-lack-written", src: generic("O", MORE, show("p"), "lib.put(t, { a: 1, o: \"x\" }); const k = { a: 1, o: \"k\" }; lib.put(t, k); lib.put(t, held.a > 5 ? { a: 1, o: \"y\" } : ({ a: 3, o: \"z\" }));") },
   { id: "may-lack-written-inside", src: generic("{ q: O }[]", `{ q: ${MORE} }[]`, "console.log(p);", "lib.put(t, [{ q: { a: 1, o: \"x\" } }]);") },
   { id: "may-lack-written-in-callback", src: generic("() => O | undefined", `() => ${MORE} | undefined`, CALLED, "lib.put(t, () => ({ a: 1, o: \"x\" }));") },
   { id: "may-lack-written-by-a-spread", src: generic("O", MORE, show("p"), `${MAY}lib.put(t, { ...h, o: "z" }); lib.put(t, { ...h, "o": undefined });`) },
-  { id: "may-lack-written-in-a-tuple", src: generic("[O, number]", `[${MORE}, number]`, show("p[0]"), "lib.put(t, [{ a: 1, o: \"x\" }, 2]);") },
   { id: "may-lack-written-in-a-block", src: generic("() => O | undefined", `() => ${MORE} | undefined`, CALLED, "lib.put(t, function () { if (held.a > 5) return { a: 2, o: \"y\" }; return { a: 1, o: \"x\" }; });") },
   { id: "may-lack-written-satisfies", src: generic("O", MORE, show("p"), "lib.put(t, { a: 1, o: \"x\" } satisfies O);") },
   { id: "may-lack-written-shorthand", src: generic("{ a: number; o?: () => number }", "{ a: number; o: (() => number) | undefined; q?: number }", "console.log(Object.keys(p).join(), p.o?.());", "const o = () => 1;\nlib.put(t, { a: 1, o }); lib.put(t, { a: 1, o() { return 2; } });") },

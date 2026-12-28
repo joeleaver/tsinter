@@ -181,14 +181,15 @@ function addedKeys(L: Lowerer, from: IrType, to: IrType, value: Source): LackedK
       return;
     }
     if (a.kind === "func" && b.kind === "func") {
-      // (Where a parameter or the result does not convert, a call of it ends
-      // the program by name, and nothing is converted. funcReturnWidthAdapter
-      // converts the one result coercibleValue says no to.)
+      // (Where the result does not convert, a call ends the program by name,
+      // and nothing is converted. funcReturnWidthAdapter converts the one result
+      // coercibleValue says no to.)
       const rest = a.restAbi === "array" ? a.params.at(-1) : undefined;
       const takes = (i: number): IrType | undefined => (rest?.kind === "array" && i >= a.params.length - 1 ? rest.elem : a.params[i]);
-      const given = b.params.flatMap((p, i) => (takes(i) === undefined ? [] : [[p, takes(i)!] as const]));
-      if (!given.every(([x, y]) => L.coercibleValue(x, y))) return;
-      for (const [x, y] of given) visit(x, y);
+      b.params.forEach((p, i) => {
+        const taken = takes(i);
+        if (taken !== undefined) visit(p, taken);
+      });
       const lists = a.params.length + b.params.length === 0 && a.ret.kind === "array" && b.ret.kind === "array";
       if (b.ret.kind !== "void" && (lists || L.coercibleValue(a.ret, b.ret))) visit(a.ret, b.ret, of.flatMap(resultsOf));
       return;
@@ -205,18 +206,13 @@ function addedKeys(L: Lowerer, from: IrType, to: IrType, value: Source): LackedK
     for (const { name, type } of wants.fields) {
       const own = has.fields.find((f) => f.name === name);
       if (own !== undefined) visit(own.type, type, of.flatMap((e) => heldAs(e, name)));
-      if (name.startsWith("%") || (own !== undefined && !mayHoldUndefined(L, own.type))) continue;
+      if (name.startsWith("%")) continue;
       if (own === undefined || of.some((e) => writtenAs(e, name) === undefined)) out.push({ type: b, field: name, ...(own && { from: has.id }) });
     }
     if (has.indexValue && wants.indexValue) visit(has.indexValue, wants.indexValue);
   };
   visit(from, to, sourcesOf(value));
   return out;
-}
-
-/** May a field of this type ever have a `?`? */
-function mayHoldUndefined(L: Lowerer, t: IrType): boolean {
-  return t.kind === "dyn" || (t.kind === "union" && L.unions.get(t.unionId)?.arms.some((a) => a.kind === "undefinedT" || a.kind === "dyn") === true);
 }
 
 /** Is the field one that a value of the shape may lack without showing it? */
@@ -233,12 +229,11 @@ export function judgeClosedSlotKeys(cx: WidthCx): void {
   if (left.length === 0) return;
   const copies = new Map<string, { from: IrType; to: IrType }>();
   for (const name of cx.byName.keys()) if (isCopyHelper(name)) pairsOf(cx, name, copies);
-  const listed = (k: string): boolean => cx.reach.has(k) || cx.foldedKeys.has(k);
   /** Is a value of the type listed, or a copy of one? */
   const shown = (type: IrType): boolean => {
     const types = new Set([tkey(type)]);
     for (const k of types) {
-      if (listed(k)) return true;
+      if (cx.reach.has(k)) return true;
       for (const { from, to } of copies.values()) if (tkey(from) === k) types.add(tkey(to));
     }
     return false;
