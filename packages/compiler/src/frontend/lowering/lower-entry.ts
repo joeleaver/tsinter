@@ -25,8 +25,8 @@ import { GenericLowering } from "./calls/generic-lowering.js";
 import { wholeProgramOf } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
-import { chooseLowering } from "./lowering-choice.js";
-import { lastStep, RefusedRound } from "./last-step.js";
+import { chooseLowering, type LowerSettings } from "./lowering-choice.js";
+import { laterStep, lastStep, RefusedRound, type SlotsOf } from "./last-step.js";
 import { familyConversions, stampLostKeys, unsafeFamilies } from "./record-families.js";
 import { ClosedSlotChoice } from "./closed-slot-choice.js";
 import { chooseKeepingDefaults, KeptDefaults, type KeepingSettings } from "./keep-default.js";
@@ -99,16 +99,16 @@ export function lowerToIr(
     lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round });
   /** What each round leaves for the step after the last one (last-step.ts). */
   const left = new Map<RoundSettings, RefusedRound>();
+  const inStep = (round: RoundSettings) => (settings: LowerSettings): LowerResult => lower({ ...settings, keptDefaults: new KeptDefaults(false) }, round);
+  const slotsIn = (round: RoundSettings): SlotsOf => (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules);
   return lowerInRounds(program, options, () => options.dynamic !== true && !js(), (round) => {
     const refused = new RefusedRound();
     left.set(round, refused);
     return chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => lower(settings, round));
-  }, (round, as) => lastStep(
-    options,
-    left.get(as)!,
-    (settings) => lower({ ...settings, keptDefaults: new KeptDefaults(false) }, round),
-    (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules),
-  ));
+  }, {
+    first: (round, as) => lastStep(options, left.get(as)!, inStep(round), slotsIn(round)),
+    later: (later, round, as) => laterStep(later, left.get(as)!, inStep(round), slotsIn(round)),
+  });
 }
 
 /** What is on in one lowering, for every pass of it (LowererMode). */
