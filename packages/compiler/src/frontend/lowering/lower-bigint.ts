@@ -198,7 +198,7 @@ export function lowerBigIncDec(L: Lowerer, target: { id: string }, op: "+" | "-"
 /** `BigInt(x)`: from a bigint (itself), a number (RangeError unless an
  * integer), a string (SyntaxError unless StringToBigInt accepts it), or a
  * boolean. Null for other argument types. */
-export function lowerBigIntCall(L: Lowerer, arg: IrExpr, loc: SrcLoc): IrExpr | null {
+export function lowerBigIntCall(arg: IrExpr, loc: SrcLoc): IrExpr | null {
   switch (arg.type.kind) {
     case "bigint":
       return present(arg, { text: "Cannot convert undefined to a BigInt" });
@@ -238,7 +238,7 @@ export function lowerBigIntGlobalCall(L: Lowerer, call: ts.CallExpression): IrEx
     if (v !== null) return bigLitOf(v, loc);
   }
   const arg = L.lowerExpr(argNode);
-  const out = lowerBigIntCall(L, arg, loc);
+  const out = lowerBigIntCall(arg, loc);
   if (out !== null) return out;
   // A union of convertible arms (`BigInt(x ?? "1")`, number | string):
   // per arm at run time; an undefined/null arm is V8's TypeError.
@@ -255,7 +255,7 @@ export function lowerBigIntGlobalCall(L: Lowerer, call: ts.CallExpression): IrEx
         const branch: IrExpr =
           a.kind === "undefinedT" || a.kind === "nullT"
             ? nodeThrowExpr(1, "", `Cannot convert ${a.kind === "nullT" ? "null" : "undefined"} to a BigInt`, BIGINT_T, loc)
-            : lowerBigIntCall(L, { kind: "unionNarrow", unionId, tag: i, value: read(), type: a, loc }, loc)!;
+            : lowerBigIntCall({ kind: "unionNarrow", unionId, tag: i, value: read(), type: a, loc }, loc)!;
         result = result === null
           ? branch
           : {
