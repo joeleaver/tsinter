@@ -100,6 +100,7 @@ const GETTER: Lift = "getter for a method";
 const SPREAD: Lift = "spread of a converted list";
 const INDEX: Lift = "index record as fixed fields";
 const IN: Lift = "in beside a primitive";
+const STRUCTURE: Lift = "class instance as its structure";
 
 export type Switch = typeof OWN_TYPES | Lift;
 
@@ -107,7 +108,7 @@ export type Switch = typeof OWN_TYPES | Lift;
 export type Round = readonly Switch[];
 
 /** The lifts that share the last pair of rounds (the header). */
-const NEW_FORMS: readonly Lift[] = [SPREAD, INDEX, IN];
+const NEW_FORMS: readonly Lift[] = [SPREAD, INDEX, IN, STRUCTURE];
 
 /** The rounds before that pair, in the order they came in. */
 const BEFORE_FORMS: readonly Round[] = [

@@ -20,6 +20,49 @@ const walls: Wall[] = [A, { kind: "b", at: [2], along: [4] }];
 const show = (l: readonly Piece[]): string => l.map((p) => p.kind + p.at[0]).join();
 const out: Piece[] = [];`;
 
+/** Programs with the spread that also read a union variable before its first
+ * assignment (GH #970), which ended both lanes until that was fixed. */
+const UNASSIGNED: Row[] = [
+  {
+    id: "unassigned-u1",
+    src: `${T}
+out.push(...walls);
+for (let i = 0; i < 3; i++) {
+  let u!: string | number; let a!: number[];
+  if (i === 0) { u = 1; a = [1]; }
+  const f = (): void => { console.log(u, a); };
+  f();
+}
+console.log(show(out));`,
+  },
+  {
+    id: "unassigned-u4",
+    src: `${T}
+let last!: Piece | string;
+const see = (): void => { console.log(typeof last); };
+see();
+out.push(...walls); last = "x"; see(); console.log(show(out));`,
+  },
+  {
+    id: "unassigned-u7",
+    src: `${T}
+for (let i = 0; i < 2; i++) {
+  let l!: Wall[] | string;
+  if (i === 0) l = walls;
+  const f = (): void => { if (typeof l !== "string") { try { out.push(...l); } catch (e) { console.log((e as Error).message); } } };
+  f();
+}
+console.log(show(out));`,
+  },
+  // The spread, a loop in its place, and neither.
+  ...([["", "out.push(...u); return show(out);"], ["-control-loop", "for (const w of u) out.push(w); return show(out);"], ["-control-no-spread", 'return "list " + u.length;']] as const).map(([name, end]) => ({
+    id: `unassigned-v13${name}`,
+    src: `${T}
+function go(k: number): string { let u!: Wall[] | number; switch (k) { case 1: u = walls; break; case 2: u = 3; } const f = (): string => { if (typeof u === "number") return "n"; ${end} }; return f(); }
+console.log(go(1)); console.log(go(2)); try { console.log(go(3)); } catch (e) { console.log((e as Error).name); }`,
+  })),
+];
+
 const PUSHES: Row[] = [
   {
     id: "the-issue",
@@ -323,7 +366,7 @@ const LIFT = "spread of a converted list";
 
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`a spread of a converted list (${backend})`, () => {
-    for (const row of [...PUSHES, ...HOLES, ...RESTS, ...TREES, ...REFUSED, ...REFUSED_TREES, ...BUILT]) test(row.id, () => check(row, backend), 120_000);
+    for (const row of [...PUSHES, ...UNASSIGNED, ...HOLES, ...RESTS, ...TREES, ...REFUSED, ...REFUSED_TREES, ...BUILT]) test(row.id, () => check(row, backend), 120_000);
   });
 }
 

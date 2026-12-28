@@ -11502,6 +11502,52 @@ does not compile over the argument's type (JSON or `Object.keys` of a
 class instance, say) keeps the copy below. The workaround spelled in the
 diagnostic — `<T extends { n: number }>(o: T)` — has always shared.
 
+A class instance whose record would need a method (amendment, GH #1137:
+`use(new Host())` against `const use = (o: { get(f: string): number }) =>
+…`) cannot be copied at all, so there the call is taken more widely: the
+function may also be a function literal held by a module-scope `const`, or
+generic, and the class's method need not have the structure's signature.
+It may be overloaded, take wider parameters, further optional ones, or
+return more. The method that runs is the instance's own, an override
+included. Its arguments convert to the implementation's parameters, and its
+result to what the structure promises, checked where the method's type is
+wider: **an implementation that returns what its overload does not say (a
+string under `get(f: Num): number`) stops the program by name** where Node
+carries on with the value, and so does an argument the method's narrower
+parameter does not hold (TypeScript compares methods bivariantly). A result
+with no such conversion refuses: so does a method that returns its own
+class where the structure promises itself (a builder chain, `add(k):
+Chain` over a class whose `add` returns `this`; linked nodes, `first():
+Node | undefined`), whose result has no record to convert to.
+
+Inside the function such a parameter may be used by its members, compared
+with `===` and `!==`, passed as an argument and captured by a closure
+(`o.hook?.(v)` on a field that holds a function or nothing is Node's: no
+call, and `v` not evaluated, where it holds nothing); any other use (an
+alias, returned, stored, destructured, spread, cast, reassigned, a method
+read as a value) refuses the call at build time (SC2002, naming the use and
+its line). So do a class whose method is generic, async, abstract, a getter
+(or replaced by one in a subclass), or takes a rest parameter or fewer
+parameters than the structure's, a class that lacks a member even an
+optional one, a value of several unrelated classes, and a function reached
+otherwise than by a direct call of its name (a callback). A program with such a
+call is also refused where a subclass is met too late: a generic subclass that
+a body first instantiates, or a class expression, after a body was compiled
+that relies on there being none (it calls a method straight, reads a getter,
+asks for a key, prints the instance; for a class expression, any call before it
+of a method it overrides, even one that finds other subclasses' overrides).
+That holds for every body of the program,
+not only the called function's, and the called function's also where every
+argument is a new instance of the class itself. Only a call directly on a `new`
+naming the class declaration, or on a `const` holding one, relies on nothing;
+one on a `new` of a class held by a variable or parameter does (GH #962 is the wrong
+answer such code gives where no such call is in the program). The amendment
+applies only to a program that is refused without it: one that builds
+without is compiled exactly as before
+(frontend/lowering/lowering-rounds.ts). It is a rule of TypeScript code: a
+function or an argument in a JavaScript file is as before, so such a call
+there still stops when it runs.
+
 (b) **Every other flow copies, and a copy the program could observe is
 refused at compile time** (SC1090, "the slot would hold a COPY where
 JavaScript shares the object"): a write to a copied field through the copy
@@ -12401,7 +12447,10 @@ a host import's result (never fresh: the host may keep it).
   name, as any observable copy does.
   **Tested by:** S125-P01 to S125-P17 in
   `packages/compiler/test/wasm-s125-m.test.ts` (both lanes).
-**Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
+**Tested by:** `packages/compiler/test/wasm-s125-structural-class.test.ts`
+(SC-*: a class instance as its structure), `wasm-s125-structural-mixed.test.ts`
+(with JavaScript, generic subclasses, other forms) and `structural-lowering.test.ts`
+(only where the program is refused without); `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
 both lanes); `packages/compiler/test/wasm-s125-reach.test.ts` (S125-J-*,
@@ -14808,6 +14857,11 @@ way (inferred through a generic call, a shorthand property `{ c }`, or an
 operand of `satisfies`) keeps the record too, and that conversion refuses
 as a copy, as before S157. A program interface declared
 in a `.d.ts` file is covered once that file is the program's own.
+
+An instance of C passed to a parameter typed by another structure (the
+members written out, an interface C does not name, a generic
+`{ get(f: F): V }`) is not this rule's: the called function gets an
+instance over C (S125 (a), GH #1137).
 
 A data-only interface is its sole class too where the program asks one of
 its values `x instanceof C`, with C that class, a subclass or an ancestor

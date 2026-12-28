@@ -37,6 +37,7 @@ import { asDynOperand } from "./unary.js";
 import { undefThrowGuard } from "./undef-guards.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
 import { lowerProtoIn } from "../proto-literal/reads.js";
+import { askBelow } from "../classes/late-classes.js";
 
 /** `"key" in v` — the key-presence test. Three lowered receivers:
    * process.env (getenv(3) presence — Node-exact, an empty value still
@@ -276,7 +277,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
           // answers true for them; the runtime code slot answers the rest
           // (system errors). Before, an `Error`-typed value holding such an
           // instance answered false (Node: true).
-          const coded = [...L.classes.values()].filter((c) => {
+          const coded = askBelow(L, L.classes.get("%Error")!, "a 'code'", () => [...L.classes.values()].filter((c) => {
             let root: typeof c | null = c;
             while (root?.base) root = root.base;
             if (root?.def.name !== "%Error" || c.def.name === "%Error" || !L.inHierarchy(c)) return false;
@@ -288,21 +289,21 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
               if (k.decl !== null && classInstanceMemberNames(k.decl).has("code")) return true;
             }
             return false;
-          });
+          }));
           // A subclass assigning `this.code` only in a branch, a nested
           // block or a method: whether its instance has `code` is a
           // runtime fact no class test answers.
-          for (const c of L.classes.values()) {
+          const [sometimes] = askBelow(L, L.classes.get("%Error")!, "a 'code' assigned conditionally", () => [...L.classes.values()].filter((c) => {
             let root: typeof c | null = c;
             while (root?.base) root = root.base;
-            if (root?.def.name !== "%Error" || c.def.name === "%Error") continue;
-            if (c.decl !== null && assignsThisMemberConditionally(c.decl, "code")) {
-              L.unsupported(
-                "SC1090",
-                expr,
-                `'in' with the key 'code' on Error receivers while an Error subclass ('${c.def.jsName ?? c.def.name}') assigns 'this.code' conditionally (its presence is a runtime fact)`,
-              );
-            }
+            return root?.def.name === "%Error" && c.def.name !== "%Error" && c.decl !== null && assignsThisMemberConditionally(c.decl, "code");
+          }));
+          if (sometimes !== undefined) {
+            L.unsupported(
+              "SC1090",
+              expr,
+              `'in' with the key 'code' on Error receivers while an Error subclass ('${sometimes.def.jsName ?? sometimes.def.name}') assigns 'this.code' conditionally (its presence is a runtime fact)`,
+            );
           }
           return bindOnce(L, recv, loc, (r) => {
             const read: IrExpr = { kind: "libCall", fn: "error.code", args: [r], type: codeType, loc };
