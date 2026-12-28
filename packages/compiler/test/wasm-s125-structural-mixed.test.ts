@@ -123,7 +123,7 @@ kinds.push(class extends A { override get(): number { return 2; } }); go();`, { 
   row("GS-12 where another subclass overrides it too, the call is dispatched already", `${A}${G}class B extends A { override get(): number { return 3; } }
 ${F}const mk = (n: number): A => n ? new B() : new A(); f(mk(0)); f(mk(1)); const later = (): A => new G<string>("x"); f(later());`),
   row("GS-13 direct calls of a new instance need no such answer", `${A}${G}${H}const a = new A(); console.log(a.get(), new A().get()); console.log(new G("x").get());`),
-  row("GS-14 a 'let' that held a new instance", `${A}${G}${F}f(new A()); let a: A = new A(); const h = (): void => { console.log(a.get()); };
+  row("GS-14 a 'let' that held a new instance", `${A}${G}${H}let a: A = new A(); const h = (): void => { console.log(a.get()); };
 h(); const later = (): A => new G<string>("x"); a = later(); h();`, { refused: LATE }),
   row("GS-15 'new' of a member, which may hold a subclass", `class P { m(): number { return 1; } }
 class Reg { K: typeof P = P; }
