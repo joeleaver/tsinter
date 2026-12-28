@@ -108,6 +108,11 @@ console.log(f(p), v[0] + v[1], use(new Mine(4)), first<Pt>([p]).y, m.get("a")!.x
     "types/more.d.ts": `declare module "@x/geo" { export interface Pt { z?: number } }\n`,
   }),
   row("OM-07 a constant of such a type that nothing reads", `import type * as M from "@x/geo";\nconst vec: typeof M.vec = ${VEC};\nconsole.log("a");\n`),
+  // GH #1107; more of these: wasm-gh1107-type-only-paths.test.ts.
+  row("OM-33 a tsconfig path to a file of the program", TYPES + POINT, {
+    "impl.ts": "export const q = 1;\n",
+    "tsconfig.json": `{"compilerOptions":{"strict":true,"paths":{"@x/geo":["./impl.ts"]}}}`,
+  }),
   row("OM-08 a dynamic value whose member is of another type", TYPES + `const a: any = { x: "q", y: 2 };\nconst p: Pt = a;\nconsole.log(p.x, p.y);\n`),
 ];
 
@@ -137,10 +142,6 @@ const REFUSED: Row[] = [
   // Node's type stripping leaves an import (re-export) without names.
   row("OM-31 an import with `type` on each name", `import { type Pt } from "@x/geo";\n` + POINT),
   row("OM-32 a re-export with `type` on each name", TYPES + POINT + `export { type Pt } from "@x/geo";\n`),
-  row("OM-33 a tsconfig path to a file of the program", TYPES + POINT, {
-    "impl.ts": "export const q = 1;\n",
-    "tsconfig.json": `{"compilerOptions":{"strict":true,"paths":{"@x/geo":["./impl.ts"]}}}`,
-  }),
   { id: "OM-25 a pattern", nodeTypes: false, files: { "css.d.ts": `declare module "*.css" { export interface Pt { x: number; y: number } }\n`, "main.ts": `/// <reference path="./css.d.ts" />\nimport type { Pt } from "a.css";\n` + POINT } },
   // Not one the compiler's own declarations name: those are never the program's.
   { id: "OM-26 a Node module's name", nodeTypes: false, files: { "c.d.ts": `declare module "wasi" { export interface Pt { x: number; y: number } }\n`, "main.ts": `/// <reference path="./c.d.ts" />\nimport type { Pt } from "wasi";\n` + POINT } },

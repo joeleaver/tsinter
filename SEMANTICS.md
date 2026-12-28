@@ -12785,6 +12785,20 @@ files (two packages each mapping `@/*` to their own directory) or when one
 importer resolves it through a rule and another through Node or not at all.
 The checker would otherwise type one importer against the wrong module.
 
+**A `declare module` block for such a name (GH #1107).** Where a script
+declaration file of the program has a block `declare module "x"`, the checker
+takes the types of `x` from the block, as TypeScript does, and never from the
+file that `paths` names, even where the two differ. If that file is one of the
+program's own TypeScript files (not in `node_modules` or a workspace package)
+and the program imports the name type-only everywhere, the block's types are
+compiled as the program's own; before, they were refused (SC2011). No value
+enters under the name then: one imported by the file's own path has the types
+the file gives it. This is tried only in a program that every round of
+lowering without it refuses. A program built that way checks a dynamic value
+that meets such a type as with any type of its own, and can stop by name there
+(S115) where Node runs on. An import of the name that reaches run time, also
+one with `type` on each name only, leaves the block's types foreign.
+
 **The project's tsconfig.** The entry's nearest `tsconfig.json`
 contributes these:
 - the strictness family, the import-interop knobs and the decorator
@@ -12836,7 +12850,8 @@ tsinter does not read that option.
 
 **Tested by:** `packages/compiler/test/dev-resolve.test.ts`. Its resolver
 rows pin the rules, and its run rows run each fixture under the loader and
-on the wasm lane and require one output. The top-10 trial
+on the wasm lane and require one output. The blocks:
+`packages/compiler/test/wasm-gh1107-type-only-paths.test.ts`. The top-10 trial
 (`tests/real-apps-top10/`) measures the effect.
 
 ## S131 — A WeakMap or WeakSet holds its keys strongly: an entry lives as long as the table, where Node lets a collected key's entry go *(wasm and wasm-native)*
