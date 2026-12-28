@@ -24,12 +24,19 @@ function agree(source: string): boolean {
     return checker.getTypeAtLocation(d!)!;
   };
   const [a, b] = [named("Made"), named("Declared")];
-  const marks = new OptionalMarks(checker);
+  // No lowering is there to map a type. Two members with one list of names
+  // are asked about without it; `never` says that is enough for the rows.
+  const never = (): boolean => false;
+  const marks = new OptionalMarks(checker, never);
   const first = marks.agree(a, b);
   expect(marks.agree(a, b), "asked again").toBe(first);
-  expect(new OptionalMarks(checker).agree(b, a), "the other way round").toBe(first);
+  expect(new OptionalMarks(checker, never).agree(b, a), "the other way round").toBe(first);
   return first;
 }
+
+/** A union of `n` members that lead back to it, the last with `x?` or not. */
+const many = (n: number, name: string, last: boolean): string =>
+  `type ${name} = ${Array.from({ length: n }, (_, i) => `{ k: "k${i}"; kids: ${name}[]; ${i < n - 1 || last ? "x?: number" : "x: number | undefined"} }`).join(" | ")};\n`;
 
 const ROWS: [string, boolean, string][] = [
   ["the same marks", true, `type Made = { a: number; x?: number }; type Declared = { a: number; x?: number };`],
@@ -52,6 +59,15 @@ type Made = { u: (A | A3)[]; w: B }; type Declared = { u: (A1 | A2)[]; w: B1 };`
   ["tags in a tuple", false, `type Made = { t: [1, "a"]; x: number | undefined } | { t: [1, "b"]; x?: number }; type Declared = { t: [1, "a"]; x?: number } | { t: [1, "b"]; x: number | undefined };`],
   ["a member whose tag the other side lacks", true, `type Made = { k: "a"; x?: number }; type Declared = { k: "a"; x?: number } | { k: "b"; x: number | undefined };`],
   ["tags that may be absent tell nothing", false, `type Made = { k?: "a"; x: number | undefined }; type Declared = { k?: "b"; x?: number } | { k: "c"; x: number | undefined };`],
+  // One value can be the first member of Made and the second of Declared.
+  ["a member that agrees with one of two it can be", false, `type Made = { k: string; x: number | undefined }; type Declared = { k: "a"; x: number | undefined } | { k: string; x?: number };`],
+  ["tags that are a text and any text, on both sides", false, `type Made = { k: "a"; x?: number } | { k: string; x: number | undefined }; type Declared = { k: "a"; x?: number } | { k: string; x: number | undefined };`],
+  ["tags of two kinds", true, `type Made = { k: string; x?: number } | { k: number; x: number | undefined }; type Declared = { k: number; x: number | undefined } | { k: string; x?: number };`],
+  ["no tag, written alike on both sides", false, `type Made = { x?: number } | { x: number | undefined }; type Declared = { x: number | undefined } | { x?: number };`],
+  ["types that go on for ever", false, `interface Made { n?: G<Made> } interface G<T> { v: T; n: G<T[]> } interface Declared { n?: H<Declared> } interface H<T> { v: T; n: H<T[]> }`],
+  ["a tag that goes on for ever tells nothing", false, `interface G<T> { n: G<T[]> } interface H<T> { n: H<T[]> } type Made = { t: G<1>; x: number | undefined } | null; type Declared = { t: H<1>; x?: number } | null;`],
+  ["150 members, by their tags", true, many(150, "Made", true) + many(150, "Declared", true)],
+  ["150 members, and other marks in the last", false, many(150, "Made", true) + many(150, "Declared", false)],
   ["an array and one that cannot be written to", true, `type Made = { x?: number }[]; type Declared = readonly { x?: number }[];`],
   ["the same, with other marks in it", false, `type Made = { x: number | undefined }[]; type Declared = readonly { x?: number }[];`],
 ];

@@ -51,7 +51,12 @@ export type Lift =
    * of its own implements (GH #1107, ../implemented-modules.ts): in such a round
    * the exports of the block lead to the file's. It is not asked for at a
    * refusal: any refused program with such a module asks (lowering-rounds.ts). */
-  | "module implemented by a file";
+  | "module implemented by a file"
+  /** A class instance passed to a parameter that names only its structure (GH
+   * #1137, calls/structural-class.ts). The refusal is that of any instance at
+   * a record, wherever it stands (lowererb/boundary.ts): no call is known
+   * there. */
+  | "class instance as its structure";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

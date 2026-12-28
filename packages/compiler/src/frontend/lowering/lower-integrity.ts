@@ -40,6 +40,7 @@ import { mayHoldSlotUndef } from "./exprs/undef-values.js";
 import { lowerClassIntegrity } from "./integrity-classes.js";
 import { pureReemittable } from "./exprs/operands.js";
 import type { ClassInfo } from "./classes/class-info.js";
+import { noteBelow } from "./classes/late-classes.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** The level each mutator asks for (the stored level is one more). */
@@ -83,7 +84,8 @@ export function integrityOutOfTier(L: Lowerer, t: IrType): string | null {
       }
       const root = L.classes.get(t.className)!;
       const all = [root, ...wholeHierarchy(root)];
-      const late = all.find((c) => c.fieldOrder.some((f) => f.late === true));
+      noteBelow(L, all[1]!, "a property first assigned past its constructor's top level", () => wholeHierarchy(root).some(assignsLate));
+      const late = all.find(assignsLate);
       if (late !== undefined) return `an instance of '${t.className}' (the JavaScript class '${late.def.name}' first assigns a property past its constructor's top level)`;
       return null;
     }
@@ -99,6 +101,8 @@ export function integrityOutOfTier(L: Lowerer, t: IrType): string | null {
       return isPrimitive(t) ? null : `a '${L.fmt(t)}' value`;
   }
 }
+
+const assignsLate = (c: ClassInfo): boolean => c.fieldOrder.some((f) => f.late === true);
 
 /** Every class below `info` and every base above it: a frozen instance's
  * whole hierarchy (one level slot, at its root). */

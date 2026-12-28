@@ -7,6 +7,7 @@ import { type IrType, UNDEFINED_T } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { assignsThisMemberConditionally, classInstanceMemberNames } from "../classes/shape.js";
+import { askBelow } from "../classes/late-classes.js";
 
 type Member = ts.ClassElement & { name?: ts.PropertyName };
 const membersOf = (decl: ts.ClassLikeDeclaration): readonly Member[] => decl.members as readonly Member[];
@@ -106,11 +107,9 @@ function classHasKey(L: Lowerer, className: string, key: string): boolean | null
   // The base-most class with the field: it and its ancestors run first.
   const field = gives.lastIndexOf("field");
   if (field >= 0) return chain.slice(field).some((decl) => showsUnfinished(L, decl)) ? null : true;
-  for (const sub of L.classes.values()) {
-    if (sub.decl === null || !L.isSubclassOf(sub.def.name, className)) continue;
-    if (ownDeclarationGives(sub.decl, key) !== "absent") return null;
-  }
-  return false;
+  const givenBelow = (): boolean =>
+    [...L.classes.values()].some((sub) => sub.decl !== null && L.isSubclassOf(sub.def.name, className) && ownDeclarationGives(sub.decl, key) !== "absent");
+  return askBelow(L, info, `a key '${key}'`, givenBelow) ? null : false;
 }
 
 /** Does every value at the union's `arm` have `key`, or none? Null when they

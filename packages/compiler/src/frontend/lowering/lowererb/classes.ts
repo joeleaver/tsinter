@@ -99,8 +99,8 @@ export const lwClassesPart = {
     return inHierarchy(this, info);
   },
 
-  overrideBelow(info: ClassInfo, name: string): boolean {
-    return overrideBelow(this, info, name);
+  overrideBelow(info: ClassInfo, name: string, receiver?: ts.Expression): boolean {
+    return overrideBelow(this, info, name, receiver);
   },
 
   upcastTo(expr: IrExpr, className: string): IrExpr {

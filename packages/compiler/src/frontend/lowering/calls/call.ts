@@ -8,6 +8,7 @@ import { isDtsMirrorPath } from "../../npm-static.js";
 import { dtsCallResult } from "../lower-dts.js";
 import { lowerCallInner } from "./call-inner.js";
 import { lowerDynPrivateCall } from "../exprs/private-dyn.js";
+import { structuralResult } from "./structural-class.js";
 import { soleClassMethodSignature } from "../../types/sole-class.js";
 
 /** SEMANTICS.md S133: a call the checker resolved against an npm package's
@@ -45,6 +46,10 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
    * resolved to the implementation itself (non-overloaded callees) pass
    * through untouched. */
   export function reconcileOverloadReturn(L: Lowerer, expr: ts.CallExpression | ts.TaggedTemplateExpression, call: IrExpr): IrExpr {
+    // A class's method called through a parameter that names only its
+    // structure (GH #1137) answers what that structure promises.
+    const structural = structuralResult(L, expr, call);
+    if (structural !== null) return structural;
     const rsig = L.checker.getResolvedSignature(expr);
     const rdecl = rsig ? L.checker.signatureDeclaration(rsig) : undefined;
     // A method signature of an interface represented by its one class

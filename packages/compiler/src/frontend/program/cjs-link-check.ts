@@ -254,27 +254,23 @@ export function cjsNamedImportLinkCheck(
   // ESM modules only require() reaches: same invisibility, but Node's
   // SyntaxError fires mid-evaluation at the require — a pointed fence
   // instead of a mismodeled crash position.
-  for (const sf of moduleOrder) {
-    if (!isNodeEsmFile7(sf) || visited.has(sf)) continue;
+  const fence = (b: BadCjsImport, what: string): void => {
+    diags.push(unsupportedDiag("SC1013", locOf7(b.nameNode), `a named import of ${what}`));
+  };
+  const lacks = (b: BadCjsImport): string =>
+    `'${b.exportName}', which the '${b.spec}' module does not export, reached through require() of an ES module (Node throws its SyntaxError mid-evaluation at that require)`;
+  const required = moduleOrder.filter((sf) => isNodeEsmFile7(sf) && !visited.has(sf));
+  let fenced = false;
+  for (const sf of required) {
     const b = firstInvisibleOf(sf);
-    if (b !== null && (b.stripped || stubBuiltinModuleOf(b.spec) !== null)) {
-      diags.push(
-        unsupportedDiag(
-          "SC1013",
-          locOf7(b.nameNode),
-          `a named import of '${b.exportName}', which the '${b.spec}' module does not export, reached through require() of an ES module (Node throws its SyntaxError mid-evaluation at that require)`,
-        ),
-      );
-    } else if (b !== null) {
-      diags.push(
-        unsupportedDiag(
-          "SC1013",
-          locOf7(b.nameNode),
-          `a named import of a CommonJS export Node's lexer cannot detect, reached through require() of an ES module (Node throws its SyntaxError mid-evaluation at that require; import the CommonJS module's default and read members off it instead)`,
-        ),
-      );
-    }
+    if (b === null) continue;
+    fenced = true;
+    fence(b, b.stripped || stubBuiltinModuleOf(b.spec) !== null
+      ? lacks(b)
+      : "a CommonJS export Node's lexer cannot detect, reached through require() of an ES module (Node throws its SyntaxError mid-evaluation at that require; import the CommonJS module's default and read members off it instead)");
   }
+  // As above, for what these modules import.
+  if (bad === null && !fenced && past !== null && !required.every(allLink)) fence(past, lacks(past));
   if (bad === null) return { crash: null, namesPastBlocks: past !== null };
 
   // Node's message: V8's generic missing-export SyntaxError, rewritten to

@@ -46,7 +46,7 @@ export class OptionalMarks {
       // Which, the types do not say: any two that can hold it and are stored
       // as one type, so that nothing at run time tells them apart either.
       for (const x of objectMembers(a)) {
-        for (const y of objectMembers(b)) if (x !== y && this.oneForm(x, y) && this.overlap(x, y, 0)) todo.push([x, y]);
+        for (const y of objectMembers(b)) if (x !== y && this.overlap(x, y, 0) && this.oneForm(x, y)) todo.push([x, y]);
       }
       return true;
     }

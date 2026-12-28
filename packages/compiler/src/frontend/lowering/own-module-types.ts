@@ -34,7 +34,10 @@
  *    of a converted list": the push of a spread of a list of another element
  *    type is in a body (containers/array-method.ts), and S125's refusal of a
  *    width copy, where the program spreads a list, is judged after all bodies
- *    (width-copies.ts).
+ *    (width-copies.ts). "class instance as its structure" gives no type a form
+ *    or another one: it is asked at a call, for a parameter whose type has a
+ *    form already, and this constant's value is no call. A call in a member's
+ *    body, or in the value of one, is again of the literal's lowering.
  *  - No setting gives the constant another type or a dynamic value. That
  *    takes a cast, a spread, a call or a value that is dynamic itself
  *    (dyn-arm.ts dynArmGlobalDecl), and here the value is an object literal
