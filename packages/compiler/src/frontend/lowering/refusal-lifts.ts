@@ -43,7 +43,10 @@ export type Lift =
   | "spread of a converted list"
   /** An index record in a slot typed with fixed fields (GH #1135,
    * index-targets.ts). */
-  | "index record as fixed fields";
+  | "index record as fixed fields"
+  /** `"k" in v` where v's union has a primitive arm (GH #1104,
+   * exprs/in-beside-primitive.ts). */
+  | "in beside a primitive";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */
