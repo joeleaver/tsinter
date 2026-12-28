@@ -24,7 +24,7 @@ export interface Site {
  * not called, and pure operators over them. */
 const INERT = new Set([
   "numLit", "strLit", "boolLit", "unitLit", "slotUndef", "varRef", "regexLit", "closure", "arrayLit", "recordLit",
-  "mapNew", "setNew", "unionWrap", "upcast", "present", "bin", "unary", "strConcat", "logical", "ternary", "isUndef", "fieldGet",
+  "mapNew", "setNew", "unionWrap", "upcast", "bin", "unary", "strConcat", "logical", "ternary", "isUndef", "fieldGet",
 ]);
 
 /** Does evaluating `e` run no program code? */

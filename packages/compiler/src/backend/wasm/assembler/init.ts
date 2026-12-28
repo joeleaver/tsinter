@@ -102,7 +102,7 @@ import type { Assembler } from "../emitter.js";
 
 /** The fields initAssembler sets, in the order it first sets them. */
 export const ASSEMBLER_INIT_FIELDS = [
-  "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "mayMiss", "classUnions", "idKeys",
+  "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "classUnions", "idKeys",
   "integrityLive", "extrasLive", "copyOriginLive", "undefMarksLive", "engineLive", "lib", "libRandomFunc",
   "libWriteFunc", "writeFunc", "hevSignals", "hevWatch", "fhLive", "hevStdin", "hevModule",
   "nowFunc", "seedFunc", "wallClockFunc", "hostStrFunc", "hostNumFunc", "exitFunc", "killFunc",
@@ -166,7 +166,6 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.ropes = new Ropes(asm.mb, asm.strType, () => asm.concatHelper(), () => asm.strTooLongHelper(), asm.strViewsLive);
   asm.nodesLive = asm.strViewsLive || hasStrConcat(mod);
   asm.undefSlots = (mod as { undefSlots?: true }).undefSlots === true;
-  asm.mayMiss = asIrModule(mod).mayMiss ?? {};
   asm.classUnions = asm.undefSlots && usesClassUnions(asIrModule(mod), () => reachableFunctionNames(mod));
   // A check of a class union is sound only where no fold dropped a
   // narrowing it stands behind (lowerToIr, LowererMode.classUnionChecks).

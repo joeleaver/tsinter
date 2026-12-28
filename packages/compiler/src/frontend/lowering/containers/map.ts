@@ -20,7 +20,6 @@ import {
 } from "../../../ir/nodes.js";
 import { MAP_METHODS } from "../surfaces/methods.js";
 import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
-import { presentRecv } from "../exprs/present.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { refuseVariadicCallback } from "./hof.js";
@@ -31,14 +30,14 @@ import { refuseVariadicCallback } from "./hof.js";
  * the receiver is evaluated once into a hidden local — before the
  * arguments, as in JS — and the call answers that local. In statement
  * position the void intrinsic stands alone. */
-export function receiverResult(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression, receiver: IrExpr, loc: SrcLoc,
+export function receiverResult(L: Lowerer, call: ts.CallExpression, receiver: IrExpr, loc: SrcLoc,
   build: (recv: IrExpr) => IrExpr): IrExpr {
   if (!callValueUsed(call)) return build(receiver);
   const t = L.declareHiddenLocal("%recv", receiver.type);
   const read: IrExpr = { kind: "varRef", localId: t.id, type: receiver.type, loc };
   return {
     kind: "seqExpr",
-    stmts: [{ kind: "varDecl", localId: t.id, init: presentRecv(access, receiver), loc }, { kind: "exprStmt", expr: build(read), loc }],
+    stmts: [{ kind: "varDecl", localId: t.id, init: receiver, loc }, { kind: "exprStmt", expr: build(read), loc }],
     result: read,
     type: receiver.type,
     loc,
@@ -115,7 +114,7 @@ export function callValueUsed(call: ts.CallExpression): boolean {
     if (name === "set") {
       const k = L.lowerExprExpecting(call.arguments[0]!, mapT.key);
       const v = L.lowerExprExpecting(call.arguments[1]!, mapT.value);
-      return receiverResult(L, call, access, receiver, loc, (r) => ({ kind: "mapIntrinsic", method: "set", receiver: r, args: [k, v], type: VOID, loc }));
+      return receiverResult(L, call, receiver, loc, (r) => ({ kind: "mapIntrinsic", method: "set", receiver: r, args: [k, v], type: VOID, loc }));
     }
     if (name === "has" || name === "delete") {
       const k = L.lowerExprExpecting(call.arguments[0]!, mapT.key);
@@ -125,10 +124,10 @@ export function callValueUsed(call: ts.CallExpression): boolean {
       return { kind: "mapIntrinsic", method: "clear", receiver, args: [], type: VOID, loc };
     }
     if (MAP_ITER_METHODS.has(name)) {
-      return lowerMapIterDrainCall(L, call, presentRecv(access, receiver), mapT, name as "keys" | "values" | "entries");
+      return lowerMapIterDrainCall(L, call, receiver, mapT, name as "keys" | "values" | "entries");
     }
     // forEach
-    return L.lowerMapForEachCall(call, presentRecv(access, receiver), mapT);
+    return L.lowerMapForEachCall(call, receiver, mapT);
   }
 
 /** The iterator methods the lowering DOES cover — in exactly one context. */

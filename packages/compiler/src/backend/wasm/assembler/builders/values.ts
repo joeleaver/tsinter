@@ -147,7 +147,6 @@ export const buildersValuesPart = {
       // exposing the struct/field indices themselves, so maps.ts never
       // needs to know symbols.ts's own type-section layout.
       readSymId: (c) => c.structGet(this.syms.structType(), this.syms.idField()),
-      symMayMiss: this.mayMiss.symbol === true,
     }, this.idKeys);
     return this.mapsField;
   },
@@ -155,7 +154,6 @@ export const buildersValuesPart = {
   /** BigInt values and their helpers (bigint.ts), built on first use. */
   get big(): BigBuilder {
     this.bigField ??= new BigBuilder(this.mb, {
-      mayMiss: this.mayMiss.bigint === true,
       strRef: () => this.strRef,
       strType: () => this.strType,
       lit: (c, s) => this.pushStrLitInto(c, s),
@@ -195,7 +193,6 @@ export const buildersValuesPart = {
    * streamb/ already share). */
   get syms(): SymBuilder {
     this.symsField ??= new SymBuilder(this.mb, {
-      mayMiss: this.mayMiss.symbol === true,
       strRef: () => this.strRef,
       strType: () => this.strType,
       concat: () => this.concatHelper(),

@@ -188,7 +188,7 @@ export function programSpellsGetter(): boolean {
  * operands may. */
 const INERT = new Set<IrExpr["kind"]>([
   "numLit", "strLit", "boolLit", "unitLit", "varRef", "closure", "bin", "unary", "logical", "ternary", "nullish", "strConcat",
-  "toBool", "isUndef", "unionIsTag", "unionWrap", "unionNarrow", "downcast", "upcast", "present", "arrayLit", "recordLit", "recordGet",
+  "toBool", "isUndef", "unionIsTag", "unionWrap", "unionNarrow", "downcast", "upcast", "arrayLit", "recordLit", "recordGet",
   "fieldGet", "arrayGet", "tupleLength", "lengthHeld",
 ]);
 

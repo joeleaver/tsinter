@@ -10763,17 +10763,7 @@ iterable`, `get is not a function or its return value is not iterable`,
 and calling a function-typed slot holding it (`f()`, `o.f()`) throws
 `TypeError: f is not a function`. A Map or Set holds it as a key, a value or an element of
 its own (`new Map([["k", m[1]]])`: `get` answers `undefined`, `has` true,
-iteration and printing show it). A read, a call or an iteration of a value
-typed as a Map, Set, WeakMap, WeakSet, `bigint` or `symbol` that holds it
-(GH #1199) throws the same TypeErrors (`m.get(k)`, `s.size`, `x.toString()`,
-`for (const v of s)`), the receiver tested before the arguments run; a
-comparison, `String(x)`, `typeof`, printing and a Map key answer as for any
-other `undefined`, `BigInt(x)` throws `Cannot convert undefined to a BigInt`,
-a missing symbol given to `WeakMap.set`, `WeakSet.add`, `new WeakRef` or
-`FinalizationRegistry.register` throws Node's TypeError once the arguments
-have run, and a `bigint` operator is (l) below. The same reads of the other kinds
-(RegExp, typed arrays, URLs, generators, the library's handles) still trap
-where Node throws, past every `try`/`catch`.
+iteration and printing show it).
 
 **A namespace's exported variable without an initializer** (`namespace M { export let x:
 T; }`) is `undefined` in Node from the moment the namespace's first block runs
@@ -11015,14 +11005,6 @@ absent and passes the settlement through; the handler's shape is decided
 statically here, so the registration ends the program at a named fence
 (S122, SC1090: "a promise handler holding undefined …").
 
-(l) **A bigint operator whose answer is a number.** `-x`, `~x`, `x++`, `x--`
-on a `bigint`-typed value holding `undefined`, and an arithmetic or bitwise
-operator with both sides holding it, are numbers in Node. The expression is
-`bigint`-typed here, so exactly then the program ends at a named fence (S122,
-SC1090: "a bigint operator over a value holding undefined …"). With one side
-missing it throws Node's `TypeError: Cannot mix BigInt and other types, use
-explicit conversions`.
-
 **Rationale:** the ruling — the real-app trial's most common blocker. The
 cost of the representation is measured on three microbenchmarks in the
 unit's report; a later unit proves presence statically to drop the tests.
@@ -11033,9 +11015,7 @@ rows — on the wasm-native lane; (b) and (c) pinned by their fence text);
 pinned route by route on both lanes);
 `packages/compiler/test/wasm-undef-observers.test.ts` (GH #101-#105's
 observers and their neighbours, every row on both lanes; (k) pinned by its
-fence text); `packages/compiler/test/wasm-missing-values.test.ts` (Map, Set,
-`bigint` and `symbol`, both lanes; (l) pinned by its fence text) and its
-`-kinds` and `-audit` neighbours; the wasm and wasm-native censuses (every corpus program
+fence text); the wasm and wasm-native censuses (every corpus program
 unchanged).
 
 ## S120 — `localeCompare` collates by ICU's root collation whatever the host's locale *(wasm and wasm-native; (b) retired at N4; (c) wasm and wasm-native)*
@@ -14142,16 +14122,11 @@ function values a `() => number` or `(message: string) => void` slot holds
   allows (a host may keep any object alive, and may never call a cleanup
   callback); Node does collect, so a long-running program may see `deref()`
   answer `undefined` and its cleanups run there, never here. `new WeakRef`
-  and `register` check a target typed `symbol`, `any` or `unknown` as Node's
-  CanBeHeldWeakly does: an object, a function or a symbol not registered with
-  `Symbol.for` is held, anything else (`null`, a missing value and a
-  registered symbol included) throws Node's `WeakRef: invalid target` /
-  `FinalizationRegistry.prototype.register: invalid target` TypeError. A
-  target of any other type is not checked, so a wrong one is accepted without
-  an error where Node throws, a known gap (GH #1232): for example a missing
-  value typed as an object, or, given to `new WeakRef`, a missing value or a
-  registered symbol typed `symbol | { a: number }` (`register` refuses such a
-  union at build time). `register` evaluates all its arguments first, then
+  and `register` check their target as Node's CanBeHeldWeakly does: an
+  object, a function or a symbol not registered with `Symbol.for` is held,
+  anything else (`null` and a registered symbol included) throws Node's `WeakRef:
+  invalid target` / `FinalizationRegistry.prototype.register: invalid
+  target` TypeError. `register` evaluates all its arguments first, then
   checks, as Node does, and takes holdings written as an object literal (a
   fresh object can never be the target, Node's other check); other holdings,
   a non-object unregister token and `unregister` refuse at build time. The
@@ -16090,7 +16065,7 @@ blocks and `switch` clauses, in module code, functions, methods, async
 functions across an `await` and generators across a `yield`, the same on
 both lanes (`for await` over an array stops the build, so it was not seen).
 
-- **Kept:** `string`, a string literal union, `bigint`, `symbol`, objects (interface,
+- **Kept:** `string`, a string literal union, `bigint`, objects (interface,
   `Record`, class, `Map`, `Set`, `RegExp`, `Error`, `Promise`), arrays,
   tuples, functions, unions without `undefined` (`string | number`,
   `string | null`, `number | null`, `boolean | null`), and a type parameter
@@ -16107,12 +16082,15 @@ both lanes (`for await` over an array stops the build, so it was not seen).
   generators).
 - **Before the first assignment** each holds `undefined`, as in Node (a union
   without `undefined` crashed until #970), in an array callback inside an async
-  function or a generator too (a namespace's variable: S119).
+  function or a generator too (a namespace's variable: S119). Printing or joining a `bigint` that
+  holds it still crashes (#974).
 
 **To be safe,** give the declared type `undefined`:
 `let x: T | undefined = undefined;` (`let x: T | undefined;` matched Node
-too). `x!` on a pass that left it empty was right for `number`, `string`,
-`bigint`, object, array and `string | number`; other types were not tried.
+too). One exception: for `bigint | undefined`, printing or concatenating
+`x!` on a pass that left it empty traps (#974); read `x` without the `!`.
+The same `x!` was right for `number`, `string`, object, array and
+`string | number`; other types were not tried.
 
 **Tested by:** DA-04 in
 `packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:

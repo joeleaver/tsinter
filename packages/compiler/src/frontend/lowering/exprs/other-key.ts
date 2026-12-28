@@ -216,7 +216,7 @@ const KEEPS_KEYS = new Set([
   "varRef", "recordLit", "recordGet", "recordKeyGet", "fieldGet", "arrayGet", "unionWrap", "unionNarrow", "unionDisc", "unionKeyGet",
   "ternary", "logical", "nullish", "orDefault", "seqExpr", "optChain", "chainRecv", "assignExpr", "call", "callValue", "virtualCall", "new",
   "newValue", "arrayLit", "arrayNewLen", "arrIntrinsic", "mapIntrinsic", "mapNew", "setIntrinsic", "setNew", "awaitExpr", "awaitUnionExpr",
-  "closure", "slotUndef", "upcast", "present", "downcast", "genResume", "yieldExpr", "newPromise", "promiseWithResolvers", "promiseVoidWiden",
+  "closure", "slotUndef", "upcast", "downcast", "genResume", "yieldExpr", "newPromise", "promiseWithResolvers", "promiseVoidWiden",
   "classRef", "selfRef", "arityWiden", "dynFrom",
 ]);
 
