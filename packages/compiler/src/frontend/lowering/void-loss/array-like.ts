@@ -1,7 +1,7 @@
 /* Is a type like an array? The walks of void-types.ts ask it of every object
  * type, for they don't look at an array's own members. The answer is always
  * checker.isArrayLikeType's; this file only spares that request where it can
- * take for ever.
+ * take for ever, or where the generic already shows a yes (addsToArray).
  *
  * It asks whether the type is assignable to `readonly any[]`, and before the
  * checker compares two types it looks for a type parameter in the first one's
@@ -19,6 +19,8 @@ const ARRAY_MEMBERS = ["length", "concat", "join", "slice", "indexOf", "lastInde
 /** Has a type all of these? Kept, for the walks ask it of a type at every
  * question, and each look-up is a request. */
 const hasThem = new WeakMap<ts.Type, boolean>();
+/** Is a generic an array with something added (addsToArray)? */
+const arraysWithMore = new WeakMap<ts.Type, boolean>();
 
 /** With so many type arguments inside it, counted as often as they stand
  * there, a request about a type takes a second or so, and it is worth asking
@@ -50,7 +52,48 @@ export class ArrayLikes {
     if (has === undefined) hasThem.set(t, (has = ARRAY_MEMBERS.every((name) => checker.getPropertyOfType(t, name) !== undefined)));
     if (!has) return false;
     if (this.argumentsIn(t) > MANY_ARGUMENTS && this.doubles(path())) return "endless";
-    return checker.isArrayLikeType(t);
+    return this.addsToArray((t as ts.TypeReference).getTarget()) || checker.isArrayLikeType(t);
+  }
+
+  /** Does the generic extend an array and leave its members as they are
+   * (`interface Listed<T> extends Array<T> { more: T }`)? Then every use of it
+   * is like an array, whatever its arguments: the library's `Array<X>` is one
+   * for any X. The checker would compare each use with `readonly any[]` member
+   * by member, and go through the type arguments again for each.
+   *
+   * A wrong yes would hide a void, so anything unusual gets a no, which only
+   * means that the checker is asked:
+   *   - a second base, whose members can stand before the array's
+   *     (`extends Partial<Listed<T>>, Array<T>`);
+   *   - a member declared anew: `length: T extends "a" ? string : number` is
+   *     right for some uses only, and `@ts-ignore` lets it by;
+   *   - a member of either array that the program declares too, or a signature
+   *     it gives `ReadonlyArray` (`declare global`). What only `Array` has, like
+   *     the `pop` of our own declarations, is not compared. */
+  private addsToArray(generic: ts.Type): boolean {
+    let adds = arraysWithMore.get(generic);
+    if (adds === undefined) arraysWithMore.set(generic, (adds = this.leavesArrayAsItIs(generic)));
+    return adds;
+  }
+
+  private leavesArrayAsItIs(generic: ts.Type): boolean {
+    const { checker } = this;
+    if (!generic.isClassOrInterface()) return false;
+    const [array, ...others] = checker.raw.getBaseTypes(generic);
+    if (array === undefined || others.length > 0 || !checker.isArrayType(array)) return false;
+    // (Without a place, only the global one is found.)
+    const symbol = checker.raw.resolveName("ReadonlyArray", ts.SymbolFlags.Interface);
+    if (symbol === undefined) return false;
+    const compared = checker.getDeclaredTypeOfSymbol(symbol);
+    if (checker.getIndexInfosOfType(compared).length !== 1 || checker.getCallSignatures(compared).length > 0 || checker.getConstructSignatures(compared).length > 0) return false;
+    // By name in the lists: a member named by a symbol can't be looked up.
+    const membersOf = (t: ts.Type): Map<string, ts.Symbol> => new Map(checker.getPropertiesOfType(t).map((p) => [p.name, p]));
+    const [own, inherited] = [membersOf(generic), membersOf(array)];
+    return checker.getPropertiesOfType(compared).every((p) => {
+      const [mine, its] = [own.get(p.name), inherited.get(p.name)];
+      return mine !== undefined && its !== undefined && checker.valueDeclarationOf(mine) === checker.valueDeclarationOf(its)
+        && checker.onlyInDefaultLibrary(p) && checker.onlyInDefaultLibrary(its);
+    });
   }
 
   /** Is there a generic on `path` whose type arguments double, and double

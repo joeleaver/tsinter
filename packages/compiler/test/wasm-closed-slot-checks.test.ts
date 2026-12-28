@@ -442,8 +442,9 @@ MAPPED.push(
 );
 
 /* The hint of a program that needs record families too: the loss that closed
- * slots beside them would have, with its line. A program refused for something
- * else besides has none, whether it loses a value or not. */
+ * slots beside them would have, with its line (`slots-alone`, for comparison,
+ * needs no families). A program refused for something else besides has none,
+ * whether it loses a value or not. */
 const DROPS = `const g: () => void = () => 5;\nconst w: any = g();\nconsole.log(w);\n`;
 const UNRELATED = `console.log(new Intl.Segmenter("en"));\n`;
 const lineOf = (src: string, text: string): number => src.slice(0, src.indexOf(text)).split("\n").length;

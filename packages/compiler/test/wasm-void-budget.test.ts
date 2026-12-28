@@ -11,6 +11,9 @@ import { sourceLosses } from "../src/frontend/lowering/void-loss/source-losses.j
 import { MANY_ARGUMENTS } from "../src/frontend/lowering/void-loss/array-like.js";
 import { GaveUp, MOST_DEEP, MOST_STEPS, MOST_TYPES, Seen } from "../src/frontend/lowering/void-loss/type-walk.js";
 import { holdsAny, holdsOpen, holdsVoid, meets } from "../src/frontend/lowering/void-loss/void-types.js";
+import { analyzeNarrowing } from "../src/frontend/narrowing/index.js";
+import { OverlayChecker } from "../src/frontend/overlay/checker.js";
+import { buildOverlay } from "../src/frontend/overlay/index.js";
 import { loadProgram } from "../src/frontend/program.js";
 import * as ts from "../src/frontend/ts7/adapter.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
@@ -290,6 +293,41 @@ interface FnText<T> extends Omit<readonly number[], "length"> { (x: T): void; le
 interface FnLess<T> extends Omit<readonly number[], "length" | "concat"> { (x: T): void }
 declare global { interface Object { reduceRight: (readonly number[])["reduceRight"] } }
 interface Rightless<T> extends Omit<readonly number[], "reduceRight"> { t: T }
+/* A generic that directly extends an array is one in every use, unless … */
+interface ArrRo<T> extends ReadonlyArray<T> { q: T }
+interface ArrFn<T> extends Array<T> { (x: T): void }
+interface ArrIdx<T> extends Array<T> { [n: number]: T }
+interface ArrPop<T> extends Array<T> { pop(): never }
+/* … it declares a member anew: here, in another declaration, by another name, in a class. */
+// @ts-ignore
+interface ArrCond<T> extends Array<T> { length: T extends "a" ? string : number }
+// @ts-ignore
+interface ArrIgnored<T> extends Array<T> { length: string }
+interface ArrDeepIgnored<T> extends ArrIgnored<T> { q: T }
+// @ts-ignore
+interface ArrMerged<T> extends Array<T> { q: T }
+interface ArrMerged<T> { length: T extends "a" ? string : number }
+declare const LENGTH: "length";
+// @ts-ignore
+interface ArrLate<T> extends Array<T> { [LENGTH]: string }
+// @ts-ignore
+class OwnPriv<T> extends Array<T> { private concat = 1 }
+// @ts-ignore
+class OwnMerged<T> extends Array<T> {}
+interface OwnMerged<T> { concat: T }
+/* … another base has the same members, changed. */
+// @ts-ignore
+interface ArrBefore<T> extends Partial<Listed<T>>, Array<T> { q: T }
+// @ts-ignore
+interface ArrAfter<T> extends Array<T>, Partial<Listed<T>> { q: T }
+/* … the array is another one. */
+interface ArrPart<T> extends Partial<Listed<T>> { q: T }
+namespace Mine {
+  export interface Array<T> extends Omit<readonly T[], "length"> { length: string }
+  export interface ReadonlyArray<T> { t: T }
+  export interface Text<T> extends Array<T> { q: T }
+  export interface True<T> extends Listed<T> { q: T }
+}
 type E1<T> = [[T, T], [T, T]];
 type E3<T> = E1<E1<E1<T>>>;
 `;
@@ -304,6 +342,9 @@ const LIKE: readonly [string, boolean][] = [
   ['Bound<"a">', false], ['Bound<"b">', true], ["Keyed<{ a: 1 }>", false], ["Keyed<{ b: 1 }>", true],
   ["Optional<number>", false], ["Unindexed<number>", false], ["Textual<Nest>", false], ["Loosened<Nest>", true],
   ["Bare<number>", false], ["Fn<number>", true], ["Fn<Nest>", true], ["New<number>", true], ["New<Tree>", true], ["FnText<number>", false], ["FnLess<number>", false], ["Rightless<number>", true],
+  ["ArrRo<Nest>", true], ["ArrFn<number>", true], ["ArrIdx<number>", true], ["ArrPop<number>", true],
+  ['ArrCond<"a">', false], ['ArrCond<"b">', true], ["ArrIgnored<number>", false], ["ArrDeepIgnored<number>", false], ['ArrMerged<"a">', false], ['ArrMerged<"b">', true], ["ArrLate<number>", false],
+  ["OwnPriv<number>", false], ["OwnMerged<number>", false], ["ArrBefore<number>", false], ["ArrAfter<number>", true], ["ArrPart<number>", false], ["Mine.Text<number>", false], ["Mine.True<number>", true],
   ["Fn<number> & { y: 1 }", true], ["Bare<number> & (() => void)", true], ["Bare<number> & (new () => object)", true], ["Fn<number> | New<number>", true], ["Fn<number> | Bare<number>", false],
   ["Omit<number[], 'length'>", false], ["Partial<number[]>", true], ["Partial<Listed<number>>", false], ["Nulled<[1, 2]>", true],
 ];
@@ -314,6 +355,80 @@ describe("is it like an array", () => {
     expect(answers).toEqual(LIKE.map(([t, like]) => [t, like, like]));
   }, 120_000);
 });
+
+/** [what a program adds to the library's arrays, a type, is it like an array];
+ * the checker is asked about each. */
+const ADDED: readonly [string, string, boolean][] = [
+  ["interface ReadonlyArray<T> { more: T }", "Listed<number>", false],
+  ["interface ReadonlyArray<T> { more: T }", "ArrRo<number>", true],
+  ['interface Array<T> { more: T extends "a" ? string : number } interface ReadonlyArray<T> { more: number }', 'Listed<"a">', false],
+  ['interface Array<T> { more: T extends "a" ? string : number } interface ReadonlyArray<T> { more: number }', 'Listed<"b">', true],
+  ["interface ReadonlyArray<T> { indexOf(text: string, exact: boolean): string }", "Listed<number>", false],
+  ["interface ReadonlyArray<T> { [name: `a${string}`]: number }", "Listed<number>", false],
+  ["interface ReadonlyArray<T> { (): T }", "Listed<number>", false],
+  ["interface ReadonlyArray<T> { new (): T }", "Listed<number>", false],
+  ["interface More<T> { more: T } interface ReadonlyArray<T> extends More<T> {}", "Listed<number>", false],
+  ["interface Array<T> { indexOf(text: string, exact: boolean): string }", "Listed<number>", true],
+  // A second base: the checker is asked, also where the array's members win.
+  ["", "ArrBefore<number>", false],
+  ["", "ArrAfter<number>", true],
+];
+const LISTED_TOO = `interface Listed<T> extends Array<T> { gone: void }
+interface ArrRo<T> extends ReadonlyArray<T> { gone: void }
+interface ArrBefore<T> extends Partial<Listed<T>>, Array<T> { gone: void }
+interface ArrAfter<T> extends Array<T>, Partial<Listed<T>> { gone: void }`;
+describe("is it like an array, and is the checker asked, where something is unusual", () => {
+  test.each(ADDED)("%s %s", async (added, type, like) => {
+    const [answer, asked, checkers] = await typed(`declare global { ${added} }\n${LISTED_TOO}`, { t: type }, (checker, of) => {
+      const request = vi.spyOn(checker, "isArrayLikeType");
+      const answer = new Seen(checker, []).isArrayLike(of("t"));
+      return [answer, request.mock.calls.length, checker.isArrayLikeType(of("t"))];
+    });
+    expect([answer, asked, checkers]).toEqual([like, 1, like]);
+  }, 120_000);
+});
+
+/* Each request about a `Listed<…>` in Lists costs twice the one before, 25 s
+ * for the last (GH #1169): none may be made. */
+test("a generic that extends an array is asked about once, not at each size", async () => {
+  const [answers, asked] = await typed(DECLARED, { t: "Lists<number>" }, (checker, of) => {
+    const request = vi.spyOn(checker, "isArrayLikeType");
+    return [answer(() => holdsVoid(checker, of("t"))), request.mock.calls.filter(([t]) => checker.getTypeArguments(t as ts.TypeReference).length > 0).length];
+  });
+  expect([answers, asked]).toEqual(["too many arguments", 0]);
+}, 120_000);
+
+/* The narrowing overlay's checker answers for a program of its own, with the
+ * nodes of the first. */
+test("the same under the overlay's checker", async () => {
+  const src = `type A = { k: "a"; a: number } | { k: "b"; b: number };
+let x: A = { k: "a", a: 1 };
+const put = (): void => { x = { k: "b", b: 4 }; };
+if (x.k === "a") { put(); const y = x; console.log(y); }
+interface Listed<T> extends Array<T> { gone: void }
+// @ts-ignore
+interface ArrIgnored<T> extends Array<T> { length: string; gone: void }
+declare const listed: Listed<number>;
+declare const ignored: ArrIgnored<number>;
+`;
+  const entry = join(scratch, "overlay.ts");
+  writeFileSync(entry, `${src}export {};\n`);
+  const found = await withSourceWorld(async () => {
+    const load = loadProgram(entry);
+    const { overlay } = buildOverlay(load.program, analyzeNarrowing(load.program.getTypeChecker(), load.program.getSourceFiles()));
+    try {
+      const checker = overlay!.program.getTypeChecker();
+      expect(checker).toBeInstanceOf(OverlayChecker);
+      const request = vi.spyOn(checker, "isArrayLikeType");
+      const last = load.entry.statements.filter(ts.isVariableStatement).slice(-2).map((s) => checker.getTypeAtLocation(s.declarationList.declarations[0]!.name));
+      return last.map((t) => [new Seen(checker, []).isArrayLike(t), holdsVoid(checker, t), request.mock.calls.filter(([asked]) => asked === t).length]);
+    } finally {
+      overlay?.dispose();
+      load.dispose();
+    }
+  });
+  expect(found).toEqual([[true, false, 0], [false, true, 2]]);
+}, 120_000);
 
 const API = `interface Api { g<T extends string>(k: T): { n: number }; v: number }
 const api: Api = { g(k: string) { return { n: k.length }; }, v: 1 };
