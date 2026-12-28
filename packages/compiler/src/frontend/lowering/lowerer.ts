@@ -13,6 +13,7 @@
  *   ("x.0", "x.1" for shadowing); the IR is scope-flat.
  */
 import * as ts from "../ts7/adapter.js";
+import { LiveTypes } from "./array-extras/live-types.js";
 import { isDtsMirrorPath } from "../npm-static.js";
 import { buildStaticAliasIndex, type StaticAliasIndex } from "../types/static-alias.js";
 import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
@@ -192,7 +193,7 @@ export class Lowerer extends LowererTypeState {
    * subclassChecks. */
   answeredClassQuestion = false;
   /** LowererMode.extrasLive: the cores whose values may carry named members. */
-  readonly extrasLive: ReadonlySet<string>;
+  readonly extrasLive: LiveTypes;
   /** LowererMode.matchRows: match rows carry their named members. */
   readonly matchRows: boolean;
   /** LowererMode.keyedLive: the index values whose shapes are keyed. */
@@ -237,7 +238,7 @@ export class Lowerer extends LowererTypeState {
     this.classUnionChecks = mode.classUnionChecks ?? false;
     this.subclassChecks = mode.subclassChecks ?? false;
     this.testedInterfaces = mode.testedInterfaces ?? new TestedInterfaces();
-    this.extrasLive = mode.extrasLive ?? new Set();
+    this.extrasLive = new LiveTypes(mode.extrasLive);
     this.matchRows = mode.matchRows ?? false;
     this.keyedLive = mode.keyedLive ?? new Set();
     this.orderLive = mode.orderLive ?? new Set();
