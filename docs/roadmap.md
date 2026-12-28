@@ -111,6 +111,25 @@ never Node-shaped.
 
 What the browser target covers is Joe's call (Q4).
 
+### 2.4 The compiler runs inside WebAssembly
+
+The type checker, the lowering and the WasmGC backend run inside wasm: TypeScript in, wasm out,
+without leaving wasm. Joe (2026-12-28) called this "the whole point" of tsinter. It was in the
+project notes from the start (2026-07-29) but missing from this file until now.
+
+**Today:** not built. The compiler is a Node program, and its type checker is TypeScript 7.0.2's
+native Go executable, started as a child process (`packages/compiler/src/frontend/ts7/program.ts`).
+
+Done when:
+- one command runs the whole compiler in a wasm host, with no child process and no native program;
+- for a named subset of the corpus, its output is byte-identical to the Node-hosted compiler's for the
+  same source path;
+- the same compiler runs in a browser worker.
+
+**Open:** the route (the Go checker built to wasm, or a checker written in JavaScript; the rest of the
+compiler on a JS engine in wasm, or compiled by tsinter itself). A spike measures both; Joe chooses.
+Until then, new code should not add native programs or child processes to the `--backend wasm` path.
+
 ## 3. The designs, in order
 
 Each design is a short note for Joe's checkpoint, then implementation units. The ordering weighs
