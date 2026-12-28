@@ -255,6 +255,10 @@ try { console.log(v.y === 1n); } catch (e) { console.log((e as Error).message); 
 console.log(bigs[0] === big, Object.is(bigs[0], big), bigs[0] === bigs[1]);
 const marks: symbol[] = []; console.log(marks[0], marks[0] === Symbol.for("s"));
 `,
+  "a missing value copied to a second local": `const Y: bigint[] = [5n];
+function f(i: number): void { const a: bigint = Y[i]!; const b: bigint = a; console.log(b.toString()); }
+f(0); try { f(9); } catch (e) { console.log(String(e)); }
+`,
   "both operands run before a mixed operator throws": `${HEAD}let u: bigint; const miss = (): bigint => { console.log("left"); return u; };
 const right = (n: bigint): bigint => { console.log("right"); return n; };
 caught("add", () => { console.log(miss() + right(1n)); });

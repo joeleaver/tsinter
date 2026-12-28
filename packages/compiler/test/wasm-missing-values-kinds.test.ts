@@ -168,6 +168,28 @@ describe("an operation over a missing operand does what its rule says", () => {
   });
 });
 
+/* No program is known to read a local outside the statements that declare
+ * it: these modules hold the proof to it all the same. */
+describe("a local declared where a path skips it is not surely there after", () => {
+  const no: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+  const declared = { kind: "varDecl", localId: "m.0", init: { kind: "mapNew", type: MAP, loc } as IrExpr, loc } as const;
+  const size: IrExpr = { kind: "mapIntrinsic", method: "size", receiver: { kind: "varRef", localId: "m.0", type: MAP, loc }, args: [], type: F64, loc };
+  const one = given(F64, "");
+  const inBranch: Record<string, IrModule["functions"][number]["body"][number]> = {
+    "in a statement's branch": { kind: "if", cond: no, then: [declared], else_: null, loc },
+    "in an expression's branch": { kind: "exprStmt", expr: { kind: "ternary", cond: no, then: { kind: "seqExpr", stmts: [declared], result: one, type: F64, loc }, else_: one, type: F64, loc }, loc },
+  };
+  for (const [name, skipped] of Object.entries(inBranch)) {
+    test(name, async () => {
+      const m = moduleOf(size);
+      const main = m.functions[0]!;
+      const body = [skipped, ...main.body];
+      const mod = { ...m, functions: [{ ...main, locals: [{ id: "m.0", name: "m", type: MAP, mutable: false }], body }] };
+      expect(await run(`declared ${name}`, mod)).toContain("TypeError: Cannot read properties of undefined (reading 'size')");
+    });
+  }
+});
+
 describe("the validator", () => {
   for (const { name, rule, expr } of ROWS) {
     if (rule === "answers") continue;
@@ -269,20 +291,25 @@ describe("a big program", () => {
     expect(() => checkPresence(m)).not.toThrow();
   }, LIMIT);
 
-  test("a missing value handed on many times, the last local listed first", () => {
-    const m = withBody(ids.map((_, i) => declare(i, i === 0 ? missing(BIGINT_T) : read(i - 1))), [...ids].reverse());
-    const last = { kind: "exprStmt", expr: add(read(N - 1), five), loc } as const;
-    const out = addPresence({ ...m, functions: [{ ...m.functions[0]!, body: [...m.functions[0]!.body, last] }] });
-    expect(out.functions[0]!.body.at(-1)).toMatchObject({ expr: { checked: [0] } });
-    expect(out.mayMiss).toEqual({ bigint: true });
-  }, LIMIT);
+  // presentLocals asks about the last listed first. In one order that is the
+  // way the value travels, in the other each is asked before what it copies.
+  for (const [listed, order] of [["last", [...ids].reverse()], ["first", ids]] as const) {
+    test(`a missing value handed on many times, the ${listed} local listed first`, () => {
+      const m = withBody(ids.map((_, i) => declare(i, i === 0 ? missing(BIGINT_T) : read(i - 1))), order);
+      const last = { kind: "exprStmt", expr: add(read(N - 1), five), loc } as const;
+      const out = addPresence({ ...m, functions: [{ ...m.functions[0]!, body: [...m.functions[0]!.body, last] }] });
+      expect(out.functions[0]!.body.at(-1)).toMatchObject({ expr: { checked: [0] } });
+      expect(out.mayMiss).toEqual({ bigint: true });
+    }, LIMIT);
+  }
 
   test("many records, each holding the next", () => {
     const at = (i: number): IrType => ({ kind: "array", elem: { kind: "record", shapeId: `s${i}` } });
     const records = (end: IrType): IrModule["records"] => ids.map((_, i) => ({ id: `s${i}`, fields: [{ name: "next", type: i === N - 1 ? end : at(i + 1) }] }) as NonNullable<IrModule["records"]>[number]);
-    const uses = { ...moduleOf(...ids.map((_, i) => missing(at(i)))) };
-    expect(addPresence({ ...uses, records: records(STRING) }).mayMiss).toBeUndefined();
-    expect(addPresence({ ...uses, records: records(SYMBOL_T) }).mayMiss).toEqual({ symbol: true });
+    const all = moduleOf(...ids.map((_, i) => missing(at(i))));
+    expect(addPresence({ ...all, records: records(STRING) }).mayMiss).toBeUndefined();
+    // Only the first, which holds the symbol through all the others.
+    expect(addPresence({ ...moduleOf(missing(at(0))), records: records(SYMBOL_T) }).mayMiss).toEqual({ symbol: true });
   }, LIMIT);
 });
 
