@@ -64,6 +64,7 @@ type Made = { u: (A | A3)[]; w: B }; type Declared = { u: (A1 | A2)[]; w: B1 };`
   ["tags that are a text and any text, on both sides", false, `type Made = { k: "a"; x?: number } | { k: string; x: number | undefined }; type Declared = { k: "a"; x?: number } | { k: string; x: number | undefined };`],
   ["tags of two kinds", true, `type Made = { k: string; x?: number } | { k: number; x: number | undefined }; type Declared = { k: number; x: number | undefined } | { k: string; x?: number };`],
   ["no tag, written alike on both sides", false, `type Made = { x?: number } | { x: number | undefined }; type Declared = { x: number | undefined } | { x?: number };`],
+  ["members that lead back to themselves can be one value", false, `interface P { up: P; x: number | undefined } interface Q { up: Q; x?: number } type Made = P | null; type Declared = Q | null;`],
   ["types that go on for ever", false, `interface Made { n?: G<Made> } interface G<T> { v: T; n: G<T[]> } interface Declared { n?: H<Declared> } interface H<T> { v: T; n: H<T[]> }`],
   ["a tag that goes on for ever tells nothing", false, `interface G<T> { n: G<T[]> } interface H<T> { n: H<T[]> } type Made = { t: G<1>; x: number | undefined } | null; type Declared = { t: H<1>; x?: number } | null;`],
   ["150 members, by their tags", true, many(150, "Made", true) + many(150, "Declared", true)],

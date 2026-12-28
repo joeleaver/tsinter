@@ -247,8 +247,7 @@ export function cjsNamedImportLinkCheck(
   };
   let bad = isNodeEsmFile7(entry) ? dfs(entry) : null;
   // An error taken back uncovers what this check does not look at, such as a
-  // JavaScript module without a name its declaration file has: Node refuses
-  // that program too. So the error stands unless all of the graph links.
+  // name that a JavaScript module lacks: Node refuses that program too. So the error stands unless all of the graph links.
   if (bad === null && past !== null && ![...visited].every(allLink)) bad = past;
 
   // ESM modules only require() reaches: same invisibility, but Node's

@@ -158,9 +158,25 @@ export function row(...kids: El[]): El;
 export function row(gap: number, ...kids: El[]): El;
 export function row(...a: (number | El)[]): El { return { tag: "row", kids: a.filter((k) => typeof k !== "number") }; }`;
 
+/* An object of functions that several files import and call, beside files that
+ * import only types of its module. */
+const SHARED_MAIN = `import { vec } from "@x/m";
+import type { V } from "@x/m";
+import { mid } from "./a.ts";
+import { long } from "./b.ts";
+import { show } from "./c.ts";
+const p: V = { x: 1, y: 2 };
+console.log(show(mid(p, vec.add(p, p))), long([3, 4]), vec.len(p) > 2, vec.zero);`;
+const SHARED = {
+  "a.ts": `import { vec } from "@x/m";\nimport type { V } from "@x/m";\nexport function mid(a: V, b: V): V { return vec.add(vec.add(a, b), vec.zero); }`,
+  "b.ts": `import { vec } from "@x/m";\nexport const long = (xs: number[]): number => vec.len({ x: xs[0]!, y: xs[1]! });`,
+  "c.ts": `import type { V } from "@x/m";\nexport const show = (v: V): string => \`\${v.x}/\${v.y}\`;`,
+};
+
 /** The rows whose code asks for a type of the block's own making. */
 const NEEDS_TYPES: ReadonlySet<string> = new Set([
   "a library's object, typed by its block",
+  "the same, imported by several files",
   "one module, imported relatively and by name",
   "types by name, values relatively",
   "import * as, of a module with a default export",
@@ -273,10 +289,15 @@ const added = (id: string, main: string, more: Record<string, string> = {}, file
 /** Every kind of member, and values that differ from the file's. */
 const ENUM_AUG = { "aug.ts": `export {};\ndeclare module "@x/m" { export enum E { A = 1, B = "b", C = 3 } }` };
 const ENUM_FILE = `export const v: number = 1;\nexport enum E { A = 2, B = "c" }`;
-/** Read through the block these would be 1, "b", 3 and so on, silently. */
+/** Nothing else in such a program refuses it. Read through the block these would be 1, "b", 3 and so on, silently. */
 const readsAdded = (id: string, use: string, aug: string, file: string, says: RegExp): [Program, RegExp] =>
-  [added(id, `import { v } from "@x/m";\nimport "./aug.ts";\n${use}\nconsole.log(v);`, { "aug.ts": `export {};\ndeclare module "@x/m" { ${aug} }` }, `export const v: number = 1;\n${file}`), says];
+  [added(id, `import "./aug.ts";\n${use}`, { "aug.ts": `export {};\ndeclare module "@x/m" { ${aug} }` }, `export const v: number = 1;\n${file}`), says];
 RUNS.push(
+  program("the same, imported by several files", MATH, MATH_FILE, SHARED_MAIN, SHARED),
+  // TypeScript lets a block name no file, so another name in `paths` does.
+  program("an object that the block types by the file, imported by several files", `import type * as M from "@x/n";\nexport type V = M.V;\nexport const vec: typeof M.vec;`,
+    MATH_FILE.replace('import type * as M from "@x/m";', "export interface V { x: number; y: number }").replace(": typeof M.vec", "").replace("add(a, b)", "add(a: V, b: V): V").replace("(a) =>", "(a: V): number =>"),
+    SHARED_MAIN, { ...SHARED, "tsconfig.json": TSCONFIG.replace("./n.ts", "./m.ts") }),
   added("a value that a block in a .ts file adds", `import { v, extra } from "@x/m";\nimport "./aug.ts";\nconsole.log(v, extra);`),
   added("a value that a block in the implementing file adds", `import { v, extra } from "@x/m";\nconsole.log(v, extra);`, {}, `${HAS_EXTRA}\ndeclare module "@x/m" { export const extra: number; }`),
   added("an added function", `import { f } from "@x/m";\nimport "./aug.ts";\nconsole.log(f());`, { "aug.ts": `export {};\ndeclare module "@x/m" { export function f(): number; }` }, `export const v: number = 1;\nexport function f(): number { return 3; }`),
@@ -414,7 +435,7 @@ const NOT_LINKED: Program[] = [
     "sub/s.ts": `import { v } from "@x/m";\nexport const w = v;`,
   }),
   // Folded to the block's 1, it would build.
-  added("one asked for by import() too, with an enum that a block in a .ts file adds", `import { E } from "@x/m";\nimport "./aug.ts";\nconsole.log(E.A);\nexport const later = async () => (await import("@x/m")).v;`, ENUM_AUG, ENUM_FILE),
+  added("one asked for by import() too, with an enum that a block in a .ts file adds", `import { E } from "@x/m";\nimport "./aug.ts";\nconsole.log(E.A);\nexport async function later() { return import("@x/m"); }`, ENUM_AUG, ENUM_FILE),
   program("a block that takes its exports from elsewhere", `export * from "@x/n";\n}\ndeclare module "@x/n" {\n  export const v: number;`, `export const v: number = 1;`, `import { v } from "@x/m";\nconsole.log(v);`, { "n.ts": `export const v: number = 2;` }),
 ];
 
@@ -451,6 +472,8 @@ const STARS = `export const v: number = 1;\nexport * from "./n.ts";\n// @ts-igno
 KEPT.push(
   added("an added value that two `export *` find in one place", UNREAD, { ...PASSES_ON, "n.ts": `export * from "./o.ts";`, "o.ts": `export { extra } from "./p.ts";`, "p.ts": `export const extra = 5;` },
     `export const v: number = 1;\nexport * from "./n.ts";\nexport * from "./o.ts";\nexport * from "./p.ts";`),
+  added("an added value that two `export *` take from one builtin", UNREAD, { ...PASSES_ON, "n.ts": `export { sep as extra } from "node:path";`, "o.ts": `export { sep as extra } from "node:path";` },
+    `export const v: number = 1;\nexport * from "./n.ts";\nexport * from "./o.ts";`),
   added("an added value that the file has beside a conflict it hides", UNREAD, { ...PASSES_ON, ...WITH_JS, "n.ts": `export const extra = 5;`, "o.js": `export const extra = 6;` }, `${STARS}\nexport const extra = 7;`),
   added("an added value of a JavaScript module", UNREAD, { ...PASSES_ON, ...WITH_JS, "n.ts": `export const w = 5;`, "o.js": `export const extra = 6;` }, STARS),
   added("an added value of a CommonJS module", UNREAD, { ...PASSES_ON, ...WITH_JS, "n.ts": `export const w = 5;`, "o.cjs": `exports.extra = 6;` }, STARS.replace("o.js", "o.cjs")),
@@ -465,13 +488,15 @@ const CONFLICTS: Program[] = ([
   ["a JavaScript module", "o.js", `export const extra = 6;`],
   ["an .mjs module", "o.mjs", `export const extra = 6;`],
   ["a CommonJS module", "o.cjs", `exports.extra = 6;`],
+  // Nothing is known of what a .cts file exports.
+  ["a .cts module", "o.cts", `export const extra: number = 6;`],
   ["JavaScript with a declaration file", "o.js", `export const extra = 6;`, { "o.d.ts": `export declare const extra: number;` }],
 ] as [string, string, string, Record<string, string>?][]).map(([id, name, text, more]) =>
   added(id, UNREAD, { ...PASSES_ON, ...WITH_JS, "n.ts": `export const extra = 5;`, [name]: text, ...more }, STARS.replace("o.js", name)));
 // The error taken back would uncover one that the check does not look for.
 CONFLICTS.push(
-  added("the name, and JavaScript without a name that its declaration file has", `import "./r.ts";\nimport "./aug.ts";\nimport { gone } from "./o.js";\nconsole.log("main");\nexport const f = () => gone;`,
-    { ...PASSES_ON, "o.js": `export const other = 6;`, "o.d.ts": `export declare const gone: number;` }),
+  added("the name, and JavaScript without another name", `import "./r.ts";\nimport "./aug.ts";\n// @ts-ignore\nimport { gone } from "./o.js";\nconsole.log("main");\nexport const f = () => gone;`,
+    { ...PASSES_ON, ...WITH_JS, "o.js": `export const other = 6;` }, `export const v: number = 1;\nexport const extra: number = 2;`),
   added("a default that names a type", UNREAD, { ...PASSES_ON, "n.ts": `interface I { a: number }\nexport default I;` },
     `// @ts-ignore\nimport d from "./n.ts";\nexport const v: number = 1;\nexport { d as extra };`),
 );
