@@ -131,7 +131,7 @@ function onlyCalled(mod: IrModule): ReadonlySet<string> {
   };
   const { functions, ...rest } = mod;
   visit(rest, false);
-  for (const { name: _, ...fn } of functions) visit(fn, false);
+  for (const fn of functions) for (const [key, part] of Object.entries(fn)) if (key !== "name") visit(part, false);
   return out;
 }
 
