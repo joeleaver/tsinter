@@ -53,6 +53,7 @@
  * (null unless it came from this registry), so it is exactly `sym.desc`'s
  * shape with a different field, dispatched inline in emitter.ts the same
  * way. */
+import { isGenuineKeyHelper } from "./symbol-genuine-key.js";
 import { missingIsUndefinedText, symToStringHelper } from "./symbol-text.js";
 import { Code } from "./code.js";
 import { I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
@@ -247,47 +248,10 @@ export class SymBuilder {
   }
 
   /** %w.sym.isGenuineKey(flat 6-unit reserved key) -> i32 — is it the very
-   * string keyStr built for the symbol its id names? */
+   * string keyStr built for the symbol its id names (symbol-genuine-key.ts)? */
   isGenuineKey(): number {
-    if (this.genuineFn !== null) return this.genuineFn;
-    const s = this.deps.strType();
-    const idx = this.mb.declareFunc(this.mb.funcType([{ kind: "ref", nullable: true, typeIndex: s }], [I32]), "%w.sym.isGenuineKey");
-    this.genuineFn = idx;
-    const ks = this.keyStrs();
-    const kt = this.keyStrsT();
-    const c = new Code();
-    const ID_ = 1;
-    c.localGet(0);
-    c.i32Const(4);
-    c.arrayGetU(s);
-    c.i32Const(16);
-    c.i32Shl();
-    c.localGet(0);
-    c.i32Const(5);
-    c.arrayGetU(s);
-    c.i32Or();
-    c.localSet(ID_);
-    c.globalGet(ks);
-    c.refIsNull();
-    c.ifResult(I32);
-    c.i32Const(1);
-    c.else_();
-    c.localGet(ID_);
-    c.globalGet(ks);
-    c.arrayLen();
-    c.i32GeU();
-    c.end();
-    c.ifVoid();
-    c.i32Const(0);
-    c.return_();
-    c.end();
-    c.globalGet(ks);
-    c.localGet(ID_);
-    c.arrayGet(kt);
-    c.localGet(0);
-    c.refEq();
-    this.mb.setBody(idx, [I32], c.bytes());
-    return idx;
+    this.genuineFn ??= isGenuineKeyHelper(this.mb, this.deps.strType(), () => this.keyStrs(), () => this.keyStrsT());
+    return this.genuineFn;
   }
 
   private table(): number {
