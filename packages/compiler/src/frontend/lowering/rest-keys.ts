@@ -28,6 +28,7 @@ import { orderedShape } from "./record-order/shape.js";
 import type { LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
+import { askBelow } from "./classes/late-classes.js";
 
 /** A subclass's field its instances have beyond the rest's static class. */
 export interface AddedField {
@@ -53,11 +54,11 @@ export interface RestKeys {
 
 /** The classes that extend `base`, at any depth. */
 export function subclassesOf(L: Lowerer, base: ClassInfo): ClassInfo[] {
-  return [...L.classes.values()].filter((c) => {
+  return askBelow(L, base, "fields of its own", () => [...L.classes.values()].filter((c) => {
     let up = c.base;
     while (up && up !== base) up = up.base;
     return up !== null && up !== undefined;
-  });
+  }));
 }
 
 /** The fields of `sub` a rest over an instance copies beyond those of

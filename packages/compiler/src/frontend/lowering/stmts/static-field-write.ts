@@ -5,6 +5,7 @@ import type { IrStmt } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { refuseFrozenStaticWrite } from "../integrity-classes.js";
 import type { Lowerer } from "../lowerer.js";
+import { askBelow } from "../classes/late-classes.js";
 
 /** `C.x = v` — a static-field write through the DECLARING class's
  * own name: the field's module global assigns. Writes through a
@@ -56,7 +57,7 @@ export function lowerStaticFieldWrite(L: Lowerer, expr: ts.BinaryExpression, lef
       const vFound = vInfo ? L.findStaticOn(vInfo, left.name.text) : null;
       if (
         vInfo && vFound?.field !== undefined && vFound.declarer === vInfo &&
-        vInfo.subclasses.length === 0 && !vFound.field.readonly
+        !askBelow(L, vInfo, "any body", () => vInfo.subclasses.length > 0) && !vFound.field.readonly
       ) {
         refuseFrozenStaticWrite(L, vInfo, left.name.text, left);
         const value = L.lowerExprExpecting(expr.right, vFound.field.type);

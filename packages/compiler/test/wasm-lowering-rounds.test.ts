@@ -266,10 +266,15 @@ describe("a class instance passed as its structure", () => {
   const CALL = `class Host { get(f: string): number { return f.length; } }
 const use = (o: { get(f: string): number }): number => o.get("abc");
 `;
+  const WIDE = `class Wide { get(f: string | number, n = 1): number { return n; } }\n`;
   const MODULE = { "m.d.ts": `declare module "@x/m" { export const own: { press(): number; readonly at: { x: number; y: number } } }\n` };
   const own = `/// <reference path="./m.d.ts" />\nimport type * as M from "@x/m";\n${CALL}export const own: typeof M.own = { press() { return use(new Host()); }, at: { x: use(new Host()), y: 2 } };\nconsole.log(own.press(), own.at.x);`;
   for (const [row, seen] of [
     [{ id: "structure-seven", src: `${CALL}console.log(use(new Host()));` }, ["none: refused", "field+getter+spread+index+structure: built"]],
+    // (A method of another signature: the older instance over a class,
+    // width-instances.ts, takes none, so only the form can.)
+    [{ id: "structure-seven-declared", src: `${WIDE}function use(o: { get(f: string): number }): void { console.log(o.get("ab")); }\nuse(new Wide());` }, ["none: refused", "field+getter+spread+index+structure: built"]],
+    [{ id: "structure-seven-generic", src: `${WIDE}function use<K>(o: { get(f: string): number }, k: K): void { console.log(o.get("ab"), k); }\nuse(new Wide(), 1);` }, ["none: refused", "field+getter+spread+index+structure: built"]],
     // The early stop rules out the round without the types.
     [{ id: "structure-stop", src: own, files: MODULE }, ["none: stopped", "types: refused", "types+field+getter+spread+index+structure: built"]],
     // Left out of it, that round is refused.

@@ -300,4 +300,18 @@ const f = (o: { get(a: string): number }): void => {
 class Sum { n = 0; add(k: number): this { this.n += k; return this; } }
 interface Chain { n: number; add(k: number): Chain }
 const f = (o: Chain): void => { console.log(o.add(1).add(2).n); }; f(new Sum());`, { refused: /'o\.add\(…\)' through the parameter's type \(the method returns/ }),
+  row("SC-76 a generic class over a type parameter of the calling function", `
+class Box<T> { constructor(readonly v: T) {} get(): number { return 1; } }
+const f = (o: { get(): number }): void => { console.log(o.get()); };
+const g = <T>(v: T): void => { f(new Box<T>(v)); }; g("a"); g(1);`, { refused: /depends on a type parameter of the caller/ }),
+  row("SC-77 a declared function that casts its parameter", `class A { get(k: string | number): number { return 1; } }
+function f(o: { get(k: string): number }): void { console.log((o as A).get("a")); }
+f(new A());`, { refused: /'o' is used there other than by its members/ }),
+  row("SC-78 a declared function that writes its parameter", `class A { get(k: string | number): number { return 1; } }
+function f(o: { get(k: string): number }): void { console.log(o.get("a")); o = { get: () => 5 }; console.log(o.get("a")); }
+f(new A());`, { refused: /'o' is used there other than by its members/ }),
+  row("SC-79 the function reads a union variable before its first assignment (GH #970)", `
+class H { get(): number { return 1; } }
+const f = (o: { get(): number }): void => { let x: string | string[]; const g = (): void => { console.log(typeof x); }; if (o.get() > 5) x = "a"; g(); };
+f(new H());`),
 ]);

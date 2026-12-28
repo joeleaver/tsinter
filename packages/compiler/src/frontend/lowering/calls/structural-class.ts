@@ -20,6 +20,7 @@ import type { IrExpr, IrType } from "../../../ir/nodes.js";
 import { isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import type { ClassInfo } from "../classes/class-info.js";
+import { boundParam, lateAnswer } from "../classes/late-classes.js";
 import { armFailureNote, type FailureText, noteArmFailure } from "../arm-failures.js";
 import { stripParens } from "../dyn-arm.js";
 import { PoisonError } from "../lower-errors.js";
@@ -63,12 +64,17 @@ export function structuralInfo(L: Lowerer, decl: GenericFnInfo["decl"], baseName
   return info;
 }
 
-/** Refuses the calls whose argument turned out not to fit (lateMisfit). */
+/** Refuses the calls whose argument turned out not to fit (lateMisfit), and the
+ * first of all where any body relies on an answer about subclasses that no
+ * longer holds: the function's body is lowered at its first call, so it is a
+ * program with such a call that lowers its bodies in another order than one
+ * whose parameter is typed by the class. */
 export function refuseLateMisfits(L: Lowerer): void {
+  const anywhere = L.structuralArgs.length === 0 ? null : lateAnswer(L);
   const refused = new Set<ts.Expression>();
-  for (const bound of L.structuralArgs) {
+  for (const [i, bound] of L.structuralArgs.entries()) {
     const { arg, cls, shapeId } = bound;
-    const why = refused.has(arg) ? null : lateMisfit(L, bound);
+    const why = refused.has(arg) ? null : (i === 0 && anywhere !== null ? { text: anywhere } : lateMisfit(L, bound));
     if (why === null) continue;
     refused.add(arg);
     noteStructuralFailure(L, arg, why);
@@ -183,9 +189,8 @@ export function structuralGenericCall(L: Lowerer, expr: ts.CallExpression, info:
 /** The class this instance binds `e` to, where `e` is such a parameter; null
  * for any other expression. */
 function structuralReceiver(L: Lowerer, e: ts.Expression): ClassInfo | null {
-  if (L.structuralParams.size === 0 || L.implicitParamTypes === null || !ts.isIdentifier(e)) return null;
-  const sym = L.checker.getSymbolAtLocation(e);
-  const bound = sym !== undefined && L.structuralParams.has(sym) ? L.implicitParamTypes.get(sym) : undefined;
+  const sym = boundParam(L, e);
+  const bound = sym === undefined ? undefined : L.implicitParamTypes?.get(sym);
   const ir = bound === undefined ? null : L.mapTypeOf(bound);
   return ir?.kind === "object" ? L.classes.get(ir.className) ?? null : null;
 }
@@ -201,12 +206,10 @@ export function structuralOptionalCall(L: Lowerer, expr: ts.CallExpression): IrE
   const cls = structuralReceiver(L, callee.expression);
   if (cls === null || methodAt(cls, callee.name.text) === null) return null;
   L.chainHandled.add(expr);
-  L.chainNarrowedType.set(callee, L.checker.getNonNullableType(L.checker.getTypeAtLocation(callee)));
   try {
     return L.lowerExpr(expr);
   } finally {
     L.chainHandled.delete(expr);
-    L.chainNarrowedType.delete(callee);
   }
 }
 

@@ -87,20 +87,68 @@ const GETTER = `class G<T> extends A {
   get get(): () => number { return () => 2; }
 }\n`;
 const F = `const f = (o: { get(): number }): void => { console.log(o.get()); };\n`;
+/** The refusal of a call whose class has a subclass met too late. */
+const LATE = /a subclass of 'A' with its own 'get' is first met after code that relies on there being none/;
 
 defineRows("S125 (a) a class instance as its structure, and a generic subclass", [
   row("GS-01 instantiated before the call", `${A}${G}const g: A = new G<string>("x");\n${F}f(g); f(new A());`),
   row("GS-02 instantiated later, where the arguments are new instances of their own class", `${A}${G}${F}f(new A()); const a = new A(); f(a); f(new G("x"));`),
   row("GS-03 one that overrides nothing", `${A}class G<T> extends A { constructor(readonly v: T) { super(); } more(): number { return 2; } }
 ${F}const mk = (): A => new A(); f(mk()); const later = (): A => new G<string>("x"); f(later());`),
-  row("GS-04 instantiated later, with an override", `${A}${G}${F}f(new A()); const later = (): A => new G<string>("x"); f(later());`, { refused: /a generic subclass of 'A' overrides 'get'/ }),
-  row("GS-05 the function was lowered for a new instance before", `${A}${G}${F}f(new A()); const g: A = new G<string>("x"); f(g);`, { refused: /a generic subclass of 'A' overrides 'get'/ }),
+  row("GS-04 instantiated later, with an override", `${A}${G}${F}f(new A()); const later = (): A => new G<string>("x"); f(later());`, { refused: LATE }),
+  row("GS-05 the function was lowered for a new instance before", `${A}${G}${F}f(new A()); const g: A = new G<string>("x"); f(g);`, { refused: LATE }),
   row("GS-06 a generic function", `class A { get(k: string): number { return k.length; } }
 class G<T> extends A { constructor(readonly v: T) { super(); } override get(k: string): number { return -k.length; } }
 const f = <K>(o: { get(k: K): number }, k: K): void => { console.log(o.get(k)); };
 const all: A[] = [new A()]; for (const a of all) f(a, "ab");
-const later = (): void => { all.push(new G<string>("x")); for (const a of all) f(a, "ab"); }; later();`, { refused: /a generic subclass of 'A' overrides 'get'/ }),
+const later = (): void => { all.push(new G<string>("x")); for (const a of all) f(a, "ab"); }; later();`, { refused: LATE }),
   row("GS-07 instantiated later, with a getter in place of the method", `${A}${GETTER}${F}const mk = (): A => new A(); f(mk()); const later = (): A => new G<string>("x"); f(later());`, { refused: /a subclass of 'A' replaces its method 'get' by an accessor/ }),
+  // (One call in the source, so none that sees the subclass is asked.)
+  row("GS-08 the same, met only when all bodies are lowered", `${A}${GETTER}${F}const all: A[] = [new A()];
+const run = (): void => { for (const a of all) f(a); }; run();
+const more = (): void => { all.push(new G<string>("x")); }; more(); run();`, { refused: /a subclass of 'A' with its own 'get' of another kind is first met/ }),
+  row("GS-09 a class expression", `${A}${F}const all: A[] = [new A()];
+const run = (): void => { for (const a of all) f(a); }; run();
+all.push(new (class extends A { override get(): number { return 2; } })()); run();`, { refused: LATE }),
+  row("GS-10 'new' of a parameter, which may hold a subclass", `${A}${G}${F}const go = (K: new () => A): void => { f(new K()); };
+go(A); go(class extends A { override get(): number { return 2; } });`, { refused: LATE }),
+  row("GS-11 'new' of a const that holds a class from a list", `${A}${F}const kinds: (typeof A)[] = [A];
+const go = (): void => { for (const c of kinds) { const K = c; const a = new K(); f(a); } }; go();
+kinds.push(class extends A { override get(): number { return 2; } }); go();`, { refused: LATE }),
+  row("GS-12 where another subclass overrides it too, the call is dispatched already", `${A}${G}class B extends A { override get(): number { return 3; } }
+${F}const mk = (n: number): A => n ? new B() : new A(); f(mk(0)); f(mk(1)); const later = (): A => new G<string>("x"); f(later());`),
+  row("GS-13 direct calls of a new instance need no such answer", `${A}${G}${F}const a = new A(); console.log(a.get(), new A().get()); f(a); console.log(new G("x").get());`),
+]);
+
+/** A subclass `G` of P that is met after the first call of `f`, whose body
+ * uses the P's another object holds. Right with `o: Store`, as a generic
+ * function's body is lowered last then (GH #962 is the same where it is not). */
+const late = (p: string, g: string, use: string): string => `class P { ${p} }
+class G<T> extends P { v?: T; ${g} }
+class Store { items: P[] = [new P()]; all(): P[] { return this.items; } }
+const f = <K>(o: { all(): P[] }, k: K): void => { for (const p of o.all()) console.log(k, ${use}); };
+const s = new Store(); f(s, "k"); s.items.push(new G<string>()); f(s, "k");`;
+const met = (what: string): Partial<Row> => ({ refused: new RegExp(`a subclass of 'P' with ${what} is first met after code that relies on there being none`) });
+const STORE = `class P { m(): number { return 1; } }
+class G<T> extends P { v?: T; override m(): number { return 2; } }
+class Store { items: P[] = [new P()]; all(): P[] { return this.items; } }\n`;
+
+defineRows("S125 (a) a class instance as its structure, and what its body takes for granted", [
+  row("LB-01 a method", late("m(): number { return 1; }", "override m(): number { return 2; }", "p.m()"), met("its own 'm'")),
+  row("LB-02 a getter", late("get m(): number { return 1; }", "override get m(): number { return 2; }", "p.m"), met("its own 'get:m'")),
+  row("LB-03 a setter", late("n = 0; set m(v: number) { this.n = v; }", "override set m(v: number) { this.n = -v; }", "((p.m = 5), p.n)"), met("its own 'set:m'")),
+  row("LB-04 a method the method calls", late("i(): number { return 1; } m(): number { return this.i(); }", "override i(): number { return 2; }", "p.m()"), met("its own 'i'")),
+  row("LB-05 fields to print", late("a = 1;", "b = 2;", "p"), met("any body")),
+  row("LB-06 a generic method", late("m<U>(u: U): string { return `p${String(u)}`; }", "override m<U>(u: U): string { return `g${String(u)}`; }", "p.m(1)"), met("its own generic 'm'")),
+  row("LB-07 a subclass that changes nothing asked for", late("a = 1; m(): number { return 1; }", "b = 2;", "p.m()")),
+  // The subclass is named by the function's own body, the call stands in a
+  // body that is lowered before it.
+  row("LB-08 a call outside the function", `${STORE}class Sum { constructor(readonly s: Store) {} sum(): number { let n = 0; for (const p of this.s.items) n += p.m(); return n; } }
+function add(o: { all(): P[] }): void { o.all().push(new G<string>()); }
+const s = new Store(); console.log(new Sum(s).sum()); add(s); console.log(new Sum(s).sum());`, met("its own 'm'")),
+  row("LB-09 a function lowered only because the body calls it", `${STORE}function tot(ps: P[]): number { return ps.reduce((a, p) => a + p.m(), 0); }
+const f = <K>(o: { all(): P[] }, k: K): void => { console.log(k, tot(o.all())); };
+const s = new Store(); f(s, 1); const later = (): P => new G<number>(); s.items.push(later()); f(s, 1);`, met("its own 'm'")),
 ]);
 
 const AB = `type AB = { a: number; b: number };\n`;

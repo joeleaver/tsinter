@@ -32,6 +32,7 @@ import { plainFieldPresent } from "./exprs/holes.js";
 import type { Lowerer } from "./lowerer.js";
 import { orderedPresence } from "./record-order/key-walk.js";
 import { orderedShape } from "./record-order/shape.js";
+import { askBelow } from "./classes/late-classes.js";
 import {
   S091_STOP, addMessage, defineMessage, deleteMessage, readOnlyMessage, redefineMessage, str,
 } from "./integrity-messages.js";
@@ -97,7 +98,7 @@ export function receiverName(L: Lowerer, o: IrExpr, loc: SrcLoc): IrExpr {
   const info = L.classes.get(t.className);
   if (info === undefined) throw new Error(`lowerer bug: receiverName of unknown class ${t.className}`);
   let out = str(instanceName(info), loc);
-  for (const d of descendantsOf(info)) {
+  for (const d of askBelow(L, info, "a name of its own", () => descendantsOf(info))) {
     out = { kind: "ternary", cond: { kind: "instanceOf", value: o, className: d.def.name, type: BOOL, loc }, then: str(instanceName(d), loc), else_: out, type: STRING, loc };
   }
   return out;

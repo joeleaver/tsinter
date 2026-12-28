@@ -12,6 +12,7 @@ import type { IrExpr, IrType, SrcLoc } from "../../../ir/nodes.js";
 import { ShapeRegistry, UnionRegistry } from "../../types/registries.js";
 import { GenericFnInfo } from "../calls/generic-instances.js";
 import type { StructuralArg } from "../calls/structural-fit.js";
+import type { LateAnswers } from "../classes/late-classes.js";
 import type { ExecCompanionEntry } from "../regex/exec-companion.js";
 import type { FnCtx } from "../fn-ctx.js";
 import type { KeyedWrite } from "../pass-valid.js";
@@ -59,6 +60,8 @@ export class LowererTypeState extends LowererClassFnState {
   readonly structuralParams = new Set<ts.Symbol>();
   /** The arguments bound so, for refuseLateMisfits. */
   readonly structuralArgs: StructuralArg[] = [];
+  /** What was asked about the classes below a class (classes/late-classes.ts). */
+  readonly lateAnswers: LateAnswers = new Map();
   /** stmts/evolving-array.ts: each TypeScript `const xs = []` binding's
    * evolved static array type (null: the rule does not apply). */
   readonly evolvedArrayTypes = new Map<ts.VariableDeclaration, { ts: ts.Type; ir: IrType } | null>();

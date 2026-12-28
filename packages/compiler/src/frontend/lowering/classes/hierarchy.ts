@@ -10,6 +10,7 @@ import type { GenericFnInfo } from "../calls/generic-instances.js";
 import type { ParamShape } from "../calls/params.js";
 import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import type { ClassInfo } from "./class-info.js";
+import { askBelow, otherMemberBelow } from "./late-classes.js";
 
 /** The nearest declaration of static member `name` at or above `info` —
    * the compile-time prototype-chain walk (`D.x` reads C's global when C
@@ -33,13 +34,14 @@ import type { ClassInfo } from "./class-info.js";
    * hold any descendant, and a shadowing redeclaration means the runtime
    * class decides which storage answers. */
   export function staticShadowBelow(L: Lowerer, info: ClassInfo, name: string): boolean {
-    return info.subclasses.some(
+    const below = (c: ClassInfo): boolean => c.subclasses.some(
       (s) =>
         s.staticFields.some((f) => f.name === name) ||
         s.staticMethods?.has(name) === true ||
         s.genericStatics?.has(name) === true ||
-        staticShadowBelow(L, s, name),
+        below(s),
     );
+    return askBelow(L, info, `its own static '${name}'`, () => below(info));
   }
 
 /** The nearest GENERIC static declaration of `name` at/above `info` —
@@ -82,16 +84,20 @@ import type { ClassInfo } from "./class-info.js";
     return info.base !== null || info.subclasses.length > 0 || info.builtinEmitter === true;
   }
 
+const overridden = (c: ClassInfo, name: string): boolean => c.subclasses.some((s) => {
+  const m = s.methods.get(name);
+  return (m !== undefined && m.abstract !== true) || overridden(s, name);
+});
+
 /** True when some STRICT descendant of `info` declares `name` with a BODY
    * — the whole-program devirtualization test: a call through this static
    * class can reach a distinct implementation, so it must dispatch
    * dynamically. Abstract re-declarations don't count (they carry no
-   * implementation; the concrete ones below them do, via the recursion). */
-  export function overrideBelow(L: Lowerer, info: ClassInfo, name: string): boolean {
-    return info.subclasses.some((s) => {
-      const m = s.methods.get(name);
-      return (m !== undefined && m.abstract !== true) || L.overrideBelow(s, name);
-    });
+   * implementation; the concrete ones below them do, via the recursion).
+   * `receiver`: the call's, where it has one (late-classes.ts askBelow). */
+  export function overrideBelow(L: Lowerer, info: ClassInfo, name: string, receiver?: ts.Expression): boolean {
+    askBelow(L, info, `its own '${name}' of another kind`, () => otherMemberBelow(info, name), receiver);
+    return askBelow(L, info, `its own '${name}'`, () => overridden(info, name), receiver);
   }
 
 /** The nearest GENERIC-method declaration of `name` at/above `info` —
@@ -109,10 +115,12 @@ import type { ClassInfo } from "./class-info.js";
    * method `name` — overrideBelow's twin: generic methods have no vtable
    * slot, so a call that could reach an override compiles only when the
    * receiver's runtime class is statically exact. */
-  export function genericOverrideBelow(L: Lowerer, info: ClassInfo, name: string): boolean {
-    return info.subclasses.some(
-      (s) => s.genericMethods?.has(name) === true || genericOverrideBelow(L, s, name),
+  export function genericOverrideBelow(L: Lowerer, info: ClassInfo, name: string, receiver?: ts.Expression): boolean {
+    const below = (c: ClassInfo): boolean => c.subclasses.some(
+      (s) => s.genericMethods?.has(name) === true || below(s),
     );
+    askBelow(L, info, `its own '${name}' that is not generic`, () => overridden(info, name), receiver);
+    return askBelow(L, info, `its own generic '${name}'`, () => below(info), receiver);
   }
 
 /** The receiver's EXACT runtime class, when the expression proves it: a
