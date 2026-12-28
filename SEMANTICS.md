@@ -16589,8 +16589,31 @@ as a field of a literal; an existing object of a smaller type
 (`{ load(): Base { return item; } } as Store`); `? :`, a cast, a variable, `null`
 or a call of the function itself in a `return`, unless the types are the same.
 
-An argument is copied into the function's own parameter type only where the
-program cannot tell (S125); else it is refused. An argument the program first
+**What a call passes.** The function's parameters may have wider types than the
+interface's: a list of `Name` where the interface has a list of `string`. An
+object or array literal written as an argument is built as the function's
+parameter from the start, where every object in it can enter as itself. No one
+else holds such a literal, so nothing is copied, and the function may write to
+it:
+
+```ts
+type Name = string | { readonly kind: string };
+interface Lib { put<T extends string>(d: { names: T[] }): void; readonly v: number }
+const lib: Lib = { put(d: { names: Name[] }) { d.names.push({ kind: "k" }); }, v: 1 };
+lib.put({ names: ["a", "b"] });     // built as a { names: Name[] }
+const names = ["a"];
+lib.put({ names });                 // `names` would be copied: see below
+```
+
+Parentheses do not matter. One part that cannot enter as itself is enough for the
+whole argument to be passed like any other: a variable, call or cast with an
+object of another type, a spread, a hole, `? :` with a list literal of another
+type, a list of such lists, or a key that the function's type lacks.
+The choice is made for each call that is compiled, so in generic code once for
+each of its types. A function literal in the call keeps the interface's types.
+
+Any other argument is copied into the function's own parameter type only where
+the program cannot tell (S125); else it is refused. An argument the program first
 named by a type that leaves a field out, where the function's parameter has
 that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
 without a word, as with a plain method: a known gap (GH #1030).

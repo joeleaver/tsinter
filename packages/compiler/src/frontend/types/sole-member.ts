@@ -110,6 +110,10 @@ export class SoleMembers {
   private readonly bodies = new Set<string>();
   /** The names of all the functions (soleName). */
   readonly names: ReadonlySet<string>;
+  /** The literals, written in the call of a generic member that is being
+   * lowered, that are built for its function, and the parameter's type
+   * (calls/closed-slot.ts). */
+  readonly forFunction = new Map<ts.Node, ts.Type>();
   /** What maps the types; set before anything asks for a slot. */
   ctx: TypeMapperCtx | null = null;
   /** What `slotOf` decided. */
@@ -216,11 +220,15 @@ export class SoleMembers {
   }
 
   /** The type that the implementation gives the argument `e` of a call of
-   * one of these members, or undefined: `e` is no such argument. */
+   * one of these members, or a literal in `forFunction`. Undefined: `e` is
+   * neither. */
   argumentType(e: ts.Node): ts.Type | undefined {
-    if (this.members.size === 0) return undefined;
+    if (this.members.size === 0 && this.forFunction.size === 0) return undefined;
     let arg = e;
     while (ts.isParenthesizedExpression(arg.parent)) arg = arg.parent;
+    const built = this.forFunction.get(arg);
+    if (built !== undefined) return built;
+    if (this.members.size === 0) return undefined;
     const call = arg.parent;
     if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return undefined;
     const index = call.arguments.indexOf(arg as ts.Expression);

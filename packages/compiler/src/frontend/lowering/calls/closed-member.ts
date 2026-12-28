@@ -8,7 +8,11 @@
  * literal written in the call is built as the function's parameter from the
  * start; any other object has to have the parameter's type already. A copy
  * would be a second object, so where one would be needed the call is
- * refused, also where a call elsewhere may copy (S125). */
+ * refused, also where a call elsewhere may copy (S125).
+ *
+ * A generic member's literals are built the same way where this file's
+ * `valueKept` says they can be (closed-slot.ts); its other arguments may be
+ * copied as anywhere. */
 import * as ts from "../../ts7/adapter.js";
 import { type IrExpr, type IrType, type SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { freshLiteralSlotType } from "../../types/fresh-literal-slot.js";
@@ -104,7 +108,8 @@ function keeps(L: Lowerer, from: IrType, to: IrType): boolean {
 
 type Literal = ts.ObjectLiteralExpression | ts.ArrayLiteralExpression;
 
-function literalOf(e: ts.Expression): Literal | null {
+/** The object or array literal that `e` is, parentheses aside, or null. */
+export function literalOf(e: ts.Expression): Literal | null {
   let x = e;
   while (ts.isParenthesizedExpression(x)) x = x.expression;
   return ts.isObjectLiteralExpression(x) || ts.isArrayLiteralExpression(x) ? x : null;
@@ -132,9 +137,9 @@ function builtAs(L: Lowerer, lit: Literal, slot: IrType): boolean {
   });
 }
 
-/** Does the value `e`, written in a literal, enter a place of type `slot`
- * as itself? */
-function valueKept(L: Lowerer, e: ts.Expression, slot: IrType): boolean {
+/** Does the value `e`, written in a literal or in a call, enter a place of
+ * type `slot` as itself? */
+export function valueKept(L: Lowerer, e: ts.Expression, slot: IrType): boolean {
   if (ts.isParenthesizedExpression(e)) return valueKept(L, e.expression, slot);
   if (ts.isSpreadElement(e) || ts.isOmittedExpression(e)) return false;
   if (ts.isConditionalExpression(e)) return valueKept(L, e.whenTrue, slot) && valueKept(L, e.whenFalse, slot);

@@ -14,7 +14,7 @@ import { isJsSourceFile } from "../../program.js";
 import { undefIterGuard } from "../exprs/undef-guards.js";
 import { slotTakesAbsent } from "../fn-value-arity.js";
 import { isMemberSlot, memberArgs, memberResult } from "./closed-member.js";
-import { closedCallResult } from "./closed-slot.js";
+import { closedCallResult, withLiteralsForFunction } from "./closed-slot.js";
 import { forwardedCall } from "./forwarded-member.js";
 import { keptCall, keptMemberOf } from "./kept-member.js";
 import { omittedArgFor, type ParamShape } from "./params.js";
@@ -136,7 +136,8 @@ export function callThroughValue(L: Lowerer, expr: ts.CallExpression, callee: Ir
 export function callFunc(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, t: IrType & { kind: "func" }, loc: SrcLoc, guarded = false): IrExpr {
   const kept = keptMemberOf(L, t);
   const forwarded = L.typeCtx.soleLiterals?.own.forwardedNamed(t.sole) ?? null;
-  const args = kept === null && forwarded === null ? valueCallArgs(L, t, expr.arguments, loc, expr) : [];
+  const valueArgs = (): IrExpr[] => valueCallArgs(L, t, expr.arguments, loc, expr);
+  const args = kept !== null || forwarded !== null ? [] : t.sole === undefined || isMemberSlot(L, t) ? valueArgs() : withLiteralsForFunction(L, expr, t, valueArgs);
   let checked = callee;
   if (guarded) {
     const spelled = v8Callee(expr.expression);
