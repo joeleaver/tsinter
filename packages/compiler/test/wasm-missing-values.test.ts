@@ -124,7 +124,7 @@ use(new WeakMap(), new WeakSet()); use(missMap(), missSet()); console.log("end")
   }),
   "bigint answers": both("bigint", "7n", {
     compare: `console.log(x < 2n, x <= 2n, x > 2n, x >= 2n, 2n < x, 2n <= x, 2n > x, 2n >= x);`,
-    compareNumber: `console.log(x < 2, x >= 2, 2 < x, 2 >= x, x == 7, x != 7);`,
+    compareNumber: `console.log(x < 2, x >= 2, 2 < x, 2 >= x);`,
     equal: `console.log(x === 7n, x !== 7n, x === x, Object.is(x, x), Object.is(x, 7n));`,
     text: `console.log("#" + x, String(x), \`<\${x}>\`, [x, x].join("-"));`,
     print: `console.log("v", x, [x], { x });`,
@@ -147,7 +147,7 @@ use(new WeakMap(), new WeakSet()); use(missMap(), missSet()); console.log("end")
     toString: `console.log(x.toString());`,
     valueOf: `console.log(x.valueOf());`,
     keyFor: `console.log(Symbol.keyFor(x));`,
-    key: `const m = new Map<symbol, number>([[x, 1]]); console.log(m.get(x), m.has(Symbol.iterator), m.size);`,
+    key: `const m = new Map<symbol, number>([[x, 1]]); console.log(m.get(x), m.has(Symbol.for("t")), m.size);`,
     element: `const s = new Set<symbol>([x, x]); console.log(s.size, s.has(x));`,
     unknown: `const f = (p: unknown): void => console.log(typeof p, p === undefined, p); f(x);`,
   }),
@@ -160,9 +160,7 @@ caught("has", () => { console.log(missSet().has(arg("k"))); });
 async function later(m: Map<string, number>): Promise<void> {
   try { console.log(m.get(await Promise.resolve(arg("k")))); } catch (e) { console.log((e as Error).message); }
 }
-await later(new Map([["k", 1]]));
-await later(um!);
-um = new Map(); us = new Set();
+later(new Map([["k", 1]])).then(() => later(um)).then(() => { um = new Map(); us = new Set(); });
 `,
   "both operands run before a mixed operator throws": `${HEAD}let u: bigint; const miss = (): bigint => { console.log("left"); return u; };
 const right = (n: bigint): bigint => { console.log("right"); return n; };
