@@ -202,11 +202,8 @@ export function mapTypeStep(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
     // Types that reach these records refuse from now on, those that mapped
     // before included.
     forgetRememberedTypes();
-    for (const t of mapRecordStack) {
-      if (mapRecordExhausted.has(t)) continue;
-      notePassMemory("exhausted type");
-      mapRecordExhausted.set(t, path);
-    }
+    // (mapType tells pass-memory.ts, once the question has unwound to it.)
+    for (const t of mapRecordStack) if (!mapRecordExhausted.has(t)) mapRecordExhausted.set(t, path);
     throw new MapTypeBudgetError(path);
   }
   if (mapTypeDepth >= MAP_TYPE_MAX_DEPTH) {
