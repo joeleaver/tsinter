@@ -25,7 +25,7 @@
  *     extensible), so the core's level answers for both. */
 import * as ts from "../../ts7/adapter.js";
 import { locOf } from "../../program.js";
-import { BOOL, DYN, F64, JSVAL, STRING, VOID, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, JSVAL, STRING, VOID, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 import { crossesAsOwnView, ownViewExit } from "../ambient-own-view.js";
 import { addMessage, readOnlyMessage, str } from "../integrity-messages.js";
@@ -74,7 +74,7 @@ function readOnlyMember(tbl: IrExpr, key: string, loc: SrcLoc): IrExpr {
  * own answer stands. A plain array or tuple binding holding an
  * array-extending interface's value asks this too. */
 export function extrasHasOwn(L: Lowerer, v: IrExpr, key: IrExpr, loc: SrcLoc): IrExpr | null {
-  if (!L.sharedDynamic || !L.extrasLive.has(typeKey(v.type))) return null;
+  if (!L.sharedDynamic || !L.extrasLive.has(v.type)) return null;
   return hasOwn(tableOf(v, loc), key, loc);
 }
 

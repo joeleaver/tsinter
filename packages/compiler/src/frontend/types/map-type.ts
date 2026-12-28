@@ -24,6 +24,7 @@ import {
 } from "./record-groups.js";
 import { type RecordShapeParts, mapRecordTypeWalk, mapRecordTypeInner } from "./record-type.js";
 import { ShapeRegistry, UnionRegistry } from "./registries.js";
+import { notePassMemory } from "./pass-memory.js";
 import { contextReadCount, forgetRememberedTypes, rememberedType, rememberType } from "./remembered-types.js";
 import { mapCallableOrRecordType } from "./map-type-callable.js";
 import { mapNodeHandleType, mapNodeStreamType } from "./map-type-node.js";
@@ -115,6 +116,11 @@ const mapTypeExhausted = new WeakMap<ts.Type, string>();
  * already fails its build — every other site naming it costs nothing. */
 const mapRecordExhausted = new WeakMap<ts.Type, string>();
 
+function exhausted(type: ts.Type, path: string): void {
+  notePassMemory("exhausted type");
+  mapTypeExhausted.set(type, path);
+}
+
 /** A mapping request exceeded MAP_TYPE_STEP_BUDGET; `path` names the
  * record types it was inside when it did. */
 export class MapTypeBudgetError extends Error {
@@ -172,14 +178,14 @@ function mapTopLevelType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   try {
     answer = mapTypeStep(type, ctx);
   } catch (e) {
-    if (e instanceof MapTypeBudgetError) mapTypeExhausted.set(type, e.path);
+    if (e instanceof MapTypeBudgetError) exhausted(type, e.path);
     throw e;
   }
   // A budget error something below swallowed still refuses by name: the
   // answer it left behind is a truncated walk's.
   if (mapTypeBudgetTripped) {
     const path = "the mapping was cut short";
-    mapTypeExhausted.set(type, path);
+    exhausted(type, path);
     throw new MapTypeBudgetError(path);
   }
   return answer;
@@ -196,7 +202,11 @@ export function mapTypeStep(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
     // Types that reach these records refuse from now on, those that mapped
     // before included.
     forgetRememberedTypes();
-    for (const t of mapRecordStack) if (!mapRecordExhausted.has(t)) mapRecordExhausted.set(t, path);
+    for (const t of mapRecordStack) {
+      if (mapRecordExhausted.has(t)) continue;
+      notePassMemory("exhausted type");
+      mapRecordExhausted.set(t, path);
+    }
     throw new MapTypeBudgetError(path);
   }
   if (mapTypeDepth >= MAP_TYPE_MAX_DEPTH) {
@@ -332,6 +342,7 @@ export function mapRecordType(widened: ts.Type, ctx: TypeMapperCtx): IrType | nu
     if (mapRecursiveGroup(widened, ctx)) {
       return { kind: "record", shapeId: shapes.recursiveShapeFor(widened)! };
     }
+    if (!groupFallback.has(widened)) notePassMemory("record group mapped per path");
     groupFallback.add(widened);
     answer = mapRecordTypeWalk(widened, ctx, contextResolutions);
     mapRecordBackRefs++; // never memoized: the answer depends on the stack

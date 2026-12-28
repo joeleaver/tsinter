@@ -1,0 +1,49 @@
+/* The memory between lowering passes, and what a pass added to it.
+ *
+ * lower-entry.ts leaves a repeated pass out when no answer it would get can
+ * differ from the one before (array-extras/live-types.ts). That takes more
+ * than equal questions to the set that grew: the repeated pass must also start
+ * from what the pass before it started from. Most of what a pass knows hangs
+ * on its Lowerer and goes with it. Some tables do not: they are kept by syntax
+ * node, checker type or source place, for all passes of a build. Where a pass
+ * can look there, find nothing, and fill the place later, the next pass finds
+ * it from its start, and may lower another program.
+ *
+ * SO EVERY SUCH TABLE TELLS OF ITS NEW ENTRIES HERE (notePassMemory), and a
+ * pass that added one is made again, as it always was. That costs time and is
+ * never wrong; the first pass or discovery has usually filled the tables.
+ *
+ * ADDING A MODULE-LEVEL TABLE, or a field to one of the objects all passes
+ * share (LowererMode)? No type and no test will say that it belongs here.
+ * It needs no call only if one of these is true:
+ *  - its entries hang on the Lowerer, or on the IR of one pass;
+ *  - an entry is a function of the source and the checker alone, and is read
+ *    only through the function that makes it (a memo);
+ *  - what is put in during a pass is taken out again before the pass ends;
+ *  - no pass reads it: only what comes after the lowering does, and it gets the
+ *    same from one pass as from two equal ones. */
+
+/** The tables that tell. */
+export type PassMemory =
+  | "arm failure"
+  | "exhausted type"
+  | "record group mapped per path"
+  | "thenable's then"
+  | "iterator function"
+  | "walk that takes the position";
+
+let entries = 0;
+let last: PassMemory | null = null;
+
+/** `table` got an entry that the running pass may have looked for before. */
+export function notePassMemory(table: PassMemory): void {
+  entries++;
+  last = table;
+}
+
+/** Moves with every entry. */
+export const passMemorySize = (): number => entries;
+
+/** The table that got an entry last since passMemorySize() answered `before`,
+ * or null where none did. */
+export const passMemoryGrown = (before: number): PassMemory | null => (entries === before ? null : last);
