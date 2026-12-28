@@ -169,6 +169,24 @@ later(new Map([["k", 1]])).then(() => later(um)).then(() => { um = new Map(); us
 }
 let late!: bigint; const read = (): string => "" + late; console.log(read(), [late].join("-"), late); late = 1n; console.log(read());
 `,
+  "a missing key of a Record: map var": `const v: Record<string, Map<string, number>> = { x: new Map([["k", 1]]) }; console.log(v.x!.get("k"), v.y === undefined);
+try { console.log(v.y!.get("k")); } catch (e) { console.log((e as Error).message); }`,
+  "a missing key of a Record: map get": `const r: Record<string, Map<string, number>> = { x: new Map([["k", 1]]) }; const f = (): Record<string, Map<string, number>> => r;
+try { console.log(f().y!.get("k")); } catch (e) { console.log((e as Error).message); }`,
+  "a missing key of a Record: map size": `const v: Record<string, Map<string, number>> = {};
+try { console.log(v.y!.size); } catch (e) { console.log((e as Error).message); }`,
+  "a missing key of a Record: map iter": `const r: Record<string, Map<string, number>> = { x: new Map([["k", 1]]) }; const f = (): Record<string, Map<string, number>> => r;
+try { for (const [k] of f().y) console.log(k); } catch (e) { console.log((e as Error).message); }`,
+  "a missing key of a Record: set": `const v: Record<string, Set<number>> = {};
+try { console.log(v.y!.has(1)); } catch (e) { console.log((e as Error).message); }`,
+  "a missing key of a Record: big plus": `const v: Record<string, bigint> = {};
+try { console.log(v.y + 1n); } catch (e) { console.log((e as Error).message); }`,
+  "a missing key of a Record: big inc": `const v: Record<string, bigint> = {};
+try { v.y += 1n; console.log(v); } catch (e) { console.log((e as Error).message); }`,
+  "a missing key of a Record: big print": `const v: Record<string, bigint> = {};
+try { console.log(v.y); } catch (e) { console.log((e as Error).message); }`,
+  "a missing key of a Record: big eq": `const v: Record<string, bigint> = {};
+try { console.log(v.y === 1n); } catch (e) { console.log((e as Error).message); }`,
   "both operands run before a mixed operator throws": `${HEAD}let u: bigint; const miss = (): bigint => { console.log("left"); return u; };
 const right = (n: bigint): bigint => { console.log("right"); return n; };
 caught("add", () => { console.log(miss() + right(1n)); });
