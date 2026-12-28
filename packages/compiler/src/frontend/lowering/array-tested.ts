@@ -3,11 +3,12 @@
  * The checker's narrowing is no proof of that. A user predicate may lie, and a
  * field, or a variable that is written again, may hold something else by the
  * time it is read. So this asks for more: the name is a parameter or variable
- * that is written once, and the global `Array.isArray` of that very name lies
- * on every way from its declaration to the read, around it (`if`, `?:`, `&&`,
- * `||`) or in an earlier statement that leaves where the test fails. */
+ * that holds one value for as long as it lives, and the global `Array.isArray`
+ * of that very name lies on every way from its declaration to the read, around
+ * it (`if`, `?:`, `&&`, `||`) or in an earlier statement that leaves where the
+ * test fails. */
 import * as ts from "../ts7/adapter.js";
-import { bindingNeverReassigned } from "./calls/nullish-bindings.js";
+import { keepsValue } from "./exprs/operand-hold.js";
 import type { Lowerer } from "./lowerer.js";
 
 const bare = (n: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(n) ? bare(n.expression) : n);
@@ -33,23 +34,28 @@ function leaves(s: ts.Statement): boolean {
   return ts.isThrowStatement(s) || ts.isReturnStatement(s) || ts.isContinueStatement(s);
 }
 
-/** The parameter or variable `name` reads, if it is written once: by its only
- * declaration. (`bindingNeverReassigned` looks at assignments; a second
- * `var v = …` of the same name is none.) */
-function writtenOnce(L: Lowerer, name: ts.Identifier): { sym: ts.Symbol; decl: ts.Node } | null {
+/** The parameter or variable `name` reads, if what a test finds in it is there
+ * at every later read, whatever runs in between: a closure, a callback, other
+ * code across an `await` or a `yield`, the next pass of a loop. That is so of a
+ * parameter, `const` or `let` that nothing writes after its declaration
+ * (keepsValue): each call, and each pass of a loop, makes a new one, and a
+ * closure keeps the one it was made with. It is not so of a `var`, which its
+ * one declaration writes again in every pass (GH #1245). A destructured or an
+ * imported name is left out only to keep this to what is needed. In sloppy code
+ * `arguments[0] = v` writes a parameter too, but a function with parameters
+ * that names `arguments` is refused, or stops where it is called. */
+function heldForLife(L: Lowerer, name: ts.Identifier): { sym: ts.Symbol; decl: ts.Node } | null {
   const sym = L.checker.getSymbolAtLocation(name);
-  const decls = sym === undefined ? [] : L.checker.declarationsOf(sym);
-  const decl = decls[0];
-  if (sym === undefined || decl === undefined || decls.length !== 1) return null;
-  if (!(ts.isParameter(decl) || ts.isVariableDeclaration(decl)) || !ts.isIdentifier(decl.name)) return null;
-  return bindingNeverReassigned(L, sym, decl) ? { sym, decl } : null;
+  const decl = sym === undefined ? undefined : L.checker.declarationsOf(sym)[0];
+  if (sym === undefined || decl === undefined || !(ts.isParameter(decl) || ts.isVariableDeclaration(decl))) return null;
+  return keepsValue(L, sym) ? { sym, decl } : null;
 }
 
 export function arrayTested(L: Lowerer, node: ts.Expression): boolean {
   const name = bare(node);
-  const written = ts.isIdentifier(name) ? writtenOnce(L, name) : null;
-  if (written === null) return false;
-  const { sym, decl } = written;
+  const held = ts.isIdentifier(name) ? heldForLife(L, name) : null;
+  if (held === null) return false;
+  const { sym, decl } = held;
   for (let at: ts.Node = name, up = at.parent; up !== undefined && up !== decl.parent; at = up, up = up.parent) {
     if (ts.isIfStatement(up) && at !== up.expression && proves(L, up.expression, sym, at === up.thenStatement)) return true;
     if (ts.isConditionalExpression(up) && at !== up.condition && proves(L, up.condition, sym, at === up.whenTrue)) return true;

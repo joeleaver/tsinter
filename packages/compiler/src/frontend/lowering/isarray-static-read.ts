@@ -27,7 +27,7 @@ import * as ts from "../ts7/adapter.js";
 import { F64, typeEquals, type IrExpr, type IrType } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { arrayTested } from "./array-tested.js";
-import { undefIndexRecv, undefRecvGuardFor } from "./exprs/undef-guards.js";
+import { undefRecvGuardFor } from "./exprs/undef-guards.js";
 import { isArrayKind, isArrayNarrowed } from "./isarray-narrowing.js";
 import { countedWith, onlyKnownUses } from "./isarray-uses.js";
 import type { Lowerer } from "./lowerer.js";
@@ -84,7 +84,8 @@ export function testedInitializer(L: Lowerer, decl: ts.VariableDeclaration): IrE
   if (!primitivesAndOneRecord(L, elem) || !onlyKnownUses(L, decl)) return null;
   const loc = locOf(read);
   const index = L.lowerExpr(read.argumentExpression);
-  return index.type.kind === "f64" ? { kind: "arrayGet", arr: undefIndexRecv(L, list, index, loc), index, type: elem, loc } : null;
+  // The index read itself tests for a list that is undefined.
+  return index.type.kind === "f64" ? { kind: "arrayGet", arr: list, index, type: elem, loc } : null;
 }
 
 /** `access`, the `.length` of such a list; else null. */

@@ -223,6 +223,13 @@ const f = (xs: readonly K[]): void => { ${NOT_ARRAY}; const e: K | undefined = x
 f([new K(3)]); f([]);` },
     { id: "a-function-as-element", src: `const f = (xs: readonly (() => number)[]): void => { ${NOT_ARRAY}; const e: (() => number) | undefined = xs[0]; console.log(typeof e); };
 f([() => 1]); f([]);` },
+    // No dynamic value can be checked into such a record, so a constant with
+    // an `any` initializer holds the dynamic value itself, before this form
+    // is asked (lowererb/statements.ts lowerVarDecl).
+    { id: "a-record-that-holds-a-function", src: `interface Talk { readonly event: string; readonly go?: (n: number) => void }
+const a: Talk = { event: "a" };
+const f = (xs: readonly Talk[]): void => { ${NOT_ARRAY}; for (let i = 0; i < xs.length + 1; i++) { const e: Talk | undefined = xs[i]; if (e !== undefined) console.log(e.event); else console.log("none"); } };
+f([a]);` },
     { id: "a-record-with-fewer-fields", src: `const f = (xs: readonly { a: number; b: string }[]): void => { ${NOT_ARRAY}; for (let i = 0; i < 2; i++) { const e: { a: number } | undefined = xs[i]; if (e !== undefined) console.log(e.a); } };
 f([{ a: 1, b: "x" }]);` },
   ].map(other),
@@ -281,6 +288,29 @@ const odd = (list: readonly Entry[]): void => { try { titles(list); } catch (x) 
 odd(JSON.parse('["hay"]') as Entry[]); odd([{ title: "a" }]); odd(new Array<Entry>(1)); odd([a, "weeds"]);` : ""}`;
 rows("no function that makes a view of the list is left in the module", [
   { id: "definitions-of-one-type", read: "typed", src: crops("one") },
+  // Refused without the form: the set's type would take a copy of the element.
+  { id: "definitions-in-a-set-of-their-type", read: "typed", src: `const TIMES = "times";
+interface Talk { readonly event: string; readonly loud?: boolean }
+type Hearable = Talk | typeof TIMES;
+const a: Talk = { event: "a" }, b: Talk = { event: "b", loud: true }, c: Talk = { event: "c" };
+const defined = new Set<Talk>([a, b]);
+const heard = (system: string, events: readonly Hearable[] | undefined): string[] => {
+  if (events === undefined) return [];
+  const refuse = (why: string): TypeError => new TypeError(system + why);
+  if (!Array.isArray(events)) { throw refuse("a list"); }
+  const names: string[] = [];
+  for (let i = 0; i < events.length; i++) {
+    const listed: Hearable | null | undefined = events[i];
+    let name: string;
+    if (typeof listed === "string") { if (listed !== TIMES) { throw refuse("not its name"); } name = listed; }
+    else if (listed !== null && listed !== undefined && defined.has(listed)) { name = listed.event; }
+    else { throw refuse(listed === undefined ? "undefined" : "something"); }
+    names.push(name);
+  }
+  return names;
+};
+console.log(heard("s", [a, TIMES, b]), heard("s", undefined));
+try { heard("s: ", [c]); } catch (x) { console.log((x as Error).message); }` },
 ]);
 /* With a type of its own for each definition the form is not enough: the list
  * of them is still refused, for the types it joins (GH #1166). */
@@ -330,6 +360,118 @@ console.log(run([1]), run("qr"));` },
 console.log(g({ isArray: (x: unknown): x is any[] => true }, "qr"), g({ isArray: (x: unknown): x is any[] => true }, [1]));` },
   { id: "two-lists", src: `const f = (v: readonly string[] | readonly number[]): string => { if (!Array.isArray(v)) return "x"; const e: string | number | undefined = v[0]; console.log(e); return typeof e + v.length; };
 console.log(f(["b"]), f([1]), f([]));` },
+]);
+
+/* The proof is of the name's value at the test; the read comes later. So it
+ * holds for a name whose value stays, whatever runs in between
+ * (array-tested.ts). */
+const LIST = `readonly number[] | string`;
+const TWO = `const src: (${LIST})[] = [[1, 2], "qr"];`;
+const LATER = `const e: number | string | undefined = xs[0]; console.log("got", e, "n" + xs.length);`;
+/** The loop `head` makes in each pass a closure that tests `xs`, lets the next
+ * passes run, and then reads it. `first`: what stands before the closure. */
+const passes = (id: string, head: string, first: string, more: Partial<FormRow> = {}): FormRow => ({ id, src: `${TWO}
+const outer = async (): Promise<void> => {
+  let n = 0;
+  ${head} { ${first}
+    const run = async (): Promise<void> => { if (Array.isArray(xs)) { await null; await null; await null; ${LATER} } else console.log("no"); };
+    if (n++ < 2) void run(); await null;
+  }
+};
+outer().then(() => console.log("done"));`, ...more });
+/** `declared` makes `xs` and `cut`, which may write it, between test and read. */
+const cutBetween = (id: string, declared: string, more: Partial<FormRow> = {}): FormRow => ({ id, src: `${TWO}
+${declared}
+const f = (): void => { if (Array.isArray(xs)) { cut(); ${LATER} } else console.log("no"); };
+f(); f();`, ...more });
+/** A generator whose loop yields closures; the first of them runs the next pass
+ * between its test and its read. */
+const resumed = (id: string, body: string): FormRow => ({ id, read: "dynamic", src: `${TWO}
+function* outer(): Generator<(step: () => void) => void> { ${body} }
+const it = outer(); const p = it.next().value as (step: () => void) => void; p(() => { it.next(); });` });
+const PROBE = `const probe = (step: () => void): void => { if (Array.isArray(xs)) { step(); ${LATER} } else console.log("no"); };`;
+
+const kept: Partial<FormRow> = { read: "typed" }, left: Partial<FormRow> = { read: "dynamic" };
+rows("a name that keeps the value that was tested", [
+  passes("const-in-a-loop", "for (let i = 0; i < 2; i++)", `const xs: ${LIST} = src[i]!;`, kept),
+  passes("const-of-a-for-of", "for (const xs of src)", "", kept),
+  passes("const-of-a-for", `for (const xs: ${LIST} = src[0]!; n < 2;)`, "", kept),
+  passes("let-in-a-loop", "for (let i = 0; i < 2; i++)", `let xs: ${LIST} = src[i]!;`, kept),
+  passes("let-of-a-for-of", "for (let xs of src)", "", kept),
+  passes("let-of-a-for", `for (let xs: ${LIST} = src[0]!; n < 2;)`, "", kept),
+  { id: "parameter-across-an-await", ...kept, src: `${TWO}
+const run = async (xs: ${LIST}): Promise<void> => { if (!Array.isArray(xs)) { console.log("no"); return; } await null; await null; ${LATER} };
+for (let i = 0; i < 2; i++) void run(src[i]!);` },
+  { id: "parameter-across-a-yield", ...kept, src: `${TWO}
+function* g(xs: ${LIST}): Generator<number> { if (!Array.isArray(xs)) return; yield 1; ${LATER} yield 2; }
+const a = g(src[0]!), b = g(src[1]!); a.next(); b.next(); a.next(); b.next();` },
+  { id: "parameter-with-a-default", ...kept, src: `${TWO}
+const run = (xs: ${LIST} = src[0]!): void => { if (!Array.isArray(xs)) { console.log("no"); return; } ${LATER} };
+run(); run("a"); run([5]);` },
+  cutBetween("exported", `export let xs: ${LIST} = src[0]!; const cut = (): void => {};`, kept),
+  { id: "const-of-a-namespace", ...kept, src: `${TWO}
+namespace N { export const xs: ${LIST} = src[0]!; export const f = (cut: () => void): void => { if (Array.isArray(xs)) { cut(); ${LATER} } else console.log("no"); }; }
+N.f(() => {});` },
+]);
+
+rows("a name that may be written between the test and the read", [
+  // One `var`, one declaration, but each pass of the loop writes it.
+  resumed("var-in-a-generator", `for (let i = 0; i < 2; i++) { var xs: ${LIST} = src[i]!; ${PROBE} yield probe; }`),
+  resumed("var-in-a-generator-its-length", `for (let i = 0; i < 2; i++) { var xs: ${LIST} = src[i]!; const probe = (step: () => void): void => { if (!Array.isArray(xs)) return; step(); console.log("n" + xs.length); }; yield probe; }`),
+  resumed("var-of-a-for-of-in-a-generator", `for (var xs of src) { ${PROBE} yield probe; }`),
+  resumed("var-below-the-closure", `${PROBE} for (let i = 0; i < 2; i++) { var xs: ${LIST} | undefined = src[i]; yield probe; }`),
+  passes("var-in-an-async-function", "for (let i = 0; i < 2; i++)", `var xs: ${LIST} = src[i]!;`, left),
+  passes("var-of-a-for-of-in-an-async-function", "for (var xs of src)", "", left),
+  { id: "var-of-the-module", ...left, src: `${TWO}
+let go: (() => Promise<void>) | undefined;
+for (let i = 0; i < 2; i++) { var xs: ${LIST} = src[i]!; if (go === undefined) { go = async (): Promise<void> => { if (Array.isArray(xs)) { await null; ${LATER} } else console.log("no"); }; void go(); } }` },
+  // A `let` that something else writes.
+  cutBetween("let-assigned-in-one-place", `let xs: ${LIST}; let i = 0; const cut = (): void => { xs = src[i++]!; }; cut();`, left),
+  cutBetween("let-as-the-target-of-a-for-of", `let xs: ${LIST} = [9]; const cut = (): void => { for (xs of src) { } };`, left),
+  cutBetween("let-in-a-pattern", `let xs: ${LIST} = [9]; const o: { xs: ${LIST} } = { xs: "qr" }; const cut = (): void => { ({ xs } = o); };`, left),
+  passes("let-of-a-for-that-writes-it", `for (let xs: ${LIST} = src[0]!; n < 2; xs = src[1]!)`, "", left),
+  { id: "let-of-a-namespace", ...left, src: `namespace N { export let xs: ${LIST} = [1, 2]; export const f = (cut: () => void): void => { if (Array.isArray(xs)) { cut(); ${LATER} } else console.log("no"); }; }
+N.f(() => {}); N.f(() => { N.xs = "qr"; });` },
+  { id: "imported-and-written", ...left, src: `import { xs, cut } from "./other.ts";
+const f = (): void => { if (Array.isArray(xs)) { cut(); ${LATER} } else console.log("no"); }; f(); f();`, files: { "other.ts": `export let xs: ${LIST} = [1, 2]; export const cut = (): void => { xs = "qr"; };\n` } },
+  { id: "exported-and-written", ...left, src: `import { f, cut } from "./other.ts"; f(() => {}); f(cut);`, files: { "other.ts": `export let xs: ${LIST} = [1, 2]; export const cut = (): void => { xs = "qr"; };
+export const f = (c: () => void): void => { if (Array.isArray(xs)) { c(); ${LATER} } else console.log("no"); };\n` } },
+  // These keep their value, and are left out all the same.
+  { id: "imported-const", ...left, src: `import { xs } from "./other.ts"; if (Array.isArray(xs)) { ${LATER} }`, files: { "other.ts": `export const xs: ${LIST} = JSON.parse("[1,2]") as ${LIST};\n` } },
+  { id: "destructured-const", ...left, src: `const f = (o: { xs: ${LIST} }): void => { const { xs } = o; if (Array.isArray(xs)) { o.xs = "qr"; ${LATER} } else console.log("no"); };
+f({ xs: [1, 2] }); f({ xs: "a" });` },
+  { id: "destructured-parameter", ...left, src: `const f = ({ xs = "none" }: { xs?: ${LIST} }): void => { if (Array.isArray(xs)) { ${LATER} } else console.log("no", xs); };
+f({ xs: [1, 2] }); f({});` },
+  // Any value may be caught, so there is no typed list to read off.
+  { id: "caught", src: `try { throw [1, 2]; } catch (xs) { if (Array.isArray(xs)) { const e: number | undefined = xs[0]; console.log(e, xs.length); } }` },
+]);
+
+/* The name keeps its list, but what is in the list may change. Both reads look
+ * at the one list there is, when they run. */
+const changed = (id: string, before: string, between: string, more: Partial<FormRow> = {}): FormRow => ({ id, src: `${before}
+const f = (xs: ${LIST}): void => { if (!Array.isArray(xs)) return; ${between} ${LATER} const last: number | string | undefined = xs[2]; console.log(last); };
+f(l);`, ...more });
+const NUMBERS = `const l = [3, 1, 2];`;
+const LOST = `const lists: (readonly number[])[] = [[1, 2]]; const o: { xs: readonly number[] } = { xs: lists[0]! }; const cut = (i: number): void => { o.xs = lists[i]!; };
+const at = (n: number): number => { console.log("at", n); return n; };`;
+const lost = (id: string, use: string): FormRow => ({ id, read: "typed", src: `${LOST}
+const f = (i: number): void => { if (!Array.isArray(o.xs)) return; cut(i); ${use} };
+f(0); try { f(9); } catch (x) { console.log((x as Error).name, (x as Error).message); }` });
+rows("a list that changes between the test and the read", [
+  changed("emptied", NUMBERS, `l.length = 0;`, kept),
+  changed("grown", NUMBERS, `l.unshift(7); l.length = 9;`, kept),
+  changed("sorted-and-cut", NUMBERS, `l.sort(); l.splice(0, 1);`, kept),
+  changed("another-kind-through-a-wider-name", `const l: any = [1, 2, 3];`, `l[0] = "s";`),
+  // The store itself stops, as it does without the form (SEMANTICS.md S115).
+  changed("another-kind-into-a-typed-list", NUMBERS, `const a: any = l; a[0] = "s";`, { fence: { text: /Cannot store a value that is not a number into a 'number\[\]' element/, stdout: "" } }),
+  { id: "changed-across-an-await", ...kept, src: `const l = [1, 2];
+const f = async (xs: ${LIST}): Promise<void> => { if (!Array.isArray(xs)) return; await null; ${LATER} await null; const g: number | string | undefined = xs[1]; console.log(g); };
+void f(l); l.length = 1; l[0] = 7; void Promise.resolve().then(() => { l.push(4); });` },
+  // The field held a list when it was tested, and holds undefined when read.
+  lost("no-list-any-more-index", `const e: number | undefined = o.xs[1]; console.log(e);`),
+  lost("no-list-any-more-index-first", `const e: number | undefined = o.xs[at(1)]; console.log(e);`),
+  lost("no-list-any-more-length", `console.log("n" + o.xs.length);`),
+  lost("no-list-any-more-length-in-a-loop", `for (let k = 0; k < o.xs.length; k++) console.log(k);`),
 ]);
 
 /* A cast lets an element in whose `kind` its type does not have. A typed read
