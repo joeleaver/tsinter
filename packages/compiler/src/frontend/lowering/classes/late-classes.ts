@@ -11,7 +11,16 @@
  * `askBelow`, and `lateAnswer` finds one that no longer holds.
  *
  * EVERY question "is there a subclass that …?" a body's lowering depends on
- * goes through askBelow. Passes that run once all bodies are lowered need not. */
+ * goes through askBelow. Passes that run once all bodies are lowered need not.
+ *
+ * Every note is asked again, whatever the receiver was. One answer is never
+ * noted: that about a receiver which the source itself shows to be a new
+ * instance of just that class (isNewOf). In particular an answer about a
+ * parameter is an answer about any value, also where every argument the program
+ * binds to it is such a new instance: the parameter's symbol does not say which
+ * instance of its function asks, and the same function may have others, over
+ * other classes or the same one, that take any value (S125 (a)'s older form, a
+ * generic function's ordinary instances). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { stripParens } from "../dyn-arm.js";
@@ -24,27 +33,25 @@ interface Asked {
   what: string;
   first: string;
   again: () => string;
-  /** The parameter bound to `cls` that the answer is about, if it is. */
-  param: ts.Symbol | undefined;
 }
 
-/** The questions, by class, subject and parameter: the first answer counts. */
+/** The questions, by class and subject. The first answer counts: classes are
+ * only ever added, so where it still holds, every later one was the same. */
 export type LateAnswers = Map<string, Asked>;
 
 type Answer = boolean | readonly ClassInfo[];
 
 /** `read()`, a question about the classes below `cls`; `what` names it. The
  * answer is not noted about a `receiver` that is a new instance of `cls`
- * itself, and is one about the parameter where that is bound to `cls`. */
+ * itself. */
 export function askBelow<T extends Answer>(L: Lowerer, cls: ClassInfo, what: string, read: () => T, receiver?: ts.Expression): T {
   if (!L.refusalLifts.lifted("class instance as its structure")) return read();
   const answer = read();
   if (receiver !== undefined && isNewOf(L, receiver, cls)) return answer;
-  const param = receiver === undefined ? undefined : boundParam(L, receiver);
-  const key = `${cls.def.name} ${what} ${param === undefined ? "" : paramId(L, param)}`;
+  const key = `${cls.def.name} ${what}`;
   if (!L.lateAnswers.has(key)) {
     const text = (a: Answer): string => (typeof a === "boolean" ? String(a) : a.map((c) => c.def.name).join());
-    L.lateAnswers.set(key, { cls, what, first: text(answer), again: () => text(read()), param });
+    L.lateAnswers.set(key, { cls, what, first: text(answer), again: () => text(read()) });
   }
   return answer;
 }
@@ -73,34 +80,19 @@ export function bodiesBelow(cls: ClassInfo, m: string): ClassInfo[] {
     [...(s.decl !== null && ts.isClassExpression(s.decl) && s.methods.has(m) ? [s] : []), ...bodiesBelow(s, m)]);
 }
 
-/** A noted answer that is another one by now, in words, or null: one about any
- * value, or with `param` about that parameter bound to `cls`. */
-export function lateAnswer(L: Lowerer, param?: ts.Symbol, cls?: ClassInfo): string | null {
+/** A noted answer that is another one by now, in words, or null. */
+export function lateAnswer(L: Lowerer): string | null {
   for (const a of L.lateAnswers.values()) {
-    if (a.param !== param || (cls !== undefined && a.cls !== cls) || a.again() === a.first) continue;
+    if (a.again() === a.first) continue;
     return `a subclass of '${a.cls.def.jsName ?? a.cls.def.name}' with ${a.what} is first met after code that relies on there being none`;
   }
   return null;
 }
 
-/** The parameter `e` is, if a call bound it to its argument's class. Asked
- * about a class instance, so of an instance that binds it: in the others its
- * type is the record. */
-export function boundParam(L: Lowerer, e: ts.Expression): ts.Symbol | undefined {
-  const a = stripParens(e);
-  if (L.structuralParams.size === 0 || !ts.isIdentifier(a)) return undefined;
-  const sym = L.checker.getSymbolAtLocation(a);
-  return sym !== undefined && L.structuralParams.has(sym) ? sym : undefined;
-}
-
-function paramId(L: Lowerer, param: ts.Symbol): number {
-  return [...L.structuralParams].indexOf(param) + 1;
-}
-
 /** Is `e` a `new` that names the declaration of `cls`, or a `const` holding
  * one? A `new` of anything else (a parameter, a variable, a member) makes an
  * instance of whatever class that holds, whatever its type says. */
-export function isNewOf(L: Lowerer, e: ts.Expression, cls: ClassInfo): boolean {
+function isNewOf(L: Lowerer, e: ts.Expression, cls: ClassInfo): boolean {
   if (exactInstanceClassOf(L, e) !== cls) return false;
   let made = stripParens(e);
   if (ts.isIdentifier(made)) {

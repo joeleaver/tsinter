@@ -11537,9 +11537,10 @@ that relies on there being none (it calls a method straight, reads a getter,
 asks for a key, prints the instance; for a class expression, any call before it
 of a method it overrides, even one that finds other subclasses' overrides).
 That holds for every body of the program,
-not only the called function's. A call on an argument that is a `new` naming
-the class declaration itself, or on a `const` holding one, relies on nothing;
-a `new` of a class held by a variable or parameter does (GH #962 is the wrong
+not only the called function's, and the called function's also where every
+argument is a new instance of the class itself. Only a call directly on a `new`
+naming the class declaration, or on a `const` holding one, relies on nothing;
+one on a `new` of a class held by a variable or parameter does (GH #962 is the wrong
 answer such code gives where no such call is in the program). The amendment
 applies only to a program that is refused without it: one that builds
 without is compiled exactly as before

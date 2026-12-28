@@ -19,7 +19,7 @@ import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { tupleOpenPass } from "../tuple-open-pass.js";
-import { refuseLateMisfits } from "../calls/structural-class.js";
+import { refuseLateSubclass } from "../calls/structural-class.js";
 import { copiesOfMissing, widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
@@ -146,8 +146,6 @@ export const lwLowerProgramPart = {
         }
       }
     }
-    // GH #1137: every class instantiation is there now.
-    refuseLateMisfits(this);
     // Lambdas lifted while lowering any of the above (plus synthetic
     // array-HOF loop functions, which ride the same list), and the
     // implicit-any instances lowered eagerly at their first call sites.
@@ -234,6 +232,9 @@ export const lwLowerProgramPart = {
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
     normalizeUnitSeqs(functions);
+    // GH #1137: every body is lowered, so every class the program names is
+    // there now.
+    refuseLateSubclass(this);
 
     if (this.remainder) {
       // Deferred collection diagnostics nothing flushed — declarations no

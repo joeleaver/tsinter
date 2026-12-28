@@ -58,8 +58,8 @@ export class LowererTypeState extends LowererClassFnState {
    * are converted to what the structure promises. */
   readonly structuralInfos = new Map<ts.Node, GenericFnInfo>();
   readonly structuralParams = new Set<ts.Symbol>();
-  /** The arguments bound so, for refuseLateMisfits. */
-  readonly structuralArgs: StructuralArg[] = [];
+  /** The first argument bound so, for refuseLateSubclass. */
+  firstStructuralArg: StructuralArg | null = null;
   /** What was asked about the classes below a class (classes/late-classes.ts). */
   readonly lateAnswers: LateAnswers = new Map();
   /** stmts/evolving-array.ts: each TypeScript `const xs = []` binding's

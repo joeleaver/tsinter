@@ -21,7 +21,6 @@ import { type IrType, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { findGenericMethodOn } from "../classes/hierarchy.js";
-import { isNewOf, lateAnswer } from "../classes/late-classes.js";
 import type { FailureText } from "../arm-failures.js";
 import { stripParens } from "../dyn-arm.js";
 import { PoisonError } from "../lower-errors.js";
@@ -36,11 +35,10 @@ export interface StructuralBinding {
   ir: IrType & { kind: "object" };
 }
 
-/** An argument whose parameter `sym` was bound to its class `cls`, where the
+/** An argument whose parameter was bound to its class `cls`, where the
  * parameter's type is the record `shapeId`. */
 export interface StructuralArg {
   arg: ts.Expression;
-  sym: ts.Symbol;
   cls: ClassInfo;
   shapeId: string;
 }
@@ -71,7 +69,7 @@ export function structuralBinding(L: Lowerer, fn: GenericFnInfo["decl"], param: 
   if (type === null) return { text: `the argument's type '${L.fmt(ir)}' depends on a type parameter of the caller` };
   const misfit = classMisfit(L, cls, shapeId) ?? useMisfit(L, fn, param, sym, cls, shapeId);
   if (misfit !== null) return misfit;
-  L.structuralArgs.push({ arg, sym, cls, shapeId });
+  L.firstStructuralArg ??= { arg, cls, shapeId };
   return { sym, type, ir };
 }
 
@@ -139,15 +137,6 @@ function hiddenBelow(cls: ClassInfo, m: string): boolean {
 }
 
 const hiddenText = (cls: ClassInfo, m: string): string => `a subclass of '${cls.def.jsName ?? cls.def.name}' replaces its method '${m}' by an accessor`;
-
-/** Why a bound argument does not fit after all, asked once all bodies are
- * lowered, or null: the function's instance calls the methods of `cls` as if no
- * subclass had its own, and one that does was met later. That is right for a
- * `new` of the class itself. */
-export function lateMisfit(L: Lowerer, { arg, sym, cls }: StructuralArg): FailureText | null {
-  const late = isNewOf(L, arg, cls) ? null : lateAnswer(L, sym, cls);
-  return late === null ? null : { text: late };
-}
 
 /** Why class `cls` cannot stand for the structure `shapeId`, or null. */
 function classMisfit(L: Lowerer, cls: ClassInfo, shapeId: string): FailureText | null {
