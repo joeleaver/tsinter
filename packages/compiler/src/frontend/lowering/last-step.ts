@@ -7,7 +7,8 @@
  *
  * FOR WHICH ROUND. The step goes through the rounds again, in their order, with
  * the switches of each (lowering-rounds.ts stepAfter), and the first module is
- * the answer. The first round is the first here too, for the reason that it is
+ * the answer. Only then, where no round gave one, it goes through them once
+ * more for 9 below. The first round is the first here too, for the reason that it is
  * first there: a switch can change a program that builds without it. What the
  * step does in a round rests on what the round's lowerings refused, and it
  * lowers nothing where that holds a refusal it cannot lift. So a round that is
@@ -20,7 +21,19 @@
  *   3. and 4.  1 and 2 at the level "member", or at "kept" where the plain
  *              lowering says that "member" cannot build it
  *   5. and 6.  1 and 2 at the level "forwarded"
- *   then at most two with record families
+ *   7. and 8.  at most two with record families, at the first level that may
+ *              build the program with them
+ *   9. once 1 to 8 are refused in EVERY round: at most two with record
+ *      families at each other level that may, "forwarded" last
+ *
+ * So 7 and 8 of a later round come before 9 of an earlier one: what 1 to 8
+ * build keeps its lowering, whatever 9 could build (GH #1221). Within 9 the
+ * rounds come in their order, each with all its levels.
+ *
+ * WHAT A ROUND'S REFUSAL SAYS BESIDES. The first value that one of the round's
+ * lowerings here, else whole, would lose, in the order they are made. Only where
+ * none loses one: the function literal that kept a covered member from being
+ * lowered.
  *
  * Of a pair, the one without the crossing is lowered first and is the baseline
  * of the other. Where it is refused, the one with the crossing only has to be
@@ -33,7 +46,7 @@ import { ClosedSlots, type ClosedSlotChoice } from "./closed-slot-choice.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { LowerSettings } from "./lowering-choice.js";
 import { lowerAgain } from "../lib-host.js";
-import { type RefusedLowering, withFamilies } from "./record-family-choice.js";
+import { FamilyChoice, type RefusedLowering } from "./record-family-choice.js";
 import { RecordFamilies } from "../types/record-families.js";
 import { TupleArms } from "./tuple-arms.js";
 
@@ -62,21 +75,27 @@ export interface Stepped {
   readonly built: LowerResult | null;
   /** What it adds to the refusal of that round. */
   readonly hint: string | null;
+  /** Is `hint` a value that a lowering would lose? */
+  readonly lost: boolean;
+  /** What 9 of the header has left to do in this round, if anything. */
+  readonly later: FamilyChoice | null;
 }
 
-/** The step in one round. `lower` lowers the program afresh with the settings
- * given and the round's switches; `slotsOf`: what closed slots can do for the
- * program that the plain lowering, given with what it found of its tuples and
- * left out of its literals, refused, by level. */
+/** What closed slots can do for the program that the plain lowering, given with
+ * what it found of its tuples and left out of its literals, refused, by level. */
+export type SlotsOf = (plain: LowerResult, copies: TupleArms, leftOut: ClosedSlots["leftOut"]) => ClosedSlotChoice[];
+
+/** The step in one round, 1 to 8 of the header. `lower` lowers the program
+ * afresh with the settings given and the round's switches. */
 export function lastStep(
   options: LowerOptions,
   round: RefusedRound,
   lower: (settings: LowerSettings) => LowerResult,
-  slotsOf: (plain: LowerResult, copies: TupleArms, leftOut: ClosedSlots["leftOut"]) => ClosedSlotChoice[],
+  slotsOf: SlotsOf,
 ): Stepped {
   const [first, ...others] = round.made;
   const refusal = first?.refusal ?? null;
-  if (!round.open || first === undefined || refusal === null) return { built: null, hint: null };
+  if (!round.open || first === undefined || refusal === null) return { built: null, hint: null, lost: false, later: null };
   const { uncrossed: off, copies, noSlots } = round;
   const plain = refusal.result;
   const slots = slotsOf(plain, copies, noSlots.leftOut);
@@ -101,12 +120,14 @@ export function lastStep(
   const mayCross = (): boolean => options.ambientUnions !== false && off.used;
   for (const level of slots) {
     const built = withSlots(level);
-    if (built !== null) return { built, hint: null };
+    if (built !== null) return { built, hint: null, lost: false, later: null };
   }
-  const { built, loss } = withFamilies(options, refused, noted, off, lower, (rest) => slotsOf(rest, copies, noSlots.leftOut));
-  if (built !== null) return { built, hint: null };
+  const families = new FamilyChoice(options, refused, noted, off);
+  const built = families.first({ lower, slotsOf: (rest) => slotsOf(rest, copies, noSlots.leftOut) });
+  if (built !== null) return { built, hint: null, lost: false, later: null };
   // (A slot's own loss comes first: what it needs is without families.)
-  return { built: null, hint: slots.find((s) => s.loss !== null)?.loss ?? loss ?? (slots.find((s) => s.needed) ?? slots[0])?.hint() ?? null };
+  const loss = slots.find((s) => s.loss !== null)?.loss ?? families.loss;
+  return { built: null, later: families.hasLater ? families : null, lost: loss !== null, hint: loss ?? (slots.find((s) => s.needed) ?? slots[0])?.hint() ?? null };
 
   /** 1 and 2 at one level: the one to keep, or null where neither is whole. */
   function withSlots(level: ClosedSlotChoice): LowerResult | null {
@@ -123,6 +144,12 @@ export function lastStep(
       ? crossedIfWhole(options, uncrossed ?? plain, () => closed(new AmbientUnions(true), uncrossed ?? plain)) : null;
     return crossed ?? uncrossed;
   }
+}
+
+/** 9 of the header in one round. `round`, `lower`, `slotsOf`: as for lastStep;
+ * `later`: what it left. */
+export function laterStep(later: FamilyChoice, round: RefusedRound, lower: (settings: LowerSettings) => LowerResult, slotsOf: SlotsOf): LowerResult | null {
+  return later.later({ lower, slotsOf: (rest) => slotsOf(rest, round.copies, round.noSlots.leftOut) });
 }
 
 /** The refusal `r` of the program, with the step's hint beside its first
