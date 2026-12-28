@@ -15,6 +15,7 @@
  *
  * Only exports the program uses are linked and judged: a gap nobody asks for
  * changes nothing at run time. */
+import { isBuiltin } from "node:module";
 import * as ts from "./ts7/adapter.js";
 import { devResolve } from "./dev-resolve.js";
 import { libHost } from "./lib-host.js";
@@ -94,9 +95,11 @@ export interface UsedExport {
    * names; null where the file exports no such value. */
   readonly made: Sym | null;
   readonly madeValue: Sym | null;
-  /** Does the file export under that name what no code of the program makes, a
-   * value of a Node builtin or a package? Then `made` is null too. */
-  readonly foreign: boolean;
+  /** Where the file exports under that name what no code of the program makes,
+   * a value of a Node builtin or a package: is it the "same" export of a
+   * builtin that the block names, or an "other"? Then `made` is null too, and
+   * a use reads what the block names. */
+  readonly outside: "same" | "other" | null;
   /** Is what importers read fixed when the export is made (`export default
    * x` copies `x`)? */
   readonly copied: boolean;
@@ -170,12 +173,12 @@ export class ExportLinks {
     for (const declared of exports) {
       const declaredValue = this.named(declared);
       const found = this.valueChain(declared);
-      const chain = found === "foreign" ? null : found;
+      const chain = typeof found === "string" ? null : found;
       const e: Known = {
         module, name: declared.name, file, declared, declaredValue,
         made: chain?.[0] ?? null,
         madeValue: chain?.at(-1) ?? null,
-        foreign: found === "foreign",
+        outside: typeof found === "string" ? found : null,
         copied: chain !== null && chain.some((s) => checker.rawDeclarationsOf(s).some((d) => ts.isExportAssignment(d))),
       };
       this.known.set(declared, e);
@@ -192,9 +195,9 @@ export class ExportLinks {
   /** The alias chain of the file's export for `declared`, through other
    * implemented modules, down to a value the program's code makes; null where
    * Node has no such export: type-only on the way, only declared, or leading
-   * back to itself. "foreign": it leads to a value declared in a declaration
-   * file. */
-  private valueChain(declared: Sym): Sym[] | "foreign" | null {
+   * back to itself. "same" and "other" (UsedExport.outside): it leads to a
+   * value declared in a declaration file. */
+  private valueChain(declared: Sym): Sym[] | "same" | "other" | null {
     const checker = this.program.getTypeChecker();
     const chain: Sym[] = [];
     for (let at: Sym | null = declared; at !== null; at = checker.rawGetImmediateAliasedSymbol(at)) {
@@ -218,8 +221,28 @@ export class ExportLinks {
     const end = chain.at(-1)!;
     if (!(end.flags & ts.SymbolFlags.Value)) return null;
     const decls = checker.rawDeclarationsOf(end);
-    if (decls.length > 0 && decls.every((d) => d.getSourceFile().isDeclarationFile)) return "foreign";
+    if (decls.length > 0 && decls.every((d) => d.getSourceFile().isDeclarationFile)) {
+      const asked = this.builtinExport(chain);
+      return asked !== null && asked === this.builtinExport(checker.rawAliasChain(declared)) ? "same" : "other";
+    }
     return decls.some((d) => !d.getSourceFile().isDeclarationFile && !declaredOnly(d)) ? chain : null;
+  }
+
+  /** The builtin's export that the program's code asks for by name on the way
+   * down `chain`, as "path sep"; null where it asks for none. The symbol does
+   * not tell: "path/win32" and "path/posix" share theirs. */
+  private builtinExport(chain: readonly Sym[]): string | null {
+    for (const s of chain) {
+      for (const d of this.program.getTypeChecker().rawDeclarationsOf(s)) {
+        const from = ts.isImportSpecifier(d) ? d.parent.parent.parent : ts.isExportSpecifier(d) || ts.isImportClause(d) ? d.parent : null;
+        const statement = from !== null && ts.isNamedExports(from) ? from.parent : from;
+        const spec = statement !== null && (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) ? specifierOf(statement) : null;
+        if (spec === null || !isBuiltin(spec)) continue;
+        const name = ts.isImportSpecifier(d) || ts.isExportSpecifier(d) ? (d.propertyName ?? d.name).text : "default";
+        return `${spec.replace(/^node:/, "")} ${name}`;
+      }
+    }
+    return null;
   }
 
   /** Is `s` an export of a block, or an alias of one? Then it is used. */

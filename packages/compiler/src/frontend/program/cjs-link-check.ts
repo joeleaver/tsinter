@@ -12,6 +12,7 @@ import { cjsLexerVisibleNames } from "../cjs-lexer/lex.js";
 import { STUB_BUILTIN_EXPORTS } from "../stub-builtin-exports.js";
 import { isRelativeSpecifier, stubBuiltinModuleOf } from "../shared.js";
 import type { StartupCrash } from "./load-result.js";
+import { recordProvides } from "./module-record.js";
 import { isNodeEsmFile7, isCjsJsFile7, locOf7 } from "./module-forms.js";
 import { resolveImport7, resolveNpmImport7, npmStaticDepSf7 } from "./import-targets.js";
 import { isStrippedEsmSource, namesErasedExport } from "./stripped-exports.js";
@@ -132,9 +133,12 @@ export function cjsNamedImportLinkCheck(
   };
   const isStrippedTarget = (dep: ts.SourceFile | string): boolean => typeof dep !== "string" && isStrippedEsmSource(dep);
   // `binding`: the import's local name, or the re-export's exported name
-  // (either resolves to the target's export).
+  // (either resolves to the target's export, or to a `declare module` block's
+  // declaration of it, which says nothing of what the target exports).
   const provides = (dep: ts.SourceFile | string, name: string, binding: ts.Node): boolean =>
-    isStrippedTarget(dep) ? !namesErasedExport(checker, binding) : visible(dep, name);
+    typeof dep !== "string" && isStrippedEsmSource(dep)
+      ? !namesErasedExport(checker, binding) || recordProvides(checker, dep, name, resolveEdge)
+      : visible(dep, name);
   const firstInvisibleOf = (sf: ts.SourceFile): BadCjsImport | null => {
     const entries: { local: string; exportName: string; nameNode: ts.Node; binding: ts.Node; spec: string; dep: ts.SourceFile | string }[] = [];
     for (const stmt of sf.statements) {

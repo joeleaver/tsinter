@@ -166,6 +166,10 @@ const NEEDS_TYPES: ReadonlySet<string> = new Set([
   "import * as, of a module with a default export",
   "exports renamed in the block and in the file",
   "a name that is a type and a value",
+  "a name that is a number and a type",
+  "an array that its type lets no one write to",
+  "a union written out in the file",
+  "a union with a tag that only the block has",
   "overloaded functions",
   "`any` on both sides",
   "the module only runs, a type of its block is used",
@@ -261,6 +265,36 @@ console.log(q.a);`),
   program("JavaScript reads it too", `export const v: number;`, `export const v: number = 1;`, `import { v } from "@x/m";\nimport { j } from "./j.js";\nconsole.log(v, j);`, { "j.js": `import { v } from "@x/m";\nexport const j = v + 1;` }),
 ];
 
+/* A value that a block in a .ts file adds to the module. */
+const EXTRA = `export {};\ndeclare module "@x/m" { export const extra: number; }`;
+const HAS_EXTRA = `export const v: number = 1;\nexport const extra: number = 2;`;
+const added = (id: string, main: string, more: Record<string, string> = {}, file = HAS_EXTRA): Program =>
+  program(id, `export const v: number;`, file, main, { "aug.ts": EXTRA, ...more });
+RUNS.push(
+  added("a value that a block in a .ts file adds", `import { v, extra } from "@x/m";\nimport "./aug.ts";\nconsole.log(v, extra);`),
+  added("a value that a block in the implementing file adds", `import { v, extra } from "@x/m";\nconsole.log(v, extra);`, {}, `${HAS_EXTRA}\ndeclare module "@x/m" { export const extra: number; }`),
+  added("an added function", `import { f } from "@x/m";\nimport "./aug.ts";\nconsole.log(f());`, { "aug.ts": `export {};\ndeclare module "@x/m" { export function f(): number; }` }, `export const v: number = 1;\nexport function f(): number { return 3; }`),
+  added("an added value, re-exported by name and by star", `import { a } from "./r.ts";\nimport { extra } from "./s.ts";\nimport "./aug.ts";\nconsole.log(a, extra);`, {
+    "r.ts": `import { extra } from "@x/m";\nexport { extra as a };`,
+    "s.ts": `export * from "@x/m";`,
+  }),
+  program("names of a pattern", `export const a: number;\nexport const b: string;\nexport const c: number;\nexport let d: number;`, `const mk = (): { a: number; o: { b: string } } => ({ a: 1, o: { b: "b" } });
+export const { a, o: { b } } = mk();
+export const [c] = [3];
+export let { d } = { d: 4 };`, `import { a, b, c, d } from "@x/m";\nconsole.log(a, b, c, d);`),
+  program("an array that its type lets no one write to", `export const v: readonly number[];\nexport const w: { l: readonly { x?: number }[] };`, `export const v: number[] = [1, 2];
+export const w: { l: { x?: number }[] } = { l: [{ x: 3 }, {}] };`, `import { v, w } from "@x/m";\nconsole.log(v.length, v[1], v, w.l.map((e) => "x" in e));`),
+  program("a union written out in the file", `export const v: ({ k: "a"; x?: number } | { k: "b"; x: number | undefined })[];`, `export const v: ({ k: "b"; x: number | undefined } | { k: "a"; x?: number })[] = [{ k: "b", x: undefined }, { k: "a", x: 1 }];`, `import { v } from "@x/m";
+for (const e of v) console.log(e.k, e.x, e.k === "b" ? "x" in e : "");`),
+  // No value of the file has the tag "b": that member needs no partner.
+  program("a union with a tag that only the block has", `export const v: { k: "a"; x?: number } | { k: "b"; x?: number };`, `const mk = (): { k: "a"; x?: number } => ({ k: "a", x: 1 });\nexport const v = mk();`, `import { v } from "@x/m";\nconsole.log(v.k === "a" ? v.x : 0);`),
+  // As a value the name is the file's; as a type it is still the block's, so
+  // the lowering without the block's types refuses it.
+  program("a name that is a number and a type", `export interface size { w: number }\nexport const size: number;`, `export const size: number = 4;`, `import { size } from "@x/m";
+const s: size = { w: 2 };
+console.log(s.w, size);`),
+);
+
 /* The other new forms of the same rounds. */
 const SPREAD = `interface Piece { kind: string; at: number[] }
 const out: Piece[] = [];
@@ -277,6 +311,8 @@ const WITH_FORMS: Program[] = [
     `export const walls: { kind: string; at: number[]; along: number[] }[] = [{ kind: "a", at: [1], along: [3] }];\nexport const r: Record<string, number> = { a: 8, b: 1 };`, `import { r, walls } from "@x/m";\n${SPREAD}\n${INDEX}\n${HAS}`),
   { ...program("beside a constant that stops the first lowering", `export const v: number;\n}\ndeclare module "@x/lib" {\n  export const vec: { a: number };`, `export const v: number = 1;`, `import { v } from "@x/m";\nimport { vec } from "./lib.ts";\nconsole.log(v, vec.a);`, { "lib.ts": `import type * as L from "@x/lib";\nexport const vec: typeof L.vec = { a: 1 };` }),
     lowerings: ["plain: threw", "plain+types: refused", "links+types: built"] },
+  // One export of one builtin: the file and the block name the same value.
+  program("a builtin's value on both sides, beside `in`", `import { sep } from "node:path";\nexport { sep as v };`, `export { sep as v } from "path";`, `import { v } from "@x/m";\nimport * as M from "@x/m";\n${HAS}\nconsole.log(v, M.v);`),
 ];
 
 const S130 = "\\(SEMANTICS\\.md S130\\)";
@@ -287,14 +323,14 @@ const pair = (id: string, block: string, file: string, text: string, use = "cons
 const apart = (declared: string, made: string, how: string): string => `'@x/m' declares 'v' as '${declared}', and m.ts exports '${made}', which is ${how}`;
 const DIFFERS = "stored differently";
 const NOT = "not assignable to it";
-const object = (what: string): string => `the module object of '@x/m' is used as a value, and it holds every export of the file that implements it, ${what}`;
+const object = (what: string): string => `the module object of '@x/m' is used as a value, and it holds every export of the file that implements it, ${what}: that may not agree with what the block declares`;
 
 const REFUSED: [Program, RegExp][] = [
   pair("an export the file lacks", `export const v: number;`, `export const w = 1;`, "'@x/m' declares 'v', but m.ts does not export a value of that name"),
   pair("an export the file has as a type", `export const v: number;`, `export type v = number;`, "'@x/m' declares 'v', but m.ts does not export a value of that name", "console.log(typeof v);"),
   pair("an export the file only declares", `export const v: number;`, `export declare const v: number;`, "'@x/m' declares 'v', but m.ts does not export a value of that name", "console.log(typeof v);"),
   pair("an export the file exports as a type only", `export const v: number;`, `const v: number = 1;\nexport { type v };`, "'@x/m' declares 'v', but m.ts does not export a value of that name", "console.log(typeof v);"),
-  pair("a builtin's value", `export const v: string;`, `export { sep as v } from "node:path";`, "'@x/m' declares 'v', and m.ts exports a value of that name which no file of the program makes: that is not taken from an implementing file yet"),
+  pair("a builtin's value", `export const v: string;`, `export { sep as v } from "node:path";`, "'@x/m' declares 'v', and m.ts exports a value of that name which no file of the program makes: whether the two agree is not checked yet for such a value"),
   // The first lowering meets no use of `load` but m.ts's own, which is awaited:
   // what it noted then does not hold with the links (dyn-arm-async.ts).
   [program("an async function whose promise only an importer sees", `export let seen: unknown;\nexport function load(text: string): Promise<Record<string, unknown>>;`, `export let seen: unknown = null;
@@ -312,12 +348,25 @@ first();`, `import "./m.ts";\nimport { load, seen } from "@x/m";\nload('{"b":2}'
   pair("a union, and one member of it", `export const v: number | string;`, `export const v = 1;`, apart("string | number", "1", DIFFERS)),
   pair("`any` in the file, inside the type", `export const v: { a: number };`, `export const v: { a: any } = { a: "s" };`, apart("{ a: number; }", "{ a: any; }", DIFFERS)),
   pair("`any` in the file", `export const v: number;`, `export const v: any = "s";`, apart("number", "any", DIFFERS)),
+  // One declaration in Node's types stands for both.
+  pair("another builtin's value of the same name", `import { sep } from "node:path/posix";\nexport { sep as v };`, `export { sep as v } from "node:path/win32";`, "'@x/m' declares 'v', and m.ts exports a value of that name which no file of the program makes: whether the two agree is not checked yet for such a value", `${HAS}\nconsole.log(v);`),
+  // `new-forms` built this one before (the PR of GH #1107 names the kinds).
+  pair("a mismatch, never read, beside `in`", `export const v: number;`, `export const v = "s";`, apart("number", `"s"`, NOT), HAS),
+  pair("a variable of a pattern", `export const v: number;`, `export let { v } = { v: 1 };`, "'@x/m' declares 'v' as a constant, but m.ts exports a variable that can change"),
   pair("more properties than declared", `export const v: { a: number };`, `export const v = { a: 1, b: 2 };`, apart("{ a: number; }", "{ a: number; b: number; }", DIFFERS)),
   // One record type on both sides: only the optional marks tell.
   pair("`x?` declared, `undefined` made", `export const v: { x?: number };`, `export const v: { x: number | undefined } = { x: undefined };`, apart("{ x?: number | undefined; }", "{ x: number | undefined; }", DIFFERS), `console.log("x" in v);`),
   pair("`undefined` declared, `x?` made", `export const v: { x: number | undefined };`, `export const v: { x?: number } = {};`, apart("{ x: number | undefined; }", "{ x?: number | undefined; }", NOT), `console.log("x" in v);`),
   pair("`x?` against `undefined`, in an array", `export const v: { x?: number }[];`, `export const v: { x: number | undefined }[] = [{ x: undefined }];`, apart("{ x?: number | undefined; }[]", "{ x: number | undefined; }[]", DIFFERS), `console.log("x" in v[0]!);`),
   pair("`x?` against `undefined`, in a result", `export const v: () => { x?: number };`, `export const v: () => { x: number | undefined } = () => ({ x: undefined });`, apart("() => { x?: number | undefined; }", "() => { x: number | undefined; }", DIFFERS), `console.log("x" in v());`),
+  pair("`x?` against `undefined`, in a union without a tag", `export function v(): { x?: number } | { x: number | undefined };`, `export function v(): { x: number | undefined } { return { x: undefined }; }`, apart("() => { x?: number | undefined; } | { x: number | undefined; }", "() => { x: number | undefined; }", DIFFERS), `console.log("x" in v(), v());`),
+  // Each member would agree with one of another tag.
+  pair("`x?` against `undefined`, in one member of a union", `export function v(): { k: "a"; x?: number } | { k: "b"; x: number | undefined } | { k: "c"; x?: number };`, `export function v(): { k: "a"; x: number | undefined } | { k: "b"; x: number | undefined } | { k: "c"; x?: number } { return { k: "a", x: undefined }; }`,
+    apart(`() => { k: "a"; x?: number | undefined; } | { k: "b"; x: number | undefined; } | { k: "c"; x?: number | undefined; }`, `() => { k: "a"; x: number | undefined; } | { k: "b"; x: number | undefined; } | { k: "c"; x?: number | undefined; }`, DIFFERS), `console.log("x" in v());`),
+  // The tags are a level down, and lead through the types themselves.
+  pair("the same, with the tag inside a property", `export function v(): { t: { k: "a" }; x?: number } | { t: { k: "b" }; x: number | undefined } | { t: { k: "c" }; x?: number };`, `export function v(): { t: { k: "a" }; x: number | undefined } | { t: { k: "b" }; x: number | undefined } | { t: { k: "c" }; x?: number } { return { t: { k: "a" }, x: undefined }; }`,
+    apart(`() => { t: { k: "a"; }; x?: number | undefined; } | { t: { k: "b"; }; x: number | undefined; } | { t: { k: "c"; }; x?: number | undefined; }`, `() => { t: { k: "a"; }; x: number | undefined; } | { t: { k: "b"; }; x: number | undefined; } | { t: { k: "c"; }; x?: number | undefined; }`, DIFFERS), `console.log("x" in v());`),
+  pair("`x?` against `undefined`, in an intersection", `export const v: { a: number } & { x?: number };`, `export const v: { a: number } & { x: number | undefined } = { a: 1, x: undefined };`, apart("{ a: number; } & { x?: number | undefined; }", "{ a: number; } & { x: number | undefined; }", DIFFERS), `console.log("x" in v);`),
   pair("a method with a narrower parameter", `export const v: { m(a: number | string): string };`, `export const v: { m(a: number): string } = { m(a) { return a.toFixed(1); } };`, apart("{ m(a: string | number): string; }", "{ m(a: number): string; }", DIFFERS), `console.log(v.m("s"));`),
   pair("a parameter that may be left out, and one that may be undefined", `export function v(a?: number): number;`, `export function v(a: number | undefined): number { return a ?? 2; }`, apart("(a?: number | undefined) => number", "(a: number | undefined) => number", DIFFERS), "console.log(v());"),
   pair("a generic function", `export function v<T>(a: T): T;`, `export function v<T>(a: T): T { return a; }`, apart("<T>(a: T) => T", "<T>(a: T) => T", DIFFERS), "console.log(v(1));"),
@@ -325,8 +374,8 @@ first();`, `import "./m.ts";\nimport { load, seen } from "@x/m";\nload('{"b":2}'
 export function v(a: number): number;
 export function v(a: number | string): number | string { return a; }`, apart("{ (a: number): number; (a: string): string; }", "{ (a: string): string; (a: number): number; }", DIFFERS), `console.log(v(1), v("a"));`),
   pair("a constant declared, a variable made", `export const v: number;`, `export let v: number = 1;`, "'@x/m' declares 'v' as a constant, but m.ts exports a variable that can change"),
-  pair("a class", `export class v { n: number }`, `export class v { n = 1; }`, "'@x/m' declares 'v' as a class, and m.ts exports a class: a class is not taken from an implementing file yet", "console.log(new v().n);"),
-  pair("an enum", `export enum v { A }`, `export enum v { A }`, "'@x/m' declares 'v' as an enum, and m.ts exports an enum: an enum is not taken from an implementing file yet", "console.log(Object.keys(v));"),
+  pair("a class", `export class v { n: number }`, `export class v { n = 1; }`, "'@x/m' declares 'v' as a class, and m.ts exports a class: whether the two agree is not checked yet for a class", "console.log(new v().n);"),
+  pair("an enum", `export enum v { A }`, `export enum v { A }`, "'@x/m' declares 'v' as an enum, and m.ts exports an enum: whether the two agree is not checked yet for an enum", "console.log(Object.keys(v));"),
   [program("the module object as a value", `export const v: number;`, `export const v: number = 1;\nexport const w = 2;`, `import * as M from "@x/m";\nconsole.log(Object.keys(M));`), says(object("declared or not"))],
   [program("the module object as a value, with a default export", WITH_DEFAULT, WITH_DEFAULT_FILE, `import * as M from "@x/m";\nconsole.log(Object.keys(M));`), says(object("declared or not"))],
   [program("two modules that take an export from each other", `export const b: number;\n}\ndeclare module "@x/n" {\n  export const b: number;`, `export { b } from "@x/n";`, `import { b } from "@x/m";\nconsole.log(b);`, { "n.ts": `export { b } from "@x/m";` }),
@@ -362,6 +411,32 @@ console.log(dev.press());`), lowerings: ["plain: refused", "plain: built"] },
   program("read only in a function that is never called", API, API_FILE, `import { v } from "@x/m";\nexport function f(): number { return v; }\nconsole.log("main");`),
   program("a side-effect import", API, API_FILE, `import "@x/m";\nconsole.log("main");`),
 ];
+
+/* GH #1230: the import check takes no declaration in a block for the file's
+ * lack of the name. */
+KEPT.push(
+  added("an added value, never read", `import { extra } from "@x/m";\nimport "./aug.ts";\nconsole.log("main");`),
+  added("an added value, read in a function that is never called", `import { extra } from "@x/m";\nimport "./aug.ts";\nexport function f() { return extra; }\nconsole.log("main");`),
+  added("an added value that the file gets from elsewhere", `import "./r.ts";\nimport "./aug.ts";\nconsole.log("main");`, {
+    "r.ts": `export { extra } from "@x/m";`,
+    "n.ts": `import d, { q as w } from "./o.ts";\nexport { w as extra, d as other };\nexport * from "./m.ts";`,
+    "o.ts": `export default 5;\nexport const { q } = { q: 1 };`,
+  }, `export const v: number = 1;\nexport * from "./n.ts";`),
+  added("an added value that is a builtin's in the file", `import "./r.ts";\nimport "./aug.ts";\nconsole.log("main");`, { "r.ts": `export { extra } from "@x/m";` }, `import { sep } from "node:path";\nexport const v: number = 1;\nexport { sep as extra };`),
+);
+/** The file has no `extra` when it runs: Node's error, before any output. */
+const LACKS_EXTRA: Program[] = ([
+  ["nothing of that name", ""],
+  ["a type", `export type extra = number;`],
+  ["an interface through `export *`", `export * from "./n.ts";`, `export interface extra { a: number }`],
+  ["only a declaration", `export declare const extra: number;`],
+  ["a name exported as a type", `const extra = 1;\nexport { type extra };`],
+  ["a local name", `const extra = 1;\nconsole.log(extra);`],
+  ["a default", `const extra = 1;\nexport default extra;`],
+  ["a default through `export *`", `export * from "./n.ts";`, `export default function extra(): void {}`],
+  ["modules that lead to each other", `export * from "./n.ts";`, `export * from "./m.ts";`],
+] as [string, string, string?][]).map(([id, file, n]) =>
+  added(id, `import "./r.ts";\nimport "./aug.ts";\nconsole.log("main");`, { "r.ts": `export { extra } from "@x/m";`, ...(n === undefined ? {} : { "n.ts": n }) }, `export const v: number = 1;\n${file}`));
 
 /* Refused at first, and built with the types of another block of the program:
  * by then the links are not there yet, and what does not go with the block is
@@ -410,6 +485,20 @@ for (const backend of ["wasm", "wasm-native"] as const) {
         const node = nodeRun([write(p)]);
         expect(node.stderr).toBe("");
         expect(await checkKept(p, backend)).toEqual({ stdout: node.stdout, stderr: "", exitCode: 0 });
+      }, 120_000);
+    }
+    for (const p of LACKS_EXTRA) {
+      test(`a block adds a value, and the file has ${p.id}: Node's SyntaxError`, async () => {
+        const error = "SyntaxError: The requested module '@x/m' does not provide an export named 'extra'";
+        const entry = write(p);
+        const node = nodeRun([entry]);
+        expect([node.stdout, node.status]).toEqual(["", 1]);
+        expect(node.stderr).toContain(error);
+        const res = await build(entry, backend);
+        if (!res.ok) throw new Error(textOf(res));
+        const got = backend === "wasm" ? { ...(await runWasmToTrap(res.binaryPath)), exitCode: 1 } : await nativeRun(res.binaryPath, []);
+        expect([String(got.stdout), got.exitCode]).toEqual(["", 1]);
+        expect(String(got.stderr)).toContain(`Uncaught ${error}`);
       }, 120_000);
     }
     test("with --dynamic no file is taken for the module", async () => {

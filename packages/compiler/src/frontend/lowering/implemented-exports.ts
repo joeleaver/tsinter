@@ -8,7 +8,7 @@
  *   2. its type is assignable to the declared one;
  *   3. both types are stored alike: they map to one IR type, and agree on
  *      which properties and parameters are optional (a record type does not
- *      say whether `x` may be absent or only undefined).
+ *      say whether `x` may be absent or only undefined; optional-marks.ts).
  * Anything else is refused where Node runs on. Nothing is converted: a copy
  * would lose the object's identity. A file that writes
  * `export const f: typeof M.f = …` has the declared type itself. */
@@ -20,6 +20,7 @@ import type { UsedExport } from "../implemented-modules.js";
 import { locOf } from "../program.js";
 import { starConflictUses } from "../program/export-uses.js";
 import type { Lowerer } from "./lowerer.js";
+import { OptionalMarks } from "./optional-marks.js";
 
 /** Reports each used export that does not go with its block. */
 export function judgeImplementedExports(L: Lowerer): void {
@@ -27,7 +28,7 @@ export function judgeImplementedExports(L: Lowerer): void {
   if (links === null) return;
   for (const { module, at } of links.objectUses) {
     L.pushDiag(implementedExportDiag(
-      `the module object of '${module}' is used as a value, and it holds every export of the file that implements it, declared or not`,
+      `the module object of '${module}' is used as a value, and it holds every export of the file that implements it, declared or not: that may not agree with what the block declares`,
       locOf(at), "read its exports one by one, `M.f`"));
   }
   for (const e of links.used) judge(L, e);
@@ -39,8 +40,9 @@ export function judgeImplementedExports(L: Lowerer): void {
 function judge(L: Lowerer, e: UsedExport): void {
   const file = e.file.fileName.slice(e.file.fileName.lastIndexOf("/") + 1);
   const what = `'${e.module}' declares '${e.name}'`;
-  if (e.foreign) {
-    L.pushDiag(implementedExportDiag(`${what}, and ${file} exports a value of that name which no file of the program makes: that is not taken from an implementing file yet`, locOf(e.use)));
+  if (e.outside === "same") return;
+  if (e.outside === "other") {
+    L.pushDiag(implementedExportDiag(`${what}, and ${file} exports a value of that name which no file of the program makes: whether the two agree is not checked yet for such a value`, locOf(e.use)));
     return;
   }
   if (e.madeValue === null) {
@@ -51,7 +53,7 @@ function judge(L: Lowerer, e: UsedExport): void {
   const refuse = (problem: string, hint?: string): void => L.pushDiag(implementedExportDiag(`${what}${problem}`, locOf(at), hint));
   const kind = kindOf(e.declaredValue) ?? kindOf(e.madeValue);
   if (kind !== null) {
-    refuse(` as ${kindOf(e.declaredValue) ?? "a value"}, and ${file} exports ${kindOf(e.madeValue) ?? "a value"}: ${kind} is not taken from an implementing file yet`);
+    refuse(` as ${kindOf(e.declaredValue) ?? "a value"}, and ${file} exports ${kindOf(e.madeValue) ?? "a value"}: whether the two agree is not checked yet for ${kind}`);
     return;
   }
   // Checks of a constant hold for good, in calls and callbacks too.
@@ -78,8 +80,12 @@ function kindOf(s: ts.Symbol): string | null {
 /** Declared so that no code assigns to it: `const`, or a function whose
  * name nothing can write (another module; in its own, a variable). */
 function isConstant(L: Lowerer, s: ts.Symbol): boolean {
-  return L.checker.rawDeclarationsOf(s).every((d) =>
-    ts.isVariableDeclaration(d) ? (d.parent.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Const : ts.isFunctionDeclaration(d));
+  return L.checker.rawDeclarationsOf(s).every((d) => {
+    // `const { a, b: [c] } = …`: a name of a pattern is what the whole is.
+    let whole: ts.Node = d;
+    while (ts.isBindingElement(whole)) whole = whole.parent.parent;
+    return ts.isVariableDeclaration(whole) ? (whole.parent.flags & ts.NodeFlags.BlockScoped) === ts.NodeFlags.Const : ts.isFunctionDeclaration(whole);
+  });
 }
 
 /** Point 3 of the header. */
@@ -96,7 +102,7 @@ function storedAlike(L: Lowerer, a: ts.Type, b: ts.Type): boolean {
     const bt = L.mapTypeOf(b);
     if (at === null || bt === null || !typeEquals(at, bt)) return false;
   }
-  return new Optionals(L.checker).agree(a, b);
+  return new OptionalMarks(L.checker).agree(a, b);
 }
 
 function overloadAlike(L: Lowerer, a: ts.Signature, b: ts.Signature): boolean {
@@ -111,68 +117,3 @@ function overloadAlike(L: Lowerer, a: ts.Signature, b: ts.Signature): boolean {
   return as.every((p, i) => alike(L.checker.getTypeOfSymbol(p), L.checker.getTypeOfSymbol(bs[i]!))) &&
     alike(L.checker.getReturnTypeOfSignature(a), L.checker.getReturnTypeOfSignature(b));
 }
-
-/** Compares two types of one IR type for what that type does not say: which
- * properties may be absent, and which arguments may be left out. */
-class Optionals {
-  private readonly seen = new Map<ts.Type, Set<ts.Type>>();
-
-  constructor(private readonly checker: ts.TypeChecker) {}
-
-  agree(a: ts.Type, b: ts.Type): boolean {
-    if (a === b) return true;
-    const met = this.seen.get(a) ?? new Set();
-    if (met.has(b)) return true;
-    this.seen.set(a, met.add(b));
-    if (a.isUnionType() || b.isUnionType()) {
-      const as = members(a);
-      const bs = members(b);
-      // Which member goes with which is not known: every one needs a partner.
-      return as.every((x) => bs.length === 0 || bs.some((y) => this.agree(x, y))) &&
-        bs.every((y) => as.length === 0 || as.some((x) => this.agree(x, y)));
-    }
-    if (a.isTypeReference() && b.isTypeReference() && a.getTarget() === b.getTarget()) {
-      const bs = this.checker.getTypeArguments(b);
-      return this.checker.getTypeArguments(a).every((x, i) => bs[i] !== undefined && this.agree(x, bs[i]!));
-    }
-    if (!isObject(a) || !isObject(b)) return true;
-    const of = new Map(this.checker.getPropertiesOfType(b).map((p) => [p.name, p]));
-    for (const p of this.checker.getPropertiesOfType(a)) {
-      const q = of.get(p.name);
-      if (q === undefined || ((p.flags ^ q.flags) & ts.SymbolFlags.Optional) !== 0) return false;
-      of.delete(p.name);
-      if (!this.agree(this.checker.getTypeOfSymbol(p), this.checker.getTypeOfSymbol(q))) return false;
-    }
-    if (of.size > 0) return false;
-    const ai = this.checker.getIndexInfosOfType(a);
-    const bi = this.checker.getIndexInfosOfType(b);
-    if (ai.length !== bi.length || !ai.every((x, i) => this.agree(x.valueType, bi[i]!.valueType))) return false;
-    return this.signatures(this.checker.getCallSignatures(a), this.checker.getCallSignatures(b)) &&
-      this.signatures(this.checker.getConstructSignatures(a), this.checker.getConstructSignatures(b));
-  }
-
-  private signatures(as: readonly ts.Signature[], bs: readonly ts.Signature[]): boolean {
-    return as.length === bs.length && as.every((a, i) => {
-      const b = bs[i]!;
-      const ap = a.getParameters();
-      const bp = b.getParameters();
-      const needed = this.needed(a);
-      return ap.length === bp.length && a.hasRestParameter === b.hasRestParameter && needed !== null && needed === this.needed(b) &&
-        ap.every((p, j) => this.agree(this.checker.getTypeOfSymbol(p), this.checker.getTypeOfSymbol(bp[j]!))) &&
-        this.agree(this.checker.getReturnTypeOfSignature(a), this.checker.getReturnTypeOfSignature(b));
-    });
-  }
-
-  /** How many arguments a call must pass; null where that is not known. */
-  private needed(s: ts.Signature): number | null {
-    const d = this.checker.signatureDeclaration(s);
-    if (d === undefined || !("parameters" in d)) return null;
-    const own = (d.parameters as readonly ts.ParameterDeclaration[]).filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this"));
-    let n = own.length;
-    while (n > 0 && (own[n - 1]!.questionToken !== undefined || own[n - 1]!.initializer !== undefined || own[n - 1]!.dotDotDotToken !== undefined)) n--;
-    return n;
-  }
-}
-
-const isObject = (t: ts.Type): boolean => (t.flags & ts.TypeFlags.Object) !== 0;
-const members = (t: ts.Type): readonly ts.Type[] => (t.isUnionType() ? t.getTypes() : [t]).filter(isObject);

@@ -12839,13 +12839,17 @@ export and both types:
 - the type of the file's export is not assignable to the declared one;
 - it is assignable and stored differently, `number` for a declared
   `number | string`, or one says `x?: number` and the other
-  `x: number | undefined`. Nothing is converted: a copy would be another
-  object. `export const f: typeof M.f = …`, with
+  `x: number | undefined`. In a union, each member is compared with the
+  members of the other side that its tag (`k: "a"`) does not rule out. An
+  array declared `readonly` is stored like any other and is taken. Nothing is
+  converted: a copy would be another object.
+  `export const f: typeof M.f = …`, with
   `import type * as M from "@x/math"`, has the declared type itself;
 - the block declares a constant and the file exports a variable that can
   change;
 - the file exports a value no file of the program makes, a Node builtin's or
-  a package's (`export { sep } from "node:path"`);
+  a package's (`export { sep } from "node:path"`), unless the block names the
+  same export of the same builtin;
 - a class, an enum or a namespace on either side, a generic function, and
   the module object (`import * as M`) used as a value other than to read
   `M.f`. These and the point before are not done yet.
