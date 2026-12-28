@@ -16611,10 +16611,11 @@ printed, or where the printing never runs. A key with a `?` in the function's
 type stays absent, as in Node, and a program that never lists the keys builds.
 A value lacks the key where its type does not name it, and may lack it where its
 type has it with a `?`: a program is refused there too, also when the object does
-have the key, unless its own type requires it (`const k = { a: 1, o: "x" }`) or it
-is a literal in the argument whose own text writes the key. A key that only a
-spread brings does not count, whatever the type of what is spread: `{ ...k }` is
-refused, `{ ...k, o: "x" }` builds.
+have the key, unless its own type requires it (`const k = { a: 1, o: "x" }`) and no
+other type of the program has the same fields with a `?` there (the two are one
+record type, S091 (b)), or it is a literal in the argument whose own text writes
+the key. A key that only a spread brings does not count, whatever the type of what
+is spread: `{ ...k }` is refused, `{ ...k, o: "x" }` builds.
 That such a key stay absent, as in Node, instead of a refusal, is GH #1229.
 
 An argument the program first

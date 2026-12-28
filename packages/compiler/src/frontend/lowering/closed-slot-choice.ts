@@ -149,5 +149,5 @@ function lateReason(late: LateField | null): Pick<VoidLoss, "loc" | "reason"> | 
 /** Why a lowering that adds a key is not taken. */
 function addedReason(added: ClosedSlots["added"]): Pick<VoidLoss, "loc" | "reason"> | null {
   if (added === null) return null;
-  return { loc: added.loc, reason: `an object without the key '${added.field}' would get it: the function's type requires the key, and its 'undefined' would be listed (SEMANTICS.md S173); write the key in the object, or '${added.field}?' in the function's type` };
+  return { loc: added.loc, reason: `an object that may lack the key '${added.field}' would get it: the function's type requires the key, and its 'undefined' would be listed (SEMANTICS.md S173); write the key in an object literal there, or '${added.field}?' in the function's type` };
 }

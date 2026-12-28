@@ -62,7 +62,7 @@ export {};`;
 /** The hint names the key and the line that has `at` (the last such). */
 const refused = (id: string, src: string, at: string): Row => {
   const line = src.slice(0, src.lastIndexOf(at)).split("\n").length;
-  return { id, src, refuses: /^SC(2002|1090|2009|1043)( SC(2002|1090|2009|1043))*$/, refusesHint: new RegExp(`main\\.ts:${line} an object without the key 'o' would get it`) };
+  return { id, src, refuses: /^SC(2002|1090|2009|1043)( SC(2002|1090|2009|1043))*$/, refusesHint: new RegExp(`main\\.ts:${line} an object that may lack the key 'o' would get it`) };
 };
 
 const REFUSED: Row[] = [
@@ -92,6 +92,9 @@ const REFUSED: Row[] = [
     ["callback-given-rest-after", "{ on(n: number, u: U | null): void }", "{ on(n: number, u: A | null): void }", "p.on(1, { a: 4 });", "lib.put(t, { on(n: number, ...us: (U | null)[]) { console.log(n, us); } });"],
     ["callback-given-rest-two", "{ on(u: U | null, w: U | null): void }", "{ on(u: A | null, w: A | null): void }", "p.on({ a: 4 }, { a: 5 });", "lib.put(t, { on(...us: (U | null)[]) { console.log(us); } });"],
     ["callback-given-rest-held", "{ on(n: number, u: U | null): void }", "{ on(n: number, u: A | null): void }", "p.on(1, { a: 4 });", "const on = (n: number, ...us: (U | null)[]): void => { console.log(n, us); };\nlib.put(t, { on });"],
+    // Only the callback's own type asks for the key: the interface and the function both say A.
+    ["callback-given-rest-own", "{ on(u: A | null): void }", "{ on(u: A | null): void }", "p.on({ a: 4 });", "lib.put(t, { on(...us: (U | null)[]) { console.log(us[0]); } });"],
+    ["callback-given-rest-cast", "(u: A | null) => void", "(u: A | null) => void", "p({ a: 4 });", "lib.put(t, ((...us: (U | null)[]) => { console.log(us[0]); }) as (u: A | null) => void);"],
     ["callback-list", "() => A[]", "() => U[]", "console.log(p());", "lib.put(t, () => [held]);"],
     // The member itself, read as another function.
     ["as-a-value", "A | undefined", "U | undefined", `if (p) { ${show("p")} }`, "const f: (t: string, p: A | undefined) => number = lib.put;\nf(t, held);", "= lib.put"],
@@ -134,11 +137,14 @@ const REFUSED: Row[] = [
   refused("may-lack-callback", generic("() => O | undefined", `() => ${MORE} | undefined`, CALLED, `${MAY}lib.put(t, () => h);`), "put(t"),
   refused("may-lack-cond", generic("O", MORE, show("p"), `${MAY}lib.put(t, h.a > 5 ? h : { a: 2 });`), "put(t"),
   refused("may-lack-one-branch", generic("O", MORE, show("p"), "lib.put(t, held.a > 5 ? { a: 1, o: \"x\" } : { a: 2 });"), "put(t"),
+  refused("may-lack-other-branch", generic("O", MORE, show("p"), "lib.put(t, held.a > 0 ? { a: 2 } : { a: 1, o: \"x\" });"), "put(t"),
   refused("may-lack-spread", generic("O", MORE, show("p"), `${MAY}lib.put(t, { ...h });`), "put(t"),
   refused("may-lack-literal", given("O", MORE, show("p"), "lib.put(t, { a: 1 });"), "lib.put("),
   refused("may-lack-result", gives(MORE, "return { a: 1 };", `const p = lib.get("t"); ${show("p")}`), "return { a"),
   // (Node prints the same here: this object has the key, but its type does not say so.)
   refused("may-lack-has-it", generic("O", MORE, show("p"), "const h: O = { a: 1, o: \"x\" };\nlib.put(t, h);"), "put(t"),
+  // (Likewise: the type requires the key, but another type of the program with the same fields has it with a `?`.)
+  refused("may-lack-shared-type", generic("U", MORE, show("p"), "const u: U = { a: 3, o: \"x\" }; lib.put(t, u);\nconst other: O = { a: 1 }; console.log(other);"), "put(t"),
   // A literal counts only where its text writes the key: each of these has one that does not, or that may not.
   ...([
     ["list", "O[]", `(${MORE})[]`, "console.log(p);", "lib.put(t, [{ a: 1, o: \"x\" }, h]);"],
@@ -162,7 +168,15 @@ const REFUSED: Row[] = [
   refused("family-literal", FAMILY + overloaded("A", "U", show("p"), "lib.put(t, { a: 1 });"), "lib.put("),
   refused("family-result", FAMILY + gives("U", "return { a: 1 };", `const p = lib.get("t"); ${show("p")}`), "return { a"),
   refused("family-may-lack", FAMILY + generic("S", "{ w: number; o: string | undefined; s?: string }", show("p"), "lib.put(t, small);"), "put(t"),
-  { ...refused("family-may-lack-required", FAMILY + generic("S", "{ w: number; s: string }", "console.log(Object.keys(p).join(), p);", "lib.put(t, small);"), "put(t"), refusesHint: /an object without the key 's' would get it/ },
+  { ...refused("family-may-lack-required", FAMILY + generic("S", "{ w: number; s: string }", "console.log(Object.keys(p).join(), p);", "lib.put(t, small);"), "put(t"), refusesHint: /an object that may lack the key 's' would get it/ },
+  // A tuple beside a list: each side of the `?:` or the `??` is converted by itself (S164).
+  ...([
+    ["cond", "lib.put(t, l.length > 5 ? pair : l);"],
+    ["coalesce", "const p: [F, F] | undefined = [pair, undefined][l.length];\nlib.put(t, p ?? l);"],
+  ] as const).map(([id, call]) => refused(`tuple-or-list-${id}`, generic("{ a: number | string }[]", "{ a: number | string; o: string | undefined }[]", "console.log(p);", `type F = { a: number | string; o: string | undefined };
+const pair: [F, F] = [{ a: 1, o: "x" }, { a: 2, o: "y" }];
+const l: A[] = [held];
+${call}`), "put(t")),
   // What the function gives.
   refused("result", gives("U", "return { a: 1 };", `const p = lib.get("t"); ${show("p")}`), "return { a"),
   refused("result-nested", gives("{ q: U }", "return { q: { a: 1 } };", `const p = lib.get("t").q; ${show("p")}`), "return { q"),
@@ -174,7 +188,7 @@ const REFUSED: Row[] = [
     ["in-field", "<T extends A>(t: string): { x: T }", "{ x: { a: 1 } }", "lib.get<U>(\"t\").x"],
     ["conditional", "<T extends string>(t: T): T extends \"u\" ? U : A", "{ a: 1 }", "lib.get(\"u\")"],
     ["index", "<T extends \"u\" | \"a\">(t: T): { u: U; a: A }[T]", "{ a: 1 }", "lib.get(\"u\")"],
-  ] as const).map(([id, sig, literal, call]): Row => ({ id: `result-by-${id}`, refuses: /^SC(2002|1090|2009|1043)( SC(2002|1090|2009|1043))*$/, refusesHint: /an object without the key 'o' would get it/, src: `type A = { a: number };
+  ] as const).map(([id, sig, literal, call]): Row => ({ id: `result-by-${id}`, refuses: /^SC(2002|1090|2009|1043)( SC(2002|1090|2009|1043))*$/, refusesHint: /an object that may lack the key 'o' would get it/, src: `type A = { a: number };
 type U = { a: number; o: string | undefined };
 interface Lib { get${sig}; readonly v: number }
 const lib = { get(t: string) { return ${literal}; }, v: 1 } as Lib;
