@@ -488,15 +488,15 @@ const CONFLICTS: Program[] = ([
   ["a JavaScript module", "o.js", `export const extra = 6;`],
   ["an .mjs module", "o.mjs", `export const extra = 6;`],
   ["a CommonJS module", "o.cjs", `exports.extra = 6;`],
-  // Nothing is known of what a .cts file exports.
-  ["a .cts module", "o.cts", `export const extra: number = 6;`],
+  // `N.y` may be a type: whether the name is there is not known.
+  ["a name of an `import =`", "o.ts", `namespace N { export const y = 6; }\nexport import extra = N.y;`],
   ["JavaScript with a declaration file", "o.js", `export const extra = 6;`, { "o.d.ts": `export declare const extra: number;` }],
 ] as [string, string, string, Record<string, string>?][]).map(([id, name, text, more]) =>
   added(id, UNREAD, { ...PASSES_ON, ...WITH_JS, "n.ts": `export const extra = 5;`, [name]: text, ...more }, STARS.replace("o.js", name)));
 // The error taken back would uncover one that the check does not look for.
 CONFLICTS.push(
-  added("the name, and JavaScript without another name", `import "./r.ts";\nimport "./aug.ts";\n// @ts-ignore\nimport { gone } from "./o.js";\nconsole.log("main");\nexport const f = () => gone;`,
-    { ...PASSES_ON, ...WITH_JS, "o.js": `export const other = 6;` }, `export const v: number = 1;\nexport const extra: number = 2;`),
+  added("the name, and JavaScript without another name", `import "./q.ts";\n${UNREAD}`,
+    { ...PASSES_ON, ...WITH_JS, "q.ts": `// @ts-ignore\nexport { gone } from "./o.js";`, "o.js": `export const other = 6;` }, `export const v: number = 1;\nexport const extra: number = 2;`),
   added("a default that names a type", UNREAD, { ...PASSES_ON, "n.ts": `interface I { a: number }\nexport default I;` },
     `// @ts-ignore\nimport d from "./n.ts";\nexport const v: number = 1;\nexport { d as extra };`),
 );
