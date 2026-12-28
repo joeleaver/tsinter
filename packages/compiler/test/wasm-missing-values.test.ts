@@ -148,7 +148,8 @@ use(new WeakMap(), new WeakSet()); use(missMap(), missSet()); console.log("end")
     valueOf: `console.log(x.valueOf());`,
     keyFor: `console.log(Symbol.keyFor(x));`,
     key: `const m = new Map<symbol, number>([[x, 1]]); console.log(m.get(x), m.has(Symbol.for("t")), m.size);`,
-    element: `const s = new Set<symbol>([x, x]); console.log(s.size, s.has(x));`,
+    element: `const s = new Set<symbol>([x, x]); console.log(s.size, s.has(x), [...s].length, s);`,
+    elementAdded: `const s = new Set<symbol>(); s.add(x).add(Symbol.for("t")); console.log(s.size, s.has(x), s);`,
     unknown: `const f = (p: unknown): void => console.log(typeof p, p === undefined, p); f(x);`,
   }),
   "the receiver is tested before the arguments run": `${HEAD}let um: Map<string, number>; const missMap = (): Map<string, number> => { console.log("receiver"); return um; };
