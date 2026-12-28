@@ -12888,8 +12888,11 @@ export and both types:
 - the type of the file's export is not assignable to the declared one;
 - it is assignable and stored differently, `number` for a declared
   `number | string`, or one says `x?: number` and the other
-  `x: number | undefined`. In a union, each member is compared with the
-  members of the other side that its tag (`k: "a"`) does not rule out. An
+  `x: number | undefined`. In a union, each member has to agree with every
+  member of the other side that is stored as the same type and that one value
+  can be too; a tag (`k: "a"` and `k: "b"`) rules that out. So a union with
+  `{ x?: number }` and `{ x: number | undefined }` and no tag does not go with
+  a copy of itself. An
   array declared `readonly` is stored like any other and is taken. Nothing is
   converted: a copy would be another object.
   `export const f: typeof M.f = …`, with
@@ -12906,6 +12909,19 @@ export and both types:
 An export the program never names is not compared, as in Node. One that is
 imported or re-exported by name is, even if nobody reads it: there tsinter
 refuses a mismatch that Node never meets (the loader drops the import, S177).
+
+**What a block in a `.ts` file adds** (GH #1230). Such a block may add a value
+that the file exports, and the checker then takes the import for one of a name
+with no value. The program is a SyntaxError as in Node, unless the module's own
+source, followed through `export *` as the engine does, has the name for
+certain, and every other name the program's modules import is there for certain
+too. Where the source does not say, the error stays, which is wrong if the name
+is there: behind a declaration file, a package, a `.cts` file or
+`import x = N.y`. In a program that links that way, a value that only a
+`declare module` block declares is read from the file, compared as above, or
+the read is refused (SC1013), whatever the value is: an enum, a namespace, or
+one that a block for a relative path (`declare module "./m.ts"`) adds. A name
+nobody reads, or only a function that is never called, is no such read.
 
 A program that builds without all this is not touched, and two kinds are wrong
 (GH #1151): reading a member of an enum the block declares ends with a

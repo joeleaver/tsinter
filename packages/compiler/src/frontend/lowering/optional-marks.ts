@@ -6,7 +6,7 @@ import * as ts from "../ts7/adapter.js";
 
 /** More pairs than two types an export can have lead to. Two that go on
  * (`interface A<T> { n: A<T[]> }`) are not known to agree. */
-const MAX_PAIRS = 20_000;
+const MAX_PAIRS = 5_000;
 /** Below this many levels it is not known whether two types can hold one
  * value. */
 const MAX_DEPTH = 40;
@@ -14,7 +14,6 @@ const MAX_DEPTH = 40;
 type Pair = readonly [ts.Type, ts.Type];
 
 export class OptionalMarks {
-  private readonly pairs = new Map<ts.Type, Set<ts.Type>>();
   /** Can one value be of both? True while the answer is open, so a type may
    * lead back to itself; what rested on that may stay a yes that is a no. */
   private readonly overlaps = new Map<ts.Type, Map<ts.Type, boolean>>();
@@ -27,13 +26,14 @@ export class OptionalMarks {
    * every pair of types they lead to does; one that does not settles it. */
   agree(a: ts.Type, b: ts.Type): boolean {
     const todo: Pair[] = [[a, b]];
+    const pairs = new Map<ts.Type, Set<ts.Type>>();
     let asked = 0;
     for (let next = todo.pop(); next !== undefined; next = todo.pop()) {
       const [x, y] = next;
       if (x === y) continue;
-      const met = this.pairs.get(x) ?? new Set();
+      const met = pairs.get(x) ?? new Set();
       if (met.has(y)) continue;
-      this.pairs.set(x, met.add(y));
+      pairs.set(x, met.add(y));
       if (++asked > MAX_PAIRS || !this.compare(x, y, todo)) return false;
     }
     return true;

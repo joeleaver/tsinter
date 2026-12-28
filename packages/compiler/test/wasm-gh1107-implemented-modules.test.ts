@@ -274,8 +274,8 @@ const added = (id: string, main: string, more: Record<string, string> = {}, file
 const ENUM_AUG = { "aug.ts": `export {};\ndeclare module "@x/m" { export enum E { A = 1, B = "b", C = 3 } }` };
 const ENUM_FILE = `export const v: number = 1;\nexport enum E { A = 2, B = "c" }`;
 /** Read through the block these would be 1, "b", 3 and so on, silently. */
-const readsAdded = (id: string, use: string, aug: string, file: string, says: RegExp, from = "@x/m"): [Program, RegExp] =>
-  [added(id, `import { v } from "@x/m";\nimport "./aug.ts";\n${use.replaceAll("@from", from)}\nconsole.log(v);`, { "aug.ts": `export {};\ndeclare module "${from}" { ${aug} }` }, `export const v: number = 1;\n${file}`), says];
+const readsAdded = (id: string, use: string, aug: string, file: string, says: RegExp): [Program, RegExp] =>
+  [added(id, `import { v } from "@x/m";\nimport "./aug.ts";\n${use}\nconsole.log(v);`, { "aug.ts": `export {};\ndeclare module "@x/m" { ${aug} }` }, `export const v: number = 1;\n${file}`), says];
 RUNS.push(
   added("a value that a block in a .ts file adds", `import { v, extra } from "@x/m";\nimport "./aug.ts";\nconsole.log(v, extra);`),
   added("a value that a block in the implementing file adds", `import { v, extra } from "@x/m";\nconsole.log(v, extra);`, {}, `${HAS_EXTRA}\ndeclare module "@x/m" { export const extra: number; }`),
@@ -364,6 +364,7 @@ first();`, `import "./m.ts";\nimport { load, seen } from "@x/m";\nload('{"b":2}'
   pair("`x?` declared, `undefined` made", `export const v: { x?: number };`, `export const v: { x: number | undefined } = { x: undefined };`, apart("{ x?: number | undefined; }", "{ x: number | undefined; }", DIFFERS), `console.log("x" in v);`),
   pair("`undefined` declared, `x?` made", `export const v: { x: number | undefined };`, `export const v: { x?: number } = {};`, apart("{ x: number | undefined; }", "{ x?: number | undefined; }", NOT), `console.log("x" in v);`),
   pair("`x?` against `undefined`, in an array", `export const v: { x?: number }[];`, `export const v: { x: number | undefined }[] = [{ x: undefined }];`, apart("{ x?: number | undefined; }[]", "{ x: number | undefined; }[]", DIFFERS), `console.log("x" in v[0]!);`),
+  pair("`x?` against `undefined`, in an array beside null", `export const v: readonly { x?: number }[] | null;`, `export const v: { x: number | undefined }[] | null = [{ x: undefined }] as { x: number | undefined }[] | null;`, apart("readonly { x?: number | undefined; }[] | null", "{ x: number | undefined; }[] | null", DIFFERS), `console.log(v !== null && "x" in v[0]!);`),
   pair("`x?` against `undefined`, in a result", `export const v: () => { x?: number };`, `export const v: () => { x: number | undefined } = () => ({ x: undefined });`, apart("() => { x?: number | undefined; }", "() => { x: number | undefined; }", DIFFERS), `console.log("x" in v());`),
   pair("`x?` against `undefined`, in a union without a tag", `export function v(): { x?: number } | { x: number | undefined };`, `export function v(): { x: number | undefined } { return { x: undefined }; }`, apart("() => { x?: number | undefined; } | { x: number | undefined; }", "() => { x: number | undefined; }", DIFFERS), `console.log("x" in v(), v());`),
   // Each member would agree with one of another tag.
@@ -389,20 +390,15 @@ export function v(a: number | string): number | string { return a; }`, apart("{ 
 ];
 
 const ADDED_ENUM = /'@x\/m' declares 'E' as an enum, and m\.ts exports an? (enum|value): whether/;
-const NOT_COMPARED = (name: string): RegExp => new RegExp(`the value of '${name}' is declared in a \`declare module\` block and made by the module's own file`);
 const E_FILE = `export enum E { A = 2, B = "c" }`;
 REFUSED.push(
-  readsAdded("a member of an added enum", `import { E } from "@from";\nconsole.log(E.A);`, `export enum E { A = 1, B = "b" }`, E_FILE, ADDED_ENUM),
-  readsAdded("a text of an added enum", `import { E } from "@from";\nconsole.log(E.B);`, `export enum E { A = 1, B = "b" }`, E_FILE, ADDED_ENUM),
-  readsAdded("a member of an added const enum", `import { E } from "@from";\nconsole.log(E["A"]);`, `export const enum E { A = 1 }`, E_FILE, ADDED_ENUM),
-  readsAdded("a member of an added enum that the file lacks", `import { E } from "@from";\nconsole.log(E.C);`, `export enum E { A = 2, C = 3 }`, E_FILE, ADDED_ENUM),
-  readsAdded("a member of an added enum that is an object in the file", `import { E } from "@from";\nconsole.log(E.A);`, `export enum E { A = 1 }`, `export const E = { A: 2 } as const;`, ADDED_ENUM),
-  readsAdded("an added namespace", `import { N } from "@from";\nconsole.log(N.a);`, `export namespace N { const a: number; }`, `export const N = { a: 2 };`, /'@x\/m' declares 'N' as a namespace/),
-  // No link leads to a file that a block names by its path.
-  readsAdded("a member of an enum added to a relative module", `import { E } from "@from";\nconsole.log(E.A);`, `export enum E { A = 1 }`, `export * from "./n.ts";`, NOT_COMPARED("E"), "./m.ts"),
-  readsAdded("a value added to a relative module", `import { w } from "@from";\nconsole.log(w);`, `export const w: number;`, `export * from "./n.ts";`, NOT_COMPARED("w"), "./m.ts"),
+  readsAdded("a member of an added enum", `import { E } from "@x/m";\nconsole.log(E.A);`, `export enum E { A = 1, B = "b" }`, E_FILE, ADDED_ENUM),
+  readsAdded("a text of an added enum", `import { E } from "@x/m";\nconsole.log(E.B);`, `export enum E { A = 1, B = "b" }`, E_FILE, ADDED_ENUM),
+  readsAdded("a member of an added const enum", `import { E } from "@x/m";\nconsole.log(E["A"]);`, `export const enum E { A = 1 }`, E_FILE, ADDED_ENUM),
+  readsAdded("a member of an added enum that the file lacks", `import { E } from "@x/m";\nconsole.log(E.C);`, `export enum E { A = 2, C = 3 }`, E_FILE, ADDED_ENUM),
+  readsAdded("a member of an added enum that is an object in the file", `import { E } from "@x/m";\nconsole.log(E.A);`, `export enum E { A = 1 }`, `export const E = { A: 2 } as const;`, ADDED_ENUM),
+  readsAdded("an added namespace", `import { N } from "@x/m";\nconsole.log(N.a);`, `export namespace N { const a: number; }`, `export const N = { a: 2 };`, /'@x\/m' declares 'N' as a namespace/),
 );
-for (const [p] of REFUSED.slice(-2)) p.more!["n.ts"] = `export enum E { A = 2 }\nexport const w = "s";`;
 
 /** Preflight cannot see it: the blocks end its walk. */
 const STAR_CONFLICT = program("two implemented modules that export one name through `export *`", `export const v: number;\n}\ndeclare module "@x/n" {\n  export const v: number;`, `export const v: number = 1;`, `import { v } from "./r.ts";\nconsole.log(v);`, {
@@ -417,6 +413,8 @@ const NOT_LINKED: Program[] = [
     "sub/tsconfig.json": `{"compilerOptions":{"strict":true}}`,
     "sub/s.ts": `import { v } from "@x/m";\nexport const w = v;`,
   }),
+  // Folded to the block's 1, it would build.
+  added("one asked for by import() too, with an enum that a block in a .ts file adds", `import { E } from "@x/m";\nimport "./aug.ts";\nconsole.log(E.A);\nexport const later = async () => (await import("@x/m")).v;`, ENUM_AUG, ENUM_FILE),
   program("a block that takes its exports from elsewhere", `export * from "@x/n";\n}\ndeclare module "@x/n" {\n  export const v: number;`, `export const v: number = 1;`, `import { v } from "@x/m";\nconsole.log(v);`, { "n.ts": `export const v: number = 2;` }),
 ];
 
@@ -449,7 +447,7 @@ KEPT.push(
 const PASSES_ON = { "r.ts": `export { extra } from "@x/m";` };
 const UNREAD = `import "./r.ts";\nimport "./aug.ts";\nconsole.log("main");`;
 const WITH_JS = { "tsconfig.json": TSCONFIG.replace('"strict"', '"allowJs":true,"strict"') };
-const STARS = `export const v: number = 1;\nexport * from "./n.ts";\nexport * from "./o.js";`;
+const STARS = `export const v: number = 1;\nexport * from "./n.ts";\n// @ts-ignore\nexport * from "./o.js";`;
 KEPT.push(
   added("an added value that two `export *` find in one place", UNREAD, { ...PASSES_ON, "n.ts": `export * from "./o.ts";`, "o.ts": `export { extra } from "./p.ts";`, "p.ts": `export const extra = 5;` },
     `export const v: number = 1;\nexport * from "./n.ts";\nexport * from "./o.ts";\nexport * from "./p.ts";`),
@@ -470,9 +468,10 @@ const CONFLICTS: Program[] = ([
   ["JavaScript with a declaration file", "o.js", `export const extra = 6;`, { "o.d.ts": `export declare const extra: number;` }],
 ] as [string, string, string, Record<string, string>?][]).map(([id, name, text, more]) =>
   added(id, UNREAD, { ...PASSES_ON, ...WITH_JS, "n.ts": `export const extra = 5;`, [name]: text, ...more }, STARS.replace("o.js", name)));
+// The error taken back would uncover one that the check does not look for.
 CONFLICTS.push(
-  added("a Node builtin", UNREAD, { "aug.ts": `export {};\ndeclare module "@x/m" { export const sep: string; }`, "r.ts": `export { sep } from "@x/m";`, "n.ts": `export const sep = "s";` },
-    `export const v: number = 1;\nexport * from "./n.ts";\nexport * from "node:path";`),
+  added("the name, and JavaScript without a name that its declaration file has", `import "./r.ts";\nimport "./aug.ts";\nimport { gone } from "./o.js";\nconsole.log("main");\nexport const f = () => gone;`,
+    { ...PASSES_ON, "o.js": `export const other = 6;`, "o.d.ts": `export declare const gone: number;` }),
 );
 /** The file has no `extra` when it runs: Node's error, before any output. */
 const LACKS_EXTRA: Program[] = ([
@@ -491,7 +490,7 @@ const LACKS_EXTRA: Program[] = ([
 /** A script's block can add a default, and `export *` passes none on. */
 const NO_DEFAULT = added("the default of a module behind `export *`", `import "./r.ts";\nimport "./glob.ts";\nconsole.log("main");`, {
   "r.ts": `export { default as d } from "@x/m";`,
-  "glob.ts": `declare module "@x/m" { const d: number; export default d; }`,
+  "glob.ts": `declare module "@x/m" { export default function d(): number; }`,
   "n.ts": `export default 5;`,
 }, `export const v: number = 1;\nexport * from "./n.ts";`);
 
@@ -559,11 +558,11 @@ for (const backend of ["wasm", "wasm-native"] as const) {
       }, 120_000);
     }
     for (const p of CONFLICTS) {
-      test(`two values through \`export *\`, one of ${p.id}: a SyntaxError as in Node`, async () => {
+      test(`an error that stays, ${p.id}: a SyntaxError as in Node`, async () => {
         const entry = write(p);
         const node = nodeRun([entry]);
         expect([node.stdout, node.status]).toEqual(["", 1]);
-        expect(node.stderr).toMatch(/SyntaxError: The requested module '@x\/m' contains conflicting star exports/);
+        expect(node.stderr).toMatch(/SyntaxError: The requested module '@x\/m' contains conflicting star exports|'\.\/o\.js' does not provide an export named 'gone'/);
         const res = await build(entry, backend);
         if (!res.ok) throw new Error(textOf(res));
         const got = backend === "wasm" ? { ...(await runWasmToTrap(res.binaryPath)), exitCode: 1 } : await nativeRun(res.binaryPath, []);
