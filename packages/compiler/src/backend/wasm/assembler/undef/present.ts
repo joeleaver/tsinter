@@ -2,11 +2,10 @@
  * that backend/shared/missing/add-presence.ts and the lowering put in.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { Missing } from "../../../../ir/nodes.js";
+import { NUMBER_STOP, type Missing } from "../../../../ir/nodes.js";
 import type { ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { MIXED_BIGINT_MSG } from "../../bigintb/layout.js";
-import { NUMBER_STOP } from "../../../shared/missing/lib-rules.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 

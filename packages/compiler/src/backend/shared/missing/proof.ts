@@ -48,7 +48,7 @@ export function presentLocals(fn: IrFunction): Set<string> {
   const write = (id: string, value: unknown): void => {
     if (!locals.has(id)) return;
     if (value === null || value === undefined) locals.delete(id);
-    else writes.get(id)?.push(value as IrExpr) ?? writes.set(id, [value as IrExpr]);
+    else writes.set(id, [...(writes.get(id) ?? []), value as IrExpr]);
   };
   const read = (id: string): void => {
     if (!inScope.has(id)) locals.delete(id);

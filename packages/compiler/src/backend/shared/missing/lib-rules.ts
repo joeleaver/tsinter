@@ -2,7 +2,7 @@
  * closed list IrLibFn: a new function in none of the three lists does not
  * compile. A function's one rule stands for all its reference operands; a
  * list gives one for each argument. */
-import type { IrLibFn } from "../../../ir/nodes.js";
+import { NUMBER_STOP, type IrLibFn } from "../../../ir/nodes.js";
 import { every, type Rule } from "./rule.js";
 
 /** Functions with no operand of a reference kind. */
@@ -147,9 +147,6 @@ export const UNREVIEWED = [
 
 type Reviewed = Exclude<IrLibFn, (typeof NO_REFERENCE)[number] | (typeof UNREVIEWED)[number]>;
 
-/** Node answers a number, which no bigint slot holds. */
-export const NUMBER_STOP =
-  "a bigint operator over a value holding undefined (Node answers a number, which this bigint-typed result cannot hold — SEMANTICS.md S119)";
 const NUMBER_ANSWER: Rule = { stop: NUMBER_STOP };
 
 export const REVIEWED: Record<Reviewed, Rule | readonly Rule[]> = {

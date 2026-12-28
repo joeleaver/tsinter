@@ -162,6 +162,13 @@ async function later(m: Map<string, number>): Promise<void> {
 }
 later(new Map([["k", 1]])).then(() => later(um)).then(() => { um = new Map(); us = new Set(); });
 `,
+  "a variable left empty on a later pass": `for (let i = 0; i < 2; i++) {
+  let b: bigint | undefined = undefined; let s: symbol | undefined = undefined;
+  if (i === 0) { b = 5n; s = Symbol.for("s"); }
+  console.log(b!, "#" + b!, [b!].join("-")); console.log(s!);
+}
+let late!: bigint; const read = (): string => "" + late; console.log(read(), [late].join("-"), late); late = 1n; console.log(read());
+`,
   "both operands run before a mixed operator throws": `${HEAD}let u: bigint; const miss = (): bigint => { console.log("left"); return u; };
 const right = (n: bigint): bigint => { console.log("right"); return n; };
 caught("add", () => { console.log(miss() + right(1n)); });

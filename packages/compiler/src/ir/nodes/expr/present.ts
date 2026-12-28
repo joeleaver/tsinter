@@ -16,3 +16,7 @@ export type Missing =
  * only the source gives the text or the place, elsewhere by
  * backend/shared/missing/add-presence.ts. */
 export type IrExprPresent = { kind: "present"; value: IrExpr; why: Missing; type: IrType; loc: SrcLoc };
+
+/** The stop of a bigint operator where Node answers a number, which no bigint slot holds. */
+export const NUMBER_STOP =
+  "a bigint operator over a value holding undefined (Node answers a number, which this bigint-typed result cannot hold — SEMANTICS.md S119)";

@@ -11,7 +11,7 @@ import type { IrExprUnion } from "./expr/union.js";
 import type { IrExprLibIsland } from "./expr/lib-island.js";
 import type { IrExprPresent } from "./expr/present.js";
 
-export type { Missing } from "./expr/present.js";
+export { NUMBER_STOP, type Missing } from "./expr/present.js";
 
 /** Numeric binary ops. The bitwise six (`&`/`|`/`^`/`<<`/`>>`/`>>>`) have
  * JS ToInt32/ToUint32 semantics — operands convert (NaN/±Infinity → 0,

@@ -1,9 +1,8 @@
 /* GH #1199 (SEMANTICS.md S119): the checks whose text or place only the
- * source tells. The others are put in by backend/shared/add-presence.ts,
+ * source tells. The others are put in by backend/shared/missing/add-presence.ts,
  * which also drops one of these around a value it can prove. */
 import * as ts from "../../ts7/adapter.js";
-import type { IrExpr, Missing } from "../../../ir/nodes.js";
-import { NUMBER_STOP } from "../../../backend/shared/missing/lib-rules.js";
+import { NUMBER_STOP, type IrExpr, type Missing } from "../../../ir/nodes.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
 
 /** Might the Map, Set, bigint or symbol `e` be missing? */
