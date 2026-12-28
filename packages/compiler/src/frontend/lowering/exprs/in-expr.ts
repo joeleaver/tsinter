@@ -25,7 +25,8 @@ import { isTimerHandleTyped } from "../builtins/timers-console.js";
 import { assignsThisMemberConditionally, classInstanceMemberNames } from "../classes/shape.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
 import { holeFencedArray, plainFieldPresent } from "./holes.js";
-import { answerClassHasKey } from "./in-class-arm.js";
+import { objectOnly, primitiveArmsTaken } from "./in-beside-primitive.js";
+import { answerClassHasKey, armHasKey } from "./in-class-arm.js";
 import { OBJECT_PROTO_NAMES, protoMissCall, protoInFenceExpr, dynInRecvGuard } from "./in-proto.js";
 import { foldedStringKeyOf } from "./object-literal-keys.js";
 import { heldFirst } from "./operand-hold.js";
@@ -345,40 +346,24 @@ import { askBelow } from "../classes/late-classes.js";
       const unionId = recv.type.unionId;
       const arms = L.unions.get(unionId)?.arms ?? [];
       const answers: { tag: number; has: boolean }[] = [];
+      const primitives = primitiveArmsTaken(L, expr, unionId, key);
       let staticAnswers = arms.length > 0;
       for (const arm of arms) {
         const tag = L.armTag(unionId, arm);
-        if (arm.kind === "object" && tag >= 0) {
-          // A program class: its declaration and its subclasses' decide.
-          const has = answerClassHasKey(L, arm.className, key);
-          if (has === null) {
-            staticAnswers = false;
-            break;
-          }
-          answers.push({ tag, has });
-          continue;
-        }
-        const shape = arm.kind === "record" ? L.shapes.get(arm.shapeId) : undefined;
-        if (tag < 0 || !shape || shape.tuple || shape.indexValue) {
+        if (primitives.some((p) => p.tag === tag)) continue;
+        const has = armHasKey(L, unionId, arm, key);
+        if (has === null) {
           staticAnswers = false;
           break;
         }
-        const f = shape.fields.find((x) => x.name === key);
-        if (f && f.type.kind === "union" && L.armTag(f.type.unionId, UNDEFINED_T) >= 0) {
-          staticAnswers = false; // an optional slot: presence is per-value
-          break;
-        }
-        // Accessor properties are own properties to `in` (Node answers
-        // true without invoking the getter) — either slot present makes
-        // the name a member.
-        const acc = shape.fields.some((x) => x.name === `%get:${key}` || x.name === `%set:${key}`);
-        answers.push({ tag, has: f !== undefined || acc });
+        if (arm.kind === "object") L.answeredClassQuestion = true;
+        answers.push({ tag, has });
       }
       if (staticAnswers) {
         const pureRecv = recv.kind === "varRef" || recv.kind === "recordGet" || recv.kind === "fieldGet" || pureRecvNode;
         // Unit U (SEMANTICS.md S119): a slot holding undefined is at no arm,
         // and no object: Node's TypeError.
-        const guarded = undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${key}' in undefined`, loc);
+        const guarded = objectOnly(L, key, undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${key}' in undefined`, loc), primitives, loc);
         const isTag = (tag: number, negated: boolean, value = guarded): IrExpr => ({
           kind: "unionIsTag",
           unionId,
@@ -391,7 +376,7 @@ import { askBelow } from "../classes/late-classes.js";
         const trues = answers.filter((a) => a.has);
         // S015 (lead ruling): arms that do not own an Object.prototype name.
         if (OBJECT_PROTO_NAMES.has(key) && trues.length < answers.length) {
-          if (trues.length === 0) return protoInFenceExpr(L, recv, loc);
+          if (trues.length === 0) return protoInFenceExpr(L, primitives.length === 0 ? recv : guarded, loc);
           L.unsupported("SC1090", expr, "'in' with a key naming an Object.prototype member over a union only some of whose arms own it (SEMANTICS.md S015)");
         }
         if (trues.length === answers.length || trues.length === 0) {
@@ -416,13 +401,15 @@ import { askBelow } from "../classes/late-classes.js";
         const falses = answers.filter((a) => !a.has);
         if (falses.length === 1) return isTag(falses[0]!.tag, true);
         // Several arms on each side: the OR chain re-reads the receiver,
-        // so only side-effect-free reads qualify.
+        // so only side-effect-free reads qualify. Beside a primitive arm a
+        // field of a computed value (`next().tok`) is read from a local.
         if (pureRecv) {
-          let out: IrExpr = isTag(trues[0]!.tag, false);
-          for (const t of trues.slice(1)) {
-            out = { kind: "logical", op: "||", left: out, right: isTag(t.tag, false, recv), type: BOOL, loc };
-          }
-          return out;
+          const chain = (first: IrExpr, again: IrExpr): IrExpr => trues.slice(1).reduce(
+            (out: IrExpr, t): IrExpr => ({ kind: "logical", op: "||", left: out, right: isTag(t.tag, false, again), type: BOOL, loc }),
+            isTag(trues[0]!.tag, false, first),
+          );
+          const reread = primitives.length === 0 || pureRecvNode || pureReemittable(recv);
+          return reread ? chain(guarded, recv) : bindOnce(L, guarded, loc, (r) => chain(r, r));
         }
         L.unsupported("SC1090", expr, "statically-decided 'in' on computed receivers (bind the value to a variable first)");
       }

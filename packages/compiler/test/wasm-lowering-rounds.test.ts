@@ -11,7 +11,8 @@
  * wrongly with them on.
  *
  * The new forms' pair: an index record in a slot with fixed fields (GH #1135),
- * a class instance passed as its structure (GH #1137). */
+ * `in` beside a primitive (GH #1104) and a class instance passed as its
+ * structure (GH #1137). */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,7 +37,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("spread of a converted list") && "spread", refusalLifts.lifted("index record as fixed fields") && "index", refusalLifts.lifted("class instance as its structure") && "structure"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("spread of a converted list") && "spread", refusalLifts.lifted("index record as fixed fields") && "index", refusalLifts.lifted("in beside a primitive") && "in", refusalLifts.lifted("class instance as its structure") && "structure"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -156,6 +157,39 @@ const GETTER_PROGRAMS: [round: number, seen: string[], rows: Row[]][] = [
   ]],
 ];
 
+const RECORDS = `interface A { n: number }\ninterface B { n: number; s: string }\n`;
+/** Compiles only with GH #1104's form. */
+const HAS = `const has = (r: number | A | B): boolean => typeof r === "object" && "s" in r;
+console.log(has({ n: 1, s: "q" }), has({ n: 1 }), has(4));
+`;
+/** Programs that meet such an `in`: built before the new forms' pair where they
+ * can be, else in the pair's first round, or in the one with the types. */
+const IN_PROGRAMS: [round: number, seen: string[], rows: Row[]][] = [
+  [1, ["none: built"], [
+    // The build without the generic function is kept; with it, a stop (S015).
+    { id: "in-one-slot", src: `${RECORDS}let cur = { n: 1, s: "x" } as number | A | B;
+const put = (x: number | A | B): void => { cur = x; };
+const o: { f: any; k: number } = { f: <T,>(t: T) => { if (typeof cur !== "number") return "toString" in cur; return 0; }, k: 1 };
+if (o.f) o.f(1);
+console.log(o.k);` },
+    // The refusal is a stop of the statement, and the program never comes to it.
+    { id: "in-one-js", entry: "main.js", src: `/** @param {{ v: number } | { op: string } | null} t @param {boolean} go */
+function f(t, go) { if (go) { console.log("v" in t); } return "skipped"; }
+console.log(f({ v: 1 }, false));` },
+  ]],
+  [7, ["none: refused", "field+getter+spread+index+in+structure: built"], [
+    { id: "in-seven", src: RECORDS + HAS },
+    // With the types: the interface's key order, silently.
+    { id: "in-seven-order", src: USES_PT + RECORDS + HAS + ORDER, files: PT, dynamic: true },
+  ]],
+  [7, ["none: refused", "field: refused", "field+getter+spread+index+in+structure: built"], [{ id: "in-seven-field", src: RECORDS + HAS + `const read = (r: number | A | B): number => (typeof r === "number" ? r : r.n);\nconsole.log(read({ n: 2 }), read(3));` }]],
+  [7, ["none: refused", "field+getter: refused", "field+getter+spread+index+in+structure: built"], [{ id: "in-seven-getter", src: RECORDS + HAS + PRESS }]],
+  [8, ["none: refused", "types: refused", "types+field+getter+spread+index+in+structure: built"], [
+    // The type is an arm: only with it is the `in` met.
+    { id: "in-eight-arm", src: `${USES_PT}${RECORDS}const p: Pt = { x: 1, y: 2 };\nconst has = (r: number | A | Pt): boolean => typeof r === "object" && "x" in r;\nconsole.log(has(p), has({ n: 1 }), has(4), p.x + p.y);`, files: PT },
+  ]],
+];
+
 /** The module of `row`, and the lowerings it took. */
 async function moduleOf(row: Row, which: string): Promise<{ bytes: Buffer; seen: string[] }> {
   const dir = join(scratch, `${row.id}-${which}`);
@@ -187,8 +221,8 @@ for (const [round, seen, rows] of PROGRAMS) {
   });
 }
 
-for (const [round, seen, rows] of GETTER_PROGRAMS) {
-  describe(`built in round ${round}, one of the getter's: ${seen.length} lowerings`, () => {
+for (const [round, seen, rows, whose] of [...GETTER_PROGRAMS.map((p) => [...p, "one of the getter's"] as const), ...IN_PROGRAMS.map((p) => [...p, "with an `in` beside a primitive"] as const)]) {
+  describe(`built in round ${round}, ${whose}: ${seen.length} lowerings`, () => {
     for (const row of rows) {
       for (const backend of ["wasm", "wasm-native"] as const) {
         test(`${row.id} (${backend})`, async () => {
@@ -209,10 +243,10 @@ describe("with --dynamic the types stay off", () => {
       expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, "field+getter: built"]);
     }, 120_000);
     test(`after rounds that end with ${how}, and none builds`, async () => {
-      lowered.fails = { field: how, "field+getter": how, "field+getter+spread+index+structure": how };
+      lowered.fails = { field: how, "field+getter": how, "field+getter+spread+index+in+structure": how };
       // The driver reports what a lowering throws, or throws it on.
       await expect(moduleOf(row(`dynamic-all-${how}`), "p")).rejects.toThrow("a test's");
-      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`, `field+getter+spread+index+structure: ${how}`]);
+      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`, `field+getter+spread+index+in+structure: ${how}`]);
     }, 120_000);
   }
 });
@@ -240,6 +274,27 @@ console.log(own.press(), own.at.x);
   }
 });
 
+describe("the early stop holds for the round of `in` beside a primitive without the types", () => {
+  // The constant's own literal has one too.
+  const row: Row = {
+    id: "in-stop",
+    src: `/// <reference path="./m.d.ts" />\nimport type * as M from "@x/m";\n${RECORDS}${HAS}const r = [{ n: 1, s: "q" }, 4][0] as number | A | B;
+export const own: typeof M.own = { yes: typeof r === "object" && "s" in r, at: { x: 1, y: 2 } };
+console.log(own.yes, own.at.x);`,
+    files: { "m.d.ts": `declare module "@x/m" { export const own: { yes: boolean; readonly at: { x: number; y: number } } }\n` },
+  };
+  for (const [neverStops, seen] of [
+    [false, ["none: stopped", "types: refused", "types+field+getter+spread+index+in+structure: built"]],
+    [true, ["none: refused", "types: refused", "field+getter+spread+index+in+structure: refused", "types+field+getter+spread+index+in+structure: built"]],
+  ] as const) {
+    test(neverStops ? "left out of it, that round is refused" : "a constant of the block's type", async () => {
+      lowered.neverStops = neverStops;
+      await check({ ...row, id: `in-stop-${neverStops}` }, "wasm");
+      expect(lowered.seen).toEqual(["lowered", ...seen]);
+    }, 120_000);
+  }
+});
+
 describe("an index record in a slot with fixed fields", () => {
   const CAST = `const r: Record<string, number> = { a: 8, b: 1 };
 const g = (): { a: number; b: number } => r as { a: number; b: number };
@@ -247,12 +302,12 @@ const g = (): { a: number; b: number } => r as { a: number; b: number };
   const MODULE = { "m.d.ts": `declare module "@x/m" { export const own: { press(): number; readonly at: { x: number; y: number } } }\n` };
   const own = `/// <reference path="./m.d.ts" />\nimport type * as M from "@x/m";\n${CAST}export const own: typeof M.own = { press() { return g().a; }, at: { x: 1, y: 2 } };\nconsole.log(own.press(), own.at.x, g());`;
   for (const [row, seen] of [
-    [{ id: "index-seven", src: `${CAST}console.log(g().a, g());` }, ["none: refused", "field+getter+spread+index+structure: built"]],
-    [{ id: "index-seven-getter", src: `${CAST}${PRESS}console.log(g().a);` }, ["none: refused", "field+getter: refused", "field+getter+spread+index+structure: built"]],
+    [{ id: "index-seven", src: `${CAST}console.log(g().a, g());` }, ["none: refused", "field+getter+spread+index+in+structure: built"]],
+    [{ id: "index-seven-getter", src: `${CAST}${PRESS}console.log(g().a);` }, ["none: refused", "field+getter: refused", "field+getter+spread+index+in+structure: built"]],
     // The early stop rules out the round without the types.
-    [{ id: "index-stop", src: own, files: MODULE }, ["none: stopped", "types: refused", "types+field+getter+spread+index+structure: built"]],
+    [{ id: "index-stop", src: own, files: MODULE }, ["none: stopped", "types: refused", "types+field+getter+spread+index+in+structure: built"]],
     // Left out of it, that round is refused.
-    [{ id: "index-never-stops", src: own, files: MODULE }, ["none: refused", "types: refused", "field+getter+spread+index+structure: refused", "types+field+getter+spread+index+structure: built"]],
+    [{ id: "index-never-stops", src: own, files: MODULE }, ["none: refused", "types: refused", "field+getter+spread+index+in+structure: refused", "types+field+getter+spread+index+in+structure: built"]],
   ] as [Row, string[]][]) {
     test(row.id, async () => {
       lowered.neverStops = row.id === "index-never-stops";
@@ -270,15 +325,15 @@ const use = (o: { get(f: string): number }): number => o.get("abc");
   const MODULE = { "m.d.ts": `declare module "@x/m" { export const own: { press(): number; readonly at: { x: number; y: number } } }\n` };
   const own = `/// <reference path="./m.d.ts" />\nimport type * as M from "@x/m";\n${CALL}export const own: typeof M.own = { press() { return use(new Host()); }, at: { x: use(new Host()), y: 2 } };\nconsole.log(own.press(), own.at.x);`;
   for (const [row, seen] of [
-    [{ id: "structure-seven", src: `${CALL}console.log(use(new Host()));` }, ["none: refused", "field+getter+spread+index+structure: built"]],
+    [{ id: "structure-seven", src: `${CALL}console.log(use(new Host()));` }, ["none: refused", "field+getter+spread+index+in+structure: built"]],
     // (A method of another signature: the older instance over a class,
     // width-instances.ts, takes none, so only the form can.)
-    [{ id: "structure-seven-declared", src: `${WIDE}function use(o: { get(f: string): number }): void { console.log(o.get("ab")); }\nuse(new Wide());` }, ["none: refused", "field+getter+spread+index+structure: built"]],
-    [{ id: "structure-seven-generic", src: `${WIDE}function use<K>(o: { get(f: string): number }, k: K): void { console.log(o.get("ab"), k); }\nuse(new Wide(), 1);` }, ["none: refused", "field+getter+spread+index+structure: built"]],
+    [{ id: "structure-seven-declared", src: `${WIDE}function use(o: { get(f: string): number }): void { console.log(o.get("ab")); }\nuse(new Wide());` }, ["none: refused", "field+getter+spread+index+in+structure: built"]],
+    [{ id: "structure-seven-generic", src: `${WIDE}function use<K>(o: { get(f: string): number }, k: K): void { console.log(o.get("ab"), k); }\nuse(new Wide(), 1);` }, ["none: refused", "field+getter+spread+index+in+structure: built"]],
     // The early stop rules out the round without the types.
-    [{ id: "structure-stop", src: own, files: MODULE }, ["none: stopped", "types: refused", "types+field+getter+spread+index+structure: built"]],
+    [{ id: "structure-stop", src: own, files: MODULE }, ["none: stopped", "types: refused", "types+field+getter+spread+index+in+structure: built"]],
     // Left out of it, that round is refused.
-    [{ id: "structure-never-stops", src: own, files: MODULE }, ["none: refused", "types: refused", "field+getter+spread+index+structure: refused", "types+field+getter+spread+index+structure: built"]],
+    [{ id: "structure-never-stops", src: own, files: MODULE }, ["none: refused", "types: refused", "field+getter+spread+index+in+structure: refused", "types+field+getter+spread+index+in+structure: built"]],
   ] as [Row, string[]][]) {
     test(row.id, async () => {
       lowered.neverStops = row.id === "structure-never-stops";

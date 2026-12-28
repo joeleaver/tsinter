@@ -44,6 +44,9 @@ export type Lift =
   /** An index record in a slot typed with fixed fields (GH #1135,
    * index-targets.ts). */
   | "index record as fixed fields"
+  /** `"k" in v` where v's union has a primitive arm (GH #1104,
+   * exprs/in-beside-primitive.ts). */
+  | "in beside a primitive"
   /** A class instance passed to a parameter that names only its structure (GH
    * #1137, calls/structural-class.ts). The refusal is that of any instance at
    * a record, wherever it stands (lowererb/boundary.ts): no call is known

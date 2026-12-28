@@ -894,7 +894,10 @@ name, as on `Object.create(null)`.
 The other reads above (`u["toString"]`, `"slice" in` a dynamic array's
 Array.prototype names) keep this entry's answer, except that a byte array
 whose prototype was replaced stops by name on `u["toString"]` where the new
-chain has it only from a built-in prototype (GH #914). (GH #86 review, wasm and
+chain has it only from a built-in prototype (GH #914). A parsed JSON value
+stored in a union keeps only the fields of the first member that fits (GH
+#701, open), so `in` answers false for a field lost there as well. (GH #86
+review, wasm and
 wasm-native: a function's OWN `prototype` — which Node's ordinary functions
 have and arrows and methods lack — is recorded on the boxed function when
 the box is built from a known function; a box that lost it ends

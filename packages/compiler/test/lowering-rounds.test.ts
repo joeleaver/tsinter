@@ -18,11 +18,12 @@ const G = "getter for a method";
 /** New forms, made up. */
 const N = "newer" as Lift;
 const M = "newest" as Lift;
-/** The three there are. */
+/** Those there are. */
 const S = "spread of a converted list";
 const I = "index record as fixed fields";
+const B = "in beside a primitive";
 const C = "class instance as its structure";
-const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [I]: "I", [C]: "C", [N]: "N", [M]: "M" };
+const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [I]: "I", [B]: "B", [C]: "C", [N]: "N", [M]: "M" };
 const nameOf = (on: Round): string => on.map((s) => LETTER[s]).join("") || "-";
 
 /** The rounds before the new forms' pair. */
@@ -33,7 +34,7 @@ const TWO = roundsWith([N, M]);
 
 test("the rounds: six, and one more pair that all new forms share", () => {
   const six = [[], [F], [T], [T, F], [F, G], [T, F, G]];
-  expect(ROUNDS).toEqual([...six, [F, G, S, I, C], [T, F, G, S, I, C]]);
+  expect(ROUNDS).toEqual([...six, [F, G, S, I, B, C], [T, F, G, S, I, B, C]]);
   expect(DEVELOPS).toEqual(six);
   expect(ONE).toEqual([...six, [F, G, N], [T, F, G, N]]);
   expect(TWO).toEqual([...six, [F, G, N, M], [T, F, G, N, M]]);
@@ -133,21 +134,21 @@ describe("which rounds run", () => {
     expect(ranFor({ ends: { "-": "stops", T: "throws", TF: "builds" } })).toEqual(["-", "T", "TF"]);
   });
 
-  test("the spread, the index record and the class at a structure have the last two", () => {
+  test("the spread, the index record, the `in` and the class at a structure have the last two", () => {
     const rounds = ROUNDS;
     expect(ranFor({ rounds })).toEqual(["-", "F", "T", "TF", "FG", "TFG"]);
-    expect(ranFor({ rounds, asks: [S] })).toEqual(["-", "FGSIC"]);
-    expect(said({ rounds, asks: [S] })).toEqual(["FGSIC"]);
-    expect(ranFor({ rounds, asks: [T, S] })).toEqual(["-", "T", "FGSIC", "TFGSIC"]);
-    expect(said({ rounds, asks: [T, S] })).toEqual(["TFGSIC"]);
-    expect(ranFor({ rounds, asks: [T, S], noTypes: true })).toEqual(["-", "FGSIC"]);
-    for (const form of [I, C]) {
-      expect(ranFor({ rounds, asks: [form] })).toEqual(["-", "FGSIC"]);
-      expect(ranFor({ rounds, asks: [T, form] })).toEqual(["-", "T", "FGSIC", "TFGSIC"]);
+    expect(ranFor({ rounds, asks: [S] })).toEqual(["-", "FGSIBC"]);
+    expect(said({ rounds, asks: [S] })).toEqual(["FGSIBC"]);
+    expect(ranFor({ rounds, asks: [T, S] })).toEqual(["-", "T", "FGSIBC", "TFGSIBC"]);
+    expect(said({ rounds, asks: [T, S] })).toEqual(["TFGSIBC"]);
+    expect(ranFor({ rounds, asks: [T, S], noTypes: true })).toEqual(["-", "FGSIBC"]);
+    for (const form of [I, B, C]) {
+      expect(ranFor({ rounds, asks: [form] })).toEqual(["-", "FGSIBC"]);
+      expect(ranFor({ rounds, asks: [T, form] })).toEqual(["-", "T", "FGSIBC", "TFGSIBC"]);
     }
     // What an older round builds never meets it.
     const all = ["-", "F", "T", "TF", "FG", "TFG"];
-    for (const name of all) expect(ranFor({ rounds, asks: [T, F, G, S, I, C], ends: { [name]: "builds" } }).at(-1)).toBe(name);
+    for (const name of all) expect(ranFor({ rounds, asks: [T, F, G, S, I, B, C], ends: { [name]: "builds" } }).at(-1)).toBe(name);
   });
 
   test("the new forms' pair comes last, for a program that asks for one of them", () => {
