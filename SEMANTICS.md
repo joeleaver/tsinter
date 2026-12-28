@@ -10714,7 +10714,9 @@ array's end (the gap), a `T | undefined = undefined` default the checker
 narrows to `T` (GH #77), a `T`-typed field read before its first assignment
 (`x!: number`), a `let` or `var` binding read before its first assignment
 (`let n!: number`, or one a closure reads first; GH #255 — a number or
-boolean binding used to start at 0 / false), `Array.from({ length })`'s unassigned slots, and a lying
+boolean binding used to start at 0 / false; GH #970 — a union used to start
+at null, and reading it crashed; a namespace's variable: below),
+`Array.from({ length })`'s unassigned slots, and a lying
 `undefined!` / `undefined as any as T`. On the WasmGC lanes each slot kind
 has one `undefined`: an f64 holds one signaling NaN (bits
 `0xFFF4756E64656600` — arithmetic quiets it, so `undefined + 1` is an
@@ -10762,6 +10764,22 @@ and calling a function-typed slot holding it (`f()`, `o.f()`) throws
 `TypeError: f is not a function`. A Map or Set holds it as a key, a value or an element of
 its own (`new Map([["k", m[1]]])`: `get` answers `undefined`, `has` true,
 iteration and printing show it).
+
+**A namespace's exported variable without an initializer** (`namespace M { export let x:
+T; }`) is `undefined` in Node from the moment the namespace's first block runs
+until the first write; the line itself does nothing, and before that moment
+`M.x` throws. Here nothing throws (a known gap). A union, a string and every other
+reference is `undefined` from the program's start, and every write from then on
+is kept, one made before the namespace ran too. A number starts as 0 and a
+boolean as `false`; they get their `undefined` at the line. That line also
+empties a `T | undefined`, so for these three a value written inside the
+namespace before the line is lost, where Node keeps it. `export var` is
+`undefined` from the program's start for every type, and its line does nothing.
+A union with an initializer still crashes when it is read before its line, and
+so does a variable of type `any` that is not exported.
+A namespace's `let` that is not exported has a dead zone in Node: read before
+its line it throws a ReferenceError. Here it reads as `undefined`, a number as 0
+and a boolean as `false` (the same gap, GH #1208).
 
 `Object.keys`/`values`/`entries`/`hasOwn` and an `Object.assign` target over a
 record or index-signature slot holding `undefined` throw Node's `TypeError:
@@ -16076,9 +16094,11 @@ both lanes (`for await` over an array stops the build, so it was not seen).
   of an array's `forEach`, `map`, `some`, `every`, `filter`, `find`,
   `findIndex` or `reduce`: then it keeps the value (seen in plain
   functions; not tried beside `try`/`catch`, or in async functions or
-  generators). Reading an empty captured `string | number`,
-  `string | null`, `number | null` or `bigint | null` traps instead (#970;
-  a captured `boolean | null` was not tried).
+  generators).
+- **Before the first assignment** each holds `undefined`, as in Node (a union
+  without `undefined` crashed until #970), in an array callback inside an async
+  function or a generator too (a namespace's variable: S119). Printing or joining a `bigint` that
+  holds it still crashes (#974).
 
 **To be safe,** give the declared type `undefined`:
 `let x: T | undefined = undefined;` (`let x: T | undefined;` matched Node
@@ -16089,7 +16109,9 @@ The same `x!` was right for `number`, `string`, object, array and
 
 **Tested by:** DA-04 in
 `packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:
-the kept `string` beside the `= undefined` form).
+the kept `string` beside the `= undefined` form), and UU-12 in
+`packages/compiler/test/wasm-gh970-unassigned-union.test.ts` (a union: empty
+on the first pass, kept after it).
 
 ## S168 — process.env is one live object, with some differences; operands a call does not take are not evaluated *(wasm and wasm-native)*
 
