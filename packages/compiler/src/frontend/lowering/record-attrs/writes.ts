@@ -112,7 +112,10 @@ export function reachesAttrs(L: Lowerer, t: IrType, seen = new Set<string>()): b
 /** Applies the pass to `functions`; the helpers it lifts land in
  * `L.liftedFns` (the caller appends them). */
 export function recordAttrsPass(L: Lowerer, functions: IrFunction[]): void {
-  if (!L.sharedDynamic || L.extrasLive.size === 0) return;
+  // Also where no type has attributes yet: the search then finds nothing to
+  // do, but its questions tell whether a pass that knew one would have
+  // (array-extras/live-types.ts).
+  if (!L.sharedDynamic) return;
   const reported = new Set<string>();
   const refuse = (loc: SrcLoc, what: string): void => {
     const at = `${loc.file}:${loc.start}`;

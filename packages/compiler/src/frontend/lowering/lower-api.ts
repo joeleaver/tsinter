@@ -19,6 +19,7 @@ import type { IrModule, IrStmt } from "../../ir/nodes.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../npm.js";
 import type { StartupCrash } from "../program.js";
 import type { ArmFailures } from "./arm-failures.js";
+import type { LiveTypes } from "./array-extras/live-types.js";
 import type { StoreStops } from "./pass-valid.js";
 
 /** Entry function name. '%' cannot appear in a TS identifier, so a user
@@ -275,7 +276,7 @@ export interface LowererMode {
   testedInterfaces?: TestedInterfaces;
   /** The core types (typeKeys) a previous pass gave named members
    * (array-extras/live.ts): their printers and key lists read the table. */
-  extrasLive?: ReadonlySet<string>;
+  extrasLive?: LiveTypes;
   /** GH #656: a previous pass shared a match result (or matchAll's
    * iterator) with dynamic code, so every match row carries its `index`,
    * `input` and `groups` (regex/match-extras.ts). */
