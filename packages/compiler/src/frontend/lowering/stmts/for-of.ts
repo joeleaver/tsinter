@@ -10,6 +10,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { v8ForOfMessage } from "../calls/call-printer.js";
 import { lowerArraySource } from "../isarray-narrowing.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
+import { presentIterable, presentRecv } from "../exprs/present.js";
 import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
 import { streamSidesOf } from "../stream/shared.js";
 import { asDynOperand } from "../exprs/unary.js";
@@ -86,12 +87,19 @@ import { numericIteratorSourceOf } from "./var-statement.js";
     return { kind: "if", cond: { kind: "isUndef", operand: x, type: BOOL, loc }, then: [notIterableThrow(src, loc, "undefined")], else_: null, loc };
   }
 
-  /** notIterableCheck's throw (or named fence) for the source `src`, whose
-   * value is `unit`. Where V8 describes the value instead of naming the
-   * source, the description is the unit's ("undefined", "object null"). */
-  export function notIterableThrow(src: ts.Expression, loc: SrcLoc, unit: "undefined" | "null"): IrStmt {
+  /** V8's message for a `for...of` over `src`, whose value is `unit`; null
+   * where its spelling of the source is not rendered. Where V8 describes the
+   * value instead of naming the source, the description is the unit's
+   * ("undefined", "object null"). */
+  function notIterableText(src: ts.Expression, unit: "undefined" | "null"): string | null {
     const spelled = v8ForOfMessage(src);
-    const text = spelled === "" ? `${unit === "null" ? "object null" : "undefined"} is not iterable (cannot read property Symbol(Symbol.iterator))` : spelled;
+    return spelled === "" ? `${unit === "null" ? "object null" : "undefined"} is not iterable (cannot read property Symbol(Symbol.iterator))` : spelled;
+  }
+
+  /** notIterableCheck's throw (or named fence) for the source `src`, whose
+   * value is `unit`. */
+  export function notIterableThrow(src: ts.Expression, loc: SrcLoc, unit: "undefined" | "null"): IrStmt {
+    const text = notIterableText(src, unit);
     return text !== null
       ? {
           kind: "throw",
@@ -211,7 +219,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         const proj = src.expression.name.text as ForOfIterProjection;
         const recv = L.mapTypeOf(L.typeOf(src.expression.expression));
         if (recv?.kind === "map" || recv?.kind === "set") {
-          const container = L.lowerExpr(src.expression.expression);
+          const container = presentRecv(src.expression, L.lowerExpr(src.expression.expression));
           if (container.type.kind === "map") {
             return lowerForOfMap(L, stmt, container, container.type, proj);
           }
@@ -327,10 +335,10 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       if (iterable.type.kind === "map") {
         // Maps iterate [key, value] entries with the forEach desugar's
         // live-iteration contract (containers/for-of-map-set.ts).
-        return lowerForOfMap(L, stmt, iterable, iterable.type);
+        return lowerForOfMap(L, stmt, presentIterable(iterable, notIterableText(stmt.expression, "undefined")), iterable.type);
       }
       if (iterable.type.kind === "set") {
-        return lowerForOfSet(L, stmt, iterable, iterable.type);
+        return lowerForOfSet(L, stmt, presentIterable(iterable, notIterableText(stmt.expression, "undefined")), iterable.type);
       }
       if (iterable.type.kind === "searchParams") {
         // URLSearchParams iterates [name, value] pairs with the live

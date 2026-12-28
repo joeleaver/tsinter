@@ -137,6 +137,8 @@ export const exprDispatchPart = {
       case "copyOrigin":
         return this.emitCopyOrigin(e);
       // SEMANTICS.md S083: `resolve` called with an argument (promise/void-resolve.ts).
+      case "present":
+        return this.emitPresent(e);
       case "voidResolve":
         return this.emitVoidResolve(e);
       case "arrExtras":

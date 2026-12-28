@@ -54,7 +54,9 @@ export type IrExprLibIsland =
    * is dynTest's. `bytesKind` (buffer.fromStr, always and only there) is what
    * the program gets for the bytes: Buffer.from's Buffer, TextEncoder's
    * Uint8Array, or an internal value. */
-  | { kind: "libCall"; fn: IrLibFn; args: IrExpr[]; fmtS?: true; inherited?: true; bytesKind?: IrBytesKind; type: IrType; loc: SrcLoc }
+  /** `checked` (set by backend/shared/missing/add-presence.ts, on a bigint
+   * operator): the operands that may be missing, tested once all have run. */
+  | { kind: "libCall"; fn: IrLibFn; args: IrExpr[]; checked?: number[]; fmtS?: true; inherited?: true; bytesKind?: IrBytesKind; type: IrType; loc: SrcLoc }
   /** `JSON.stringify(v)` — type-DIRECTED serialization: `value`'s static IR
    * type must be JSON-safe (f64/string/bool/record/array/union of those,
    * recursively — validated), and backends emit one serializer per type used

@@ -53,10 +53,15 @@
  * (null unless it came from this registry), so it is exactly `sym.desc`'s
  * shape with a different field, dispatched inline in emitter.ts the same
  * way. */
+import { isGenuineKeyHelper } from "./symbol-genuine-key.js";
+import { missingIsUndefinedText, symToStringHelper } from "./symbol-text.js";
 import { Code } from "./code.js";
 import { I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 
 export interface SymDeps {
+  /** May the program hold a missing symbol (S119)? The helpers test for
+   * one only then. */
+  mayMiss: boolean;
   /** The string valtype (module-shared). */
   strRef: () => ValType;
   /** The string array type's own index — `ref.null` needs the heap type,
@@ -197,34 +202,10 @@ export class SymBuilder {
     return idx;
   }
 
-  /** %w.sym.toString($sym) -> string — `"Symbol(" + (desc ?? "") + ")"`,
-   * Node-exact for both a described and an anonymous symbol: rendering
-   * never reads `key` — a registered symbol's `toString()` is identical
-   * to an unregistered one's, description only. The two-call concat
-   * chain mirrors emitter.ts's own inspect-rendering shape elsewhere in
-   * that file (lit; concat; lit; concat). */
+  /** %w.sym.toString($sym) -> string (symbol-text.ts). */
   toStringHelper(): number {
-    if (this.toStringFn !== null) return this.toStringFn;
-    const idx = this.mb.declareFunc(this.mb.funcType([this.symRef()], [this.strRef()]), "%w.sym.toString");
-    this.toStringFn = idx;
-    const c = new Code();
-    const D = 1;
-    c.localGet(0);
-    c.structGet(this.symType, DESC);
-    c.localSet(D);
-    c.localGet(D);
-    c.refIsNull();
-    c.ifResult(this.strRef());
-    this.deps.lit(c, "Symbol()");
-    c.else_();
-    this.deps.lit(c, "Symbol(");
-    c.localGet(D);
-    c.call(this.deps.concat());
-    this.deps.lit(c, ")");
-    c.call(this.deps.concat());
-    c.end();
-    this.mb.setBody(idx, [this.strRef()], c.bytes());
-    return idx;
+    this.toStringFn ??= symToStringHelper(this.mb, this.symRef(), this.symType, DESC, this.deps);
+    return this.toStringFn;
   }
 
   /* ── symbol property keys (the dynamic objects' reserved keys) ─────── */
@@ -267,47 +248,10 @@ export class SymBuilder {
   }
 
   /** %w.sym.isGenuineKey(flat 6-unit reserved key) -> i32 — is it the very
-   * string keyStr built for the symbol its id names? */
+   * string keyStr built for the symbol its id names (symbol-genuine-key.ts)? */
   isGenuineKey(): number {
-    if (this.genuineFn !== null) return this.genuineFn;
-    const s = this.deps.strType();
-    const idx = this.mb.declareFunc(this.mb.funcType([{ kind: "ref", nullable: true, typeIndex: s }], [I32]), "%w.sym.isGenuineKey");
-    this.genuineFn = idx;
-    const ks = this.keyStrs();
-    const kt = this.keyStrsT();
-    const c = new Code();
-    const ID_ = 1;
-    c.localGet(0);
-    c.i32Const(4);
-    c.arrayGetU(s);
-    c.i32Const(16);
-    c.i32Shl();
-    c.localGet(0);
-    c.i32Const(5);
-    c.arrayGetU(s);
-    c.i32Or();
-    c.localSet(ID_);
-    c.globalGet(ks);
-    c.refIsNull();
-    c.ifResult(I32);
-    c.i32Const(1);
-    c.else_();
-    c.localGet(ID_);
-    c.globalGet(ks);
-    c.arrayLen();
-    c.i32GeU();
-    c.end();
-    c.ifVoid();
-    c.i32Const(0);
-    c.return_();
-    c.end();
-    c.globalGet(ks);
-    c.localGet(ID_);
-    c.arrayGet(kt);
-    c.localGet(0);
-    c.refEq();
-    this.mb.setBody(idx, [I32], c.bytes());
-    return idx;
+    this.genuineFn ??= isGenuineKeyHelper(this.mb, this.deps.strType(), () => this.keyStrs(), () => this.keyStrsT());
+    return this.genuineFn;
   }
 
   private table(): number {
@@ -321,7 +265,9 @@ export class SymBuilder {
   }
 
   /** %w.sym.keyStr($sym) -> string — the symbol's reserved property key;
-   * the symbol is entered in the id table (fromKey's reverse lookup). */
+   * the symbol is entered in the id table (fromKey's reverse lookup). A
+   * missing symbol (the slot's undefined, SEMANTICS.md S119) is the key
+   * "undefined". */
   keyStr(): number {
     if (this.keyStrFn !== null) return this.keyStrFn;
     const idx = this.mb.declareFunc(this.mb.funcType([this.symRef()], [this.strRef()]), "%w.sym.keyStr");
@@ -336,6 +282,7 @@ export class SymBuilder {
     const K = 5;
     const ks = this.keyStrs();
     const kt = this.keyStrsT();
+    missingIsUndefinedText(c, this.deps);
     c.localGet(0);
     c.structGet(this.symType, ID);
     c.localSet(ID_);
