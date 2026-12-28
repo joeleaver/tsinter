@@ -30,8 +30,19 @@
  * The types are the block's, as they are for the checker, which never looks
  * into the file for that name. What the file exports may differ from the block
  * without harm: its values come in under the file's own name, with its types.
- * (A computed `import(name)` could load the file under this one. It has no
- * compiled form; the types are safe only as long as it has none.)
+ * One point is stricter here. For the first kind a specifier computed at run
+ * time names no code; here it can name this file. So nothing in the program
+ * may load modules by a name that can't be read off the code: it doesn't
+ * request `node:module` (createRequire), and it uses CommonJS's `require` and
+ * `module` only as `require("a plain string")` and `module.exports`
+ * (loadsUnread). Where the program declares the two itself (`declare const
+ * require: any`), it doesn't use them at all. No value would come in that way
+ * either, but these compile to a throw, which a `catch` can hide: the program
+ * would go on without the file where Node loads it.
+ * The other ways end the program by name, inside a `try` too: a computed
+ * `import()` (SC2012; the types are safe only as long as it has no compiled
+ * form) and `import.meta.resolve` (S139). `eval` and `Function` throw what
+ * Node throws with code from strings turned off (S132).
  * It is a kind of its own ("file" below) with a switch of its own: programs
  * that build with the types of the first kind may change with these.
  *
@@ -40,10 +51,12 @@
  * (--dynamic) they are the engine's, as before. */
 import { builtinModules } from "node:module";
 import * as ts from "../ts7/adapter.js";
-import { devResolve } from "../dev-resolve.js";
+import { devResolve, realpathSafe } from "../dev-resolve.js";
 import { libHost } from "../lib-host.js";
 import { probeNodeImportRefusal } from "../npm.js";
-import { erasedTypeOnlyImport, erasedTypeOnlyReexport, forEachRuntimeRequest } from "../program/module-forms.js";
+import { erasedTypeOnlyImport, erasedTypeOnlyReexport, forEachRuntimeRequest, isJsSourceFile, requireSpecOf7 } from "../program/module-forms.js";
+import { declLeavesBinding } from "../program/strip-model.js";
+import { isDeclarationName, valueSymbolAt } from "../narrowing/syntax.js";
 import { isNodeModulesPath, resolveProjectImport } from "../resolve.js";
 import { canonicalBuiltinModule, isRelativeSpecifier, workspacePackageOfPath } from "../shared.js";
 
@@ -63,7 +76,9 @@ function leadsToCode(fromFile: string, name: string): boolean {
 function implementingFile(program: ts.Program, fromFile: string, name: string): string | null {
   const dev = devResolve(fromFile, name);
   if (dev === null || dev.rule !== "paths") return null;
-  if (isNodeModulesPath(dev.file) || workspacePackageOfPath(dev.file) !== null) return null;
+  // (A symlink may lead there; Node goes by the real path.)
+  const real = realpathSafe(dev.file);
+  if (isNodeModulesPath(real) || workspacePackageOfPath(real) !== null) return null;
   // (A .tsx file is in no program: the checker takes none.)
   return program.getSourceFile(dev.file)?.isDeclarationFile === false && /\.[mc]?ts$/.test(dev.file) ? dev.file : null;
 }
@@ -84,6 +99,44 @@ function emptiedRequest(s: ts.Statement): string | null {
   return spec !== undefined && ts.isStringLiteral(spec) ? spec.text : null;
 }
 
+/** Is `d` a binding of the program's own? Not a `var` at the top of a file,
+ * which in CommonJS is the same variable as Node's; and the checker gives a
+ * CommonJS file's `module` the file as its declaration. */
+function ownBinding(d: ts.Node): boolean {
+  if (ts.isSourceFile(d) || !declLeavesBinding(d)) return false;
+  if (!(ts.isVariableDeclaration(d) || ts.isBindingElement(d)) || (ts.getCombinedNodeFlags(d) & ts.NodeFlags.BlockScoped) !== 0) return true;
+  let at: ts.Node | undefined = d.parent;
+  while (at !== undefined && !ts.isFunctionLike(at)) at = at.parent;
+  return at !== undefined;
+}
+
+/** Is `id` a use of CommonJS's own `require` or `module` that may load a
+ * module by a name the code doesn't show (the header)? */
+function loadsUnread(checker: ts.TypeChecker, id: ts.Identifier): boolean {
+  const p = id.parent;
+  // `import r = require.main` reads the left end of the dotted name. (An
+  // `export { require }` makes the file an ES module, where Node has neither.)
+  if (ts.isQualifiedName(p) ? p.left !== id : isDeclarationName(id)) return false;
+  const symbol = valueSymbolAt(checker, id);
+  const declared = symbol === undefined ? [] : checker.declarationsOf(symbol);
+  if (declared.some(ownBinding)) return false;
+  const plain = id.text === "require" ? requireSpecOf7(p) !== null : ts.isPropertyAccessExpression(p) && p.name.text === "exports";
+  const byProgram = declared.some((d) => !isNodeModulesPath(d.getSourceFile().fileName));
+  return !plain || (byProgram && !isJsSourceFile(id.getSourceFile()));
+}
+
+/** Has the code of `sf` such a use? */
+function hasUnreadLoad(checker: ts.TypeChecker, sf: ts.SourceFile): boolean {
+  let found = false;
+  ts.walkPreorder(sf, (n) => {
+    // (Types: Node never sees them.)
+    if (ts.isTypeQueryNode(n) || ts.isTypeReferenceNode(n)) return "skip";
+    if (ts.isIdentifier(n) && (n.text === "require" || n.text === "module")) found = loadsUnread(checker, n);
+    return found ? "stop" : undefined;
+  });
+  return found;
+}
+
 export class OwnModules {
   /** Did this lowering ask about a type of an own module? */
   found = false;
@@ -100,7 +153,7 @@ export class OwnModules {
     private readonly program: ts.Program,
     readonly on: boolean,
     readonly files = false,
-    private readonly known: { readonly answers: Map<string, Whose>; requested: Set<string> | null } = { answers: new Map(), requested: null },
+    private readonly known: { readonly answers: Map<string, Whose>; requested: Set<string> | null; unread: boolean | null } = { answers: new Map(), requested: null, unread: null },
   ) {}
 
   /** The same modules, for another lowering. */
@@ -148,7 +201,19 @@ export class OwnModules {
     if (!blocks.some((sf) => leadsToCode(sf.fileName, name))) return "own";
     // Each block's file may have a tsconfig of its own.
     const made = new Set(blocks.map((sf) => implementingFile(this.program, sf.fileName, name)));
-    return made.size === 1 && !made.has(null) ? "file" : "foreign";
+    return made.size === 1 && !made.has(null) && !this.unread() ? "file" : "foreign";
+  }
+
+  /** Can the program's code load a module by a name it doesn't show (the
+   * header)? */
+  private unread(): boolean {
+    if (this.known.unread === null) {
+      const checker = this.program.getTypeChecker();
+      const requests = this.requests();
+      this.known.unread = requests.has("module") || requests.has("node:module") ||
+        this.program.getSourceFiles().some((sf) => !sf.isDeclarationFile && hasUnreadLoad(checker, sf));
+    }
+    return this.known.unread;
   }
 
   /** The specifiers the program's code requests at run time. */

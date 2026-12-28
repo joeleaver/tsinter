@@ -4,12 +4,14 @@
  * program"), in two rounds of their own (frontend/lowering/lowering-rounds.ts).
  * Such programs were refused with SC2011 before. Next to them the names that
  * stay foreign, and programs that build without the types and would stop with
- * them. The blocks without such a path: wasm-gh1106-own-modules.test.ts. */
+ * them. The blocks without such a path: wasm-gh1106-own-modules.test.ts. The
+ * programs that build and then stop: wasm-gh1107-type-only-stops.test.ts. The
+ * names the code doesn't show: wasm-gh1107-requests.test.ts. */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { compile } from "../src/index.js";
-import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 import { check } from "./two-lane-rows.js";
 
 /** What each lowering of a program had on, and what it came to. */
@@ -146,28 +148,6 @@ const KEPT: [Row, string[]][] = [
   [globals("TP-37 another module's types and a closed slot", USES_OTHER + SLOT, OTHER), ["none: refused", "own: refused", "field+getter+file: refused", "own+field+getter+file: refused", "step, none: refused", "step, own: built"]],
 ];
 
-/** Built only with the types; the write into the global then stops by name, as
- * it does with the type in an ordinary .d.ts (S115). */
-const S115 = "Cannot store object into a '{ x: number; y: number }' slot";
-const STOPS: [Row, string][] = [
-  [globals("TP-40 a closed slot that takes the type", `interface S { f(p: import("@x/math").Pt): number; pick<T>(xs: T[], i: number): T }
-const s: S = { f: (p) => p.x, pick: (xs, i) => xs[i]! };
-console.log(s.f(gp0()), s.pick([1, 2], 1));
-function gp0(): any { return { x: 4, y: 1 }; }
-`), "4 2\n"],
-  [globals("TP-41 a generic slot at the type", `interface S { pick<T>(xs: T[], i: number): T }
-const s: S = { pick: (xs, i) => xs[i]! };
-const xs: import("@x/math").Pt[] = [JSON.parse('{"x":4,"y":1}')];
-console.log(s.pick(xs, 0).x);
-`), "4\n"],
-  [globals("TP-42 an optional member of the type", `interface R1 { n: number; at?: import("@x/math").Pt }
-interface R2 { n: number }
-const r: R2 = { n: 1 };
-const q: R1 = r;
-console.log(q.n, q.at === undefined);
-`), "1 true\n"],
-];
-
 const BUILT = { "packages/m/package.json": `{"name":"m","type":"module","exports":{"types":"./i.d.ts","default":"./i.js"}}`, "packages/m/i.js": VALUE, "packages/m/i.d.ts": `export interface One { a: number }\n`, "packages/m/math.ts": VALUE };
 /** Refused as before: a value could come in under the name, or it is not a
  * file of the program that the path names. */
@@ -191,6 +171,10 @@ const REFUSED: [Row, string][] = [
   [row("TP-62 blocks whose tsconfigs lead to two files", `/// <reference path="./sub/more.d.ts" />\n${TYPES}import { q } from "./sub/other.ts";\n${ONLY}console.log(q);\n`, {
     "sub/more.d.ts": `declare module "@x/math" { export interface Pt { z?: number } }\n`, "sub/tsconfig.json": tsconfig({ "@x/math": ["./other.ts"] }), "sub/other.ts": VALUE,
   }), "SC2011"],
+  [row("TP-71 two blocks, and only the folder of one has the entry", `/// <reference path="./sub/more.d.ts" />\n${TYPES}${ONLY}`, {
+    "sub/more.d.ts": `declare module "@x/math" { export interface Pt { z?: number } }\n`, "sub/tsconfig.json": tsconfig({ "@x/math": ["./other.ts"] }), "sub/other.ts": VALUE,
+  }, {}), "SC2011"],
+  [{ ...row("TP-72 a path into node_modules through a symlink", TYPES + ONLY, { "node_modules/y/math.ts": VALUE, "node_modules/y/package.json": `{"name":"y"}` }, { "@x/math": ["./ln/math.ts"] }), links: { ln: "node_modules/y" } }, "SC2011"],
   [row("TP-63 a block that a .d.ts with exports adds", `/// <reference path="./aug.d.ts" />\n${TYPES}${ONLY}`, { "aug.d.ts": `export {};\ndeclare module "@x/math" { interface Pt { z?: number } }\n` }), "SC2011"],
   [row("TP-64 only such a block: the types are the file's", `/// <reference path="./aug.d.ts" />\nimport type { Pt } from "@x/math";\nimport { mk } from "./math.ts";\nconst p: Pt = mk(3);\np.z = 4;\nconsole.log(p.x, p.z);\n`, {
     "math.ts": `export interface Pt { x: number; y: number }\nexport const mk = (x: number): Pt => ({ x, y: 1 });\n`, "aug.d.ts": `export {};\ndeclare module "@x/math" { interface Pt { z?: number } }\n`,
@@ -246,7 +230,6 @@ for (const backend of LANES) {
         expect(lowered.seen).toEqual(seen);
       }, 120_000);
     }
-    for (const [r, before] of STOPS) test(`stops: ${r.id}`, () => checkFenced(scratch, r, backend, before, S115), 120_000);
     for (const [r, code] of REFUSED) test(`refused: ${r.id}`, () => checkRefuses(scratch, r, code, undefined, backend), 120_000);
     for (const r of LAYERS_BUILT) test(`fixed: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
     for (const r of LAYERS_REFUSED) test(`refused: ${r.id}`, () => checkRefuses(scratch, r, "its importers resolve it to different modules", "SC2011", backend), 120_000);
