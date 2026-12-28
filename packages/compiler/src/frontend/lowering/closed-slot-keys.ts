@@ -48,9 +48,9 @@ import { pairsOf } from "./width-reach.js";
 export interface LackedKey {
   readonly type: IrType & { kind: "record" };
   readonly field: string;
-  /** The shapes that name the field and that the object is made of: it has the
-   * key if one of them requires it. None: it has no such key. */
-  readonly from?: readonly string[];
+  /** The object's own shape, where that names the field: it has the key if the
+   * shape requires it. */
+  readonly from?: string;
 }
 
 /** The keys one lowering would add at its closed slots. */
@@ -80,7 +80,7 @@ export class ClosedSlotKeys {
   /** The value of `node` is converted from `from` into `to`. (A closed slot
    * read as a value takes its arguments and gives its result through this.) */
   conversion(L: Lowerer, node: ts.Node, from: IrType, to: IrType, loc: SrcLoc): void {
-    if (this.args.has(node) || (from.kind === "func" && from.sole !== undefined)) this.note(addedKeys(L, from, to, valuesOf(node)), loc);
+    if (this.args.has(node) || (from.kind === "func" && from.sole !== undefined)) this.note(addedKeys(L, from, to, node), loc);
   }
 
   /** The object literal `node` is built as a `type`, whose `field` it does
@@ -123,69 +123,55 @@ function returnedBy(fn: ts.ArrowFunction | ts.FunctionExpression | ts.MethodDecl
 }
 
 /* LITERALS. A literal that is converted where it stands has the type its place
- * gives it, with a `?` for a key it does write. So a conversion is followed
- * through the source too, as far as that is literals; `null` below is "not known",
- * and then the types alone decide. */
-type Values = readonly ts.Expression[] | null;
+ * gives it, with a `?` also for a key it does write. So a conversion is followed
+ * through the source too, as far as that is literals. They only ever prove that
+ * a key is there: undefined, or any other expression, is a value of which the
+ * types alone are known. A key that a spread brings is not proved. */
+type Source = ts.Node | undefined;
 
-/** The literals (and functions) one of which is the value of `e`. */
-function valuesOf(e: ts.Node | undefined): Values {
-  if (e === undefined) return null;
-  if (ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e)) return valuesOf(e.expression);
-  if (ts.isConditionalExpression(e)) return allOf([e.whenTrue, e.whenFalse]);
-  if (e.kind === ts.SyntaxKind.NullKeyword) return [];
-  return ts.isObjectLiteralExpression(e) || ts.isArrayLiteralExpression(e) || ts.isArrowFunction(e) || ts.isFunctionExpression(e) ? [e] : null;
+/** The expressions one of which is the value of `e`. */
+function sourcesOf(e: Source): readonly Source[] {
+  if (e === undefined) return [e];
+  if (ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e)) return sourcesOf(e.expression);
+  return ts.isConditionalExpression(e) ? [e.whenTrue, e.whenFalse].flatMap(sourcesOf) : [e];
 }
 
-function allOf(nodes: readonly (ts.Node | undefined)[]): Values {
-  const all = nodes.map(valuesOf);
-  return all.includes(null) ? null : all.flatMap((v) => v!);
+/** What the literal `e` writes as `name`. */
+function writtenAs(e: Source, name: string): ts.ObjectLiteralElementLike | undefined {
+  if (e === undefined || !ts.isObjectLiteralExpression(e)) return undefined;
+  return e.properties.find((p) => !ts.isSpreadAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name)) && p.name.text === name);
 }
 
-const nameOf = (p: ts.ObjectLiteralElementLike): string | null =>
-  p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name)) ? p.name.text : null;
-
-/** What the functions `of` return. */
-function returnValues(of: Values): Values {
-  return of === null ? null : allOf(of.flatMap((f) => (ts.isArrowFunction(f) || ts.isFunctionExpression(f) ? returnedBy(f) : [undefined])));
+/** What `e` holds as `name`. (A later spread could replace it.) */
+function heldAs(e: Source, name: string): readonly Source[] {
+  const p = e !== undefined && ts.isObjectLiteralExpression(e) && !e.properties.some(ts.isSpreadAssignment) ? writtenAs(e, name) : undefined;
+  return sourcesOf(p !== undefined && ts.isPropertyAssignment(p) ? p.initializer : undefined);
 }
 
-/** What the literals `of` hold as `name`, or as each element (null). */
-function heldValues(of: Values, name: string | null): Values {
-  return of === null ? null : allOf(of.flatMap((e): readonly (ts.Node | undefined)[] => {
-    if (ts.isArrayLiteralExpression(e)) return e.elements.some(ts.isSpreadElement) ? [undefined] : name === null ? e.elements : [e.elements[Number(name)]];
-    if (!ts.isObjectLiteralExpression(e) || e.properties.some(ts.isSpreadAssignment)) return [undefined];
-    const p = e.properties.find((x) => nameOf(x) === name);
-    return [p !== undefined && ts.isPropertyAssignment(p) ? p.initializer : undefined];
-  }));
+/** The elements of `e`. */
+function elementsOf(e: Source): readonly Source[] {
+  return e !== undefined && ts.isArrayLiteralExpression(e) ? e.elements.flatMap(sourcesOf) : [undefined];
 }
 
-/** For each of the literals `of` that does not write `field` itself: the shapes
- * of the records it spreads. */
-function spreadInto(L: Lowerer, of: readonly ts.Expression[], field: string): string[][] {
-  return of.flatMap((e) => {
-    if (!ts.isObjectLiteralExpression(e)) return [[]];
-    if (e.properties.some((p) => nameOf(p) === field)) return [];
-    return [e.properties.flatMap((p) => {
-      // (A union may be undefined, or an arm without the key.)
-      const t = ts.isSpreadAssignment(p) ? L.mapTypeOf(L.typeOf(p.expression)) : null;
-      return t?.kind === "record" ? [t.shapeId] : [];
-    })];
-  });
+/** What a call of `e` returns. */
+function resultsOf(e: Source): readonly Source[] {
+  return e !== undefined && (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) ? returnedBy(e).flatMap(sourcesOf) : [undefined];
 }
 
 /** The keys that converting a `from` into a `to` adds, in it and in all it
- * holds; `value`: what is converted, where that is known. The conversions are those of the width family (lowererb/width.ts), of
- * a union into another, and of a function's parameters and result. */
-function addedKeys(L: Lowerer, from: IrType, to: IrType, value: Values): LackedKey[] {
+ * holds; `value` is the source of what is converted. The conversions are those of
+ * the width family (lowererb/width.ts), of a union into another, and of a
+ * function's parameters and result. */
+function addedKeys(L: Lowerer, from: IrType, to: IrType, value: Source): LackedKey[] {
   const out: LackedKey[] = [];
   const done = new Set<string>();
   const armsOf = (t: IrType): readonly IrType[] => (t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []) : [t]);
-  const visit = (a: IrType, b: IrType, of: Values = null): void => {
+  const visit = (a: IrType, b: IrType, of: readonly Source[] = [undefined]): void => {
     if (typeEquals(a, b)) return;
     const key = `${tkey(a)}=>${tkey(b)}`;
     if (done.has(key)) return;
-    if (of === null) done.add(key);
+    // (Another literal of the same types may write less.)
+    if (of.includes(undefined)) done.add(key);
     if (a.kind === "union" || b.kind === "union") {
       const into = armsOf(b);
       for (const x of armsOf(a)) {
@@ -204,11 +190,11 @@ function addedKeys(L: Lowerer, from: IrType, to: IrType, value: Values): LackedK
       if (!given.every(([x, y]) => L.coercibleValue(x, y))) return;
       for (const [x, y] of given) visit(x, y);
       const lists = a.params.length + b.params.length === 0 && a.ret.kind === "array" && b.ret.kind === "array";
-      if (b.ret.kind !== "void" && (lists || L.coercibleValue(a.ret, b.ret))) visit(a.ret, b.ret, returnValues(of));
+      if (b.ret.kind !== "void" && (lists || L.coercibleValue(a.ret, b.ret))) visit(a.ret, b.ret, of.flatMap(resultsOf));
       return;
     }
     if (b.kind === "array") {
-      if (a.kind === "array") visit(a.elem, b.elem, heldValues(of, null));
+      if (a.kind === "array") visit(a.elem, b.elem, of.flatMap(elementsOf));
       else if (a.kind === "record") for (const f of L.shapes.get(a.shapeId)?.fields ?? []) visit(f.type, b.elem);
       return;
     }
@@ -218,14 +204,13 @@ function addedKeys(L: Lowerer, from: IrType, to: IrType, value: Values): LackedK
     if (has === undefined || wants === undefined || b.kind !== "record") return;
     for (const { name, type } of wants.fields) {
       const own = has.fields.find((f) => f.name === name);
-      if (own !== undefined) visit(own.type, type, heldValues(of, name));
+      if (own !== undefined) visit(own.type, type, of.flatMap((e) => heldAs(e, name)));
       if (name.startsWith("%") || (own !== undefined && !mayHoldUndefined(L, own.type))) continue;
-      if (own === undefined) out.push({ type: b, field: name });
-      else for (const spread of of === null ? [[]] : spreadInto(L, of, name)) out.push({ type: b, field: name, from: [has.id, ...spread] });
+      if (own === undefined || of.some((e) => writtenAs(e, name) === undefined)) out.push({ type: b, field: name, ...(own && { from: has.id }) });
     }
     if (has.indexValue && wants.indexValue) visit(has.indexValue, wants.indexValue);
   };
-  visit(from, to, value);
+  visit(from, to, sourcesOf(value));
   return out;
 }
 
@@ -244,7 +229,7 @@ function mayBeAbsent(L: Lowerer, shapeId: string, field: string): boolean {
 export function judgeClosedSlotKeys(cx: WidthCx): void {
   const { closedSlotKeys } = cx.L;
   const left = closedSlotKeys.all.filter((k) =>
-    !mayBeAbsent(cx.L, k.type.shapeId, k.field) && (k.from ?? []).every((id) => mayBeAbsent(cx.L, id, k.field)));
+    !mayBeAbsent(cx.L, k.type.shapeId, k.field) && (k.from === undefined || mayBeAbsent(cx.L, k.from, k.field)));
   if (left.length === 0) return;
   const copies = new Map<string, { from: IrType; to: IrType }>();
   for (const name of cx.byName.keys()) if (isCopyHelper(name)) pairsOf(cx, name, copies);
