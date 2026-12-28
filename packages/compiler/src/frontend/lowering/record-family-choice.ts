@@ -24,7 +24,11 @@ export interface RefusedLowering {
  * families do not, and with the crossing where the program has one. As
  * wherever the baseline is refused, it then has to be whole by itself. A
  * second one is made where the first found a further pair, or, without the crossing, where
- * the crossed one is not whole. */
+ * the crossed one is not whole.
+ *
+ * `loss`, for the refusal where neither is kept: what the closed slots beside
+ * the families say of a lowering that was whole but for a value it loses
+ * (ClosedSlotChoice.loss), the first one's before the second's. */
 export function withFamilies(
   options: LowerOptions,
   refused: readonly RefusedLowering[],
@@ -32,9 +36,10 @@ export function withFamilies(
   off: AmbientUnions,
   lower: (settings: LowerSettings) => LowerResult,
   slotsOf: (plain: LowerResult) => ClosedSlotChoice[],
-): LowerResult | null {
+): { readonly built: LowerResult | null; readonly loss: string | null } {
   const plain = refused[0]!.result;
   const mayCross = (): boolean => options.ambientUnions !== false && off.used;
+  let loss: string | null = null;
 
   /** Null where nothing lifts the rest, or the lowering is not whole. */
   const attempt = (table: RecordFamilies, crossing: boolean, base: LowerResult): LowerResult | null => {
@@ -58,6 +63,7 @@ export function withFamilies(
       const result = lower(settings);
       if (table.unsafe !== null) return null;
       const whole = level === undefined ? settings.tupleArms.isWhole(result, plain) : level.isWhole(result, settings, plain);
+      loss ??= level?.loss ?? null;
       return whole ? { ...result, refusedAs: plain.diagnostics } : null;
     };
     // (Both answer null where the lowering throws.)
@@ -69,13 +75,13 @@ export function withFamilies(
   let kept: LowerResult | null = null;
   for (let left = 2; left > 0; left--) {
     const table = new RecordFamilies(found);
-    if (!table.on) return kept;
+    if (!table.on) break;
     const built = attempt(table, crossing, kept ?? plain);
-    if (built !== null && (crossing || !mayCross())) return built;
+    if (built !== null && (crossing || !mayCross())) return { built, loss };
     kept ??= built;
     if (built === null && table.grew) found = table;
-    else if (!mayCross()) return kept;
+    else if (!mayCross()) break;
     else crossing = !crossing;
   }
-  return kept;
+  return { built: kept, loss };
 }

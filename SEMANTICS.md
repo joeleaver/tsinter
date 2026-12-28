@@ -16530,7 +16530,8 @@ methods of a tuple do not count: no tuple's record has them) and no
 generic function in an `any`, no stop at run time outside such a member that
 the first compilation does not have (where it shares a tuple or crosses), and
 loses no value to a void type (S172) and no key to a late `?` (below); if it
-does lose one, the hint of the first diagnostic also names the line. A
+does lose one, the hint of the first diagnostic also names the line, also where
+the program needs record families (S179) besides. A
 program refused all the same shows the first compilation's diagnostics, also
 where only the backend or a library's checks refuse it.
 

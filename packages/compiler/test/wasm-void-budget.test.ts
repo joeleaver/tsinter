@@ -359,6 +359,13 @@ test.each([
   expect(await lossesOf(`${VOID_USE}${src}`)).toEqual(withVoid);
 }, 120_000);
 
+test("behind a name: giving up names the place", async () => {
+  // (Two places wait for the end, and the second is no last node either.)
+  const src = `${VOID_USE}function first(p: any): Readonly<Record<string, number>> { return p; }\n${LISTED}`;
+  const places = await typed(src, {}, (checker, _, files) => sourceLosses(files, checker).losses.map((l) => [l.rule, src.slice(0, l.loc.start).split("\n").length, src.slice(l.loc.start, l.loc.end)]));
+  expect(places).toEqual([["U1", 5, "x"]]);
+}, 120_000);
+
 test("types behind names are looked at once for each question", async () => {
   const [types, places] = [40, 5];
   const linked = (places: number): string => range(types).map((i) => `interface I${i} { a?: Readonly<Record<string, I${(i + 1) % types}>>; b?: Partial<I${(i * 7 + 3) % types}>; n${i}?: number }\n`).join("") + range(places).map((i) => `function l${i}(x: any): I${i} { return x; }\n`).join("");
