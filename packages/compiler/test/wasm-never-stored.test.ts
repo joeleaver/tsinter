@@ -34,6 +34,7 @@ vi.mock("../src/frontend/lowering/own-module-types.js", async (original) => {
 const GET = "get(n: string): string; get(n: string, r: string): number";
 const HEAD = `import type { Far } from "./far.ts";
 import type { Own } from "@x/own";
+import type { Pack } from "pack";
 interface Plain { a: number; b: string; c: boolean; m(x: any): any }
 interface Deep { p: Plain; me: Deep }
 interface HasAny { p: Plain; x: any }
@@ -65,8 +66,10 @@ const ROWS: Record<string, { never: boolean; members?: string; decl?: string; ty
   "a plain interface before it": { never: true, members: `p: Plain; ${GET}` },
   "one that names itself": { never: true, members: `p: Deep; ${GET}` },
   "the interface itself": { never: true, decl: `interface I { p: I; ${GET} }`, type: "I" },
+  "the interface itself, any after it": { never: true, decl: `interface J { p: J; ${GET}; x: any }`, type: "J" },
   "one of another file": { never: true, members: `p: Far; ${GET}` },
   "no overloaded method": { never: false, members: "a: number; u: Map<any, () => Promise<any>[]>" },
+  "a method with one signature": { never: false, members: "a: number; get(n: string): string" },
   "generic overloads only": { never: false, members: "get<T>(n: T): T; get<T>(n: T, r: T): T" },
   "an optional overloaded method": { never: false, members: "get?(n: string): string; get?(n: string, r: string): number" },
   "any before it": { never: false, members: `a: any; ${GET}` },
@@ -89,6 +92,7 @@ const ROWS: Record<string, { never: boolean; members?: string; decl?: string; ty
   "one without members": { never: false, members: `a: Empty; ${GET}` },
   "one with a prototype literal": { never: false, members: `a: Proto; ${GET}` },
   "one of an own module": { never: false, members: `a: Own; ${GET}` },
+  "one of a package": { never: false, members: `a: Pack; ${GET}` },
   "a type parameter": { never: false, decl: `interface G<X> { a: X; ${GET} }`, type: "G<any>" },
   "implemented by a class": { never: false, decl: `interface H { ${GET} }\nclass Hc implements H { get(n: string): any { return n; } }`, type: "H" },
   "with a base itself": { never: false, decl: `interface E extends HasAny { ${GET} }`, type: "E" },
@@ -109,6 +113,9 @@ beforeAll(async () => {
   mkdirSync(scratch, { recursive: true });
   writeFileSync(join(scratch, "far.ts"), "export interface Far { a: number }\n");
   writeFileSync(join(scratch, "own.d.ts"), `declare module "@x/own" { export interface Own { a: number } }\n`);
+  mkdirSync(join(scratch, "node_modules/pack"), { recursive: true });
+  writeFileSync(join(scratch, "node_modules/pack/package.json"), `{ "name": "pack", "version": "1.0.0", "types": "index.d.ts" }\n`);
+  writeFileSync(join(scratch, "node_modules/pack/index.d.ts"), "export interface Pack { a: number }\n");
   const consts = NAMES.map((n, i) => {
     const { members, decl, type, value } = ROWS[n]!;
     return `${decl ?? (members === undefined ? "" : `interface I${i} { ${members} }`)}\n// @ts-ignore: only its type and the form of its value matter\nexport const k${i}: ${type ?? `I${i}`} = ${value ?? "{}"};\n`;

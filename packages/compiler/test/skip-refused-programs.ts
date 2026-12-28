@@ -172,6 +172,7 @@ const SOURCES = {
   "a tuple builds it": COVERED,
   "any before the method": bag(`a: any; ${GET}`, "a: 1, get: f"),
   "any after the method": bag(`${GET}; a: any`, "get: f, a: 1"),
+  "an own type before the method": `${TYPES}${F}interface Bag { at: Pt; ${GET} }\nexport const bag: Bag = { at: { x: 1, y: 2 }, get: f };\nconsole.log(bag.get("x").blueprint);\n${ADD}`,
 } as const;
 
 export type ProgramName = keyof typeof SOURCES;

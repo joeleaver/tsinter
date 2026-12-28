@@ -110,6 +110,7 @@ const MADE: Record<ProgramName, { off: string; on: string; final: string; refuse
   "a tuple builds it": { off: "-", on: "-", final: "" },
   "any before the method": { off: "-, step -", on: "-, step -", final: "" },
   "any after the method": { off: "-, step -", on: "-, step -", final: "-" },
+  "an own type before the method": { off: "-, T, step -, step T", on: "-, T, step -, step T", final: "" },
 };
 
 describe("the same program", () => {
