@@ -12789,15 +12789,16 @@ The checker would otherwise type one importer against the wrong module.
 declaration file of the program has a block `declare module "x"`, the checker
 takes the types of `x` from the block, as TypeScript does, and never from the
 file that `paths` names, even where the two differ. If that file is one of the
-program's own TypeScript files (not in `node_modules` or a workspace package)
-and the program imports the name type-only everywhere, the block's types are
-compiled as the program's own; before, they were refused (SC2011). No value
-enters under the name then: one imported by the file's own path has the types
-the file gives it. This is tried only in a program that every round of
-lowering without it refuses. A program built that way checks a dynamic value
-that meets such a type as with any type of its own, and can stop by name there
-(S115) where Node runs on. An import of the name that reaches run time, also
-one with `type` on each name only, leaves the block's types foreign.
+program's own TypeScript files (not in `node_modules`, nor in a workspace
+package that Node runs as built) and the program imports the name type-only
+everywhere, the block's types are compiled as the program's own; before, they
+were refused (SC2011). No value enters under the name then: one imported by the
+file's own path has the types the file gives it. This is tried only in a
+program that every round of lowering without it refuses. A program built that
+way checks a dynamic value that meets such a type as with any type of its own,
+and can stop by name there (S115) where Node runs on. An import of the name
+that reaches run time, also one with `type` on each name only, leaves the
+block's types foreign.
 
 **The project's tsconfig.** The entry's nearest `tsconfig.json`
 contributes these:

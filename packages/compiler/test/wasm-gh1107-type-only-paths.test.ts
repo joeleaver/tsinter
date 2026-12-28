@@ -88,6 +88,9 @@ const row = (id: string, main: string, files: Record<string, string> = {}, paths
 const OTHER = `declare module "@x/other" { export interface Q { a: number } }\n`;
 const USES_OTHER = `import type { Q } from "@x/other";\nconst q: Q = { a: 7 };\nconsole.log(q.a);\n`;
 
+const LINK_M = { "node_modules/m": "../packages/m" };
+const IN_M = { "@x/math": ["./packages/m/math.ts"] };
+
 const FIXED: Row[] = [
   row("TP-01 a path to a .ts file", TYPES + USE),
   row("TP-02 the file has a type of that name and another shape", `${REF}import type { Vec3 } from "@x/math";
@@ -105,8 +108,10 @@ console.log(t[1], r.y, JSON.stringify(t), JSON.stringify(r));
   row("TP-07 a pattern", TYPES + USE, {}, { "@x/*": ["./*.ts"] }),
   row("TP-08 a target without an extension", TYPES + USE, {}, { "@x/math": ["./math"] }),
   row("TP-09 a .mts target", TYPES + USE.replace("math.ts", "math.mts"), { "math.mts": MATH }, { "@x/math": ["./math.mts"] }),
-  // (Node runs no .tsx file: only the path names it.)
-  row("TP-10 a .tsx target", TYPES + ONLY, { "view.tsx": VALUE }, { "@x/math": ["./view.tsx"] }),
+  // (A package whose exports are TypeScript source is program source, S130.)
+  { ...row("TP-10 a workspace package of TypeScript source", `${TYPES}import { one } from "m";\n${ONLY}console.log(one);\n`, {
+    "packages/m/package.json": `{"name":"m","type":"module","exports":"./index.ts"}`, "packages/m/index.ts": `export const one = 1;\n`, "packages/m/math.ts": VALUE,
+  }, IN_M), links: LINK_M },
   row("TP-11 blocks in two files that lead to one", `/// <reference path="./more.d.ts" />\n${TYPES}${USE}`, { "more.d.ts": `declare module "@x/math" { export interface Pt { z?: number } }\n` }),
   row("TP-12 a further block in a .ts file", `${TYPES}declare module "@x/math" { interface Pt { z?: number } }\n${USE}`),
   row("TP-13 two such modules", `/// <reference path="./o.d.ts" />\n${TYPES}${USE}${USES_OTHER}`, { "o.d.ts": OTHER, "other.ts": VALUE }, { ...PATH, "@x/other": ["./other.ts"] }),
@@ -163,7 +168,7 @@ console.log(q.n, q.at === undefined);
 `), "1 true\n"],
 ];
 
-const PACKAGE = { "packages/m/package.json": `{"name":"m","type":"module","exports":"./index.ts"}`, "packages/m/index.ts": `export const one = 1;\n`, "packages/m/math.ts": VALUE };
+const BUILT = { "packages/m/package.json": `{"name":"m","type":"module","exports":{"types":"./i.d.ts","default":"./i.js"}}`, "packages/m/i.js": VALUE, "packages/m/i.d.ts": `export interface One { a: number }\n`, "packages/m/math.ts": VALUE };
 /** Refused as before: a value could come in under the name, or it is not a
  * file of the program that the path names. */
 const REFUSED: [Row, string][] = [
@@ -177,11 +182,11 @@ const REFUSED: [Row, string][] = [
   // program's own by its type-only imports alone.
   [row("TP-54 import() of a computed name", `${TYPES}${ONLY}const name = ["@x", "math"].join("/");\nconst m = await import(name);\nconsole.log(m.len(p));\n`), "SC2012 'import()'"],
   [row("TP-55 a path to a .d.ts", TYPES + ONLY, { "t/math.d.ts": `export declare const q: number;\n` }, { "@x/math": ["./t/math.d.ts"] }), "SC2011"],
-  [row("TP-56 a path to a .js", TYPES + ONLY, { "impl.js": VALUE }, { "@x/math": ["./impl.js"] }), "SC2011"],
+  [row("TP-56 a path to a .js that the program runs", `${TYPES}import { q } from "./impl.js";\n${ONLY}console.log(q);\n`, { "impl.js": VALUE }, { "@x/math": ["./impl.js"] }), "SC2011 values of type 'Pt'"],
   [row("TP-57 two targets, a .js before the .ts", TYPES + ONLY, { "impl.js": VALUE }, { "@x/math": ["./impl.js", "./math.ts"] }), "SC2011"],
   [row("TP-58 a path into node_modules", TYPES + ONLY, { "node_modules/y/i.ts": VALUE, "node_modules/y/package.json": `{"name":"y"}` }, { "@x/math": ["./node_modules/y/i.ts"] }), "SC2011"],
   [row("TP-59 an installed package of that name", TYPES + ONLY, { "node_modules/@x/math/package.json": `{"name":"@x/math","main":"i.js"}`, "node_modules/@x/math/i.js": `exports.q = 1;\n` }), "SC2011"],
-  [{ ...row("TP-60 a path into a workspace package", `${TYPES}import { one } from "m";\n${ONLY}console.log(one);\n`, PACKAGE, { "@x/math": ["./packages/m/math.ts"] }), links: { "node_modules/m": "../packages/m" } }, "SC2011"],
+  [{ ...row("TP-60 a path into a workspace package that Node runs as built", `${TYPES}import type { One } from "m";\n${ONLY}export const one: One = { a: 1 };\n`, BUILT, IN_M), links: LINK_M }, "SC2011 values of type 'Pt'"],
   [row("TP-61 the program's own package, whose built file is missing", TYPES + ONLY, { "package.json": `{"name":"@x/math","type":"module","exports":"./dist/math.js"}`, "src/math.ts": VALUE }, {}), "SC2011"],
   [row("TP-62 blocks whose tsconfigs lead to two files", `/// <reference path="./sub/more.d.ts" />\n${TYPES}${ONLY}`, {
     "sub/more.d.ts": `declare module "@x/math" { export interface Pt { z?: number } }\n`, "sub/tsconfig.json": tsconfig({ "@x/math": ["./other.ts"] }), "sub/other.ts": VALUE,
@@ -189,11 +194,16 @@ const REFUSED: [Row, string][] = [
   [row("TP-63 a block that a .d.ts with exports adds", `/// <reference path="./aug.d.ts" />\n${TYPES}${ONLY}`, { "aug.d.ts": `export {};\ndeclare module "@x/math" { interface Pt { z?: number } }\n` }), "SC2011"],
   [row("TP-64 only such a block: the types are the file's", `/// <reference path="./aug.d.ts" />\nimport type { Pt } from "@x/math";\nimport { mk } from "./math.ts";\nconst p: Pt = mk(3);\np.z = 4;\nconsole.log(p.x, p.z);\n`, {
     "math.ts": `export interface Pt { x: number; y: number }\nexport const mk = (x: number): Pt => ({ x, y: 1 });\n`, "aug.d.ts": `export {};\ndeclare module "@x/math" { interface Pt { z?: number } }\n`,
-  }), "SC2009"],
+  }), "SC2011"],
   [row("TP-65 importers whose tsconfigs lead to two files", `${TYPES}import { o } from "./sub/b.ts";\nconsole.log(o.y);\n${ONLY}`, {
     "sub/tsconfig.json": tsconfig({ "@x/math": ["./other.ts"] }), "sub/other.ts": VALUE, "sub/b.ts": `import type { Pt } from "@x/math";\nexport const o: Pt = { x: 5, y: 6 };\n`,
   }), "SC1010"],
   [row("TP-66 a type that only the file has", `${REF}import type { OnlyFile } from "@x/math";\nconst t: OnlyFile = { a: 1 };\nconsole.log(t.a);\n`, { "math.ts": `export interface OnlyFile { a: number }\n` }), "OnlyFile"],
+  // (No program has a .tsx module: the checker refuses each import of one.)
+  [row("TP-69 a path to a .tsx", TYPES + ONLY, { "view.tsx": VALUE }, { "@x/math": ["./view.tsx"] }), "SC2011"],
+  [row("TP-70 a path that only the block's folder has, to a file no import leads to", `/// <reference path="./sub/api.d.ts" />\nimport type { Pt, Vec3 } from "@x/math";\n${ONLY}`, {
+    "api.d.ts": "", "sub/api.d.ts": BLOCK, "sub/tsconfig.json": tsconfig({ "@x/math": ["./impl.ts"] }), "sub/impl.ts": VALUE,
+  }, {}), "SC2011"],
   [globals("TP-67 a slot that returns the type from a dynamic value", `interface S { mk(): import("@x/math").Pt }\nconst s: S = { mk: () => JSON.parse('{"x":4,"y":1}') };\nconsole.log(s.mk().x);\n`), "SEMANTICS.md S115"],
 ];
 
@@ -218,7 +228,7 @@ for (const backend of LANES) {
     }, 120_000);
     test("TP-20 the module without the other types fails after the lowering: the round with them is next", async () => {
       lowered.breaks = ["field+getter+file"];
-      await checkRow(scratch, row("TP-20", `/// <reference path="./o.d.ts" />\n${TYPES}${USE}export const later = (): number => oq.a;\n`, { "o.d.ts": `${OTHER}declare var oq: import("@x/other").Q;\n` }), backend);
+      await checkRow(scratch, row("TP-20", `/// <reference path="./o.d.ts" />\n${TYPES}${USE}export const later = (q: import("@x/other").Q): number => q.a;\n`, { "o.d.ts": OTHER }), backend);
       expect(lowered.seen).toEqual(["none: refused", "own: refused", "field+getter+file: built, fails later", "own+field+getter+file: built"]);
     }, 120_000);
   });

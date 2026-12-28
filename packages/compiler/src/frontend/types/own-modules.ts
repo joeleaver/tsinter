@@ -24,7 +24,9 @@
  *
  * A FILE OF THE PROGRAM (GH #1107). A tsconfig path may lead from the name to
  * one of the program's own TypeScript files, the one that makes the values
- * (`"paths": { "@x/math": ["./math.ts"] }`). The other points hold as above.
+ * (`"paths": { "@x/math": ["./math.ts"] }`), not to one of an installed package
+ * or of a workspace package that Node runs as built. The other points hold as
+ * above.
  * The types are the block's, as they are for the checker, which never looks
  * into the file for that name. What the file exports may differ from the block
  * without harm: its values come in under the file's own name, with its types.
@@ -62,8 +64,8 @@ function implementingFile(program: ts.Program, fromFile: string, name: string): 
   const dev = devResolve(fromFile, name);
   if (dev === null || dev.rule !== "paths") return null;
   if (isNodeModulesPath(dev.file) || workspacePackageOfPath(dev.file) !== null) return null;
-  const sf = program.getSourceFile(dev.file);
-  return sf !== undefined && !sf.isDeclarationFile && /\.[mc]?tsx?$/.test(dev.file) ? dev.file : null;
+  // (A .tsx file is in no program: the checker takes none.)
+  return program.getSourceFile(dev.file)?.isDeclarationFile === false && /\.[mc]?ts$/.test(dev.file) ? dev.file : null;
 }
 
 /** Whose a module is (the header): the program's, with no code of that name

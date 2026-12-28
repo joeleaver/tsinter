@@ -213,7 +213,7 @@ describe("what a program refused in every round says", () => {
       return l && [nameOf(l.on), codes(l.result), [...l.asked]];
     };
     expect(last({})).toEqual(["TFG", ["TFG"], []]);
-    expect(last({ asks: [T, F], ends: { TF: "throws", TFG: "throws" } })).toEqual(["T", ["T"], [F]]);
+    expect(last({ asks: [T, F], ends: { TF: "throws", TFG: "throws", TFGX: "throws" } })).toEqual(["T", ["T"], [F]]);
     // One past the last round: none runs.
     const past = made({ from: ROUNDS.length + 1 });
     expect([past.ran, past.tried.built, past.tried.last]).toEqual([[], null, null]);
