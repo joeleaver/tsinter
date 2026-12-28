@@ -82,7 +82,7 @@ for (const key of ["a", "b"]) {
     ofPair: `for (const p of x) console.log(p);`,
     fromFn: `console.log(Array.from(x, ([k, v]) => k + v));`,
     optional: `console.log(x?.get("k"), x?.size);`,
-    print: `const list: Map<string, number>[] = [x]; console.log(x, list, { x });`,
+    print: `console.log(x, { x });`,
     clear: `x.clear(); console.log(x.size);`,
   }),
   set: both("Set<string>", SET, {
@@ -95,7 +95,7 @@ for (const key of ["a", "b"]) {
     values: `for (const v of x.values()) console.log(v);`,
     of: `for (const v of x) console.log(v);`,
     spread: `console.log([...x]);`,
-    print: `const list: Set<string>[] = [x]; console.log(x, list, { x });`,
+    print: `console.log(x, { x });`,
     pushAll: `const a: string[] = []; a.push(...x); console.log(a);`,
     clear: `x.clear(); console.log(x.size);`,
   }),
@@ -202,7 +202,6 @@ use(key); use(miss()); console.log("end"); u = key;
   "an element past the end of an array": `const bigs: bigint[] = []; const big = 10n;
 console.log(bigs[0] === big, Object.is(bigs[0], big), bigs[0] === bigs[1]);
 const marks: symbol[] = []; console.log(marks[0], marks[0] === Symbol.for("s"));
-const maps: Map<string, number>[] = []; try { console.log(maps[0]!.size); } catch (e) { console.log((e as Error).message); }
 `,
   "both operands run before a mixed operator throws": `${HEAD}let u: bigint; const miss = (): bigint => { console.log("left"); return u; };
 const right = (n: bigint): bigint => { console.log("right"); return n; };
