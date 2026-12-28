@@ -207,6 +207,36 @@ const REFUSED: [Row, string][] = [
   [globals("TP-67 a slot that returns the type from a dynamic value", `interface S { mk(): import("@x/math").Pt }\nconst s: S = { mk: () => JSON.parse('{"x":4,"y":1}') };\nconsole.log(s.mk().x);\n`), "SEMANTICS.md S115"],
 ];
 
+/** app/ and lib/, each with a tsconfig of its own that leads the name to the
+ * file given or has no `paths`; the block is in app/. */
+const layers = (id: string, app: string | null, lib: string | null, files: Record<string, string> = {}, uses = ""): Row => {
+  const own = (to: string | null): string => tsconfig(to === null ? undefined : { "@x/math": [to] });
+  return {
+    id, nodeTypes: false, noTsconfig: true,
+    files: {
+      "package.json": `{"type":"module"}`, "app/api.d.ts": BLOCK, "app/tsconfig.json": own(app), "lib/tsconfig.json": own(lib),
+      "lib/math.ts": MATH.replace("./api.d.ts", "../app/api.d.ts"),
+      "app/main.ts": TYPES + USE.replace("./math.ts", "../lib/math.ts") + uses, ...files,
+    },
+  };
+};
+const PLAIN = { "lib/math.ts": `export const vec3 = { add: (a: readonly [number, number, number], b: readonly [number, number, number]): [number, number, number] => [a[0] + b[0], a[1] + b[1], a[2] + b[2]] };\nexport const len = (p: { x: number; y: number }): number => p.x + p.y;\n` };
+const LAYERS_BUILT: Row[] = [
+  layers("TP-80 two tsconfigs that lead to one file", "../lib/math.ts", "./math.ts"),
+  layers("TP-81 one of the two has the entry, and only its folder imports the name", "../lib/math.ts", null, PLAIN),
+];
+/** Importers whose tsconfigs differ on the name: refused before any lowering,
+ * as before, type-only imports too (dev-graph.ts, S130). So a block's types are
+ * never taken where one importer means another module. */
+const LAYERS_REFUSED: Row[] = [
+  layers("TP-82 only the importing folder has the entry", "../lib/math.ts", null),
+  layers("TP-83 the same, and values of the type go both ways", "../lib/math.ts", null, {
+    "lib/shift.ts": `/// <reference path="../app/api.d.ts" />\nimport type { Pt } from "@x/math";\nexport const origin: Pt = { x: 10, y: 20 };\nexport const shift = (p: Pt): Pt => ({ x: p.x + origin.x, y: p.y });\n`,
+  }, `import { shift, origin } from "../lib/shift.ts";\norigin.x = p.x;\nconsole.log(len(shift(p)));\n`),
+  layers("TP-84 only the folder of the file has the entry", null, "./math.ts"),
+  layers("TP-85 the entries lead to two files", "./own.ts", "./math.ts", { "app/own.ts": VALUE }),
+];
+
 for (const backend of LANES) {
   describe(`a declare module block for a file of the program (${backend})`, () => {
     for (const r of FIXED) test(`fixed: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
@@ -218,6 +248,8 @@ for (const backend of LANES) {
     }
     for (const [r, before] of STOPS) test(`stops: ${r.id}`, () => checkFenced(scratch, r, backend, before, S115), 120_000);
     for (const [r, code] of REFUSED) test(`refused: ${r.id}`, () => checkRefuses(scratch, r, code, undefined, backend), 120_000);
+    for (const r of LAYERS_BUILT) test(`fixed: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
+    for (const r of LAYERS_REFUSED) test(`refused: ${r.id}`, () => checkRefuses(scratch, r, "its importers resolve it to different modules", "SC2011", backend), 120_000);
     // As the same type outside a block is: no engine is what it lacks.
     test("refused: TP-68 an overloaded function type of the block", () => checkRefuses(scratch, row("TP-68", `${REF}import type { Over } from "@x/math";\nconst f = (o: Over): number => o(1);\nconsole.log(typeof f);\nexport const o: Over = JSON.parse("null");\n`, {
       "api.d.ts": `declare module "@x/math" { export interface Over { (a: number): number; (a: string): string } }\n`, "math.ts": VALUE,
