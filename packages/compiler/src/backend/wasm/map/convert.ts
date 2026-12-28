@@ -62,7 +62,9 @@ export const mapConvertPart = {
       c.structGet(vecStruct, BUF);
       c.localGet(I);
       readElem(c);
-      // (an undefined element, a null here, is a key: SEMANTICS.md S119)
+      // An undefined element (null) is a key (SEMANTICS.md S119), except in
+      // a list of servers.
+      if (m.keyKind === "ref" || (m.keyKind === "sym" && !this.deps.symMayMiss)) c.refAsNonNull();
       // A string[] seed holds string VALUES; the key store is flat.
       if (m.keyKind === "str") emitFlat(c, this.deps.strType());
       c.f64Const(0);
