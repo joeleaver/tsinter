@@ -123,10 +123,12 @@ function writer(): Writer {
 
 /** What a node is called in a report: the runtime call it makes, or its
  * kind, with the method if the runtime has one for each. A new byte array
- * without a source is told from one with a length, which may be refused. */
+ * without a source is told from one with a length, which may be refused, and
+ * a bigint operator that tests its operands (S119), whose TypeError is the
+ * test's, from the runtime call alone. */
 export function nodeName(n: WExpr | WStmt): string {
-  const x = n as unknown as { kind: string; fn?: string; method?: string; op?: string; source?: unknown };
-  if (x.kind === "libCall") return x.fn!;
+  const x = n as unknown as { kind: string; fn?: string; method?: string; op?: string; source?: unknown; checked?: unknown };
+  if (x.kind === "libCall") return x.checked === undefined ? x.fn! : `${x.fn} of values that may be missing`;
   if (x.kind.endsWith("Intrinsic")) return `${x.kind} ${x.method}`;
   if (x.kind === "bytesNew" && x.source === null) return "bytesNew of nothing";
   return x.kind === "jsOp" ? `jsOp ${x.op}` : x.kind;
