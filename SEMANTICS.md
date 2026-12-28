@@ -16532,7 +16532,8 @@ the first compilation does not have (where it shares a tuple or crosses), and
 loses no value to a void type (S172) and no key to a late `?` (below); if it
 does lose one, the hint of the first diagnostic also names the line; a value
 lost to a void type is named also where the program needs record families
-(S179) besides. A
+(S179) besides, whichever of the compilations with families loses it; of
+several, the first one's. A
 program refused all the same shows the first compilation's diagnostics, also
 where only the backend or a library's checks refuse it.
 
@@ -16720,22 +16721,26 @@ included.
 - Called from dynamic code (`const a: any = api; a.pick(1)`) the member ends
   the program by name (S122, SC1090), and no `catch` sees it. Node goes on.
 
-**How often a program is compiled.** The slots come last, after every round
-that lifts a refusal another way (`frontend/lowering/lowering-rounds.ts`). A round
+**How often a program is compiled.** The slots come last, after every round that
+lifts a refusal another way (`frontend/lowering/lowering-rounds.ts`). A round
 compiles the program at most four times: plain, with the crossing, with shared
 tuples and with both. Where every round is refused, the step with the slots goes
 through the rounds again, and in one it compiles the program at most twice with
 the slots of the generic members, twice with these too, and twice with those of
-the members that name a generic function. Then come the record families (S179),
-at most two compilations in a round. For a round that refuses something no slot
-lifts it compiles nothing with slots, and nothing with families where no two
-types make one or something else is refused besides. A program that builds plain is
-compiled at most twice, as before, and once more where a `??` lost its default
-(S164). Each of these may be repeated with fields known as optional early
-(S091 (b)), which is not counted here. A function that keeps the interface's type
-parameters has a slot only if the program calls one, or if something could
-notice that its object lacks it (lists, copies or passes on the object). A
-program without either keeps its code.
+the members that name a generic function. Then come the record families (S179), at
+most two compilations in a round, with the slots of the first of these three kinds
+that may build the program. Only when all of this is refused in every round does
+it go through the rounds a last time, with families and the slots of each other
+kind that may: at most two compilations for each of them in a round, and one more
+for a kind that pairs found late kept from being tried without the crossing. For a
+round that refuses something no slot lifts it compiles nothing with slots, and
+nothing with families where no two types make one or something else is refused
+besides. A program that builds plain is compiled at most twice, as before, and
+once more where a `??` lost its default (S164). Each of these may be repeated with
+fields known as optional early (S091 (b)), which is not counted here. A function
+that keeps the interface's type parameters has a slot only if the program calls
+one, or if something could notice that its object lacks it (lists, copies or
+passes on the object). A program without either keeps its code.
 
 **Known limit.** Slots and families never follow a round that gave a program.
 If one of the rounds after the first gives one that then fails in the backend, the
@@ -16986,7 +16991,12 @@ that needs such a family is refused as without families.
 
 **Which programs.** Only one that every other compilation refuses
 (`frontend/lowering/record-family-choice.ts`), so a program that built before
-keeps its code. The compilation with families must have no stop at run time
+keeps its code. Where the program needs closed slots (S173) too, the refusals can
+leave open which kinds of them it needs. The first kind that may do is taken, in
+every round; the others come after the last round, again round by round, those of
+the members that name a generic function last (GH #1221). So where a round could
+build the program only with a later kind, and a later round with its first, the
+later round's is the program. The compilation with families must have no stop at run time
 that the plain one did not have, but the one below. Where the program uses an
 ambient union it crosses it (S115), and has to be whole by itself, as
 wherever the plain compilation is refused. The program is refused as before, with the
@@ -17074,6 +17084,7 @@ into them.
   Object.assign({ z: 1 }, a)` prints no `w`, unless `a` is of a family.
 
 **Tested by:** `packages/compiler/test/wasm-record-families.test.ts`,
+`wasm-families-later-levels.test.ts`,
 `wasm-record-families-arrays.test.ts`, `wasm-record-families-results.test.ts`,
 `wasm-record-families-copies.test.ts`, `wasm-record-families-lost-keys.test.ts`,
 `wasm-record-families-integer-keys.test.ts` and `wasm-late-rest-rounds.test.ts`; the
