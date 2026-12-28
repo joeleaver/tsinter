@@ -15,7 +15,7 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const use = (type: string, body: string): string => `export {}; let u: ${type}; const miss = (): ${type} => u;
 function use(x: ${type}, y: ${type}): void { ${body} }
-use(miss(), miss());`;
+use(miss(), miss()); u = miss();`;
 
 const PROGRAMS: Record<string, string> = {
   "bigint compared": use("bigint", `console.log(x < y, x <= y, x > y, x >= y, x === y, x !== y, x < 2, 2 >= x);`),
