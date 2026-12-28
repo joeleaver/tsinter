@@ -183,6 +183,23 @@ describe("whether a bigint or symbol may be missing, which its helpers then test
     expect(calling(two, { kind: "closure", fnName: "isTwo", captures: [], type: { kind: "func", params: [BIGINT_T], ret: BOOL }, loc })).toEqual({ bigint: true });
   });
 
+  test("a closure's capture is judged as the parameter it captures", () => {
+    const fnT = { kind: "func", params: [], ret: BOOL } as const;
+    const make = (name: string, x: IrExpr["type"], body: IrExpr, captures: string[]): IrModule["functions"][number] =>
+      ({ name, params: captures.length === 0 ? [{ localId: "x.0", name: "x", type: x }] : [], ...(captures.length === 0 ? {} : { captures: [{ localId: "x.0", name: "x", type: x }] }), returnType: body.type, locals: [{ id: "x.0", name: "x", type: x, mutable: false, boxed: true }], body: [{ kind: "return", value: body, loc }], loc }) as IrModule["functions"][number];
+    const inner = make("inner", BIGINT_T, same({ kind: "varRef", localId: "x.0", type: BIGINT_T, loc }, two), ["x.0"]);
+    const outer = (name: string): IrModule["functions"][number] => make(name, BIGINT_T, { kind: "closure", fnName: "inner", captures: ["x.0"], type: fnT, loc } as IrExpr, []);
+    const call = (callee: string, arg: IrExpr): IrExpr => ({ kind: "call", callee, args: [arg], type: fnT, loc });
+    const made = (...exprs: [IrExpr, ...IrExpr[]]): IrModule["mayMiss"] => {
+      const m = moduleOf(...exprs);
+      return addPresence({ ...m, functions: [...m.functions, inner, outer("outer"), outer("other")] }).mayMiss;
+    };
+    expect(made(call("outer", two), call("other", two))).toBeUndefined();
+    expect(made(call("outer", missing(BIGINT_T)))).toEqual({ bigint: true });
+    // One of the places that make the closure may be reached another way.
+    expect(made(call("outer", two), { kind: "closure", fnName: "other", captures: [], type: { kind: "func", params: [BIGINT_T], ret: fnT }, loc })).toEqual({ bigint: true });
+  });
+
   test("where an expression may be missing, or an array may have a hole", () => {
     expect(mayMiss(same(two, missing(BIGINT_T)))).toEqual({ bigint: true });
     expect(mayMiss(list([two], true))).toEqual({ bigint: true });

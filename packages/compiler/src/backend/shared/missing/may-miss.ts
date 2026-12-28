@@ -17,12 +17,12 @@ export function mayMissOf(mod: IrModule): MayMiss {
   const found: MayMiss = {};
   const holds = heldKinds(mod);
   const called = new Set(mod.functions.map((fn) => fn.name));
-  let direct: ReadonlySet<string> | null = null;
+  let given: ((fn: IrFunction, id: string) => boolean) | null = null;
   for (const fn of mod.functions) {
     let set: ReadonlySet<string> | null = null;
     const isSet = (id: string): boolean => {
       set ??= presentLocals(fn, () => true);
-      return set.has(id) || (fn.params.some((p) => p.localId === id) && (direct ??= onlyCalled(mod)).has(fn.name));
+      return set.has(id) || (given ??= givenByCalls(mod))(fn, id);
     };
     const visit = (n: unknown): void => {
       if (n === null || typeof n !== "object" || (found.bigint && found.symbol)) return;
@@ -46,7 +46,7 @@ const ITSELF: Record<Kind, ReadonlySet<Kind>> = { bigint: new Set(["bigint"]), s
 
 /** Is everything `e` holds given to it by expressions of the program, each
  * looked at by itself? `isSet`: a local that is written before any read, or
- * a parameter that only direct calls give. */
+ * one `givenByCalls` accepts. */
 function handsOn(e: IrExpr, isSet: (id: string) => boolean, called: ReadonlySet<string>): boolean {
   // Any array but a literal may have been given a hole since.
   const isArray = e.type.kind === "array";
@@ -81,6 +81,36 @@ function handsOn(e: IrExpr, isSet: (id: string) => boolean, called: ReadonlySet<
     default:
       return isPresent(e, NONE);
   }
+}
+
+/** Is a local of a function a parameter that only direct calls give, or a
+ * closure's capture of one, wherever that closure is made? What is written
+ * to it later is an expression looked at by itself. */
+function givenByCalls(mod: IrModule): (fn: IrFunction, id: string) => boolean {
+  const direct = onlyCalled(mod);
+  const isParam = (fn: IrFunction, id: string): boolean => direct.has(fn.name) && fn.params.some((p) => p.localId === id);
+  /** By closure: for each capture, whether every place that makes the
+   * closure captures such a parameter. */
+  const captured = new Map<string, boolean[]>();
+  for (const fn of mod.functions) {
+    const visit = (n: unknown): void => {
+      if (n === null || typeof n !== "object") return;
+      if (Array.isArray(n)) return n.forEach(visit);
+      const node = n as Record<string, unknown>;
+      if (node["kind"] === "closure") {
+        const name = node["fnName"] as string;
+        const before = captured.get(name);
+        captured.set(name, (node["captures"] as string[]).map((id, i) => isParam(fn, id) && before?.[i] !== false));
+      }
+      for (const key of Object.keys(node)) if (key !== "type" && key !== "loc") visit(node[key]);
+    };
+    visit(fn.body);
+  }
+  return (fn, id) => {
+    if (isParam(fn, id)) return true;
+    const at = (fn.captures ?? []).findIndex((c) => c.localId === id);
+    return at >= 0 && captured.get(fn.name)?.[at] === true;
+  };
 }
 
 /** The functions only direct calls reach, with every argument in the
