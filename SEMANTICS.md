@@ -10715,8 +10715,8 @@ narrows to `T` (GH #77), a `T`-typed field read before its first assignment
 (`x!: number`), a `let` or `var` binding read before its first assignment
 (`let n!: number`, or one a closure reads first; GH #255 — a number or
 boolean binding used to start at 0 / false; GH #970 — a union used to start
-at null, and reading it crashed; a namespace's `export let x: T;` holds it from
-the program's start, and what is written before that line stays, as in Node), `Array.from({ length })`'s unassigned slots, and a lying
+at null, and reading it crashed; a namespace's variable: below),
+`Array.from({ length })`'s unassigned slots, and a lying
 `undefined!` / `undefined as any as T`. On the WasmGC lanes each slot kind
 has one `undefined`: an f64 holds one signaling NaN (bits
 `0xFFF4756E64656600` — arithmetic quiets it, so `undefined + 1` is an
@@ -10764,6 +10764,18 @@ and calling a function-typed slot holding it (`f()`, `o.f()`) throws
 `TypeError: f is not a function`. A Map or Set holds it as a key, a value or an element of
 its own (`new Map([["k", m[1]]])`: `get` answers `undefined`, `has` true,
 iteration and printing show it).
+
+**A namespace's variable without an initializer** (`namespace M { export let x:
+T; }`) is `undefined` in Node from the moment the namespace's first block runs
+until the first write; the line itself does nothing, and before that moment
+`M.x` throws. Here nothing throws (a known gap). A union, a string and every other
+reference is `undefined` from the program's start, and every write from then on
+is kept, one made before the namespace ran too. A number starts as 0 and a
+boolean as `false`; they get their `undefined` at the line. That line also
+empties a `T | undefined`, so for these three a value written inside the
+namespace before the line is lost, where Node keeps it. `export var` is
+`undefined` from the program's start for every type, and its line does nothing.
+A union with an initializer still crashes when it is read before its line.
 
 `Object.keys`/`values`/`entries`/`hasOwn` and an `Object.assign` target over a
 record or index-signature slot holding `undefined` throw Node's `TypeError:
@@ -16066,7 +16078,7 @@ both lanes (`for await` over an array stops the build, so it was not seen).
   generators).
 - **Before the first assignment** each holds `undefined`, as in Node (a union
   without `undefined` crashed until #970), in an array callback inside an async
-  function or a generator too. Printing or joining a `bigint` that
+  function or a generator too (a namespace's variable: S119). Printing or joining a `bigint` that
   holds it still crashes (#974).
 
 **To be safe,** give the declared type `undefined`:

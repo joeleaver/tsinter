@@ -199,19 +199,19 @@ function value(n: number): string { let x!: T; const r = y(n) && (x = "e") !== n
 for (const f of [and, or, not, loop, value]) console.log(f(0), f(1), f(2));`,
   },
   {
-    id: "UU-16 a namespace's exported variable keeps what was written before its line",
+    id: "UU-16 a namespace's union keeps what was written before its line",
     src: `interface Plugin { name: string }
-namespace App { export const install = (p: Plugin | null): void => { App.active = p; App.count = (App.count ?? 0) + 1; }; }
+namespace App { export const install = (p: Plugin | null): void => { App.active = p; }; }
 App.install({ name: "core" });
-namespace App { export let active: Plugin | null; export let count: number; export const label = (): string => App.active ? App.active.name : "none"; }
-console.log(App.label(), App.count);
+namespace App { export let active: Plugin | null; export const label = (): string => App.active ? App.active.name : "none"; }
+console.log(App.label());
 class P { p = 1; } class Q { q = 1; }
 namespace M {
-  export const show = (): void => { console.log(n, b, u, x, c, f === null ? "null" : typeof f, s, d); };
+  export const show = (): void => { console.log(x, c, f === null ? "null" : typeof f, s, d); };
   show();
-  const early = (): void => { n = 4; b = true; u = "u"; x = "x"; c = new Q(); f = (): string => "f!"; s = "s"; d = "d"; };
+  const early = (): void => { x = "x"; c = new Q(); f = (): string => "f!"; s = "s"; d = "d"; };
   early(); show();
-  export let n: number; export let b: boolean; export let u: string | undefined; export let x: string | number;
+  export let x: string | number;
   export let c: P | Q; export let f: (() => string) | null; export let s: string; export let d: string | null, e: string | null = "e";
   show();
 }
@@ -272,6 +272,78 @@ await 0;
 [1, 2].forEach((n) => { let x!: T; if (n === 1) x = "a"; console.log(x); });
 await new A().m();
 export {};`,
+  },
+  {
+    id: "UU-21 a namespace's variable written before the namespace ran, the error swallowed: nothing is stored",
+    src: `function verbose(): boolean { try { return Settings.verbose; } catch { return false; } }
+function log(s: string): void { console.log(verbose() === false ? s : "[v] " + s); }
+log("start");
+const bump = (): void => { try { Stats.hits = (Stats.hits ?? 0) + 1; } catch { /* not ready */ } };
+bump(); bump();
+const set = (): void => { try { M.n = "u"; } catch { /* not ready */ } try { M.b = true; } catch { /* not ready */ } };
+set();
+namespace Settings { export let verbose: boolean; }
+namespace Stats { export let hits: number; }
+namespace M { export let n: string | undefined; export let b: boolean; export const show = (): void => console.log(n, b); }
+Settings.verbose = true; log("end"); bump(); console.log(Stats.hits); M.show();
+namespace A { export const w = (): void => { try { A.B.n = 3; } catch { /* not ready */ } }; w(); export namespace B { export let n: number; } }
+console.log(A.B.n);`,
+  },
+  {
+    id: "UU-22 a namespace's variable read before the namespace ran, the error swallowed",
+    src: `let sum = 0; const add = (): void => { try { sum += M.n; } catch { /* not ready */ } };
+const see = (): void => {
+  let hit = "none";
+  try { if (M.n === 5) hit = "n"; } catch { /* not ready */ }
+  try { if (M.x === 4 || M.x) hit = "x"; } catch { /* not ready */ }
+  try { if (M.o === "o") hit = "o"; } catch { /* not ready */ }
+  try { if (M.A.c) hit = "c"; } catch { /* not ready */ }
+  console.log(hit);
+};
+add(); see();
+namespace M { export let n: number; export let x: string | number; export let o: string | undefined; export namespace A { export let c: { a: number } | null; } }
+see(); M.n = 2; add(); console.log(sum); M.x = 4; see(); M.A.c = { a: 1 }; see();`,
+  },
+  {
+    id: "UU-23 a namespace beside a function, a class, an enum; dotted; between and after its blocks",
+    src: `type T = string | number;
+function F(): void { F.x = 1; }
+F(); namespace F { export let x: T; export let y: T; } console.log(F.x, F.y);
+class C { static up(): void { C.x = 2; } }
+C.up(); namespace C { export let x: T; export let y: T; } console.log(C.x, C.y);
+enum E { P, Q }
+const e = (): void => { E.x = 3; }; e(); namespace E { export let x: T; export let y: T; } console.log(E.x, E.y);
+namespace D { export const id = 1; }
+const d = (): void => { D.x = 4; }; d();
+namespace D { export let x: T; export let y: T; } console.log(D.x, D.y);
+const l = (): void => { D.y = 5; }; l(); namespace D { export const last = 1; } console.log(D.x, D.y);
+namespace G.H { const g = (): void => { x = 6; }; g(); export let x: T; export let y: T; } console.log(G.H.x, G.H.y);`,
+  },
+  {
+    id: "UU-24 a namespace's variables that are not exported",
+    src: `type T = string | number;
+namespace M {
+  const early = (): void => { try { n = 5; } catch { /* dead zone */ } try { b = true; } catch { /* dead zone */ } try { u = "u"; } catch { /* dead zone */ } };
+  const see = (): void => { let hit = 0; try { if (x === 4 || x) hit = 1; } catch { /* dead zone */ } try { if (o) hit = 2; } catch { /* dead zone */ } console.log(hit); };
+  early(); see();
+  let n: number; let b: boolean; let u: string | undefined; let x: T; let o: string | undefined; var v: T;
+  export const show = (): void => console.log(n, b, u, x, o, v);
+  export const set = (): void => { n = 1; b = false; u = "w"; x = "x"; o = "o"; v = 2; };
+}
+M.show(); M.set(); M.show();`,
+  },
+  {
+    id: "UU-25 the walk goes left to right, and what may be skipped assigns nothing",
+    src: `type T = string | null;
+class O { m(v: T): T { return v; } }
+const two = (a: T, b: T): string => typeof a + typeof b; const s = (v: T): string => String(v);
+function pair(a: string, b: T): string { return a + "," + String(b) + ","; }
+function args(): string { let x!: T; return two(x, (x = "a")) + two(x, x); }
+function called(): string { let x!: T; return pair(s(x), (x = "a")) + s(x); }
+function compare(): string { let x!: T; const r = s(x) !== s((x = "a")); return String(r) + s(x); }
+function nullish(l: number | null): string { let x!: T; const r = l ?? ((x = "a") === null ? 1 : 2); return String(r) + s(x); }
+function optional(o: O | null): string { let x!: T; const r = o?.m((x = "a")); return String(r) + s(x); }
+console.log(args(), called(), compare(), nullish(0), nullish(null), optional(null), optional(new O()));`,
   },
 ];
 
@@ -340,6 +412,23 @@ describe.for(["wasm", "wasm-native"] as const)("GH #970: a union read before its
     const node = nodeRun(entry);
     expect(node.exitCode, JSON.stringify(node)).toBe(0);
     expect(await compiledRun(entry, lane), row.id).toEqual(node);
+  }, 600_000);
+
+  /* SEMANTICS.md S119, a known difference, as before #970: a namespace's
+   * line empties a number, a boolean and a `T | undefined` (Node keeps the
+   * 4, true and "u" written inside the namespace), and a union or a string
+   * keeps what was written before the namespace ran (Node throws there and
+   * stores nothing: undefined). */
+  test("UU-26 (S119) a namespace's variable written before its line, by type", async () => {
+    const entry = write(`UU-26-${lane}`, `const out = (): void => { try { M.x = 1; } catch { /* not ready */ } try { M.s = "s"; } catch { /* not ready */ } };
+out();
+namespace M {
+  const early = (): void => { n = 4; b = true; u = "u"; }; early();
+  export let n: number; export let b: boolean; export let u: string | undefined; export let x: string | number; export let s: string;
+}
+console.log(M.n, M.b, M.u, M.x, M.s);`);
+    expect(nodeRun(entry).stdout).toBe("4 true u undefined undefined\n");
+    expect(await compiledRun(entry, lane)).toMatchObject({ stdout: "undefined undefined undefined 1 s\n", exitCode: 0 });
   }, 600_000);
 
   /* SEMANTICS.md S167: a loop body's variable no closure captures is not

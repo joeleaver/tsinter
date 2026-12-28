@@ -181,13 +181,12 @@ export function nsPathPrefix(node: ts.Node, modifierDecl?: ts.Node): string {
   return `${segs.join("%")}${exported ? "" : `%${parent.getStart()}`}.`;
 }
 
-/** Is `decl` an exported variable of a namespace? Node's transform makes it a
- * property of the namespace object: it has no dead zone, and one declared
- * without a value emits nothing, so a value written before that line stays. */
-export function isExportedNsVariable(decl: ts.VariableDeclaration): boolean {
+/** Is `decl` a variable a namespace's block declares, exported or not? One
+ * without an initializer has no dead zone here: code that runs before its
+ * line reads and writes its slot, where Node may throw (S119). */
+export function isNamespaceVariable(decl: ts.VariableDeclaration): boolean {
   const stmt = decl.parent.parent;
-  return ts.isVariableStatement(stmt) && ts.isModuleBlock(stmt.parent) &&
-    (ts.getCombinedModifierFlags(decl) & ts.ModifierFlags.Export) !== 0;
+  return ts.isVariableStatement(stmt) && ts.isModuleBlock(stmt.parent);
 }
 
 /** The registered namespace-block kind a symbol's declaration sits in

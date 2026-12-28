@@ -11,7 +11,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { lowerMathConstDecl } from "../builtins/math-consts.js";
 import { stdlibGlobalAliasDecl, bindingNeverWritten } from "../surfaces/provenance.js";
 import { nsUndefRead, trapDeclRootOf } from "../namespaces/ambient-reads.js";
-import { isExportedNsVariable } from "../namespaces/collect.js";
+import { isNamespaceVariable } from "../namespaces/collect.js";
 import { bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingGenericFnInfoOf, bindingGenericFnNodeOf, bindingRestFnInfoOf, bindingRestFnNodeOf } from "../calls/generic-fn-bindings.js";
 import { deadUnmappableBinding, nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { implicitLocalFnInfoOf, implicitLocalFnNodeOf } from "../calls/implicit-instances.js";
@@ -268,13 +268,18 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
         // `var x: string | undefined;` emits nothing HERE: its undefined
         // arm was assigned at the file init's entry (lowerFileInit's var
         // hoisting), and re-running the statement — a declaration inside
-        // a loop — must NOT reset the persisting binding. The same for a
-        // namespace's `export let x: T;`.
-        if (isVarDeclared(decl) || isExportedNsVariable(decl)) return null;
+        // a loop — must NOT reset the persisting binding.
+        if (isVarDeclared(decl)) return null;
         // Checked-dynamic globals hold the dyn undefined from their
         // declaration statement on; the rest ride unassignedGlobalInit.
-        const wrapped = g.type.kind === "dyn" ? dynUndefinedExpr(locOf(decl)) : L.unassignedGlobalInit(g.type, locOf(decl));
-        if (wrapped) return { kind: "assign", localId: g.id, value: wrapped, loc: locOf(decl) };
+        // A namespace's union without an undefined arm got its undefined at
+        // the program's start (collectTypedBindingGlobal), and no dead zone
+        // stops a write before this line: in Node one made inside the
+        // namespace stays, so nothing is assigned here.
+        const loc = locOf(decl);
+        const wrapped = g.type.kind === "dyn" ? dynUndefinedExpr(loc)
+          : isNamespaceVariable(decl) ? L.unassignedSlotInit(g.type, loc) : L.unassignedGlobalInit(g.type, loc);
+        if (wrapped) return { kind: "assign", localId: g.id, value: wrapped, loc };
         return null;
       }
       const init = L.lowerExprExpecting(decl.initializer, g.type);
