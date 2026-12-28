@@ -469,6 +469,12 @@ describe("rounds put off at a constant they never compile", () => {
     expect(() => made({ ...how, final: ["-", "FG"] })).toThrow(NotFinal);
     expect(() => made({ ...how, final: ["F"] })).toThrow(NotFinal);
   });
+  test("a contradiction inside a round is not taken for a round that throws", () => {
+    expect(() => tryRounds(ROUNDS, 1, (on) => {
+      if (nameOf(on) === "F") throw new NotFinal("a lowering");
+      return { result: { module: null, diagnostics: [] } as unknown as LowerResult, asked: new Set([F]), final: false };
+    }, false, "check")).toThrow(NotFinal);
+  });
   test("without the check it shows where a round goes on, or once it is asked for", () => {
     expect(() => made({ final: ["-"], asks: [F, G] })).toThrow(NotFinal);
     expect(() => made({ final: ["-"], asks: [F, G], ends: { F: "builds" } })).toThrow(NotFinal);

@@ -10,11 +10,14 @@ import { compile } from "../src/index.js";
 
 /** By constant, in the first pass of the first lowering. */
 const said = vi.hoisted(() => new Map<string, { never: boolean; form: boolean }>());
+/** Has each lowering say that it came to such a constant. */
+const claim = vi.hoisted(() => ({ on: false }));
 
 vi.mock("../src/frontend/lowering/own-module-types.js", async (original) => {
   const real = await original<typeof import("../src/frontend/lowering/own-module-types.js")>();
   const { neverStored } = await import("../src/frontend/lowering/final-refusal.js");
   const constantsRegistered: typeof real.constantsRegistered = (L) => {
+    if (claim.on) L.refusalLifts.final = true;
     if (said.size === 0) {
       for (const s of L.moduleOrder.at(-1)!.statements) {
         const decl = (s as TS.VariableStatement).declarationList?.declarations[0];
@@ -129,3 +132,11 @@ test.for(NAMES)("%s", (name) => {
   expect(got?.never).toBe(ROWS[name]!.never);
   if (got!.never) expect(got!.form).toBe(false);
 });
+
+test("the check throws where a lowering of a round that came to one gives a module", async () => {
+  vi.stubEnv("TSINTER_SKIP_REFUSED", "check");
+  claim.on = true;
+  const entry = join(scratch, "builds.ts");
+  writeFileSync(entry, "console.log(1);\nexport {};\n");
+  await expect(compile(entry, { outPath: join(scratch, "builds.wasm"), outDir: scratch, backend: "wasm" })).rejects.toThrow("a lowering of the same round goes on");
+}, 60_000);
