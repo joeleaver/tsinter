@@ -116,6 +116,7 @@ What the browser target covers is Joe's call (Q4).
 The type checker, the lowering and the WasmGC backend run inside wasm: TypeScript in, wasm out,
 without leaving wasm. Joe (2026-12-28) called this "the whole point" of tsinter. It was in the
 project notes from the start (2026-07-29) but missing from this file until now.
+Tracked in GH #1239.
 
 **Today:** not built. The compiler is a Node program, and its type checker is TypeScript 7.0.2's
 native Go executable, started as a child process (`packages/compiler/src/frontend/ts7/program.ts`).
