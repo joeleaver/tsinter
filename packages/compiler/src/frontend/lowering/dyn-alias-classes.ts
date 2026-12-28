@@ -104,7 +104,7 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
    * out of a value it follows, or handed on. */
   const TYPED_PRODUCERS = new Set([
     "varRef", "recordLit", "arrayLit", "recordGet", "fieldGet", "arrayGet", "recordKeyGet", "unionWrap", "unionNarrow",
-    "upcast", "downcast", "present", "ternary", "logical", "nullish", "orDefault", "seqExpr", "dynCheck", "call", "new",
+    "upcast", "downcast", "ternary", "logical", "nullish", "orDefault", "seqExpr", "dynCheck", "call", "new",
     "virtualCall", "callValue", "closure", "arrIntrinsic", "tupleOpen", "tupleCheck",
   ]);
   const fieldNode = (e: Record<string, unknown>): string | null => {

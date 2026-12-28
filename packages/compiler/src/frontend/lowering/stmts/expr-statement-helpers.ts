@@ -8,7 +8,7 @@ import { orderedShape } from "../record-order/shape.js";
 import { BOOL, DYN, F64, IrExpr, IrJsOp, IrStmt, IrType, JSVAL, STRING, SrcLoc, isUnitType, shapeHasAccessorSlots } from "../../../ir/nodes.js";
 import { lowerObjModelDelete } from "../objmodel/operators.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { bigArith, bigStep } from "../lower-bigint.js";
+import { bigArith, bigLitOf } from "../lower-bigint.js";
 import { CompoundOp } from "../surfaces/syntax.js";
 import { isStdlibMember, stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { sideEffectFreeOptionValue } from "../surfaces/options.js";
@@ -367,7 +367,7 @@ function bindParts(L: Lowerer, parts: readonly ts.Expression[], loc: SrcLoc, lea
     // result back into the dyn slot (the compound-assign stance).
     const dynTarget = target.type.kind === "dyn" && isJsSourceFile(expr.getSourceFile());
     if (target.type.kind === "bigint") {
-      return { kind: "assign", localId: target.id, value: bigStep(op, readTarget, loc), loc };
+      return { kind: "assign", localId: target.id, value: bigArith(op, readTarget, bigLitOf(1n, loc), loc)!, loc };
     }
     if ((target.type.kind === "dyn" || target.type.kind === "jsval") && !isJsSourceFile(expr.getSourceFile())) {
       // An 'any' variable in a TypeScript source: Node's ToNumeric update

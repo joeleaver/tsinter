@@ -33,7 +33,8 @@ export const mapConvertPart = {
    * "get" (GH #214), which reads packed storage unsigned (a boolean[]
    * seed) and an `any[]` seed's dyn slots through the dyn-array accessors,
    * where H1 maps a hole to `undefined` — `new Set([, 1])` holds
-   * `undefined`. */
+   * `undefined`. A str-kind element gets the same defensive `refAsNonNull`
+   * vec/read.ts's own `emitElemRead` uses for ref-typed reads. */
   addAll(m: MapInfo, vecStruct: number, readElem: (c: Code) => void): number {
     return this.cached(`${m.key}:addAll:${vecStruct}`, () => {
       const vecRefT: ValType = { kind: "ref", nullable: true, typeIndex: vecStruct };
@@ -62,9 +63,8 @@ export const mapConvertPart = {
       c.structGet(vecStruct, BUF);
       c.localGet(I);
       readElem(c);
-      // An undefined element (null) is a key (SEMANTICS.md S119), except in
-      // a list of servers.
-      if (m.keyKind === "ref" || (m.keyKind === "sym" && !this.deps.symMayMiss)) c.refAsNonNull();
+      // (unit U, SEMANTICS.md S119: an undefined string element is a key)
+      if (this.isRefKeyKind(m.keyKind, m) && m.keyKind !== "str" && m.keyKind !== "custom") c.refAsNonNull();
       // A string[] seed holds string VALUES; the key store is flat.
       if (m.keyKind === "str") emitFlat(c, this.deps.strType());
       c.f64Const(0);

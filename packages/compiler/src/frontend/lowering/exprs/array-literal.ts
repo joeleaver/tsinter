@@ -239,7 +239,6 @@ import { genIterableOpenCall } from "../lower-iterables.js";
         // bytes) and `[...tuple]` (`["-id", id, ...NAMES]` over `readonly
         // [string, string]`) drain into a fresh array; it then spreads, or
         // lifts, below like any `T[]` source.
-        if (src.type.kind === "set") src = undefIterGuard(L, src, v8ArraySpreadMessage(el.expression), locOf(el));
         src = spreadSourceArray(L, src, type.elem, locOf(el));
         // A same-family array whose ELEMENT lifts (string[] into a
         // (string | symbol)[] literal — per-element wrap/width copy):

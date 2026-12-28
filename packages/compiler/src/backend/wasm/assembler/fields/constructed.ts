@@ -4,7 +4,7 @@
  * declared `!` because TypeScript cannot see an assignment in another
  * function; wasm-install-part-assembler.test.ts checks that a real
  * Assembler has every one set (ASSEMBLER_INIT_FIELDS). */
-import type { IrModule, IrWasmLib } from "../../../../ir/nodes.js";
+import type { IrWasmLib } from "../../../../ir/nodes.js";
 import { Ropes } from "../../ropes.js";
 import type { BytesDyn } from "../../dynb/bytes-dyn.js";
 import type { IntegrityLive } from "../integrity/live.js";
@@ -22,8 +22,6 @@ export class AssemblerConstructed {
   /** Unit U (SEMANTICS.md S119): the module was lowered with undefSlots —
    * every typed slot can hold its kind's undefined. */
   readonly undefSlots!: boolean;
-  /** The kinds a value may be missing of (IrModule.mayMiss). */
-  readonly mayMiss!: NonNullable<IrModule["mayMiss"]>;
   /** GH #171 (ir/class-unions.ts): the program uses a construct only class
    * unions have, so their boxes are refined and their narrowings checked. */
   readonly classUnions!: boolean;
