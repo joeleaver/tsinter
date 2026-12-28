@@ -21,6 +21,7 @@ import { genericIfaceBindingKeepsClass } from "../classes/generics.js";
 import { streamClassAliasDecl } from "../stream/module-calls.js";
 import { builtinMemberRequireDecl } from "../builtins/imports.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl } from "../builtins/create-require.js";
+import { testedInitializer } from "../isarray-static-read.js";
 import { isVarDeclared, hoistVarBinding } from "./hoisting.js";
 import { jsvalFlavoredType } from "./jsval-patterns.js";
 import { provenanceElidedConstDecl } from "./var-statement.js";
@@ -345,7 +346,9 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     // the type tsc evolves it to (stmts/evolving-array.ts).
     const evolved = evolvedArrayType(L, decl);
     try {
-      init = evolved !== null ? L.lowerExprExpecting(decl.initializer, evolved) : L.lowerExpr(decl.initializer);
+      init = evolved !== null
+        ? L.lowerExprExpecting(decl.initializer, evolved)
+        : (testedInitializer(L, decl) ?? L.lowerExpr(decl.initializer));
     } catch (e) {
       // R2 (S129): no salvage after a stub touch — the binding's uses are
       // the SC2004 cascade, which defers with the touch's fence.
