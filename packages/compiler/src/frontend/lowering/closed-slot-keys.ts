@@ -14,7 +14,7 @@
  * ask whether this object has it. So an object that does have it is refused too,
  * unless its type says so, or it is a literal that stands in the argument and
  * writes the key (LITERALS below). A type says so only while no other type of
- * the program has the same fields with a `?` there: the two are one shape (S091).
+ * the program has the same fields with that one as `o?: T`: one shape (S091).
  *
  * WHERE THEY COME FROM. A value enters or leaves a closed slot in three ways,
  * and each is noted where every call passes:
@@ -98,8 +98,9 @@ export class ClosedSlotKeys {
 /** The nodes one of which gives the value of `e`, or a part of it, and which
  * can be compiled for the place `e` goes to: also a property of a literal (a
  * method or a shorthand is converted as such), and what a function returns.
- * (Each side of a `?:` or a `??` is converted by itself where one is a tuple
- * and the other a list: tupleArmsInto in tuple-arms.ts.) */
+ * (Each side of a `?:`, `??`, `||` or comma can be converted by itself: where
+ * one is a tuple and the other a list, tupleArmsInto in tuple-arms.ts, and
+ * where the methods of one let the whole have the other's type.) */
 function partsOf(e: ts.Node): readonly ts.Node[] {
   if (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e) || ts.isSpreadElement(e)) return [e.expression];
   if (ts.isConditionalExpression(e)) return [e.whenTrue, e.whenFalse];

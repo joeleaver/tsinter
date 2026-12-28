@@ -177,6 +177,19 @@ const REFUSED: Row[] = [
 const pair: [F, F] = [{ a: 1, o: "x" }, { a: 2, o: "y" }];
 const l: A[] = [held];
 ${call}`), "put(t")),
+  // So is each side where methods let the whole have the interface's type.
+  ...([
+    ["or", "lib.put(t, none() || cu);"],
+    ["coalesce", "lib.put(t, none() ?? cu);"],
+    ["comma", "lib.put(t, (n++, n > 5 ? cb : cu));"],
+  ] as const).map(([id, call]) => refused(`method-callback-${id}`, generic("Cb", "Cb", "p.on({ a: 4 });", `let n = 0;
+interface Cb { on(u: A | null): void }
+interface Cu { on(u: U | null): void }
+const cu: Cu = { on(u) { console.log(u); } };
+const cb: Cb = { on(u) { console.log("cb", u); } };
+const cbs: Cb[] = [];
+const none = (): Cb | undefined => cbs[n];
+${call}`), "put(t")),
   // What the function gives.
   refused("result", gives("U", "return { a: 1 };", `const p = lib.get("t"); ${show("p")}`), "return { a"),
   refused("result-nested", gives("{ q: U }", "return { q: { a: 1 } };", `const p = lib.get("t").q; ${show("p")}`), "return { q"),
