@@ -21,7 +21,8 @@
  * the program builds. STOPS rows build and end by name: without the stop in
  * `resolve` each prints undefined where Node prints a value, or goes on.
  * OTHER and MEMBER rows are ways out that other rules refuse too. The
- * programs without such a member are the HINT row and the first MAPPED rows. */
+ * programs without such a member are the HINT row, the first MAPPED rows and
+ * some FAMILY_HINT rows. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -425,7 +426,41 @@ const MAPPED: Row[] = [
   { ...lost("declared", `import type { Cell } from "./types.js";\nfunction box<T>(x: any): Record<string, Cell<T>> { return x; }\nconst v: any = box<void>({ a: { v: 5 } })["a"]!.v;`), files: { "types.d.ts": "export type Cell<T> = { v: T };\n" } },
 ];
 
-const SUITES: [string, Row[]][] = [["match", MATCH], ...GUARDS.map(([name, rows]): [string, Row[]] => [`guard-${name}`, rows]), ["stops", STOPS], ["callers", CALLERS], ["reaction", REACTION], ["other", OTHER], ["member", MEMBER], ["hint", HINT], ["mapped", MAPPED]];
+/* An `any` can't become a record that holds a function. The void check rests
+ * on that: holdsOpen (void-types.ts) does not see the `T` of `get`. If
+ * 'function-beside-name' fails because an `any` can now become one, holdsOpen
+ * has to look into functions first: Node prints 5 here, and `void` loses it. */
+const BESIDE = (get: string, value: string, read: string): string => `${API}const run = <U>(g: () => U): U => g();
+run<void>(() => {});
+function box<T>(x: any): { m: Readonly<Record<string, number>>; ${get}n: number } { return x; }
+const v: any = box<void>({ m: { k: 1 }, ${value}n: 5 }).${read};
+console.log(v);
+export {};`;
+MAPPED.push(
+  { ...guard("function-beside-name", BESIDE("get: () => T; ", "get: () => 5, ", "get()")), refusesText: /using an 'any' value where '\{ get: [^']*' is expected/ },
+  { id: "number-beside-name", src: BESIDE("", "", "n") },
+);
+
+/* The hint of a program that needs record families too: the loss that closed
+ * slots beside them would have, with its line (`slots-alone`, for comparison,
+ * needs no families). A program refused for something else besides has none,
+ * whether it loses a value or not. */
+const DROPS = `const g: () => void = () => 5;\nconst w: any = g();\nconsole.log(w);\n`;
+const UNRELATED = `console.log(new Intl.Segmenter("en"));\n`;
+const lineOf = (src: string, text: string): number => src.slice(0, src.indexOf(text)).split("\n").length;
+const hinted = (id: string, src: string, member: string, at: string, reason: string): Row =>
+  ({ id, src: `${src}export {};`, refuses: /SC/, refusesHint: new RegExp(`the ${member} member could compile, but at main\\.ts:${lineOf(src, at)} ${reason}`) });
+const unhinted = (id: string, src: string): Row => ({ id, src: `${src}export {};`, refuses: /SC/, refusesHint: /^(?![\s\S]*member could compile)/ });
+const FAMILY_HINT: Row[] = [
+  hinted("generic", `${FAMILIES}${API}${DROPS}`, "generic", "() => 5", "this function's result would be lost"),
+  hinted("overloads", `${FAMILIES}${OVERLOADS}${DROPS}`, "interface", "() => 5", "this function's result would be lost"),
+  hinted("parameter", `${FAMILIES}${API}function box<T>(x: any): T {\n  return x;\n}\nconst v: any = box<void>(5);\nconsole.log(v);\n`, "generic", "x;\n}", "an 'any' goes into a type parameter that is void in some use"),
+  hinted("slots-alone", `${API}${DROPS}`, "generic", "() => 5", "this function's result would be lost"),
+  unhinted("unrelated", `${FAMILIES}${API}${UNRELATED}`),
+  unhinted("unrelated-and-lost", `${FAMILIES}${API}${DROPS}${UNRELATED}`),
+];
+
+const SUITES: [string, Row[]][] = [["match", MATCH], ...GUARDS.map(([name, rows]): [string, Row[]] => [`guard-${name}`, rows]), ["stops", STOPS], ["callers", CALLERS], ["reaction", REACTION], ["other", OTHER], ["member", MEMBER], ["hint", HINT], ["mapped", MAPPED], ["family-hint", FAMILY_HINT]];
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
   for (const [kind, rows] of SUITES) test.each(rows.map((r) => ({ ...r, id: `checks-${kind}-${r.id}` })))("$id", (r) => check(r, backend));
 });
