@@ -16,8 +16,11 @@
 import * as ts from "../../ts7/adapter.js";
 import { type IrExpr, type IrType, type SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { freshLiteralSlotType } from "../../types/fresh-literal-slot.js";
+import { esOwnKeyOrder } from "../../types/type-queries.js";
 import { cleanFuncAdaptable } from "../fn-value-arity.js";
 import type { Lowerer } from "../lowerer.js";
+import { canKeepOrder } from "../record-order/live.js";
+import { orderFields } from "../record-order/shape.js";
 import { omittedArgFor } from "./params.js";
 
 type FuncT = IrType & { kind: "func" };
@@ -148,10 +151,34 @@ export function valueKept(L: Lowerer, e: ts.Expression, slot: IrType): boolean {
     const own = L.mapTypeOf(L.typeOf(e));
     return own !== null && keeps(L, own, slot);
   }
-  // The type it is built as (exprs/object-literal-target.ts, array-literal.ts).
+  const own = builtType(L, lit);
+  return own !== null && keeps(L, own, slot) && builtAs(L, lit, own);
+}
+
+/** The type `lit` is built as (exprs/object-literal-target.ts, array-literal.ts). */
+function builtType(L: Lowerer, lit: Literal): IrType | null {
   const context = freshLiteralSlotType(L.checker, L.isStdlibFile, L.staticAliases, lit, L.typeCtx.soleLiterals?.own) ?? L.checker.getContextualType(lit) ?? L.typeOf(lit);
   // (A call that infers a kept member's types has the bare type parameter as
   // the context: the literal is built as its own type.)
-  const own = L.mapTypeOf(L.checker.getNonNullableType(context)) ?? L.mapTypeOf(L.typeOf(lit));
-  return own !== null && keeps(L, own, slot) && builtAs(L, lit, own);
+  return L.mapTypeOf(L.checker.getNonNullableType(context)) ?? L.mapTypeOf(L.typeOf(lit));
+}
+
+/** Does every object literal that is `e` or a value in it list its keys as
+ * Node does? A record whose type has no optional field lists them in its
+ * type's order, however the literal spells them (S041). */
+export function keysInOrder(L: Lowerer, e: ts.Expression): boolean {
+  if (ts.isConditionalExpression(e)) return keysInOrder(L, e.whenTrue) && keysInOrder(L, e.whenFalse);
+  const lit = literalOf(e);
+  if (lit === null) return !ts.isParenthesizedExpression(e) || keysInOrder(L, e.expression);
+  if (ts.isArrayLiteralExpression(lit)) return lit.elements.every((x) => keysInOrder(L, x));
+  const own = builtType(L, lit);
+  const shape = own?.kind === "record" ? L.shapes.get(own.shapeId) : undefined;
+  if (shape === undefined) return false;
+  // (`valueKept` lets in no other kind of name, and no spread.)
+  const spelled = new Set(lit.properties.flatMap((p) => (!ts.isSpreadAssignment(p) && p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? [p.name.text] : [])));
+  const fields = orderFields(shape);
+  const listed = fields.map((f) => f.name).filter((n) => spelled.has(n));
+  const storesOrder = canKeepOrder(shape) && fields.some((f) => f.optional === true);
+  return (storesOrder || esOwnKeyOrder([...spelled]).every((n, i) => n === listed[i]))
+    && lit.properties.every((p) => !ts.isPropertyAssignment(p) || keysInOrder(L, p.initializer));
 }
