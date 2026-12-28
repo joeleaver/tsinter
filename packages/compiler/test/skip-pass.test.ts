@@ -40,6 +40,12 @@ const DEFINED = `function def(o: Record<string, number>): void { Object.definePr
 const r: Record<string, number> = {};
 def(r);
 `;
+/** The record is mapped after an interface that takes its layout once its keys
+ * are known: the two are one record then, with another number. */
+const RENUMBERED = `interface Named { readonly name: number; readonly [k: string]: number }
+function show(n: Named): void { console.log(n.name); }
+${DEFINED}show({ name: 1 });
+`;
 const KEYS = `${TAGGED}function f(a: number[]): string { return Object.keys(a).join(); }
 console.log(f(plain), f(tagged()));
 `;
@@ -80,6 +86,9 @@ const ROWS: PassRow[] = [
     src: `${DEFINED}console.log(Object.isFrozen(r), Object.isSealed(r));\n` },
   { id: "SP-UNKNOWN keys of a type parameter's value: which type is not known without mapping it", passes: 2, leftOut: 0, again: { unknown: 1 },
     src: `${TAGGED}function names<T extends object>(o: T): string { return Object.keys(o).join(); }\nconsole.log(names(tagged()));\n` },
+  { id: "SP-RENUMBERED the pass for a record's keys gives it another number, so its type is new twice", passes: 2, leftOut: 2, src: RENUMBERED },
+  { id: "SP-HALF where a type is not known, only the repeat after that pass is made", passes: 3, leftOut: 1, again: { unknown: 1 },
+    src: `${RENUMBERED}function names<T extends object>(o: T): string { return Object.keys(o).join(); }\nconsole.log(names({ b: 1 }));\n` },
 ];
 
 let nth = 0;
