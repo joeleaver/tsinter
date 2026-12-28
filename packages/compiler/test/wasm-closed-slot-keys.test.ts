@@ -12,6 +12,19 @@ type U = { a: number; o: string | undefined };
 type O = { a: number; o?: string };
 const held: A = { a: 1 };
 `;
+/** The function's types for a value that may have the key: `o?` there, required here. */
+const MAY = `const h: O = { a: 1 };\n`;
+const MORE = "{ a: number; o: string | undefined; q?: number }";
+const ONLY = "{ a: number; o: string }";
+/** A program that builds only with record families (S179). */
+const FAMILY = `interface S { w: number }
+interface W { w: number; s?: string }
+const small: S = { w: 1 };
+const list: W[] = [];
+list.push(small);
+small.w = 5;
+console.log(list[0] === small, list[0]);
+`;
 const show = (x: string): string => `console.log(Object.keys(${x}).join(), "o" in ${x}, ${x}, JSON.stringify(${x}));`;
 const CALLED = `const x = p(); if (x) { ${show("x")} }`;
 
@@ -49,7 +62,7 @@ export {};`;
 /** The hint names the key and the line that has `at` (the last such). */
 const refused = (id: string, src: string, at: string): Row => {
   const line = src.slice(0, src.lastIndexOf(at)).split("\n").length;
-  return { id, src, refuses: /^SC(2002|1090|2009)( SC(2002|1090|2009))*$/, refusesHint: new RegExp(`main\\.ts:${line} an object without the key 'o' would get it`) };
+  return { id, src, refuses: /^SC(2002|1090|2009|1043)( SC(2002|1090|2009|1043))*$/, refusesHint: new RegExp(`main\\.ts:${line} an object without the key 'o' would get it`) };
 };
 
 const REFUSED: Row[] = [
@@ -107,6 +120,24 @@ const REFUSED: Row[] = [
     ["callback-in-field", "{ f: () => A | undefined }", "{ f: () => U | undefined }", "console.log(p.f());", "const f = (): A | undefined => held;\nlib.put(t, { f });"],
     ["callback-given", "{ on(u: U | undefined): void }", "{ on(u: A | undefined): void }", "p.on({ a: 4 });", "lib.put(t, { on(u) { console.log(u); } });"],
   ] as const).map(([id, ...rest]) => refused(`${name}-${id}`, slot(...rest), "lib.put("))),
+  // The value's type has the key with a `?`: it may lack it.
+  refused("may-lack", generic("O", MORE, show("p"), `${MAY}lib.put(t, h);`), "put(t"),
+  refused("may-lack-required", generic("O", ONLY, show("p"), `${MAY}lib.put(t, h);`), "put(t"),
+  refused("may-lack-list", generic("O[]", `(${MORE})[]`, `for (const x of p) { ${show("x")} }`, `${MAY}lib.put(t, [h]);`), "put(t"),
+  refused("may-lack-callback", generic("() => O | undefined", `() => ${MORE} | undefined`, CALLED, `${MAY}lib.put(t, () => h);`), "put(t"),
+  refused("may-lack-cond", generic("O", MORE, show("p"), `${MAY}lib.put(t, h.a > 5 ? h : { a: 2 });`), "put(t"),
+  refused("may-lack-one-branch", generic("O", MORE, show("p"), "lib.put(t, held.a > 5 ? { a: 1, o: \"x\" } : { a: 2 });"), "put(t"),
+  refused("may-lack-spread", generic("O", MORE, show("p"), `${MAY}lib.put(t, { ...h });`), "put(t"),
+  refused("may-lack-literal", given("O", MORE, show("p"), "lib.put(t, { a: 1 });"), "lib.put("),
+  refused("may-lack-result", gives(MORE, "return { a: 1 };", `const p = lib.get("t"); ${show("p")}`), "return { a"),
+  // (Node prints the same here: this object has the key, but its type does not say so.)
+  refused("may-lack-has-it", generic("O", MORE, show("p"), "const h: O = { a: 1, o: \"x\" };\nlib.put(t, h);"), "put(t"),
+  // In a program with record families.
+  refused("family-converted", FAMILY + generic("A", "U", show("p"), "lib.put(t, held);"), "put(t"),
+  refused("family-literal", FAMILY + overloaded("A", "U", show("p"), "lib.put(t, { a: 1 });"), "lib.put("),
+  refused("family-result", FAMILY + gives("U", "return { a: 1 };", `const p = lib.get("t"); ${show("p")}`), "return { a"),
+  refused("family-may-lack", FAMILY + generic("S", "{ w: number; o: string | undefined; s?: string }", show("p"), "lib.put(t, small);"), "put(t"),
+  { ...refused("family-may-lack-required", FAMILY + generic("S", "{ w: number; s: string }", "console.log(Object.keys(p).join(), p);", "lib.put(t, small);"), "put(t"), refusesHint: /an object without the key 's' would get it/ },
   // What the function gives.
   refused("result", gives("U", "return { a: 1 };", `const p = lib.get("t"); ${show("p")}`), "return { a"),
   refused("result-nested", gives("{ q: U }", "return { q: { a: 1 } };", `const p = lib.get("t").q; ${show("p")}`), "return { q"),
@@ -138,6 +169,16 @@ const MATCH: Row[] = [
   { id: "has-it-given", src: given("U", "U", show("p"), "lib.put(t, { a: 1, o: \"x\" });") },
   // The function's type has the argument's own type beside the one with the key.
   { id: "own-arm", src: generic("(A | string)[]", "(A | U | string)[]", "console.log(p);", "lib.put(t, [held]);") },
+  // The value's type has the key with a `?`.
+  { id: "may-lack-same", src: generic("O", "U", show("p"), `${MAY}lib.put(t, h);`) },
+  { id: "may-lack-unread", src: generic("O", MORE, "console.log(p.a, p.o);", `${MAY}lib.put(t, h);`) },
+  { id: "may-lack-written", src: generic("O", MORE, show("p"), "lib.put(t, { a: 1, o: \"x\" }); const k = { a: 1, o: \"k\" }; lib.put(t, k); lib.put(t, held.a > 5 ? { a: 1, o: \"y\" } : ({ o: \"z\", a: 3 }));") },
+  { id: "may-lack-written-inside", src: generic("{ q: O }[]", `{ q: ${MORE} }[]`, "console.log(p);", "lib.put(t, [{ q: { a: 1, o: \"x\" } }]);") },
+  { id: "may-lack-written-in-callback", src: generic("() => O | undefined", `() => ${MORE} | undefined`, CALLED, "lib.put(t, () => ({ a: 1, o: \"x\" }));") },
+  { id: "may-lack-written-by-a-spread", src: generic("O", MORE, show("p"), `${MAY}const k = { a: 1, o: "k" };\nlib.put(t, { ...k }); lib.put(t, { ...h, o: "z" });`) },
+  { id: "family-alone", src: `${FAMILY}export {};` },
+  { id: "family-unread", src: FAMILY + generic("A", "U", "console.log(p.a, p.o);", "lib.put(t, held);") },
+  { id: "family-has-it", src: FAMILY + generic("U", "U", show("p"), "lib.put(t, { a: 1, o: \"x\" });") },
   // Nothing lists the keys.
   { id: "unread", src: generic("A", "U", "console.log(p.a, p.o);", "lib.put(t, held);") },
   { id: "unread-given", src: given("A", "U", "console.log(p.a, p.o);", "lib.put(t, { a: 1 });") },

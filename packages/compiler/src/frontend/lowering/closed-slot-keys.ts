@@ -5,9 +5,15 @@
  * runs may require a key the interface does not name, where its type takes
  * undefined (`o: string | undefined`): method parameters are bivariant. Node's
  * object has no such key. Here the object enters the function's record type,
- * which has a slot for it, and an own-key listing would show it. A key with a
- * `?` is no matter: it is one only while it holds a value or was written
- * (S091). So the program is refused where something could see the key.
+ * which has a slot for it, and an own-key listing would show it. A `?` in the
+ * function's type is no matter: such a key is one only while it holds a value or
+ * was written (S091). So the program is refused where something could see the key.
+ *
+ * WHICH VALUES LACK IT. Those whose own type does not name the key, and those
+ * whose type has it with a `?`: a copy into a type that requires the key does not
+ * ask whether this object has it. So an object that does have it is refused too,
+ * unless its type says so, or it is a literal that stands in the argument and
+ * writes the key (LITERALS below).
  *
  * WHERE THEY COME FROM. A value enters or leaves a closed slot in three ways,
  * and each is noted where every call passes:
@@ -27,10 +33,10 @@
  * function's parameter adds is not asked about here (S125).
  *
  * WHEN IT COUNTS. Only at the end of the pass: a type met later may give the
- * field its `?`. The key is seen where the program prints a value of the type,
- * lists its keys, or lets it go to where that can happen (width-reach.ts), and
- * so is that of any copy made of such a value. By type, so a program can be
- * refused whose own object is never listed. */
+ * field its `?`, in the function's type or in the value's. The key is seen where
+ * the program prints a value of the type, lists its keys, or lets it go to where
+ * that can happen (width-reach.ts), and so is that of any copy made of such a
+ * value. By type, so a program can be refused whose own object is never listed. */
 import * as ts from "../ts7/adapter.js";
 import { type IrType, type SrcLoc, typeEquals } from "../../ir/nodes.js";
 import { isCopyHelper, tkey } from "./width-copy-tables.js";
@@ -38,10 +44,13 @@ import type { Lowerer } from "./lowerer.js";
 import type { WidthCx } from "./width-cx.js";
 import { pairsOf } from "./width-reach.js";
 
-/** A field of `type` that an object does not have which becomes one. */
+/** A field of `type` that an object may not have which becomes one. */
 export interface LackedKey {
   readonly type: IrType & { kind: "record" };
   readonly field: string;
+  /** The shapes that name the field and that the object is made of: it has the
+   * key if one of them requires it. None: it has no such key. */
+  readonly from?: readonly string[];
 }
 
 /** The keys one lowering would add at its closed slots. */
@@ -71,7 +80,7 @@ export class ClosedSlotKeys {
   /** The value of `node` is converted from `from` into `to`. (A closed slot
    * read as a value takes its arguments and gives its result through this.) */
   conversion(L: Lowerer, node: ts.Node, from: IrType, to: IrType, loc: SrcLoc): void {
-    if (this.args.has(node) || (from.kind === "func" && from.sole !== undefined)) this.note(addedKeys(L, from, to), loc);
+    if (this.args.has(node) || (from.kind === "func" && from.sole !== undefined)) this.note(addedKeys(L, from, to, valuesOf(node)), loc);
   }
 
   /** The object literal `node` is built as a `type`, whose `field` it does
@@ -113,23 +122,75 @@ function returnedBy(fn: ts.ArrowFunction | ts.FunctionExpression | ts.MethodDecl
   return out;
 }
 
+/* LITERALS. A literal that is converted where it stands has the type its place
+ * gives it, with a `?` for a key it does write. So a conversion is followed
+ * through the source too, as far as that is literals; `null` below is "not known",
+ * and then the types alone decide. */
+type Values = readonly ts.Expression[] | null;
+
+/** The literals (and functions) one of which is the value of `e`. */
+function valuesOf(e: ts.Node | undefined): Values {
+  if (e === undefined) return null;
+  if (ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e)) return valuesOf(e.expression);
+  if (ts.isConditionalExpression(e)) return allOf([e.whenTrue, e.whenFalse]);
+  if (e.kind === ts.SyntaxKind.NullKeyword) return [];
+  return ts.isObjectLiteralExpression(e) || ts.isArrayLiteralExpression(e) || ts.isArrowFunction(e) || ts.isFunctionExpression(e) ? [e] : null;
+}
+
+function allOf(nodes: readonly (ts.Node | undefined)[]): Values {
+  const all = nodes.map(valuesOf);
+  return all.includes(null) ? null : all.flatMap((v) => v!);
+}
+
+const nameOf = (p: ts.ObjectLiteralElementLike): string | null =>
+  p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name)) ? p.name.text : null;
+
+/** What the functions `of` return. */
+function returnValues(of: Values): Values {
+  return of === null ? null : allOf(of.flatMap((f) => (ts.isArrowFunction(f) || ts.isFunctionExpression(f) ? returnedBy(f) : [undefined])));
+}
+
+/** What the literals `of` hold as `name`, or as each element (null). */
+function heldValues(of: Values, name: string | null): Values {
+  return of === null ? null : allOf(of.flatMap((e): readonly (ts.Node | undefined)[] => {
+    if (ts.isArrayLiteralExpression(e)) return e.elements.some(ts.isSpreadElement) ? [undefined] : name === null ? e.elements : [e.elements[Number(name)]];
+    if (!ts.isObjectLiteralExpression(e) || e.properties.some(ts.isSpreadAssignment)) return [undefined];
+    const p = e.properties.find((x) => nameOf(x) === name);
+    return [p !== undefined && ts.isPropertyAssignment(p) ? p.initializer : undefined];
+  }));
+}
+
+/** For each of the literals `of` that does not write `field` itself: the shapes
+ * of the records it spreads. */
+function spreadInto(L: Lowerer, of: readonly ts.Expression[], field: string): string[][] {
+  return of.flatMap((e) => {
+    if (!ts.isObjectLiteralExpression(e)) return [[]];
+    if (e.properties.some((p) => nameOf(p) === field)) return [];
+    return [e.properties.flatMap((p) => {
+      // (A union may be undefined, or an arm without the key.)
+      const t = ts.isSpreadAssignment(p) ? L.mapTypeOf(L.typeOf(p.expression)) : null;
+      return t?.kind === "record" ? [t.shapeId] : [];
+    })];
+  });
+}
+
 /** The keys that converting a `from` into a `to` adds, in it and in all it
- * holds. The conversions are those of the width family (lowererb/width.ts), of
+ * holds; `value`: what is converted, where that is known. The conversions are those of the width family (lowererb/width.ts), of
  * a union into another, and of a function's parameters and result. */
-function addedKeys(L: Lowerer, from: IrType, to: IrType): LackedKey[] {
+function addedKeys(L: Lowerer, from: IrType, to: IrType, value: Values): LackedKey[] {
   const out: LackedKey[] = [];
   const done = new Set<string>();
   const armsOf = (t: IrType): readonly IrType[] => (t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []) : [t]);
-  const visit = (a: IrType, b: IrType): void => {
+  const visit = (a: IrType, b: IrType, of: Values = null): void => {
     if (typeEquals(a, b)) return;
     const key = `${tkey(a)}=>${tkey(b)}`;
     if (done.has(key)) return;
-    done.add(key);
+    if (of === null) done.add(key);
     if (a.kind === "union" || b.kind === "union") {
       const into = armsOf(b);
       for (const x of armsOf(a)) {
         if (into.some((y) => typeEquals(x, y))) continue;
-        for (const y of into) if (L.widthLiftPlan(x, y) !== null) visit(x, y);
+        for (const y of into) if (L.widthLiftPlan(x, y) !== null) visit(x, y, of);
       }
       return;
     }
@@ -143,11 +204,11 @@ function addedKeys(L: Lowerer, from: IrType, to: IrType): LackedKey[] {
       if (!given.every(([x, y]) => L.coercibleValue(x, y))) return;
       for (const [x, y] of given) visit(x, y);
       const lists = a.params.length + b.params.length === 0 && a.ret.kind === "array" && b.ret.kind === "array";
-      if (b.ret.kind !== "void" && (lists || L.coercibleValue(a.ret, b.ret))) visit(a.ret, b.ret);
+      if (b.ret.kind !== "void" && (lists || L.coercibleValue(a.ret, b.ret))) visit(a.ret, b.ret, returnValues(of));
       return;
     }
     if (b.kind === "array") {
-      if (a.kind === "array") visit(a.elem, b.elem);
+      if (a.kind === "array") visit(a.elem, b.elem, heldValues(of, null));
       else if (a.kind === "record") for (const f of L.shapes.get(a.shapeId)?.fields ?? []) visit(f.type, b.elem);
       return;
     }
@@ -157,25 +218,33 @@ function addedKeys(L: Lowerer, from: IrType, to: IrType): LackedKey[] {
     if (has === undefined || wants === undefined || b.kind !== "record") return;
     for (const { name, type } of wants.fields) {
       const own = has.fields.find((f) => f.name === name);
-      if (own !== undefined) visit(own.type, type);
-      else if (!name.startsWith("%")) out.push({ type: b, field: name });
+      if (own !== undefined) visit(own.type, type, heldValues(of, name));
+      if (name.startsWith("%") || (own !== undefined && !mayHoldUndefined(L, own.type))) continue;
+      if (own === undefined) out.push({ type: b, field: name });
+      else for (const spread of of === null ? [[]] : spreadInto(L, of, name)) out.push({ type: b, field: name, from: [has.id, ...spread] });
     }
     if (has.indexValue && wants.indexValue) visit(has.indexValue, wants.indexValue);
   };
-  visit(from, to);
+  visit(from, to, value);
   return out;
 }
 
-/** Is the field one that a value of the type may lack without showing it? */
-function mayBeAbsent(L: Lowerer, { type, field }: LackedKey): boolean {
-  const f = L.shapes.get(type.shapeId)?.fields.find((x) => x.name === field);
+/** May a field of this type ever have a `?`? */
+function mayHoldUndefined(L: Lowerer, t: IrType): boolean {
+  return t.kind === "dyn" || (t.kind === "union" && L.unions.get(t.unionId)?.arms.some((a) => a.kind === "undefinedT" || a.kind === "dyn") === true);
+}
+
+/** Is the field one that a value of the shape may lack without showing it? */
+function mayBeAbsent(L: Lowerer, shapeId: string, field: string): boolean {
+  const f = L.shapes.get(shapeId)?.fields.find((x) => x.name === field);
   return f === undefined || f.optional === true || f.added === true;
 }
 
 /** Finds the first noted key that the finished program could see. */
 export function judgeClosedSlotKeys(cx: WidthCx): void {
   const { closedSlotKeys } = cx.L;
-  const left = closedSlotKeys.all.filter((k) => !mayBeAbsent(cx.L, k));
+  const left = closedSlotKeys.all.filter((k) =>
+    !mayBeAbsent(cx.L, k.type.shapeId, k.field) && (k.from ?? []).every((id) => mayBeAbsent(cx.L, id, k.field)));
   if (left.length === 0) return;
   const copies = new Map<string, { from: IrType; to: IrType }>();
   for (const name of cx.byName.keys()) if (isCopyHelper(name)) pairsOf(cx, name, copies);
