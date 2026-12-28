@@ -9,74 +9,73 @@
  * (exprs/probes.ts). Compile the use there, and the program runs code it never
  * ran, or runs it another way: a right program can stop (GH #1133).
  *
- * THE RULE: a use is lifted only in a program that is refused without the
- * lift. So a program is lowered first with every such use refused, through all
- * of its choices. If a module comes out, that is the answer, whatever the
- * lowerings that were dropped held. If none does, and one of them met such a
- * use, the program is lowered again with the use compiled. It never built, so
- * nothing about it has to stay as it was. A program that meets no such use is
+ * So a use is lifted only in a program that is refused without the lift, in a
+ * later round of its lowering, the oldest lift first (lowering-rounds.ts has the
+ * rounds and why they are in that order). A program that meets no such use is
  * lowered as if there were no lifts.
  *
- * This says nothing about which lowerings there are or what each is held to:
- * a new choice between lowerings needs nothing here.
+ * TO LIFT ANOTHER REFUSAL: add its name to Lift and to NEW_FORMS
+ * (lowering-rounds.ts says when that will do), and where the refusal is about
+ * to be made, compile the use only `if (L.refusalLifts.takes("name"))`. Ask
+ * before anything that leaves a trace in the lowering (mapping a type numbers
+ * its unions): the refusing lowering can be the one that is kept.
  *
- * TO LIFT ANOTHER REFUSAL: add its name at the END of LIFTS, and where the
- * refusal is about to be made, compile the use only `if
- * (L.refusalLifts.takes("name"))`. Ask before anything that leaves a trace in
- * the lowering (mapping a type numbers its unions): the refusing lowering can
- * be the one that is kept. The order matters, as programs may build by now
- * thanks to an earlier lift: each lift is tried only where the program is
- * refused with all the earlier ones.
+ * `takes` or `lifted`? `takes` belongs where the refusal is made: where the
+ * answer is no, it notes that the use was met, and only a noted use has the
+ * program lowered again. `lifted` notes nothing. It is for code that has to
+ * know before the use is met, or without knowing whether there is one (how a
+ * type maps, any call). Whoever asks `lifted` must still ask `takes` at the
+ * refusal, or the lift is never tried.
  *
  * Where a refusal in JavaScript stops only the statement that runs it, the
  * module builds, and so nothing is lifted there. */
-import { lowerAgain } from "../lib-host.js";
-import type { LowerResult } from "./lower-api.js";
 
-const LIFTS = [
+export type Lift =
   /** `r.n` on a union the checker narrowed to its records (GH #1133,
    * exprs/field-read.ts armsRuledOut). */
-  "field of the records left",
-] as const;
-
-export type Lift = (typeof LIFTS)[number];
+  | "field of the records left"
+  /** `get press() { return f; }` for a declared method `press(): number` (GH
+   * #1134, types/dual-members.ts declaredMethod). */
+  | "getter for a method"
+  /** `out.push(...list)` with a list of another element type (GH #1142,
+   * containers/array-method.ts), and the copy of a list that is spread where
+   * it is made, judged by its elements (width-copies.ts). */
+  | "spread of a converted list"
+  /** An index record in a slot typed with fixed fields (GH #1135,
+   * index-targets.ts). */
+  | "index record as fixed fields"
+  /** `"k" in v` where v's union has a primitive arm (GH #1104,
+   * exprs/in-beside-primitive.ts). */
+  | "in beside a primitive"
+  /** A module that a `declare module` block of the program declares and a file
+   * of its own implements (GH #1107, ../implemented-modules.ts): in such a round
+   * the exports of the block lead to the file's. It is not asked for at a
+   * refusal: any refused program with such a module asks (lowering-rounds.ts). */
+  | "module implemented by a file";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */
-export class RefusalLifts<Name extends string = Lift> {
-  /** The first refusal met that this lowering does not lift. */
-  private met = Infinity;
+export class RefusalLifts {
+  private readonly met = new Set<Lift>();
 
-  /** `count`: how many of `order`, from its start, are lifted. */
-  constructor(private readonly order: readonly Name[], private readonly count = 0) {}
+  /** `on`: the refusals lifted. */
+  constructor(private readonly on: readonly Lift[] = []) {}
 
   /** Is the use to be compiled? If not, it is to be refused as ever. */
-  takes(lift: Name): boolean {
-    const at = this.order.indexOf(lift);
-    if (at < this.count) return true;
-    this.met = Math.min(this.met, at);
+  takes(lift: Lift): boolean {
+    if (this.lifted(lift)) return true;
+    this.met.add(lift);
     return false;
   }
 
-  /** What to lift where the program was refused with these: null where it met
-   * nothing more to lift. */
-  next(): RefusalLifts<Name> | null {
-    return this.met === Infinity ? null : new RefusalLifts(this.order, this.met + 1);
+  /** Does this lowering lift the refusal? It does not note that the use was
+   * met: ask `takes` too, at the refusal (see above). */
+  lifted(lift: Lift): boolean {
+    return this.on.includes(lift);
   }
-}
 
-/** No refusal lifted. */
-export const noLifts = (): RefusalLifts => new RefusalLifts(LIFTS);
-
-/** The program as `lower` lowers it, by the rule above. `lower` lowers it
- * afresh, with all its choices, and gives a null module for a refused one. A
- * program refused every way says what the last lowering says: the uses lifted
- * there are not what is wrong with it. */
-export function liftingRefusals<Name extends string>(first: RefusalLifts<Name>, lower: (lifts: RefusalLifts<Name>) => LowerResult): LowerResult {
-  let result = lower(first);
-  for (let lifts = first.next(); result.module === null && lifts !== null; lifts = lifts.next()) {
-    const more = lifts;
-    result = lowerAgain(() => lower(more)) ?? result;
+  /** The lifts whose use was met and refused. */
+  get asked(): ReadonlySet<Lift> {
+    return this.met;
   }
-  return result;
 }

@@ -1,10 +1,10 @@
-/* Which lowering takes the types of the program's own `declare module` blocks
- * (types/own-modules.ts) as the program's (GH #1106).
+/* Where the first lowering of a program that needs the types of its own
+ * `declare module` blocks (types/own-modules.ts, GH #1106) stops early.
  *
- * A program that builds without them keeps that build: code over a type with
- * no static form can still build, and may do something else once the type has
- * one. So every program is lowered without them first, and with them only
- * where that is refused.
+ * A program that builds without those types keeps that build: code over a type
+ * with no static form can still build, and may do something else once the type
+ * has one. So it is lowered without them first, and with them only in a later
+ * round (lowering-rounds.ts).
  *
  * A library has constants typed by its block, and is large:
  *
@@ -20,11 +20,21 @@
  *    program first (modules/collect-program.ts), and a refusal there is one
  *    of the build (var-globals.ts deferJsCollectionDiags; not in a program
  *    with JavaScript, nor with --dynamic). So it is enough that this constant
- *    is refused whatever is on.
+ *    is refused whatever else is on, in this round or another without the types.
  *  - The type has no form under any setting. It is a type literal in the
  *    block, foreign without these types, and the declaration-file rule
  *    (map-type-structural.ts) refuses such a type before any rule a setting
- *    has a say in: those choose among unions, tuples and `??` defaults.
+ *    has a say in: those choose among unions, tuples and `??` defaults, and a
+ *    lift (refusal-lifts.ts) compiles a use in a body, or gives the record of
+ *    a type that has a form more slots or the layout of an index record
+ *    (types/record-type.ts). A getter in the constant's literal for a method of
+ *    that type does not get so far, nor does a cast in the body of one of its
+ *    members (types/index-target-shape.ts): only the lowering of the literal
+ *    looks at them, after the registration. Nor do the two refusals of "spread
+ *    of a converted list": the push of a spread of a list of another element
+ *    type is in a body (containers/array-method.ts), and S125's refusal of a
+ *    width copy, where the program spreads a list, is judged after all bodies
+ *    (width-copies.ts).
  *  - No setting gives the constant another type or a dynamic value. That
  *    takes a cast, a spread, a call or a value that is dynamic itself
  *    (dyn-arm.ts dynArmGlobalDecl), and here the value is an object literal
@@ -41,75 +51,28 @@
  * The test asks the checker only what this declaration's registration has
  * asked already, as the order of questions can show in a program's unions.
  *
- * A module the program implements in a file of its own (GH #1107,
- * implemented-modules.ts) counts as its own here though it is imported. The
- * points above hold for it: they are about the constant and its type, and the
- * first lowering has neither the block's types nor a link to the file. The
- * links are installed for the second lowering alone, so a program that imports
- * such a module and builds without them keeps its build too.
+ * A module that a file of the program implements (GH #1107,
+ * implemented-modules.ts) never makes the first lowering stop by being so: there
+ * it is no module of the program's, and a constant typed by its block is just
+ * refused. Nor can the links to such files, in the round of the new forms
+ * without the types, build a program that did stop. They give a value another
+ * declaration, that of the file, and no type: the constant has the type the
+ * checker gives it, a type literal, which is no export a link could lead from.
+ * Its block may be one that the links make the program's as well (where the
+ * folder of the declaration file has no such path, but the importer's has):
+ * without the types a block's types are foreign either way (OwnModules.holds).
+ * And exports are compared with their block after the registration.
  *
- * What a stopped lowering leaves behind is what a refused one does: its host
- * imports are dropped (lowerAgain), and its types, unions and shapes are its
- * own. The modules only an `import()` reaches join the shared order with
- * --dynamic alone. */
-import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
-import { iceDiag } from "../../diagnostics/registry/process.js";
+ * What a stopped lowering leaves behind is what a refused one does: its types,
+ * unions and shapes are its own, and its host imports are dropped. The modules
+ * only an `import()` reaches join the shared order with --dynamic alone. */
 import * as ts from "../ts7/adapter.js";
-import { lowerAgain } from "../lib-host.js";
-import { OwnModules } from "../types/own-modules.js";
-import { inOwnModuleBlock, isProgramOwnedDtsFile } from "../types/program-dts.js";
-import { withExportLinks } from "../dts-bridge.js";
+import { inOwnModuleBlock } from "../types/program-dts.js";
 import { judgeImplementedExports } from "./implemented-exports.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** The first lowering, left at a refusal that stands without the types. */
-class RefusedWithoutThem extends Error {}
-
-/** `lower` lowers the program afresh. `refusalsStand`: is a refusal in its
- * code one of the build (no --dynamic, no JavaScript)? */
-export function lowerWithOwnModules<R extends { module: unknown; diagnostics: ScrDiagnostic[] }>(
-  program: ts.Program,
-  refusalsStand: () => boolean,
-  lower: (ownModules: OwnModules) => R,
-): R {
-  const noted = new OwnModules(program, false);
-  /** With the types; null where that throws: the refusal without them is
-   * this program's answer then, with the fault named beside it (`refused`). */
-  let fault: string | null = null;
-  const withThem = (): R | null => lowerAgain(() => {
-    try {
-      const on = noted.turnedOn();
-      return withExportLinks(program, on.implementingFiles(), () => lower(on));
-    } catch (e) {
-      fault = e instanceof Error ? e.message : String(e);
-      return null;
-    }
-  });
-  const refused = (result: R): R => {
-    const at = result.diagnostics.at(-1);
-    if (fault === null || at === undefined) return result;
-    return { ...result, diagnostics: [...result.diagnostics, iceDiag(`lowering with the types of the program's own modules failed: ${fault}`, at.loc)] };
-  };
-  const first = untilRefused(noted, refusalsStand, lower);
-  // Lowered to its end where the types are no help, for its diagnostics.
-  if (first === null) return withThem() ?? refused(lowerAgain(() => lower(noted))!);
-  if (first.module !== null) return first;
-  if (!noted.found && (noted.ownsFile === null || noted.implementingFiles().size === 0)) return first;
-  return withThem() ?? refused(first);
-}
-
-/** The lowering without the types, or null where it stopped at a refusal. */
-function untilRefused<R>(noted: OwnModules, refusalsStand: () => boolean, lower: (ownModules: OwnModules) => R): R | null {
-  noted.mayStop = refusalsStand;
-  try {
-    return lower(noted);
-  } catch (e) {
-    if (e instanceof RefusedWithoutThem) return null;
-    throw e;
-  } finally {
-    noted.mayStop = null;
-  }
-}
+export class RefusedWithoutThem extends Error {}
 
 /** The constants of the program are registered: no lowering stops later, and
  * the exports of implemented modules can be compared with their blocks. */
@@ -117,9 +80,7 @@ export function constantsRegistered(L: Lowerer): void {
   const modules = L.typeCtx.ownModules;
   if (modules === undefined) return;
   modules.mayStop = null;
-  // With the embedded engine every block stays the engine's.
-  if (!L.engine) modules.ownsFile ??= (sf) => isProgramOwnedDtsFile(sf, L.isStdlibFile);
-  if (modules.on && !L.remainder) judgeImplementedExports(L);
+  if (modules.files.size > 0 && !L.remainder) judgeImplementedExports(L);
 }
 
 /** Registering `decl` has just failed, and reported from `diagsBefore` on.

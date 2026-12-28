@@ -266,8 +266,8 @@
  * arguments through the frame's %l_ slots rather than through resume's
  * signature, so the entry state is where params become locals. No
  * liveness analysis: a value that was never assigned restores as the
- * slot's zero, and the frontend's definite-assignment guarantee means no
- * read observes it. Received CAPTURES are excluded on purpose — they are
+ * slot's zero, which a read answers as undefined (S119; a union that may be
+ * read first was given its own, unassigned-unions.ts). Received CAPTURES are excluded on purpose — they are
  * boxes, they ride resume's own closure environment, and the box identity
  * is what aliasing across a suspension depends on.
  *

@@ -5,7 +5,7 @@
  *
  * Node runs each program through the loader S130 names. No row takes a
  * crash of the new code for a refusal: that would leave the refusal of the
- * lowering without the links, so every row says which lowerings ran. */
+ * lowerings without the links, so every row says which lowerings ran. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,25 +15,27 @@ import { compile, type CompileOptions } from "../src/index.js";
 import { nativeRun, scratchDir } from "./top10-paperclip-rows.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
-/* What each lowering of a program came to: "without" the links and the
- * block's types, or "with" them. */
+/* What each lowering of a program came to: "plain", or with the "links" to the
+ * implementing files, and with the "types" of the blocks or not. Other lifts
+ * (lowering-rounds.ts) are not named. */
 const lowered = vi.hoisted(() => ({ seen: [] as string[] }));
 
-vi.mock("../src/frontend/lowering/own-module-types.js", async (original) => {
-  const real = await original<typeof import("../src/frontend/lowering/own-module-types.js")>();
-  const lowerWithOwnModules: typeof real.lowerWithOwnModules = (program, refusalsStand, lower) =>
-    real.lowerWithOwnModules(program, refusalsStand, (modules) => {
-      const which = modules.on ? "with" : "without";
+vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
+  const real = await original<typeof import("../src/frontend/lowering/lowering-rounds.js")>();
+  const lowerInRounds: typeof real.lowerInRounds = (program, options, refusalsStand, lower) =>
+    real.lowerInRounds(program, options, refusalsStand, (round) => {
+      const { ownModules, refusalLifts } = round;
+      const which = (refusalLifts.lifted("module implemented by a file") ? "links" : "plain") + (ownModules.on ? "+types" : "");
       let end = "threw";
       try {
-        const result = lower(modules);
+        const result = lower(round);
         end = result.module === null ? "refused" : "built";
         return result;
       } finally {
         lowered.seen.push(`${which}: ${end}`);
       }
     });
-  return { ...real, lowerWithOwnModules };
+  return { ...real, lowerInRounds };
 });
 
 beforeEach(() => {
@@ -50,7 +52,12 @@ interface Program {
   main: string;
   /** Other files; "@x/n" leads to n.ts. */
   more?: Record<string, string>;
+  /** The lowerings it takes, where not those its table expects. */
+  lowerings?: string[];
 }
+/** Built with the links alone, and with the types of the block besides. */
+const WITH_LINKS = ["plain: refused", "links: built"];
+const WITH_TYPES = ["plain: refused", "links: refused", "links+types: built"];
 const program = (id: string, block: string, file: string, main: string, more: Record<string, string> = {}): Program => ({ id, block, file, main, more });
 
 const LOADER = pathToFileURL(join(import.meta.dirname, "../../../tests/real-apps-top10/harness/node-src-loader.mjs")).href;
@@ -102,8 +109,7 @@ async function checkRuns(p: Program, backend: Backend): Promise<void> {
   expect(node.stderr, `${p.id}: Node`).toBe("");
   const got = await outputOf(await build(entry, backend), p.id, backend);
   expect(got).toEqual({ stdout: node.stdout, stderr: "", exitCode: node.status });
-  expect(lowered.seen[0]).toMatch(/^without: (refused|threw)$/);
-  expect(lowered.seen.at(-1)).toBe("with: built");
+  expect(lowered.seen).toEqual(p.lowerings ?? (NEEDS_TYPES.has(p.id) ? WITH_TYPES : WITH_LINKS));
 }
 
 /** Refused with the links too, and with these diagnostics. */
@@ -111,13 +117,16 @@ async function checkRefused(p: Program, says: RegExp, backend: Backend): Promise
   const res = await build(write(p), backend);
   expect(res.ok, p.id).toBe(false);
   expect(textOf(res)).toMatch(says);
-  expect(lowered.seen).toEqual(["without: refused", "with: refused"]);
+  // Each lowering ran to its end.
+  expect(lowered.seen[0]).toBe("plain: refused");
+  expect(lowered.seen.filter((x) => !x.endsWith(": refused"))).toEqual([]);
+  expect(lowered.seen.at(-1)).toMatch(/^links/);
 }
 
 /** Built without the links, so the build is what it was without them. */
 async function checkKept(p: Program, backend: Backend, more: Partial<CompileOptions> = {}): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const got = await outputOf(await build(write(p), backend, more), p.id, backend);
-  expect(lowered.seen).toEqual(["without: built"]);
+  expect(lowered.seen).toEqual(p.lowerings ?? ["plain: built"]);
   return got;
 }
 
@@ -148,6 +157,19 @@ export function label(text: string): El { return { tag: text, kids: [] }; }
 export function row(...kids: El[]): El;
 export function row(gap: number, ...kids: El[]): El;
 export function row(...a: (number | El)[]): El { return { tag: "row", kids: a.filter((k) => typeof k !== "number") }; }`;
+
+/** The rows whose code asks for a type of the block's own making. */
+const NEEDS_TYPES: ReadonlySet<string> = new Set([
+  "a library's object, typed by its block",
+  "one module, imported relatively and by name",
+  "types by name, values relatively",
+  "import * as, of a module with a default export",
+  "exports renamed in the block and in the file",
+  "a name that is a type and a value",
+  "overloaded functions",
+  "`any` on both sides",
+  "the module only runs, a type of its block is used",
+]);
 
 const RUNS: Program[] = [
   program("a library's object, typed by its block", MATH, MATH_FILE, `import { vec, type V } from "@x/m";
@@ -238,6 +260,24 @@ console.log(q.a);`),
   program("JavaScript reads it too", `export const v: number;`, `export const v: number = 1;`, `import { v } from "@x/m";\nimport { j } from "./j.js";\nconsole.log(v, j);`, { "j.js": `import { v } from "@x/m";\nexport const j = v + 1;` }),
 ];
 
+/* The other new forms of the same rounds. */
+const SPREAD = `interface Piece { kind: string; at: number[] }
+const out: Piece[] = [];
+out.push(...walls);
+console.log(out.length, out[0]!.kind);`;
+const WALLS = `const walls = [{ kind: "a", at: [1], along: [3] }];\n`;
+const INDEX = `const g = (): { a: number; b: number } => r as { a: number; b: number };
+console.log(g().a, g());`;
+const HAS = `const has = (r: number | { n: number } | { n: number; s: string }): boolean => typeof r === "object" && "s" in r;
+console.log(has({ n: 1, s: "q" }), has({ n: 1 }), has(4));`;
+const WITH_FORMS: Program[] = [
+  program("beside each other new form", `export const v: number;`, `export const v: number = 1;`, `import { v } from "@x/m";\n${WALLS}const r: Record<string, number> = { a: 8, b: 1 };\n${SPREAD}\n${INDEX}\n${HAS}\nconsole.log(v);`),
+  program("each other new form, of the module's own values", `export const walls: { kind: string; at: number[]; along: number[] }[];\nexport const r: Record<string, number>;`,
+    `export const walls: { kind: string; at: number[]; along: number[] }[] = [{ kind: "a", at: [1], along: [3] }];\nexport const r: Record<string, number> = { a: 8, b: 1 };`, `import { r, walls } from "@x/m";\n${SPREAD}\n${INDEX}\n${HAS}`),
+  { ...program("beside a constant that stops the first lowering", `export const v: number;\n}\ndeclare module "@x/lib" {\n  export const vec: { a: number };`, `export const v: number = 1;`, `import { v } from "@x/m";\nimport { vec } from "./lib.ts";\nconsole.log(v, vec.a);`, { "lib.ts": `import type * as L from "@x/lib";\nexport const vec: typeof L.vec = { a: 1 };` }),
+    lowerings: ["plain: threw", "plain+types: refused", "links+types: built"] },
+];
+
 const S130 = "\\(SEMANTICS\\.md S130\\)";
 const says = (text: string): RegExp => new RegExp(`^SC1013 ${text.replace(/[|()[\]{}.*+?$^\\]/g, "\\$&")} ${S130}`, "m");
 /** A program that prints `v`, whose types in the block and the file differ. */
@@ -253,6 +293,19 @@ const REFUSED: [Program, RegExp][] = [
   pair("an export the file has as a type", `export const v: number;`, `export type v = number;`, "'@x/m' declares 'v', but m.ts does not export a value of that name", "console.log(typeof v);"),
   pair("an export the file only declares", `export const v: number;`, `export declare const v: number;`, "'@x/m' declares 'v', but m.ts does not export a value of that name", "console.log(typeof v);"),
   pair("an export the file exports as a type only", `export const v: number;`, `const v: number = 1;\nexport { type v };`, "'@x/m' declares 'v', but m.ts does not export a value of that name", "console.log(typeof v);"),
+  pair("a builtin's value", `export const v: string;`, `export { sep as v } from "node:path";`, "'@x/m' declares 'v', and m.ts exports a value of that name which no file of the program makes: that is not taken from an implementing file yet"),
+  // The first lowering meets no use of `load` but m.ts's own, which is awaited:
+  // what it noted then does not hold with the links (dyn-arm-async.ts).
+  [program("an async function whose promise only an importer sees", `export let seen: unknown;\nexport function load(text: string): Promise<Record<string, unknown>>;`, `export let seen: unknown = null;
+export async function load(text: string): Promise<Record<string, unknown>> {
+  await Promise.resolve();
+  const value: unknown = JSON.parse(text);
+  seen = value;
+  if (!value || typeof value !== "object") throw new Error("bad");
+  return value as Record<string, unknown>;
+}
+export const first = async (): Promise<void> => { const d = await load('{"a":1}'); d.w = 1; console.log(d); };
+first();`, `import "./m.ts";\nimport { load, seen } from "@x/m";\nload('{"b":2}').then((v) => { v.x = 1; console.log(v, v === seen); });`), /result arm \(S125 \(L\)\) was not taken: 'load' is used other than as `await load\(…\)`/],
   pair("a type that is not assignable", `export const v: number;`, `export const v = "s";`, apart("number", `"s"`, NOT)),
   pair("a wider type in the file", `export const v: number;`, `export const v: number | string = 1;`, apart("number", "string | number", NOT)),
   pair("a union, and one member of it", `export const v: number | string;`, `export const v = 1;`, apart("string | number", "1", DIFFERS)),
@@ -300,13 +353,47 @@ const NOT_LINKED: Program[] = [
 const API = `export const v: number;\nexport interface P { a: number }\nexport const none: number;`;
 const API_FILE = `console.log("m runs");\nexport const v: number = 1;`;
 const KEPT: Program[] = [
+  // Only the last pair of rounds has the links; the lift for a getter is older.
+  { ...program("a mismatch, never read, beside a getter for a method", `export const v: number;`, `export const v = "s";`, `import { v } from "@x/m";
+interface Dev { press(): number; readonly version: number }
+const dev: Dev = { get press() { return () => 7; }, version: 1 };
+console.log(dev.press());`), lowerings: ["plain: refused", "plain: built"] },
   program("read only in a function that is never called", API, API_FILE, `import { v } from "@x/m";\nexport function f(): number { return v; }\nconsole.log("main");`),
   program("a side-effect import", API, API_FILE, `import "@x/m";\nconsole.log("main");`),
 ];
 
+/* Refused at first, and built with the types of another block of the program:
+ * by then the links are not there yet, and what does not go with the block is
+ * no fault of the program's, which never comes to it. */
+const PLAIN_TYPES = ["plain: refused", "plain+types: built"];
+const LIB = { "lib.ts": `import type * as L from "@x/lib";\nexport const vec: typeof L.vec = { a: 1 };` };
+/** `use` beside a constant typed by "@x/lib"; its registration stops the first
+ * lowering, which Node knows nothing of. */
+const besideLib = (id: string, block: string, file: string, imports: string, use = ""): Program =>
+  ({ ...program(id, `${block}\n}\ndeclare module "@x/lib" {\n  export const vec: { a: number };`, file, `import { vec } from "./lib.ts";\n${imports} from "@x/m";\n${use}\nconsole.log("main", vec.a);`, LIB), lowerings: ["plain: threw", "plain+types: built"] });
+const besidePt = (id: string, block: string, file: string, imports: string, use = ""): Program =>
+  ({ ...program(id, `${block}\n}\ndeclare module "@x/lib" {\n  export interface Pt { x: number }`, file, `import type { Pt } from "@x/lib";\n${imports} from "@x/m";\n${use}\nconst p: Pt = { x: 1 };\nconsole.log(p.x);`), lowerings: PLAIN_TYPES });
+const NUM = `export const v: number;`;
+const ONE = `export const v: number = 1;`;
+const RETURNS_V = `export function f() { return v; }`;
+const KEPT_WITH_TYPES: Program[] = [
+  besideLib("a missing export, never read", `export const none: number;`, ONE, `import { none }`),
+  besidePt("a missing export, never read, beside an interface", `export const none: number;`, ONE, `import { none }`),
+  besideLib("a mismatch, never read", NUM, `export const v = "s";`, `import { v }`),
+  besideLib("a constant and a variable, never read", NUM, `export let v: number = 1;`, `import { v }`),
+  besideLib("a generic function, never read", `export function id<T>(a: T): T;`, `export function id<T>(a: T): T { return a; }`, `import { id }`),
+  besideLib("a mismatch, in a function never called", NUM, `export const v = "s";`, `import { v }`, RETURNS_V),
+  besideLib("stored differently, in a function never called", `export const v: number | string;`, `export const v = 1;`, `import { v }`, RETURNS_V),
+  besideLib("a class, in a function never called", `export class K { a: number }`, `export class K { a = 1; }`, `import { K }`, `export function f() { return new K(); }`),
+  besideLib("an enum, in a function never called", `export enum E { A }`, `export enum E { A }`, `import { E }`, `export function f() { return E.A; }`),
+  besideLib("the module object, in a function never called", NUM, ONE, `import * as M`, `export function f() { return M; }`),
+  besidePt("the module object, in a function never called, beside an interface", NUM, ONE, `import * as M`, `export function f() { return M; }`),
+  besideLib("a builtin's value on both sides, read", `import { sep } from "node:path";\nexport { sep as v };`, `export { sep as v } from "node:path";`, `import { v }`, `console.log(v);`),
+];
+
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`a module the program declares and implements (${backend})`, () => {
-    for (const p of RUNS) test(`as Node: ${p.id}`, () => checkRuns(p, backend), 120_000);
+    for (const p of [...RUNS, ...WITH_FORMS]) test(`as Node: ${p.id}`, () => checkRuns(p, backend), 120_000);
     for (const [p, text] of REFUSED) test(`refused: ${p.id}`, () => checkRefused(p, text, backend), 120_000);
     test(`refused: ${STAR_CONFLICT.id}`, () => checkRefused(STAR_CONFLICT, /^SC1013 importing 'v' from '\.\/r\.ts', which two of its `export \*` sources both export/m, backend), 120_000);
     for (const p of NOT_LINKED) {
@@ -314,16 +401,22 @@ for (const backend of ["wasm", "wasm-native"] as const) {
         const res = await build(write(p), backend);
         expect(res.ok).toBe(false);
         expect(textOf(res)).not.toMatch(/'@x\/m' declares|SC9001/);
-        expect(lowered.seen.filter((x) => x.startsWith("with:"))).toEqual([]);
+        expect(lowered.seen.filter((x) => x.startsWith("links"))).toEqual([]);
       }, 120_000);
     }
-    for (const p of KEPT) {
+    for (const p of [...KEPT, ...KEPT_WITH_TYPES]) {
       test(`kept: ${p.id}`, async () => {
         const node = nodeRun([write(p)]);
         expect(node.stderr).toBe("");
         expect(await checkKept(p, backend)).toEqual({ stdout: node.stdout, stderr: "", exitCode: 0 });
       }, 120_000);
     }
+    test("with --dynamic no file is taken for the module", async () => {
+      const res = await build(write(program("dynamic", `export const v: number;`, `export const v: number = 1;`, `import { v } from "@x/m";\nconsole.log(v);`)), backend, { dynamic: true });
+      expect(res.ok).toBe(false);
+      expect(textOf(res)).not.toMatch(/SC9001|S130/);
+      expect(lowered.seen).toEqual(["plain: refused"]);
+    }, 120_000);
     // SEMANTICS.md S177: with a block or without one, beside a read or not.
     test("an import nobody reads runs its file, where the loader drops it", async () => {
       const alone = program("alone", API, API_FILE, `import { v } from "@x/m";\nconsole.log("main");`);
@@ -333,7 +426,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
       const beside = program("beside", `export const v: number;\n}\ndeclare module "@x/n" {\n  export const w: number;`, `export const v: number = 1;`, `import { v } from "@x/m";\nimport { w } from "@x/n";\nconsole.log(v);`, { "n.ts": `console.log("n runs");\nexport const w: number = 1;` });
       expect(nodeRun([write(beside)]).stdout).toBe("1\n");
       expect((await outputOf(await build(write(beside), backend), beside.id, backend)).stdout).toBe("n runs\n1\n");
-      expect(lowered.seen).toEqual(["without: refused", "with: built"]);
+      expect(lowered.seen).toEqual(WITH_LINKS);
     }, 120_000);
   });
 }
@@ -356,13 +449,13 @@ describe("a library", () => {
     writeFileSync(join(dirname(entry), "drive.ts"), `import { twice } from "./main.ts";\nconsole.log(twice(5));\n`);
     const twice = await load({ profilePath }, entry, {});
     expect(`${twice(5)}\n`).toBe(nodeRun([join(dirname(entry), "drive.ts")]).stdout);
-    expect(lowered.seen).toEqual(["without: refused", "with: built"]);
+    expect(lowered.seen).toEqual(WITH_LINKS);
   }, 120_000);
 
   test("without a profile every block is a module of the host, as before", async () => {
     const twice = await load({}, write(LIB), { "@x/m": { f: (a: number) => a * 10 } });
     expect(twice(5)).toBe(500);
-    expect(lowered.seen).toEqual(["without: built"]);
+    expect(lowered.seen).toEqual(["plain: built"]);
   }, 120_000);
 
   // P has no form without the types of the block: taking the file for the
@@ -371,6 +464,6 @@ describe("a library", () => {
     const p = program("library-refused", `export interface P { a: number }\nexport function f(a: number): number;`, `export function f(a: number): number { return a + 1; }`, `import { f, type P } from "@x/m";\nexport function twice(a: number): number { const p: P = { a }; return f(f(p.a)); }`);
     const res = await build(write(p), "wasm", { library: {} });
     expect(res.ok).toBe(false);
-    expect(lowered.seen).toEqual(["without: refused"]);
+    expect(lowered.seen).toEqual(["plain: refused"]);
   }, 120_000);
 });

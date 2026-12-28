@@ -14,6 +14,7 @@ import {
 } from "../../../ir/nodes.js";
 import { dualWidthGate } from "../dual-shape.js";
 import { lowerRecordOvfCaptureHelper } from "../containers/index-capture.js";
+import { isIndexTargetRecord } from "../index-targets.js";
 import { fenceNodeClassCrossing, nodeClassCrossingLabel } from "../node-class-fence.js";
 import type { WidthLift } from "../width-lift.js";
 import type { Lowerer } from "../lowerer.js";
@@ -454,6 +455,7 @@ export const lwWidthPart = {
     if (to.indexValue) {
       // The overflow CAPTURE's gates (lowerRecordOvfCaptureHelper).
       if (from.tuple || to.tuple) return "a tuple cannot reshape into an index-signature record";
+      if (isIndexTargetRecord(this, to)) return "the program casts an index-signature record to a type with fixed fields, so types with such fields share its layout, and a copy into it could list its keys in another order than the original";
       const tIv = to.indexValue;
       const slotOk = (t: IrType): boolean =>
         typeEquals(t, tIv) ||

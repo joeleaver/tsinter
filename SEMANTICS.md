@@ -894,7 +894,10 @@ name, as on `Object.create(null)`.
 The other reads above (`u["toString"]`, `"slice" in` a dynamic array's
 Array.prototype names) keep this entry's answer, except that a byte array
 whose prototype was replaced stops by name on `u["toString"]` where the new
-chain has it only from a built-in prototype (GH #914). (GH #86 review, wasm and
+chain has it only from a built-in prototype (GH #914). A parsed JSON value
+stored in a union keeps only the fields of the first member that fits (GH
+#701, open), so `in` answers false for a field lost there as well. (GH #86
+review, wasm and
 wasm-native: a function's OWN `prototype` — which Node's ordinary functions
 have and arrows and methods lack — is recorded on the boxed function when
 the box is built from a known function; a box that lost it ends
@@ -3756,7 +3759,7 @@ rows of `wasm-undef-observers.test.ts` (a spread literal, then a plain literal o
 
 **Amendment (Playweft getters, PR 1; wasm and wasm-native): accessor entries take the same one order.**
 A record carrying get/set accessors (an object literal spelling them, or a record of an interface whose
-data member a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
+data member, or method (GH #1134), a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
 (`[Getter]`, `[Setter]`, `[Getter/Setter]`, or a dual member's data value), `Object.keys`, `for...in` and
 `JSON.stringify` (which calls each getter) in its shape's ONE member order, the accessor at its member's
 position — this entry's rule, unchanged. So `interface Knob { scale: number; label: string }` with `const
@@ -10714,7 +10717,9 @@ array's end (the gap), a `T | undefined = undefined` default the checker
 narrows to `T` (GH #77), a `T`-typed field read before its first assignment
 (`x!: number`), a `let` or `var` binding read before its first assignment
 (`let n!: number`, or one a closure reads first; GH #255 — a number or
-boolean binding used to start at 0 / false), `Array.from({ length })`'s unassigned slots, and a lying
+boolean binding used to start at 0 / false; GH #970 — a union used to start
+at null, and reading it crashed; a namespace's variable: below),
+`Array.from({ length })`'s unassigned slots, and a lying
 `undefined!` / `undefined as any as T`. On the WasmGC lanes each slot kind
 has one `undefined`: an f64 holds one signaling NaN (bits
 `0xFFF4756E64656600` — arithmetic quiets it, so `undefined + 1` is an
@@ -10762,6 +10767,22 @@ and calling a function-typed slot holding it (`f()`, `o.f()`) throws
 `TypeError: f is not a function`. A Map or Set holds it as a key, a value or an element of
 its own (`new Map([["k", m[1]]])`: `get` answers `undefined`, `has` true,
 iteration and printing show it).
+
+**A namespace's exported variable without an initializer** (`namespace M { export let x:
+T; }`) is `undefined` in Node from the moment the namespace's first block runs
+until the first write; the line itself does nothing, and before that moment
+`M.x` throws. Here nothing throws (a known gap). A union, a string and every other
+reference is `undefined` from the program's start, and every write from then on
+is kept, one made before the namespace ran too. A number starts as 0 and a
+boolean as `false`; they get their `undefined` at the line. That line also
+empties a `T | undefined`, so for these three a value written inside the
+namespace before the line is lost, where Node keeps it. `export var` is
+`undefined` from the program's start for every type, and its line does nothing.
+A union with an initializer still crashes when it is read before its line, and
+so does a variable of type `any` that is not exported.
+A namespace's `let` that is not exported has a dead zone in Node: read before
+its line it throws a ReferenceError. Here it reads as `undefined`, a number as 0
+and a boolean as `false` (the same gap, GH #1208).
 
 `Object.keys`/`values`/`entries`/`hasOwn` and an `Object.assign` target over a
 record or index-signature slot holding `undefined` throw Node's `TypeError:
@@ -11541,7 +11562,22 @@ away with GH #706.
 The width pass leaves spreads, `Object.assign` and `structuredClone`
 alone: they copy in JavaScript too. (A comparison across unions still
 refuses a `structuredClone`, or an `Object.assign` with a fresh target,
-as a source off the list.) **Rationale:** sharing needs one representation for both
+as a source off the list.)
+
+A list converted where it is spread (`out.push(...walls)`, a rest argument
+`f(...walls)`, `[...walls]`) is a list no one else sees, as JavaScript's
+spread reads its source on the spot: its elements are judged, each as in
+`for (const w of walls) out.push(w)`, and the list itself is not (GH #1142). A
+list of the same types inside an element (`Wall` is `{ kids: Wall[] }`) is part
+of that element, and judged. A converted list that is also stored, passed or
+returned is judged as a copy. So are the lists of a program that builds without
+this rule, whose code stays as it was (frontend/lowering/refusal-lifts.ts). A
+push that would box an object of an element into an `unknown` field stays
+refused. In a program compiled under this rule, `out.push(...list)` with a list
+of the same type only reads that list, too: it does not count as a write to
+the list's elements.
+
+**Rationale:** sharing needs one representation for both
 types; making every record field access dispatch over representations
 would slow every field read of the affected shapes, and the per-call-site
 instance covers the dominant spelling (an interface- or record-typed
@@ -12790,7 +12826,8 @@ loader runs the file: the types are the block's, the values the file's. A
 value export of the block reads the file's export of the same name. The file
 is one module, whether it is imported by that name or relatively. This holds
 where every importer of the name reaches the same file by `paths`, and only
-in a program that is refused without it; a program that builds without it
+in a program that is refused without it in every way it can be lowered
+(`frontend/lowering/lowering-rounds.ts`); a program that builds without it
 keeps that build.
 
 TypeScript never compares a block with the file, so Node runs whatever the
@@ -12807,11 +12844,15 @@ export and both types:
   `import type * as M from "@x/math"`, has the declared type itself;
 - the block declares a constant and the file exports a variable that can
   change;
+- the file exports a value no file of the program makes, a Node builtin's or
+  a package's (`export { sep } from "node:path"`);
 - a class, an enum or a namespace on either side, a generic function, and
   the module object (`import * as M`) used as a value other than to read
-  `M.f`. These are not done yet.
+  `M.f`. These and the point before are not done yet.
 
-An export nobody uses is not compared, as in Node.
+An export the program never names is not compared, as in Node. One that is
+imported or re-exported by name is, even if nobody reads it: there tsinter
+refuses a mismatch that Node never meets (the loader drops the import, S177).
 
 A program that builds without all this is not touched, and two kinds are wrong
 (GH #1151): reading a member of an enum the block declares ends with a
@@ -16099,9 +16140,11 @@ both lanes (`for await` over an array stops the build, so it was not seen).
   of an array's `forEach`, `map`, `some`, `every`, `filter`, `find`,
   `findIndex` or `reduce`: then it keeps the value (seen in plain
   functions; not tried beside `try`/`catch`, or in async functions or
-  generators). Reading an empty captured `string | number`,
-  `string | null`, `number | null` or `bigint | null` traps instead (#970;
-  a captured `boolean | null` was not tried).
+  generators).
+- **Before the first assignment** each holds `undefined`, as in Node (a union
+  without `undefined` crashed until #970), in an array callback inside an async
+  function or a generator too (a namespace's variable: S119). Printing or joining a `bigint` that
+  holds it still crashes (#974).
 
 **To be safe,** give the declared type `undefined`:
 `let x: T | undefined = undefined;` (`let x: T | undefined;` matched Node
@@ -16112,7 +16155,9 @@ The same `x!` was right for `number`, `string`, object, array and
 
 **Tested by:** DA-04 in
 `packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:
-the kept `string` beside the `= undefined` form).
+the kept `string` beside the `= undefined` form), and UU-12 in
+`packages/compiler/test/wasm-gh970-unassigned-union.test.ts` (a union: empty
+on the first pass, kept after it).
 
 ## S168 — process.env is one live object, with some differences; operands a call does not take are not evaluated *(wasm and wasm-native)*
 
@@ -16504,3 +16549,33 @@ loads. `import "@x/m"` runs the module in both.
 
 **Tested by:** `packages/compiler/test/wasm-gh1107-implemented-modules.test.ts`
 ("an import nobody reads"). Tracked in GH #1149.
+
+## S178 — A record with a getter, read through a dynamic import(), comes out empty: a silent wrong answer, a known gap *(wasm and wasm-native)*
+
+```ts
+// lib.ts
+export interface Api { press(): number; readonly version: number }
+export const api: Api = { get press() { return () => 1; }, version: 1 };
+// main.ts, built with --dynamic
+export {};
+const m = await import("./lib.ts");
+console.log(typeof m.api.press, Object.keys(m.api), m.api.version);
+// Node:     function [ 'press', 'version' ] 1
+// tsinter:  undefined [] undefined
+m.api.press();
+// Node:     1
+// tsinter:  TypeError: m.api.press is not a function
+```
+
+Every member is missing, the plain ones too, and nothing says so. A call of one
+throws a TypeError the program can catch. It holds for each record whose
+interface has a member that some object literal of the program supplies with a
+getter (a "dual member"), whether the member is declared as data
+(`v: number`), as a function (`press: () => number`) or as a method. A record
+imported statically has all its members.
+
+For a method (GH #1134) this reaches only a program that is refused without
+such a member (`frontend/lowering/lowering-rounds.ts`).
+
+**Tested by:** the rows `import-of-a-getter-...` of
+`packages/compiler/test/getter-methods.test.ts`. Tracked in GH #1148.

@@ -10,7 +10,6 @@ import * as ts from "../../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import type { IrGlobal, IrModule, IrStmt, IrType } from "../../../ir/nodes.js";
 import type { DynamicImportResolution, NpmBuiltinUse, NpmLazyTrap } from "../../npm.js";
-import { ambientDtsPath, fallbackDtsPath, fetchInitDtsPath, overridesDtsPath } from "../../program.js";
 import { ModuleTdz } from "../module-tdz.js";
 import type { StubIndex } from "../stub-builtins.js";
 import type { LowerStats } from "../lower-api.js";
@@ -146,10 +145,6 @@ export class LowererModuleState {
    * and therefore becomes the cycle's evaluation root. Dynamic imports
    * wait on this shared verdict rather than a build-time-selected member. */
   readonly asyncCyclePromiseOf = new Map<ts.SourceFile, string>();
-  readonly ambient = ambientDtsPath();
-  readonly overridesAmbient = overridesDtsPath();
-  readonly fallbackAmbient = fallbackDtsPath();
-  readonly fetchInitAmbient = fetchInitDtsPath();
   readonly stats: LowerStats = {
     statementsTotal: 0,
     statementsFailed: 0,

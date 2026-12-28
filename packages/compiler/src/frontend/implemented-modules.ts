@@ -94,6 +94,9 @@ export interface UsedExport {
    * names; null where the file exports no such value. */
   readonly made: Sym | null;
   readonly madeValue: Sym | null;
+  /** Does the file export under that name what no code of the program makes, a
+   * value of a Node builtin or a package? Then `made` is null too. */
+  readonly foreign: boolean;
   /** Is what importers read fixed when the export is made (`export default
    * x` copies `x`)? */
   readonly copied: boolean;
@@ -166,11 +169,13 @@ export class ExportLinks {
     const named = new Set<Sym>();
     for (const declared of exports) {
       const declaredValue = this.named(declared);
-      const chain = this.valueChain(declared);
+      const found = this.valueChain(declared);
+      const chain = found === "foreign" ? null : found;
       const e: Known = {
         module, name: declared.name, file, declared, declaredValue,
         made: chain?.[0] ?? null,
         madeValue: chain?.at(-1) ?? null,
+        foreign: found === "foreign",
         copied: chain !== null && chain.some((s) => checker.rawDeclarationsOf(s).some((d) => ts.isExportAssignment(d))),
       };
       this.known.set(declared, e);
@@ -187,8 +192,9 @@ export class ExportLinks {
   /** The alias chain of the file's export for `declared`, through other
    * implemented modules, down to a value the program's code makes; null where
    * Node has no such export: type-only on the way, only declared, or leading
-   * back to itself. */
-  private valueChain(declared: Sym): Sym[] | null {
+   * back to itself. "foreign": it leads to a value declared in a declaration
+   * file. */
+  private valueChain(declared: Sym): Sym[] | "foreign" | null {
     const checker = this.program.getTypeChecker();
     const chain: Sym[] = [];
     for (let at: Sym | null = declared; at !== null; at = checker.rawGetImmediateAliasedSymbol(at)) {
@@ -211,8 +217,9 @@ export class ExportLinks {
     if (chain.some((s) => checker.rawDeclarationsOf(s).some(typeOnly))) return null;
     const end = chain.at(-1)!;
     if (!(end.flags & ts.SymbolFlags.Value)) return null;
-    const makes = (d: ts.Node): boolean => !d.getSourceFile().isDeclarationFile && !declaredOnly(d);
-    return checker.rawDeclarationsOf(end).some(makes) ? chain : null;
+    const decls = checker.rawDeclarationsOf(end);
+    if (decls.length > 0 && decls.every((d) => d.getSourceFile().isDeclarationFile)) return "foreign";
+    return decls.some((d) => !d.getSourceFile().isDeclarationFile && !declaredOnly(d)) ? chain : null;
   }
 
   /** Is `s` an export of a block, or an alias of one? Then it is used. */

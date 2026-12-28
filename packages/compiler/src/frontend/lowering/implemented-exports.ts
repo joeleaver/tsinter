@@ -39,6 +39,10 @@ export function judgeImplementedExports(L: Lowerer): void {
 function judge(L: Lowerer, e: UsedExport): void {
   const file = e.file.fileName.slice(e.file.fileName.lastIndexOf("/") + 1);
   const what = `'${e.module}' declares '${e.name}'`;
+  if (e.foreign) {
+    L.pushDiag(implementedExportDiag(`${what}, and ${file} exports a value of that name which no file of the program makes: that is not taken from an implementing file yet`, locOf(e.use)));
+    return;
+  }
   if (e.madeValue === null) {
     L.pushDiag(implementedExportDiag(`${what}, but ${file} does not export a value of that name`, locOf(e.use)));
     return;

@@ -5,8 +5,9 @@ import { BOOL, DYN, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType } from ".
 import type { ClassInfo } from "../classes/class-info.js";
 import { PRIMITIVE_ARMS, classUnionInstanceOf } from "../lower-class-unions.js";
 import { dynInstanceOfProgramClass } from "./instanceof.js";
-import { holdGetterRead } from "./operands.js";
+import { holdGetterRead, pureReemittable } from "./operands.js";
 import { asDynOperand } from "./unary.js";
+import { undefThrowGuard } from "./undef-guards.js";
 import { privateNameOwner } from "./private-guard.js";
 
 /** `#name in obj` — the ergonomic brand check. In this closed world a
@@ -65,7 +66,17 @@ import { privateNameOwner } from "./private-guard.js";
         `'${pname} in …' inside a generic class (JS shares one brand across every instantiation; these layouts mint one class per instantiation)`,
       );
     }
-    return holdGetterRead(L, L.lowerExpr(expr.right), loc, (recv) => brandIn(L, expr, pname, info, recv, loc));
+    return holdGetterRead(L, L.lowerExpr(expr.right), loc, (recv) => {
+      if (recv.type.kind !== "union") return brandIn(L, expr, pname, info, recv, loc);
+      // A union can hold undefined with no arm for it (S119): no object.
+      const guarded = undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${pname}' in undefined`, loc);
+      if (guarded === recv) return brandIn(L, expr, pname, info, recv, loc);
+      const after = (check: IrStmt, read: IrExpr): IrExpr =>
+        ({ kind: "seqExpr", stmts: [check], result: brandIn(L, expr, pname, info, read, loc), type: BOOL, loc });
+      if (pureReemittable(recv)) return after({ kind: "exprStmt", expr: guarded, loc }, recv);
+      const held = L.declareHiddenLocal("%privin", recv.type);
+      return after({ kind: "varDecl", localId: held.id, init: guarded, loc }, { kind: "varRef", localId: held.id, type: recv.type, loc });
+    });
   }
 
 /** lowerPrivateIn's answer for the lowered receiver `recv`. */
@@ -212,8 +223,8 @@ function throwNoObject(pname: string, text: IrExpr, loc: SrcLoc): IrStmt {
 }
 
 /** `%privin.guard.<n>(x: U): U` — `x`, or Node's TypeError at one of U's
- * primitive arms. */
-function unionInGuard(L: Lowerer, pname: string, type: IrType & { kind: "union" }, primitives: readonly { arm: IrType; tag: number }[], loc: SrcLoc): string {
+ * primitive arms (`#x in v`, and `"k" in v`). */
+export function unionInGuard(L: Lowerer, pname: string, type: IrType & { kind: "union" }, primitives: readonly { arm: IrType; tag: number }[], loc: SrcLoc): string {
   const key = `privin:${pname}:${type.unionId}`;
   let name = L.retagHelpers.get(key);
   if (name) return name;
@@ -225,6 +236,7 @@ function unionInGuard(L: Lowerer, pname: string, type: IrType & { kind: "union" 
     const payload: IrExpr = { kind: "unionNarrow", unionId, tag, value: x, type: arm, loc };
     const text: IrExpr = isUnitType(arm) ? { kind: "strLit", value: arm.kind === "nullT" ? "null" : "undefined", type: STRING, loc }
       : arm.kind === "string" ? payload
+      : arm.kind === "symbol" ? { kind: "libCall", fn: "sym.toString", args: [payload], type: STRING, loc }
       : { kind: "toString", operand: payload, type: STRING, loc };
     return { kind: "if", cond: { kind: "unionIsTag", unionId, tag, negated: false, value: x, type: BOOL, loc }, then: [throwNoObject(pname, text, loc)], else_: null, loc };
   });

@@ -44,7 +44,7 @@ import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
-import { noLifts, type RefusalLifts } from "./refusal-lifts.js";
+import { RefusalLifts } from "./refusal-lifts.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -76,7 +76,7 @@ import { lwBuiltinNamespacesPart } from "./lowererb/builtin-namespaces.js";
 import { lwStdlibPart } from "./lowererb/stdlib.js";
 import { LowererTypeState } from "./lowererb/type-state.js";
 import { adoptRestKeys } from "./rest-keys.js";
-import { stdlibFilesOf } from "./stdlib-files.js";
+import { programStdlibFiles } from "./stdlib-files.js";
 import { buildVoidPlaces } from "./thenables/void-places.js";
 import type { VoidPlaces } from "../types/thenable-slot.js";
 
@@ -113,6 +113,8 @@ export class Lowerer extends LowererTypeState {
   keepsDefault = false;
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
+  /** A spread of a converted list was lifted (width-copies.ts). */
+  listsConverted = false;
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
@@ -229,6 +231,7 @@ export class Lowerer extends LowererTypeState {
     mode: LowererMode = {},
   ) {
     super();
+    this.isStdlibFile = programStdlibFiles(program);
     this.sharedDynamic = mode.sharedDynamic ?? false;
     this.dynamic = engine || this.sharedDynamic;
     this.reachable = mode.reachable ?? null;
@@ -253,7 +256,7 @@ export class Lowerer extends LowererTypeState {
     this.ambientUnions = mode.ambientUnions ?? new AmbientUnions(false);
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
     this.keptDefaults = mode.keptDefaults ?? new KeptDefaults(false);
-    this.refusalLifts = mode.refusalLifts ?? noLifts();
+    this.refusalLifts = mode.refusalLifts ?? new RefusalLifts();
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);
@@ -280,6 +283,7 @@ export class Lowerer extends LowererTypeState {
       engine: this.engine,
       sharedDynamic: this.sharedDynamic,
       ...(mode.keyedLive !== undefined ? { keyedLive: mode.keyedLive } : {}),
+      ...(mode.indexTargets !== undefined ? { indexTargets: mode.indexTargets } : {}),
       // fileTag is filled just below; the hook is only ever CALLED during
       // lowering, long after the constructor completes.
       isProgramFile: (sf) => this.fileTag.has(sf),
@@ -312,7 +316,7 @@ export class Lowerer extends LowererTypeState {
     (this.typeCtx as { protoLiterals?: ProtoLiteralIndex }).protoLiterals = buildProtoLiteralIndex(this.checker, this.isStdlibFile, this.isNpmFile, this.staticAliases, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     // Dual members (types/dual-members.ts): data members a program literal
     // satisfies with an accessor. Built before anything maps a type.
-    (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.staticAliases, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.staticAliases, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], this.refusalLifts.lifted("getter for a method"));
     // Where a `() => void` function's result is kept for a promise to
     // adopt (thenables/void-places.ts). Built before anything maps a type.
     (this.typeCtx as { voidPlaces?: VoidPlaces }).voidPlaces = buildVoidPlaces(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
@@ -395,10 +399,7 @@ export class Lowerer extends LowererTypeState {
    * declare hits the SC2020-family fence). The file half of every
    * supported-surface provenance check. Remembered per file
    * (stdlib-files.ts, which names what the answer depends on). */
-  readonly isStdlibFile = stdlibFilesOf(
-    (name) => name === this.ambient || name === this.overridesAmbient || name === this.fallbackAmbient || name === this.fetchInitAmbient,
-    (sf) => this.program.isSourceFileDefaultLibrary(sf),
-  );
+  readonly isStdlibFile: (sf: ts.SourceFile) => boolean;
 
   /** True for an npm package's shipped declaration files — under
    * node_modules but NOT the standard library (typescript's own lib files

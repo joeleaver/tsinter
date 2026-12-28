@@ -1,7 +1,8 @@
 /* GH #1106: the types of a program's own `declare module "x" { … }` blocks,
  * where the program makes every value itself (frontend/types/own-modules.ts),
- * and which lowerings a program gets (frontend/lowering/own-module-types.ts). `fixed` rows were refused with
- * SC2011 before; `kept` rows are controls: the same before and after. */
+ * and which lowerings a program gets (frontend/lowering/lowering-rounds.ts,
+ * own-module-types.ts). `fixed` rows were refused with SC2011 before; `kept`
+ * rows are controls: the same before and after. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -15,22 +16,22 @@ import { check } from "./two-lane-rows.js";
  * program's in it: "without: stopped" is one left at its first refusal. */
 const lowered = vi.hoisted(() => ({ seen: [] as string[], throwsWith: false }));
 
-vi.mock("../src/frontend/lowering/own-module-types.js", async (original) => {
-  const real = await original<typeof import("../src/frontend/lowering/own-module-types.js")>();
-  const lowerWithOwnModules: typeof real.lowerWithOwnModules = (program, refusalsStand, lower) =>
-    real.lowerWithOwnModules(program, refusalsStand, (modules) => {
-      const which = modules.on ? "with" : "without";
+vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
+  const real = await original<typeof import("../src/frontend/lowering/lowering-rounds.js")>();
+  const lowerInRounds: typeof real.lowerInRounds = (program, options, refusalsStand, lower) =>
+    real.lowerInRounds(program, options, refusalsStand, (round) => {
+      const which = round.ownModules.on ? "with" : "without";
       let end = "stopped";
       try {
-        if (modules.on && lowered.throwsWith) throw new Error("a test's");
-        const result = lower(modules);
+        if (round.ownModules.on && lowered.throwsWith) throw new Error("a test's");
+        const result = lower(round);
         end = result.module === null ? "refused" : "built";
         return result;
       } finally {
         lowered.seen.push(`${which}: ${end}`);
       }
     });
-  return { ...real, lowerWithOwnModules };
+  return { ...real, lowerInRounds };
 });
 
 beforeEach(() => {
@@ -77,10 +78,19 @@ const FIXED: Row[] = [
 const s = vec.add([1, 2], [2, 2]);
 console.log(len(s), JSON.stringify(s), JSON.stringify(vec.zero), mk(5, 6).y, named.name);
 `, LIBRARY),
-  row("OM-60 the types, and a refusal lifted only with them (refusal-lifts.ts)", TYPES + `interface P3 { x: number; z: string }
+  row("OM-60 the types, and a refusal lifted only with them (GH #1133)", TYPES + `interface P3 { x: number; z: string }
 const at = (p: number | Pt | P3): number => (typeof p === "number" ? p : p.x);
 console.log(at({ x: 1, y: 2 }), at({ x: 3, z: "z" }), at(5));
 `),
+  row("OM-61 the types, and a getter for a method (GH #1134), of the program's interface and of the block's", `/// <reference path="./types/more.d.ts" />\n` + TYPES + `import type { Dev } from "@x/geo";
+interface Api { at(): Pt }
+let n = 0;
+const api: Api = { get at() { n++; return () => ({ x: n, y: 2 }); } };
+const dev: Dev = { get press() { n++; return () => n * 10; }, version: 1 };
+console.log(api.at().x, api.at().y, dev.press(), dev.version, n);
+`, {
+    "types/more.d.ts": `declare module "@x/geo" { export interface Dev { press(): number; readonly version: number } }\n`,
+  }),
   row("OM-03 records, functions, tuples and a class type fed by a class of the program", TYPES + `const p: Pt = { x: 1, y: 2 };
 const f: Fn = (q) => q.x + q.y;
 const v: Vec = [3, 4];
@@ -259,8 +269,9 @@ describe("which lowerings a program gets", () => {
     const files = { ...main(`import type { Over } from "@x/over";\n${V}${VEC};\nexport const o: Over = JSON.parse("null");\n`), "geo.d.ts": GEO + over };
     expect(lowerings("ow-both", files)).toEqual({ seen: ["without: stopped", "with: refused"], codes: ["SC2007"] });
   }, 120_000);
-  test("where the one with the types throws, the refusal without them stands and the fault is named", () => {
-    expect(lowerings("ow-throws", main(`${V}${VEC};\n`), true)).toEqual({ seen: ["without: stopped", "with: stopped", "without: refused"], codes: ["SC2011", "SC2011", "SC9001"] });
+  test("where each one with the types throws, the refusal without them stands", () => {
+    // One that threw proves nothing about the next.
+    expect(lowerings("ow-throws", main(`${V}${VEC};\n`), true)).toEqual({ seen: ["without: stopped", "with: stopped", "with: stopped", "with: stopped", "with: stopped", "without: refused"], codes: ["SC2011", "SC2011"] });
   }, 120_000);
 
   /* The first lowering goes to its end: it builds, or its refusal is not one

@@ -15,6 +15,7 @@
  * the name is remembered, and the registry is asked every time. */
 
 import type * as ts from "../ts7/adapter.js";
+import { ambientDtsPath, fallbackDtsPath, fetchInitDtsPath, overridesDtsPath } from "../program.js";
 import { isNodeTypesPath } from "../shared.js";
 
 /** isStdlibFile for one program. `shipped`: true for the ambient files the
@@ -34,4 +35,10 @@ export function stdlibFilesOf(shipped: (name: string) => boolean, isDefaultLibra
     if (k === undefined) known.set(sf, (k = look(sf)));
     return typeof k === "string" ? isNodeTypesPath(k) : k;
   };
+}
+
+/** isStdlibFile for `program`, with the files the compiler ships. */
+export function programStdlibFiles(program: ts.Program): (sf: ts.SourceFile) => boolean {
+  const shipped = new Set([ambientDtsPath(), overridesDtsPath(), fallbackDtsPath(), fetchInitDtsPath()]);
+  return stdlibFilesOf((name) => shipped.has(name), (sf) => program.isSourceFileDefaultLibrary(sf));
 }

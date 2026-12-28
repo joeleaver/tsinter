@@ -19,7 +19,7 @@ import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { tupleOpenPass } from "../tuple-open-pass.js";
-import { widthCopyPass } from "../width-copies.js";
+import { copiesOfMissing, widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
 import { lowerEmitOverrideSpec } from "../events/emit-overrides.js";
@@ -223,6 +223,7 @@ export const lwLowerProgramPart = {
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
     linkCopies(this, functions);
+    if (this.listsConverted) copiesOfMissing(functions);
     // GH #30: process.env is one live record. After every pass that adds a
     // write or a copy, and after S125, which judges the copies as they are
     // made.

@@ -4,9 +4,18 @@
  * lowering builds the program again without what the lowering added. No
  * lowering has both. A program refused with the crossing is lowered again
  * without it, and that one may keep defaults: they are tried within, and left
- * out last. */
+ * out last.
+ *
+ * Around both, a module that fails after the lowering may name a round of the
+ * lowering to go on from (frontend/lowering/lowering-rounds.ts says which do):
+ * while there is such a round, the program is built again from it on. And after
+ * a failed module of a round before the new forms' pair, the build without what
+ * its lowering added has no such pair. That goes for a library's second build
+ * too, the one without generic values (compile-wasm-library.ts), which is made
+ * inside this one with the same AddedLowerings. */
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
+import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
 import { type AmbientUnionBuild, buildAmbientUnions, crossedModuleRuns } from "./ambient-union-build.js";
 import type { IrModule } from "../ir/nodes.js";
 import type { CompileResult } from "./options.js";
@@ -29,19 +38,70 @@ export interface AddedLowerings {
   readonly unions: AmbientUnionBuild;
   /** The same for the kept defaults. */
   readonly defaults: AmbientUnionBuild;
+  readonly rounds: RoundsBuild;
 }
 
-export const buildProgram = (build: (added: AddedLowerings) => Promise<CompileResult>): Promise<CompileResult> =>
-  buildAmbientUnions((defaults) => buildAmbientUnions((unions) => build({ unions, defaults })));
+/** Which rounds one build may take its module from, and what its lowerings
+ * said of that. */
+interface RoundsBuild {
+  /** LowerOptions.fromRound. */
+  readonly from: number | undefined;
+  /** The first round its lowerings leave to try (LowerResult.nextRound); 0
+   * where no module of theirs has one. */
+  next: number;
+  /** Has a lowering given a module of a round before the new forms' pair? The
+   * next one, which there is only if that module fails, leaves the pair out
+   * (LowerOptions.newForms): the one without the crossing, without the kept
+   * defaults, or without a library's generic values. */
+  older: boolean;
+  /** What a failure of the last module is to say in place of its own
+   * (LowerResult.refusedBefore). */
+  refused: CompileResult | null;
+}
+
+/** `last`: the number of the last round. */
+export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>, last = ROUNDS.length): Promise<CompileResult> {
+  /** What a build came to: its result, or the exception it ended in. */
+  type End = { readonly result: CompileResult } | { readonly error: unknown };
+  const succeeded = (end: End): boolean => "result" in end && end.result.ok;
+  const buildFrom = async (rounds: RoundsBuild): Promise<End> => {
+    let end: End;
+    try {
+      end = { result: await buildAmbientUnions((defaults) => buildAmbientUnions((unions) => build({ unions, defaults, rounds }))) };
+    } catch (error) {
+      end = { error };
+    }
+    return succeeded(end) || rounds.refused === null ? end : { result: rounds.refused };
+  };
+  let rounds: RoundsBuild = { from: undefined, next: 0, older: false, refused: null };
+  const first = await buildFrom(rounds);
+  let end = first;
+  while (!succeeded(end) && rounds.next > 0 && rounds.next <= last) {
+    rounds = { from: rounds.next, next: 0, older: false, refused: null };
+    end = await buildFrom(rounds);
+  }
+  // Failed every way: as the first build did.
+  if (!succeeded(end)) end = first;
+  if ("error" in end) throw end.error;
+  return end.result;
+}
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean } =>
-  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed });
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; newForms?: false } => ({
+  ambientUnions: a.unions.allowed,
+  keptDefaults: a.defaults.allowed,
+  ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}),
+  ...(a.rounds.older ? { newForms: false as const } : {}),
+});
 
 /** Notes which of them the lowering has. */
-export function noteAdded(a: AddedLowerings, lowered: LowerResult): void {
+export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
   a.unions.crossed = lowered.ambientUnions === true;
   a.defaults.crossed = lowered.keptDefaults === true;
+  const next = lowered.nextRound ?? 0;
+  if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
+  if (lowered.module !== null && lowered.newForms !== true) a.rounds.older = true;
+  a.rounds.refused = lowered.refusedBefore !== undefined ? { ok: false, diagnostics: lowered.refusedBefore, sourceTexts: sourceTexts() } : null;
 }
 
 /** Has the module one of them? Then, if it fails, the next thing to try is

@@ -15,6 +15,7 @@ import {
   typeKey,
 } from "../../../ir/nodes.js";
 import { nearestClassArm } from "../lower-class-unions.js";
+import { holdsIndexTarget } from "../index-targets.js";
 import { tupleOverArray } from "../tuple-pairs.js";
 import type { WidthLift } from "../width-lift.js";
 import type { Lowerer } from "../lowerer.js";
@@ -195,7 +196,7 @@ export const lwUnionRetagPart = {
           ((src.kind === "record" && (arm.kind === "record" || arm.kind === "array")) || (src.kind === "array" && arm.kind === "array")) &&
           this.widthLiftPlan(src, arm) !== null,
       );
-      if (candidates.length !== 0) return null;
+      if (candidates.length !== 0 || holdsIndexTarget(this, src) || holdsIndexTarget(this, expected)) return null;
       what = `a '${this.fmt(src)}' value`;
     } else {
       return null;
