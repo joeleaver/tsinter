@@ -312,7 +312,7 @@ export function forwardFrom(cx: WidthCx, i: number): number {
       (ak === "ternary" && (key === "then" || key === "else_")) ||
       ((ak === "logical" || ak === "nullish" || ak === "orDefault") && (key === "left" || key === "right")) ||
       (ak === "seqExpr" && key === "result") ||
-      ((ak === "upcast" || ak === "downcast" || ak === "unionNarrow" || ak === "unionWrap") && key === "value");
+      ((ak === "upcast" || ak === "downcast" || ak === "present" || ak === "unionNarrow" || ak === "unionWrap") && key === "value");
     if (!forwards) break;
     i--;
   }
