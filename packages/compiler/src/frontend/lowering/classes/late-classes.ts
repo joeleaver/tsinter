@@ -83,13 +83,14 @@ export function lateAnswer(L: Lowerer, param?: ts.Symbol, cls?: ClassInfo): stri
   return null;
 }
 
-/** The parameter `e` is, where the instance being lowered binds it to its
- * argument's class. */
+/** The parameter `e` is, if a call bound it to its argument's class. Asked
+ * about a class instance, so of an instance that binds it: in the others its
+ * type is the record. */
 export function boundParam(L: Lowerer, e: ts.Expression): ts.Symbol | undefined {
   const a = stripParens(e);
-  if (L.structuralParams.size === 0 || L.implicitParamTypes === null || !ts.isIdentifier(a)) return undefined;
+  if (L.structuralParams.size === 0 || !ts.isIdentifier(a)) return undefined;
   const sym = L.checker.getSymbolAtLocation(a);
-  return sym !== undefined && L.structuralParams.has(sym) && L.implicitParamTypes.has(sym) ? sym : undefined;
+  return sym !== undefined && L.structuralParams.has(sym) ? sym : undefined;
 }
 
 function paramId(L: Lowerer, param: ts.Symbol): number {

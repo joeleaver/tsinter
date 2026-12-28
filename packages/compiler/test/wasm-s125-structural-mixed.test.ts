@@ -118,6 +118,13 @@ kinds.push(class extends A { override get(): number { return 2; } }); go();`, { 
   row("GS-12 where another subclass overrides it too, the call is dispatched already", `${A}${G}class B extends A { override get(): number { return 3; } }
 ${F}const mk = (n: number): A => n ? new B() : new A(); f(mk(0)); f(mk(1)); const later = (): A => new G<string>("x"); f(later());`),
   row("GS-13 direct calls of a new instance need no such answer", `${A}${G}${F}const a = new A(); console.log(a.get(), new A().get()); f(a); console.log(new G("x").get());`),
+  row("GS-14 a 'let' that held a new instance", `${A}${G}${F}f(new A()); let a: A = new A(); const h = (): void => { console.log(a.get()); };
+h(); const later = (): A => new G<string>("x"); a = later(); h();`, { refused: LATE }),
+  row("GS-15 'new' of a member, which may hold a subclass", `class P { m(): number { return 1; } }
+class Reg { K: typeof P = P; }
+const r = new Reg(); const f = (o: { m(): number }): void => { console.log(o.m()); };
+const h = (): void => { f(new r.K()); }; h();
+const G = class extends P { override m(): number { return 2; } }; r.K = G; h();`, { refused: /a subclass of 'P' with its own 'm' is first met/ }),
 ]);
 
 /** A subclass `G` of P that is met after the first call of `f`, whose body
@@ -190,11 +197,21 @@ class Store { items: Error[] = [new Error("a")]; all(): Error[] { return this.it
 const f = <K>(o: { all(): Error[] }, k: K): void => { for (const e of o.all()) console.log(k, "code" in e); };
 const s = new Store(); f(s, 1); s.items.push(new G<string>()); f(s, 1);`, { refused: /a subclass of '%Error' with a 'code' is first met/ }),
   row("LB-24 a class value that constructs a class expression met later", statics("a = 1;", "a = 7;", "new c().a").replace("class Reg", () => "class Q extends P { a = 5; }\nconsole.log(new Q().a);\nclass Reg")),
-  // One call of `f` with a new instance, whose own calls are exact, and one of
-  // `g` that is not: what is asked is about one parameter.
-  row("LB-25 the answers of two parameters are apart", `${STORE}const f = (o: { m(): number }): void => { console.log(o.m()); };
-const g = (o: { m(): number }, n: { m(): number }): void => { console.log(n.m()); };
-f(new P()); const q: P = new G<string>(); g(q, new P());`),
+  // The first body is wrong whatever a later one, which knows the subclass, was told.
+  row("LB-25 asked again once the subclass is known", `${STORE}const f = <K>(o: { all(): P[] }, k: K): void => { for (const p of o.all()) console.log(k, p.m()); };
+const g = <K>(o: { all(): P[] }, k: K): void => { for (const p of o.all()) console.log(k, p.m()); };
+const s = new Store(); f(s, 1); s.items.push(new G<string>()); g(s, 1); f(s, 1);`, met("its own 'm'")),
+  // An answer about a parameter, whose arguments are exact, is not the one
+  // about any value.
+  row("LB-30 asked about a parameter before", `${STORE}const g = (o: { m(): number }): void => { console.log(o.m()); };
+const f = <K>(o: { all(): P[] }, k: K): void => { for (const p of o.all()) console.log(k, p.m()); };
+g(new P()); const s = new Store(); f(s, 1); s.items.push(new G<string>()); f(s, 1);`, met("its own 'm'")),
+  row("LB-31 a generic method of a new instance", late("m<U>(u: U): string { return `p${String(u)}`; }", "override m<U>(u: U): string { return `g${String(u)}`; }", "new P().m(1)")),
+  row("LB-32 a method of a new instance, a setter alone below", kinds("m(): number { return 1; }", "set m(x: () => number) { console.log(x); }", "new P().m()")),
+  row("LB-33 a dispatched call that the class expression leaves alone", expression("m(): number { return 1; }", "x = 1;", "p.m()", OVERRIDDEN)),
+  row("LB-34 a dispatched call, the class expression two classes down", expression("m(): number { return 1; }", "override m(): number { return 2; }", "p.m()", OVERRIDDEN).replace("G = class extends P", "G = class extends Q"), met("a body of its own for 'm'")),
+  row("LB-35 the answers about two classes of one parameter are apart", `${A}${G}${F}class B { get(): number { return 5; } }
+const mk = (): B => new B(); f(new A()); f(mk()); console.log(new G("x").get());`),
   // Kinds TypeScript refuses, let through by a comment.
   row("LB-26 a setter alone in place of a method", kinds("m(): number { return 1; }", "set m(x: () => number) { console.log(x); }", "p.m()"), met("its own 'm' of another kind")),
   row("LB-27 a method in place of a getter", kinds("get m(): number { return 1; }", "m(): number { return 2; }", "typeof p.m"), met("its own 'get:m' of another kind")),

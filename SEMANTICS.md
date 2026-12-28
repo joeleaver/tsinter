@@ -11531,7 +11531,9 @@ otherwise than by a direct call of its name (a callback). A program with such a
 call is also refused where a subclass is met too late: a generic subclass that
 a body first instantiates, or a class expression, after a body was compiled
 that relies on there being none (it calls a method straight, reads a getter,
-asks for a key, prints the instance). That holds for every body of the program,
+asks for a key, prints the instance; for a class expression, any call before it
+of a method it overrides, even one that finds other subclasses' overrides).
+That holds for every body of the program,
 not only the called function's. A call on an argument that is a `new` naming
 the class declaration itself, or on a `const` holding one, relies on nothing;
 a `new` of a class held by a variable or parameter does (GH #962 is the wrong
