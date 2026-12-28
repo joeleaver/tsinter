@@ -169,6 +169,7 @@ const NEEDS_TYPES: ReadonlySet<string> = new Set([
   "overloaded functions",
   "`any` on both sides",
   "the module only runs, a type of its block is used",
+  "each other new form, of the module's own values",
 ]);
 
 const RUNS: Program[] = [
