@@ -11,7 +11,6 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { dynUndefinedExpr } from "./binding-types.js";
 import { nodeThrowExpr } from "./lower-errors.js";
-import { present } from "./exprs/present.js";
 import { locOf } from "../program.js";
 import { BOOL, DYN, F64, STRING, SYMBOL_T, UNDEFINED_T, typeKey, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 
@@ -61,9 +60,8 @@ export function lowerWeakRefNew(L: Lowerer, expr: ts.NewExpression, symbol: ts.S
 }
 
 /** Node's CanBeHeldWeakly over `v` (a dyn or a symbol read): an object, a
- * function, or a symbol not registered with `Symbol.for`. A missing symbol
- * (its slot's undefined, SEMANTICS.md S119) throws `message` at once. */
-function canBeHeldWeakly(L: Lowerer, v: IrExpr, message: string, loc: SrcLoc): IrExpr {
+ * function, or a symbol not registered with `Symbol.for`. */
+function canBeHeldWeakly(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr {
   const or = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "logical", op: "||", left, right, type: BOOL, loc });
   const unregistered = (sym: IrExpr): IrExpr => {
     // Symbol.keyFor's `string | undefined` (canonical arm order)
@@ -79,7 +77,7 @@ function canBeHeldWeakly(L: Lowerer, v: IrExpr, message: string, loc: SrcLoc): I
       loc,
     };
   };
-  if (v.type.kind === "symbol") return unregistered(present(v, { text: message }));
+  if (v.type.kind === "symbol") return unregistered(v);
   const isSymbol: IrExpr = {
     kind: "strEq",
     negated: false,
@@ -108,7 +106,7 @@ function canBeHeldWeakly(L: Lowerer, v: IrExpr, message: string, loc: SrcLoc): I
 function weakTargetCheck(L: Lowerer, v: IrExpr, message: string, loc: SrcLoc): IrStmt {
   return {
     kind: "if",
-    cond: { kind: "unary", op: "!", operand: canBeHeldWeakly(L, v, message, loc), type: BOOL, loc },
+    cond: { kind: "unary", op: "!", operand: canBeHeldWeakly(L, v, loc), type: BOOL, loc },
     then: [{ kind: "exprStmt", expr: nodeThrowExpr(1, "", message, F64, loc), loc }],
     else_: null,
     loc,

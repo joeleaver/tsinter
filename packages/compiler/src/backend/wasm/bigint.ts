@@ -116,10 +116,6 @@ export class BigBuilder {
     c.i32And();
   }
 
-  throwType(c: Code, msg: string): void {
-    this.deps.throwError(c, "%TypeError", "TypeError", (c2) => this.deps.lit(c2, msg));
-  }
-
   throwRange(c: Code, msg: string): void {
     this.deps.throwError(c, "%RangeError", "RangeError", (c2) => this.deps.lit(c2, msg));
   }

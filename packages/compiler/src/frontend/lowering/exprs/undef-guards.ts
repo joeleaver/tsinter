@@ -8,7 +8,6 @@ import { nodeThrowExpr } from "../lower-errors.js";
 import { tupleRecvCopy } from "../containers/tuple-receivers.js";
 import { tupleUnderArrayType } from "../tuple-array-casts.js";
 import { v8Source } from "../calls/call-printer.js";
-import { presentIterable } from "./present.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
 import { holdOperands } from "./operand-hold.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
@@ -163,7 +162,6 @@ export function undefRecvGuardFor(L: Lowerer, access: ts.PropertyAccessExpressio
  * spread copies anyway, so the call costs nothing in complexity); a source
  * V8's spelling does not cover meets a named fence. */
 export function undefIterGuard(L: Lowerer, src: IrExpr, spelling: string | null /* the whole V8 message */, loc: SrcLoc): IrExpr {
-  if (src.type.kind === "map" || src.type.kind === "set") return presentIterable(src, spelling);
   if (!mayHoldSlotUndef(src) || (src.type.kind !== "array" && src.type.kind !== "string" && src.type.kind !== "func")) return src;
   if (src.kind === "closure") return src;
   const t = src.type;

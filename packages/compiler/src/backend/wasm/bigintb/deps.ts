@@ -4,9 +4,6 @@ import type { Code } from "../code.js";
 import type { ValType } from "../module.js";
 
 export interface BigDeps {
-  /** May the program hold a missing bigint (S119)? The helpers test for
-   * one only then. */
-  mayMiss: boolean;
   /** The flat string type `(ref null $chars)` and its array index. */
   strRef: () => ValType;
   strType: () => number;

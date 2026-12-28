@@ -121,17 +121,8 @@ export const mapHashPart = {
       return;
     }
     if (m.keyKind === "sym") {
-      // Unit U (SEMANTICS.md S119): an undefined key (null) hashes as 0.
-      if (this.deps.symMayMiss) {
-        c.localGet(KL);
-        c.refIsNull();
-        c.ifResult(I32);
-        c.i32Const(0);
-        c.else_();
-      }
       c.localGet(KL);
       this.deps.readSymId(c);
-      if (this.deps.symMayMiss) c.end();
       c.i64ExtendI32U();
       c.i64Const(HASH_MIX);
       c.i64Mul();
@@ -220,11 +211,12 @@ export const mapHashPart = {
   },
 
   /** Is this key kind a REF type that needs null-out-on-delete/clear
-   * (GC hygiene: a dead slot must not hold a live reference forever)?
+   * (GC hygiene: a dead slot must not hold a live reference forever) and
+   * a non-null assertion when read back out of a source vector (addAll)?
    * str and sym both answer yes (their `keyVal` is a nullable ref type);
-   * f64 answers no. ONE shared predicate for what was previously
-   * separate `keyKind === "str"` literals (deleteM, clear) — a
-   * str-only check would silently miss sym at each site the same
+   * f64 answers no. ONE shared predicate for what was previously THREE
+   * separate `keyKind === "str"` literals (deleteM, clear, addAll) — a
+   * str-only check would silently miss sym at all three sites the same
    * way an un-widened `if (kind === "f64") {...} else {...}` misses a
    * third arm elsewhere in MapBuilder. A boolean-returning switch with NO
    * default: `k === "str" || k === "sym"` stays SILENT when a fourth

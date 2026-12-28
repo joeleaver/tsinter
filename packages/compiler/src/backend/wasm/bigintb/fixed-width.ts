@@ -4,13 +4,13 @@
  *
  * Installed on BigBuilder.prototype by installPart (bigint.ts). */
 import { F64, I32, I64 } from "../module.js";
-import { MAG, MAX_BITS, BIGINT_SIZE_MSG, MISSING_TO_BIGINT_MSG } from "./layout.js";
+import { MAG, MAX_BITS, BIGINT_SIZE_MSG } from "./layout.js";
 import type { BigBuilder } from "../bigint.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bigFixedWidthPart = {
   /** BigInt.asIntN(bits, a) (sgn 1) / BigInt.asUintN(bits, a) (sgn 0), with
-   * ToIndex(bits)'s RangeError, then ToBigInt's TypeError for a missing a. */
+   * ToIndex(bits)'s RangeError. */
   asN(sgn: 0 | 1): number {
     const B = this.bigRef();
     return this.def(sgn ? "asIntN" : "asUintN", [F64, B], [B], [F64], (c) => {
@@ -37,10 +37,6 @@ export const bigFixedWidthPart = {
       c.refNull(this.bigType);
       c.return_();
       c.end();
-      this.ifMissing(c, 1, () => {
-        this.throwType(c, MISSING_TO_BIGINT_MSG);
-        c.refNull(this.bigType);
-      });
       c.localGet(D);
       c.f64Const(0);
       c.f64Eq();

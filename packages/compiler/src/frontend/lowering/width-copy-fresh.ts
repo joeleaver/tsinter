@@ -152,7 +152,6 @@ export function deepFresh(cx: WidthCx, e: IrExpr | undefined): boolean {
     case "unionWrap":
     // S125-J (M2): an `as const` retag of a fresh value is that value.
     case "upcast":
-    case "present":
       return deepFresh(cx, e.value);
     case "call": {
       if (/^%(union|nullish)\.retag\.\d+$/.test(e.callee) && e.args.length === 1) return deepFresh(cx, e.args[0]);
@@ -181,7 +180,6 @@ function freshUnionArg(cx: WidthCx, e: IrExpr | undefined, depth = 0): boolean {
   switch (e.kind) {
     case "unionWrap":
     case "upcast":
-    case "present":
       return freshUnionArg(cx, e.value, depth + 1);
     case "ternary":
       return freshUnionArg(cx, e.then, depth + 1) && freshUnionArg(cx, e.else_, depth + 1);
@@ -210,7 +208,6 @@ function freshReturnArm(cx: WidthCx, e: IrExpr | undefined, depth = 0): boolean 
   switch (e.kind) {
     case "unionWrap":
     case "upcast":
-    case "present":
       return freshReturnArm(cx, e.value, depth + 1);
     case "ternary":
       return freshReturnArm(cx, e.then, depth + 1) && freshReturnArm(cx, e.else_, depth + 1);

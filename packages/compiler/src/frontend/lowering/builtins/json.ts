@@ -122,16 +122,15 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes
           loc,
         };
       }
-      // A bigint root: Node's TypeError, after the argument evaluates. A
-      // missing one stringifies to undefined (S119).
+      // A bigint root: Node's TypeError, after the argument evaluates.
       if (value.type.kind === "bigint") {
-        return undefElse(L, value, loc, slotUndefOf(loc), (read) => ({
+        return {
           kind: "seqExpr",
-          stmts: [{ kind: "exprStmt", expr: read, loc }],
+          stmts: [{ kind: "exprStmt", expr: value, loc }],
           result: nodeThrowExpr(1, "", "Do not know how to serialize a BigInt", STRING, loc),
           type: STRING,
           loc,
-        }));
+        };
       }
       // A root union with an undefined arm (`number | undefined`): Node's
       // stringify of undefined is the undefined VALUE, which a string slot

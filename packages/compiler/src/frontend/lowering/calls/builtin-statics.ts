@@ -7,7 +7,6 @@ import { locOf } from "../../program.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { lowerUrlBaseArgs } from "../builtins/url.js";
 import { undefinedAsText } from "../exprs/undef-values.js";
-import { presentRecv } from "../exprs/present.js";
 
 /** `Object.keys(r)` / `Object.values(r)` / `Object.entries(r)` over FIXED
    * record shapes: the field list is compile-time-known, so each lowers to
@@ -89,12 +88,12 @@ import { presentRecv } from "../exprs/present.js";
     if (name === "toString" && call.arguments.length === 0) {
       const receiver = L.lowerExpr(access.expression);
       if (receiver.type.kind !== "symbol") return null;
-      return { kind: "libCall", fn: "sym.toString", args: [presentRecv(access, receiver)], type: STRING, loc };
+      return { kind: "libCall", fn: "sym.toString", args: [receiver], type: STRING, loc };
     }
     if (name === "valueOf" && call.arguments.length === 0) {
       const receiver = L.lowerExpr(access.expression);
       if (receiver.type.kind !== "symbol") return null;
-      return presentRecv(access, receiver);
+      return receiver;
     }
     return null; // description-as-a-call, ... → the stdlib member fence
   }
