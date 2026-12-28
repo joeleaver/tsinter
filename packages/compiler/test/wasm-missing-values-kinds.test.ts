@@ -170,6 +170,19 @@ describe("whether a bigint or symbol may be missing, which its helpers then test
     expect(mayMiss(list([two]))).toBeUndefined();
   });
 
+  test("not where the parameter that holds one is only given present ones", () => {
+    const x: IrExpr = { kind: "varRef", localId: "x.0", type: BIGINT_T, loc };
+    const isTwo = { name: "isTwo", params: [{ localId: "x.0", name: "x", type: BIGINT_T }], returnType: BOOL, locals: [{ id: "x.0", name: "x", type: BIGINT_T, mutable: false }], body: [{ kind: "return", value: same(x, two), loc }], loc } as IrModule["functions"][number];
+    const calling = (arg: IrExpr, ...more: IrExpr[]): IrModule["mayMiss"] => {
+      const m = moduleOf({ kind: "call", callee: "isTwo", args: [arg], type: BOOL, loc }, ...more);
+      return addPresence({ ...m, functions: [...m.functions, isTwo] }).mayMiss;
+    };
+    expect(calling(two)).toBeUndefined();
+    expect(calling(missing(BIGINT_T))).toEqual({ bigint: true });
+    // As a value it may be called with nothing.
+    expect(calling(two, { kind: "closure", fnName: "isTwo", captures: [], type: { kind: "func", params: [BIGINT_T], ret: BOOL }, loc })).toEqual({ bigint: true });
+  });
+
   test("where an expression may be missing, or an array may have a hole", () => {
     expect(mayMiss(same(two, missing(BIGINT_T)))).toEqual({ bigint: true });
     expect(mayMiss(list([two], true))).toEqual({ bigint: true });

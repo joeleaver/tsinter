@@ -37,8 +37,9 @@ export function isPresent(e: IrExpr, locals: ReadonlySet<string>): boolean {
 
 /** The locals of `fn` that hold a value at every read: unboxed, read only
  * after their declaration in its own statement list (so no path skips it),
- * and written only values that are present themselves. */
-export function presentLocals(fn: IrFunction): Set<string> {
+ * and written only values that are present themselves (or that `vouch`
+ * accepts in their place). */
+export function presentLocals(fn: IrFunction, vouch: typeof isPresent = isPresent): Set<string> {
   const params = new Set(fn.params.map((p) => p.localId));
   const locals = new Set(fn.locals.filter((l) => l.tdz !== true && l.boxed !== true && !params.has(l.id)).map((l) => l.id));
   if (locals.size === 0) return locals;
@@ -110,7 +111,7 @@ export function presentLocals(fn: IrFunction): Set<string> {
   for (let changed = true; changed; ) {
     changed = false;
     for (const id of locals) {
-      if (writes.get(id)?.every((v) => isPresent(v, locals)) !== true) {
+      if (writes.get(id)?.every((v) => vouch(v, locals)) !== true) {
         locals.delete(id);
         changed = true;
       }

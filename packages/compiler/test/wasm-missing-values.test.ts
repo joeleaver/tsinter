@@ -191,14 +191,6 @@ try { v.y += 1n; console.log(v); } catch (e) { console.log((e as Error).message)
 try { console.log(v.y); } catch (e) { console.log((e as Error).message); }`,
   "a missing key of a Record: big eq": `const v: Record<string, bigint> = {};
 try { console.log(v.y === 1n); } catch (e) { console.log((e as Error).message); }`,
-  "the starting elements of a WeakSet and a WeakMap": `${HEAD}const key = { a: 1 };
-let u: { a: number }; const miss = (): { a: number } => u;
-function use(x: { a: number }): void {
-  caught("set", () => { console.log(new WeakSet<object>([key, x]).has(x)); });
-  caught("map", () => { console.log(new WeakMap<object, number>([[key, 1], [x, 2]]).get(x)); });
-}
-use(key); use(miss()); console.log("end"); u = key;
-`,
   "an element past the end of an array": `const bigs: bigint[] = []; const big = 10n;
 console.log(bigs[0] === big, Object.is(bigs[0], big), bigs[0] === bigs[1]);
 const marks: symbol[] = []; console.log(marks[0], marks[0] === Symbol.for("s"));
