@@ -136,7 +136,9 @@ export function inspectSupport(L: Lowerer, t: IrType, visiting: Set<string>, out
       const info = L.classes.get(t.className);
       if (!info) return `class '${t.className}' has no inspect lowering`;
       if (isErrorClass(L, t.className)) {
-        return errorRenderable(info)
+        // (A class expression that is a CommonJS module's whole export may be
+        // met later; every other class below an Error is known before any body.)
+        return askBelow(L, info, "fields a print shows", () => errorRenderable(info))
           ? null
           : "error subclasses with declared fields have no inspect lowering yet (the extra own properties are runtime-dynamic)";
       }

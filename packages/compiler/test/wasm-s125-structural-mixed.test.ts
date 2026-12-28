@@ -173,6 +173,13 @@ const expression = (p: string, g: string, use: string, more = ""): string => `cl
 ${more}class Store { items: P[] = [new P()]; all(): P[] { return this.items; } }
 const f = <K>(o: { all(): P[] }, k: K): void => { for (const p of o.all()) console.log(k, ${use}); };
 const s = new Store(); f(s, "k"); const G = class extends P { ${g} }; s.items.push(new G()); f(s, "k");`;
+/** The same with the class G that is the whole export of g.cjs. Function bodies
+ * are lowered before any file's own statements, and only those name the class. */
+const exported = (base: string, made: string, use: string, more = ""): string => `${more}import G from "./g.cjs";
+class Store { items: ${base}[] = [${made}]; all(): ${base}[] { return this.items; } }
+const f = <K>(o: { all(): ${base}[] }, k: K): void => { for (const e of o.all()) { ${use} } };
+function go(): void { const s = new Store(); f(s, 1); s.items.push(new G()); f(s, 1); }
+go();`;
 const statics = (p: string, g: string, use: string): string => `class P { ${p} }
 class Reg { list: (typeof P)[] = [P]; all(): (typeof P)[] { return this.list; } }
 const f = <K>(o: { all(): (typeof P)[] }, k: K): void => { for (const c of o.all()) console.log(k, ${use}); };
@@ -234,6 +241,25 @@ g(new P()); const s = new Store(); f(s, 1); s.items.push(new G<string>()); f(s, 
   row("LB-35 the answers about two classes are apart", `${A}class B { get(): number { return 5; } }
 class G<T> extends B { v?: T; override get(): number { return 6; } }
 ${F}f(new A()); const h = (b: B): void => { f(b); }; h(new B()); const later = (): B => new G<string>(); h(later());`, { refused: /a subclass of 'B' with its own 'get' is first met/ }),
+  // A CommonJS module's whole export: a class expression below a runtime class.
+  row("LB-36 a print of an Error", exported("Error", 'new Error("a")', "console.log(k, inspect(e).includes('extra'));", 'import { inspect } from "node:util";\n'), {
+    files: { "g.cjs": 'module.exports = class G extends Error { constructor(m = "") { super(m); this.extra = 5; } };' },
+    refused: /a subclass of '%Error' with fields a print shows is first met/,
+  }),
+  row("LB-37 a 'code' assigned conditionally", exported("Error", 'new Error("a")', "console.log(k, 'code' in e);"), {
+    files: { "g.cjs": 'module.exports = class G extends Error { constructor(m = "") { super(m); if (m === "") { this.code = "C"; } } };' },
+    refused: /a subclass of '%Error' with a 'code' assigned conditionally is first met/,
+  }),
+  row("LB-38 an 'emit' of its own", exported("EventEmitter", "new EventEmitter()", "console.log(k, e.emit('x', 1));", 'import { EventEmitter } from "node:events";\n'), {
+    files: { "g.cjs": 'const { EventEmitter } = require("node:events");\nmodule.exports = class G extends EventEmitter { emit(event, ...args) { console.log("emit", event); return super.emit(event, ...args); } };' },
+    refused: /a subclass of '%EventEmitter' with its own 'emit' is first met/,
+  }),
+  row("LB-39 a frozen instance of a class that assigns a property later", exported("D", "new D()", "Object.freeze(e); console.log(k, e.x);", 'import { D } from "./d.cjs";\n')
+    .replace("s.items.push(new G()); f(s, 1);", "const g = new G(); s.items.push(g); f(s, 1); try { g.add(); console.log(g.late); } catch (e) { console.log((e as Error).name); }"), {
+    files: { "d.cjs": "class D { constructor() { this.x = 1; } }\nexports.D = D;",
+      "g.cjs": 'const { D } = require("./d.cjs");\nmodule.exports = class G extends D { add() { this.late = 3; } };' },
+    refused: /a subclass of 'D' with a property first assigned past its constructor's top level is first met/,
+  }),
   // Kinds TypeScript refuses, let through by a comment.
   row("LB-26 a setter alone in place of a method", kinds("m(): number { return 1; }", "set m(x: () => number) { console.log(x); }", "p.m()"), met("its own 'm' of another kind")),
   row("LB-27 a method in place of a getter", kinds("get m(): number { return 1; }", "m(): number { return 2; }", "typeof p.m"), met("its own 'get:m' of another kind")),

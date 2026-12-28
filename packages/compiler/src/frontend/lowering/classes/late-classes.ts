@@ -10,6 +10,10 @@
  * call, every answer about the classes below another one is noted here by
  * `askBelow`, and `lateAnswer` finds one that no longer holds.
  *
+ * (A CommonJS module's whole export, `module.exports = class …`, is the one
+ * class expression that may extend a runtime class: elsewhere it would be a
+ * value, which classes/statics.ts refuses.)
+ *
  * EVERY question "is there a subclass that …?" a body's lowering depends on
  * goes through askBelow. Passes that run once all bodies are lowered need not.
  *

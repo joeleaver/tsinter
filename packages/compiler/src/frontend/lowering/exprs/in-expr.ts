@@ -293,17 +293,17 @@ import { askBelow } from "../classes/late-classes.js";
           // A subclass assigning `this.code` only in a branch, a nested
           // block or a method: whether its instance has `code` is a
           // runtime fact no class test answers.
-          for (const c of L.classes.values()) {
+          const [sometimes] = askBelow(L, L.classes.get("%Error")!, "a 'code' assigned conditionally", () => [...L.classes.values()].filter((c) => {
             let root: typeof c | null = c;
             while (root?.base) root = root.base;
-            if (root?.def.name !== "%Error" || c.def.name === "%Error") continue;
-            if (c.decl !== null && assignsThisMemberConditionally(c.decl, "code")) {
-              L.unsupported(
-                "SC1090",
-                expr,
-                `'in' with the key 'code' on Error receivers while an Error subclass ('${c.def.jsName ?? c.def.name}') assigns 'this.code' conditionally (its presence is a runtime fact)`,
-              );
-            }
+            return root?.def.name === "%Error" && c.def.name !== "%Error" && c.decl !== null && assignsThisMemberConditionally(c.decl, "code");
+          }));
+          if (sometimes !== undefined) {
+            L.unsupported(
+              "SC1090",
+              expr,
+              `'in' with the key 'code' on Error receivers while an Error subclass ('${sometimes.def.jsName ?? sometimes.def.name}') assigns 'this.code' conditionally (its presence is a runtime fact)`,
+            );
           }
           return bindOnce(L, recv, loc, (r) => {
             const read: IrExpr = { kind: "libCall", fn: "error.code", args: [r], type: codeType, loc };

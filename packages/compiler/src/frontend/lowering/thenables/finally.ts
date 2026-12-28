@@ -29,6 +29,9 @@ function callAndWait(L: Lowerer, fn: HelperFn, cb: VarRef): IrStmt[] {
   const set = (value: boolean): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });
   const mark: IrStmt = { kind: "assign", localId: returned.id, value: set(true), loc };
   let wait: IrExpr;
+  // (A class below `ret`'s that is met later may have a `then` too. That is no
+  // question for classes/late-classes.ts: the result of the other branch is
+  // marked `gives`, and settle-points.ts asks it once all bodies are lowered.)
   if (mayBeThenable(L, ret)) {
     const given = fn.local("given", ret);
     wait = {
