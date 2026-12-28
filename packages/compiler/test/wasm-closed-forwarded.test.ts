@@ -342,7 +342,7 @@ console.log(over.get("a").a);
     };
     const round = new RefusedRound();
     expect(chooseLowering({}, () => false, lower, round)).toBe(refused);
-    expect(lastStep({}, round, lower, () => [choice("generic"), choice("forwarded")])).toEqual({ built: null, hint: null });
+    expect(lastStep({}, round, lower, () => [choice("generic"), choice("forwarded")])).toEqual({ built: null, hint: null, lost: false, later: null });
     expect(tried).toEqual(["none", "none, shared", "generic, shared", "forwarded, shared"]);
   });
   test("a program that needs it", async () => {

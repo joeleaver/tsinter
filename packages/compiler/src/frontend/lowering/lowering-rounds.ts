@@ -83,6 +83,10 @@
  * stop or --dynamic left out. A use its own lowerings ask for is taken with
  * the switches of the first round here that has them. What throws in the step
  * counts as refused.
+ * Once every round here is refused too, the step goes through them once more,
+ * for the lowerings with families that it left (last-step.ts 9), by the same
+ * rules: a round that repeated an earlier one is taken now if those ask for
+ * its switches.
  * The step never comes before a round: a module that fails after the lowering
  * is followed by the next round, and by nothing after the last. So the step is
  * made only by a lowering that starts at the first round. A module with the
@@ -108,6 +112,7 @@ import { lowerAgain } from "../lib-host.js";
 import { OwnModules } from "../types/own-modules.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { type Stepped, withHint } from "./last-step.js";
+import type { FamilyChoice } from "./record-family-choice.js";
 import { RefusedWithoutThem } from "./own-module-types.js";
 import { NotFinal, RefusedForSure, type SkipRefused } from "./final-refusal.js";
 import { type Lift, RefusalLifts } from "./refusal-lifts.js";
@@ -347,11 +352,19 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
  * round, or the one it would repeat. */
 export type RunStep = (on: Round, as: Ended) => Stepped & { readonly asked: ReadonlySet<Switch> };
 
+/** What the step left for `later` in a round, once every round is refused; the
+ * module, or null. */
+export type RunLater = (later: FamilyChoice, on: Round, as: Ended) => { readonly built: LowerResult | null; readonly asked: ReadonlySet<Switch> };
+
 /** The step after the last round (the header). `ended`: Tried.ended. The first
- * module, or, by the round's refusal, what the step adds to it. */
-export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: RunStep): { built: LowerResult | null; hints: ReadonlyMap<LowerResult, string> } {
-  const made: Ended[] = [];
+ * module, or, by the round's refusal, what the step adds to it, or what is
+ * left of it where that alone loses a value. */
+export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: RunStep, runLater: RunLater): { built: LowerResult | null; hints: ReadonlyMap<LowerResult, string> } {
+  const made: (Ended & { readonly later: FamilyChoice | null })[] = [];
+  const askedIn = (on: Round, ...sets: readonly ReadonlySet<Switch>[]): Set<Switch> => new Set(sets.flatMap((s) => [...s]).filter((s) => !on.includes(s)));
   const hints = new Map<LowerResult, string>();
+  /** The refusals for which a step lost a value. */
+  const lost = new Set<LowerResult>();
   for (const [i, on] of rounds.entries()) {
     // (Asked in this order: a round put off is lowered only for its step.)
     if (made.some((m) => repeats(m, on))) continue;
@@ -364,10 +377,35 @@ export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: 
       } catch {
         return null;
       }
-      const asked = new Set([...as.asked, ...step.asked].filter((s) => !on.includes(s)));
-      made.push({ on, result: as.result, asked });
+      made.push({ on, result: as.result, asked: askedIn(on, as.asked, step.asked), later: step.later });
       if (step.hint !== null && !hints.has(as.result)) hints.set(as.result, step.hint);
+      if (step.lost) lost.add(as.result);
       return step.built;
+    });
+    if (built !== null) return { built, hints };
+  }
+  const again: Ended[] = [];
+  for (const [i, on] of rounds.entries()) {
+    const of = made.find((m) => m.on === on) ?? made.find((m) => repeats(m, on));
+    if (of === undefined || again.some((m) => repeats(m, on))) continue;
+    const as = ended(i);
+    if (as === undefined) continue;
+    const { later } = of;
+    const built = lowerAgain(() => {
+      let step: ReturnType<RunLater> | null;
+      try {
+        step = later === null ? null : runLater(later, on, as);
+      } catch {
+        return null;
+      }
+      again.push({ on, result: as.result, asked: askedIn(on, of.asked, step?.asked ?? new Set()) });
+      // (A value lost here says more than a hint of the steps that is none.)
+      const loss = later?.loss ?? null;
+      if (loss !== null && !lost.has(as.result)) {
+        hints.set(as.result, loss);
+        lost.add(as.result);
+      }
+      return step?.built ?? null;
     });
     if (built !== null) return { built, hints };
   }
@@ -378,14 +416,17 @@ export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: 
  * LowerOptions.fromRound on. `lower` lowers it afresh with all its choices, and
  * gives a null module for a refused one. `refusalsStand`: is a refusal in its
  * code one of the build (no --dynamic, no JavaScript)? `step`: the step after
- * the last round, with the switches of one; `as`: the settings of the round
- * whose refusal it goes by. */
+ * the last round, with the switches of one, and what that left for `later`;
+ * `as`: the settings of the round whose refusal it goes by. */
 export function lowerInRounds(
   program: ts.Program,
   options: LowerOptions,
   refusalsStand: () => boolean,
   lower: (settings: RoundSettings) => LowerResult,
-  step?: (settings: RoundSettings, as: RoundSettings) => Stepped,
+  step?: {
+    readonly first: (settings: RoundSettings, as: RoundSettings) => Stepped;
+    readonly later: (later: FamilyChoice, settings: RoundSettings, as: RoundSettings) => LowerResult | null;
+  },
 ): LowerResult {
   const modules = new OwnModules(program, false);
   const settingsOf = (on: Round): RoundSettings => ({
@@ -406,12 +447,19 @@ export function lowerInRounds(
   if (tried.built !== null) return tried.built;
   // Here every round is refused, and none has run again for what to say.
   if (step === undefined || from > 1 || options.lastStep === false) return tried.refusal();
-  const { built, hints } = stepAfter(ROUNDS, tried.ended, (on, as) => {
+  /** The settings for `on`, and those of the round `as` refused. */
+  const inStep = (on: Round, as: Ended): [RoundSettings, RoundSettings] => {
     const own = settingsBy.get(as.result)!;
     // Its own, in the round it goes by too: what the step asks for is not what
     // the round asked for.
-    const settings = settingsOf(on);
-    return { ...step(settings, own), asked: askedBy(settings) };
+    return [settingsOf(on), own];
+  };
+  const { built, hints } = stepAfter(ROUNDS, tried.ended, (on, as) => {
+    const [settings, own] = inStep(on, as);
+    return { ...step.first(settings, own), asked: askedBy(settings) };
+  }, (later, on, as) => {
+    const [settings, own] = inStep(on, as);
+    return { built: step.later(later, settings, own), asked: askedBy(settings) };
   });
   if (built === null) {
     const refused = tried.refusal();

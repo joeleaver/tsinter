@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { sourceLosses } from "../src/frontend/lowering/void-loss/source-losses.js";
 import { MANY_ARGUMENTS } from "../src/frontend/lowering/void-loss/array-like.js";
 import { GaveUp, MOST_DEEP, MOST_STEPS, MOST_TYPES, Seen } from "../src/frontend/lowering/void-loss/type-walk.js";
@@ -142,7 +142,11 @@ interface Turns<T> { a?: Turned<T[]>; v: T }
 interface Turned<T> { b?: Turns<[T, T]>; v: T }
 interface Maps<T> { v: T; next: Maps<Map<T, T>> }
 interface Listed<T> extends Array<T> { gone: void }
-interface Lists<T> { list: Listed<T>; next?: Lists<[T, T]> }
+/* The list of Lists has numbers, not T: the checker's question about an array
+ * of a doubling element costs twice as much at each size (GH #1169), and this
+ * row still asks the real question at every size up to the limit. */
+interface Numbered<T> extends Array<number> { gone: void; kid?: T }
+interface Lists<T> { list: Numbered<T>; next?: Lists<[T, T]> }
 interface Like<L, X> extends Omit<readonly number[], "length"> { length: L; gap: void; kid?: X }
 interface Likes<T> { list: Like<number, T>; next?: Likes<[T, T]> }
 interface Texts<T> extends Omit<readonly number[], "length"> { length: string; next?: Texts<[T, T]> }
@@ -265,6 +269,16 @@ describe("what the walks answer", () => {
   }, 120_000);
 });
 
+/* An array whose own element grows, and ends far below MANY_ARGUMENTS: the
+ * checker is asked at each size, and the walk goes on to what is behind the
+ * last one. */
+const GROWING = `interface Listed<T> extends Array<T> { gone: void }
+interface Growing<T, N extends 0[], End> { list: Listed<T>; next: N["length"] extends 21 ? End : Growing<[T, T], [...N, 0], End> }`;
+test("a list whose own element grows", async () => {
+  const types = { some: "Growing<number, [], { gone: void }>", none: "Growing<number, [], { kept: 1 }>" };
+  expect(await typed(GROWING, types, (checker, of) => ["some", "none"].map((name) => answer(() => holdsVoid(checker, of(name)))))).toEqual([true, false]);
+}, 120_000);
+
 /* The answer must be the checker's own, whatever makes a type an array or keeps
  * it from being one: these are the ones a rule could get wrong. */
 const ARRAYS = `${DECLARED}
@@ -290,6 +304,41 @@ interface FnText<T> extends Omit<readonly number[], "length"> { (x: T): void; le
 interface FnLess<T> extends Omit<readonly number[], "length" | "concat"> { (x: T): void }
 declare global { interface Object { reduceRight: (readonly number[])["reduceRight"] } }
 interface Rightless<T> extends Omit<readonly number[], "reduceRight"> { t: T }
+/* Generics that directly extend an array: with members of their own … */
+interface ArrRo<T> extends ReadonlyArray<T> { q: T }
+interface ArrFn<T> extends Array<T> { (x: T): void }
+interface ArrIdx<T> extends Array<T> { [n: number]: T }
+interface ArrPop<T> extends Array<T> { pop(): never }
+/* … with a member declared anew: here, in another declaration, by another name, in a class. */
+// @ts-ignore
+interface ArrCond<T> extends Array<T> { length: T extends "a" ? string : number }
+// @ts-ignore
+interface ArrIgnored<T> extends Array<T> { length: string }
+interface ArrDeepIgnored<T> extends ArrIgnored<T> { q: T }
+// @ts-ignore
+interface ArrMerged<T> extends Array<T> { q: T }
+interface ArrMerged<T> { length: T extends "a" ? string : number }
+declare const LENGTH: "length";
+// @ts-ignore
+interface ArrLate<T> extends Array<T> { [LENGTH]: string }
+// @ts-ignore
+class OwnPriv<T> extends Array<T> { private concat = 1 }
+// @ts-ignore
+class OwnMerged<T> extends Array<T> {}
+interface OwnMerged<T> { concat: T }
+/* … another base has the same members, changed. */
+// @ts-ignore
+interface ArrBefore<T> extends Partial<Listed<T>>, Array<T> { q: T }
+// @ts-ignore
+interface ArrAfter<T> extends Array<T>, Partial<Listed<T>> { q: T }
+/* … the array is another one. */
+interface ArrPart<T> extends Partial<Listed<T>> { q: T }
+namespace Mine {
+  export interface Array<T> extends Omit<readonly T[], "length"> { length: string }
+  export interface ReadonlyArray<T> { t: T }
+  export interface Text<T> extends Array<T> { q: T }
+  export interface True<T> extends Listed<T> { q: T }
+}
 type E1<T> = [[T, T], [T, T]];
 type E3<T> = E1<E1<E1<T>>>;
 `;
@@ -304,6 +353,9 @@ const LIKE: readonly [string, boolean][] = [
   ['Bound<"a">', false], ['Bound<"b">', true], ["Keyed<{ a: 1 }>", false], ["Keyed<{ b: 1 }>", true],
   ["Optional<number>", false], ["Unindexed<number>", false], ["Textual<Nest>", false], ["Loosened<Nest>", true],
   ["Bare<number>", false], ["Fn<number>", true], ["Fn<Nest>", true], ["New<number>", true], ["New<Tree>", true], ["FnText<number>", false], ["FnLess<number>", false], ["Rightless<number>", true],
+  ["ArrRo<Nest>", true], ["ArrFn<number>", true], ["ArrIdx<number>", true], ["ArrPop<number>", true],
+  ['ArrCond<"a">', false], ['ArrCond<"b">', true], ["ArrIgnored<number>", false], ["ArrDeepIgnored<number>", false], ['ArrMerged<"a">', false], ['ArrMerged<"b">', true], ["ArrLate<number>", false],
+  ["OwnPriv<number>", false], ["OwnMerged<number>", false], ["ArrBefore<number>", false], ["ArrAfter<number>", true], ["ArrPart<number>", false], ["Mine.Text<number>", false], ["Mine.True<number>", true],
   ["Fn<number> & { y: 1 }", true], ["Bare<number> & (() => void)", true], ["Bare<number> & (new () => object)", true], ["Fn<number> | New<number>", true], ["Fn<number> | Bare<number>", false],
   ["Omit<number[], 'length'>", false], ["Partial<number[]>", true], ["Partial<Listed<number>>", false], ["Nulled<[1, 2]>", true],
 ];
@@ -339,6 +391,52 @@ test("the check ends at the first type it gives up on", async () => {
   expect(rules).toEqual(["U1"]);
 }, 120_000);
 
+/* What is behind a mapped type's name is asked only of a program that uses a
+ * generic with void. */
+const VOID_USE = `const run = <U>(g: () => U): U => g();\nrun<void>(() => {});\n`;
+const lossesOf = (src: string): Promise<string[]> => typed(src, {}, (checker, _, files) => sourceLosses(files, checker).losses.map((l) => l.rule));
+const LISTED = `interface List<T> { readonly size: number; chunk(n: number): List<T[]> }\nfunction load(x: any): Readonly<Record<string, List<number>>> { return x; }\n`;
+const FORGETS = `const from: { f: () => any; n: any } = { f: () => 5, n: 1 };\nconst to = from as Partial<{ f: () => void; n: number }>;\n`;
+const into = (type: string): string => `function load<T extends string, O extends object>(x: any): ${type} { return x; }\n`;
+test.each([
+  ["a type that never ends", LISTED, [], ["U1"]],
+  // Built before the names were looked into, so it must go on building.
+  ["a cast to a function that gives nothing", FORGETS, [], ["L3"]],
+  ["no type parameter", into("Readonly<Record<string, number>>"), [], []],
+  ["what a constructor gives", into("Readonly<{ make: new () => T }>"), [], ["L4"]],
+  ["another name in a function", into("Readonly<{ f: () => Partial<O> }>"), [], ["L4"]],
+  ["texts of any string", into("Readonly<{ a: `a${string}`; b: Uppercase<string>; c: keyof { x: 1 } }>"), [], []],
+])("behind a name: %s", async (_, src, without, withVoid) => {
+  expect(await lossesOf(src)).toEqual(without);
+  expect(await lossesOf(`${VOID_USE}${src}`)).toEqual(withVoid);
+}, 120_000);
+
+test("behind a name: giving up names the place", async () => {
+  // (Two places wait for the end, and the second is no last node either.)
+  const src = `${VOID_USE}function first(p: any): Readonly<Record<string, number>> { return p; }\n${LISTED}`;
+  const places = await typed(src, {}, (checker, _, files) => sourceLosses(files, checker).losses.map((l) => [l.rule, src.slice(0, l.loc.start).split("\n").length, src.slice(l.loc.start, l.loc.end)]));
+  expect(places).toEqual([["U1", 5, "x"]]);
+}, 120_000);
+
+test("types behind names are looked at once for each question", async () => {
+  const [types, places] = [40, 5];
+  const linked = (places: number): string => range(types).map((i) => `interface I${i} { a?: Readonly<Record<string, I${(i + 1) % types}>>; b?: Partial<I${(i * 7 + 3) % types}>; n${i}?: number }\n`).join("") + range(places).map((i) => `function l${i}(x: any): I${i} { return x; }\n`).join("");
+  const count = (src: string): Promise<number> => typed(src, {}, (checker, _, files) => {
+    const asked = vi.spyOn(checker, "getPropertiesOfType");
+    expect(sourceLosses(files, checker).losses).toEqual([]);
+    return asked.mock.calls.length;
+  });
+  /** How many the places add to what the check asks of the type arguments the interfaces write. */
+  const looks = async (before: string): Promise<number> => await count(before + linked(places)) - await count(before + linked(0));
+  // An interface, its `Record` and its `Partial`: one question looks at each.
+  const once = 3 * types * places;
+  const [without, withVoid] = [await looks(""), await looks(VOID_USE)];
+  expect(without).toBeGreaterThanOrEqual(once);
+  expect(without).toBeLessThan(1.5 * once);
+  // holdsVoid, and the two walks of holdsOpen.
+  expect(withVoid).toBeLessThan(3.5 * once);
+}, 120_000);
+
 const PROGRAMS: Row[] = [
   row("box-map", `${BOX}const b = new Box(1).map((x) => "s" + x);\nconst j: any = JSON.parse("[1]");\nconst c: Box<any> = new Box(j);\nb.each((s) => { console.log(s); });\nconsole.log(b.map((s) => [s]).map((l) => l.length).x, c.x[0]);\n${END}`),
   row("result", `class Fault { constructor(readonly text: string) {} }\nclass Result<T, E> {\n  constructor(readonly value: T, readonly error: E) {}\n  map<U>(f: (x: T) => U): Result<U, E> { return new Result(f(this.value), this.error); }\n  mapError<F>(f: (x: E) => F): Result<T, F> { return new Result(this.value, f(this.error)); }\n}\nconst r = new Result(1, new Fault("f")).map((x) => "v" + x).mapError((e) => e.text.length);\nconsole.log(r.value, r.error);\n${END}`),
@@ -354,6 +452,8 @@ const PROGRAMS: Row[] = [
   // A value lost, in a program with such a type.
   refused("lost-first", `${GROW}const g: () => void = () => 5;\nfunction f(x: Grow<number>): Grow<number> { return x; }\n${END}`, /this function's result would be lost/),
   refused("lost-inside", `interface Grow<T> { next?: Grow<T[]>; end: { r: void } }\nfunction f(j: any): Grow<number> { return j; }\n${END}`, /gave up on|would be lost/),
+  // The members of an array are not looked at, and this one is none (array-like.ts).
+  ...["ArrayIterator", "ConcatArray"].map((added) => refused(`lost-beside-${added}`, `declare global { interface ${added}<T> { other?: (x: T) => void } }\ninterface W<T> extends Array<never> { r: void; q?: T }\nfunction is(x: unknown): x is W<number> { return true; }\nconst o: unknown = Object.assign([], { r: 5 });\nfunction f(x: unknown): void { if (is(x)) return x.r; }\nconst v: any = f(o);\nconsole.log(v);\n${END}`, /at main\.ts:5 a type predicate may call any value void/)),
   refused("lost-box", `${BOX}const g: () => void = () => new Box(1).map((x) => x + 1).x;\nconst w: any = g();\nconsole.log(w);\n${END}`, /this function's result would be lost/),
 ];
 

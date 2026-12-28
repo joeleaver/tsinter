@@ -36,9 +36,15 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
       } finally {
         if (round.refusalLifts.final) seen.final.push(on(round));
       }
-    }, (round, as) => {
-      seen.made.push(`step ${on(round)}`);
-      return step!(round, as);
+    }, {
+      first: (round, as) => {
+        seen.made.push(`step ${on(round)}`);
+        return step!.first(round, as);
+      },
+      later: (left, round, as) => {
+        seen.made.push(`later ${on(round)}`);
+        return step!.later(left, round, as);
+      },
     });
   return { ...real, lowerInRounds };
 });
