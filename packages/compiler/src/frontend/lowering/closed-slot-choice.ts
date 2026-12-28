@@ -13,7 +13,8 @@
  * WHICH LOWERINGS ARE WHOLE. The module must pass what each rule asks of its
  * own: no shared tuple lost and no new stop at run time outside the covered
  * code, no generic member left out, no value lost to void (S172), no key
- * decided before its `?` was known (record-order/undecided.ts). The last two are
+ * decided before its `?` was known (record-order/undecided.ts), no key added
+ * that JavaScript's object lacks (closed-slot-keys.ts). The last three are
  * never asked of a lowering without closed slots: there they would refuse
  * programs that build today, where the loss is a known gap (GH #686, S091 (b)).
  * A `?` that comes late is known in a further pass (record-order/late-rounds.ts),
@@ -22,6 +23,7 @@ import type * as ts from "../ts7/adapter.js";
 import type { ClosedLevel, SlotLevel } from "../types/sole-literal.js";
 import type { OwnModules } from "../types/own-modules.js";
 import type { SoleMembers } from "../types/sole-member.js";
+import type { SrcLoc } from "../../ir/nodes.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { isJsSourceFile } from "../program.js";
 import type { LowerResult } from "./lower-api.js";
@@ -43,6 +45,9 @@ export class ClosedSlots {
    * record has, and that lowering again with it known did not settle
    * (record-order/late-rounds.ts). Set when the lowering is over. */
   late: LateField | null = null;
+  /** A key that a call through a slot would add to an object, where the
+   * program could see it (closed-slot-keys.ts). Set when the lowering is over. */
+  added: { readonly field: string; readonly loc: SrcLoc } | null = null;
   /** The generic members of literals left out where something may miss them
    * (GenericLowering.leftOut). Set when the lowering is over. */
   leftOut: ReadonlySet<ts.Node> = new Set();
@@ -66,7 +71,7 @@ export class ClosedSlotChoice {
    * lowers? */
   readonly needed: boolean;
   /** Where a module with closed slots, else whole, loses a value to void or
-   * a record's key. */
+   * a record's key, or adds one. */
   loss: string | null = null;
   private readonly files: readonly ts.SourceFile[];
   private readonly sites: ReturnType<typeof closedSlotSites>;
@@ -116,7 +121,7 @@ export class ClosedSlotChoice {
     if (result.module === null || closedSlots.lost || tupleArms.lost || !passValidBeside(result, base)) return false;
     // (A stop in covered code is in code that is lowered only now.)
     if ((tupleArms.acted || ambientUnions.on || settings.recordFamilies.on) && !newStops(result, base).every((d) => this.sites.holds(d))) return false;
-    this.loss = this.hintOf(voidLoss(this.files, this.program.getTypeChecker(), result.module, closedSlots.voidParameters, closedSlots.members) ?? lateReason(closedSlots.late));
+    this.loss = this.hintOf(voidLoss(this.files, this.program.getTypeChecker(), result.module, closedSlots.voidParameters, closedSlots.members) ?? lateReason(closedSlots.late) ?? addedReason(closedSlots.added));
     return this.loss === null;
   }
 
@@ -139,4 +144,10 @@ export class ClosedSlotChoice {
 function lateReason(late: LateField | null): Pick<VoidLoss, "loc" | "reason"> | null {
   if (late === null) return null;
   return { loc: late.loc, reason: `the key '${late.field}' of a record could be lost or out of place: a type compiled only after this makes it optional (SEMANTICS.md S173)` };
+}
+
+/** Why a lowering that adds a key is not taken. */
+function addedReason(added: ClosedSlots["added"]): Pick<VoidLoss, "loc" | "reason"> | null {
+  if (added === null) return null;
+  return { loc: added.loc, reason: `an object without the key '${added.field}' would get it: the function's type requires the key, and its 'undefined' would be listed (SEMANTICS.md S173); write the key in the object, or '${added.field}?' in the function's type` };
 }

@@ -16590,7 +16590,25 @@ as a field of a literal; an existing object of a smaller type
 or a call of the function itself in a `return`, unless the types are the same.
 
 An argument is copied into the function's own parameter type only where the
-program cannot tell (S125); else it is refused. An argument the program first
+program cannot tell (S125); else it is refused.
+
+**A key the function requires.** TypeScript lets the function ask for a key that
+the interface does not name (`p: { a: number; o: string | undefined }` for an
+interface that says `p: { a: number }`). Node's object has no key `o`; the
+function's record type here has a slot for it, which `Object.keys`, `in`,
+printing and a spread would show. So the program is refused, and the hint names
+the key and the line, where a value that such a call converts, or a literal it
+builds, would get such a key and the program prints a value of that type, lists
+its keys or lets it go to where that can happen (also through a further copy).
+This covers what is inside the argument (a list, a tuple, a nested record), what
+a callback takes and returns, what the function itself returns, and the member
+read as a function value (`frontend/lowering/closed-slot-keys.ts`). It is judged
+by type: a program is refused too where only another object of the type is
+printed, or where the printing never runs. A key with a `?` in the function's
+type stays absent, as in Node, and a program that never lists the keys builds.
+That such a key stay absent, as in Node, instead of a refusal, is GH #1229.
+
+An argument the program first
 named by a type that leaves a field out, where the function's parameter has
 that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
 without a word, as with a plain method: a known gap (GH #1030).

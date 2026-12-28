@@ -68,10 +68,13 @@
  *                         the sources that hand over a reference.
  *   class-rest-judge.ts   GH #307's judgement of the object rests over a
  *                         class instance a subclass may widen.
+ *   closed-slot-keys.ts   the keys a call through a closed slot would add
+ *                         (S173), judged after the copies.
  *
  * width-copy-tables.ts holds the fixed helper and node-kind tables. */
 import type { IrFunction } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
+import { judgeClosedSlotKeys } from "./closed-slot-keys.js";
 import { judgeRecordsAcross } from "./across-records.js";
 import { hasWidenedRest, judgeClassRests } from "./class-rest-judge.js";
 import { judgeDynSites } from "./judge-dyn-sites.js";
@@ -90,7 +93,7 @@ export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   const byName = new Map<string, IrFunction>();
   for (const f of functions) byName.set(f.name, f);
   if (![...byName.keys()].some(isCopyHelper) && !functions.some((f) => hasDynCrossing(f.body)) &&
-    !hasWidenedRest(L, functions)) return;
+    !hasWidenedRest(L, functions) && !L.closedSlotKeys.any) return;
 
   const cx = newWidthCx(L, functions, byName);
   collectUses(cx);
@@ -101,4 +104,5 @@ export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   judgeWidthSites(cx);
   judgeDynSites(cx);
   judgeClassRests(cx);
+  judgeClosedSlotKeys(cx);
 }
