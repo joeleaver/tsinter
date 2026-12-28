@@ -33,7 +33,7 @@ export const buildersValuesPart = {
   },
 
   /** The string valtype — nullable in every binding position (a local is
-   * NULL until its first assign; definite assignment keeps reads off it). */
+   * NULL, its undefined, until its first assign). */
   get strRef(): ValType {
     return { kind: "ref", nullable: true, typeIndex: this.strType };
   },

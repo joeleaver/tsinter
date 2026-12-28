@@ -7,11 +7,12 @@ import type { SrcLoc } from "./types.js";
 export type IrStmt =
   /** First initialization of a local at its source position. `init: null`
    * means "declared, uninitialized" (`let x: number;`) — the local must be
-   * `mutable`. SOUNDNESS: tsc strict-mode definite-assignment analysis
-   * (TS2454 "used before being assigned") rejects any READ before an
-   * assignment on every path, so backends never need a runtime
-   * initialized-check; refcounted locals simply stay NULL until the first
-   * `assign`. */
+   * `mutable`. tsc's definite-assignment analysis (TS2454 "used before
+   * being assigned") rejects most reads before the first `assign`, but not
+   * one through `let x!: T`, `x!` or a closure: such a read answers the
+   * slot kind's undefined (SEMANTICS.md S119). Null is that undefined for
+   * most reference kinds; a union that may be read first is given its own
+   * by backend/wasm/unassigned-unions.ts. */
   /** `held`: lowering only, the local of a `lengthHeld`. */
   | { kind: "varDecl"; localId: string; init: IrExpr | null; held?: true; loc: SrcLoc }
   | { kind: "assign"; localId: string; value: IrExpr; loc: SrcLoc }
