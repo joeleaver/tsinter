@@ -353,9 +353,13 @@ const HINT: Row[] = [
  * programs' `Fields` took the `any` of `list[i]` for a value that goes into a
  * type parameter, which `run<void>` makes void somewhere. These four are
  * compiled for their overloads, not a generic member; m4 and m5 with record
- * families. The last three are refused for a value
- * behind a mapped type, which only the arguments of its name, the place of its
- * name or a function's result among them shows. */
+ * families. The GROWING rows use no generic with void, so nothing asks what is
+ * behind the name: `List` refers to itself with ever larger arguments, and
+ * the check would give up. The others are refused for a type parameter behind
+ * a mapped type, which one thing alone shows: the arguments of its name, the
+ * place of its name, or what the row is called after. What a constructor
+ * gives, and a name inside a function's result, other rules refuse here too:
+ * wasm-void-budget.test.ts has them ('behind a name'). */
 const OVERLOADS = `interface One { readonly blueprint: string }
 interface Row { readonly comp: string; readonly row: string }
 function f(name: string): One;
@@ -393,6 +397,15 @@ const MAPPED_FIELDS = "Readonly<Record<string, number>>";
 const PLAIN_FIELDS = "{ readonly [k: string]: number }";
 const LOST_BEHIND = /an 'any' goes into a type parameter that is void in some use/;
 const lost = (id: string, body: string): Row => guard(id, `${API}${body}\nconsole.log(v);\nexport {};`, LOST_BEHIND);
+const GROWING = `interface Same { same<N extends string>(name: string): { readonly name: string; readonly kind: N | string } }
+const same: Same = { same(name: string) { return { name, kind: name }; } };
+console.log(same.same<"a" | "b">("team").name);
+interface List<T> { readonly size: number; chunk(n: number): List<T[]> }
+interface State { rows: List<number>; n: number }
+`;
+/** Only `type` says that a function gives something with a `T` in it. */
+const made = (id: string, type: string): Row => lost(id, `function make<T>(): ${type} { return null as never; }\nconst run = <U>(g: () => U): U => g();\nrun<void>(() => {});\nconst v = typeof make<number>;`);
+const boxed = (id: string, type: string, of: string, value: string, read: string, bound = ""): Row => lost(id, `function box<T${bound}>(x: any): ${type} { return x; }\nconst v: any = box<${of}>(${value})${read};`);
 const MAPPED: Row[] = [
   { id: "named", src: names(MAPPED_FIELDS) },
   { id: "plain", src: names(PLAIN_FIELDS) },
@@ -401,8 +414,15 @@ const MAPPED: Row[] = [
   lost("argument", `type Box<T> = Partial<T>;\nfunction box<T extends object>(x: any): Box<T> { return x; }\nconst v: any = box<{ r: undefined; s: number }>({ r: 5, s: 1 }).r;`),
   // The name is inside the generic: `T` is no argument of it.
   lost("inner-name", `function box<T extends object>(x: any) { type Box = { [K in keyof T]?: T[K] }; const b: Box = x; return b; }\nconst v: any = box<{ r: undefined; s: number }>({ r: 5, s: 1 }).r;`),
-  // `T` is only what a function of the argument gives.
-  lost("function", `function make<T>(): Readonly<{ f: () => T }> { return null as never; }\nconst run = <U>(g: () => U): U => g();\nrun<void>(() => {});\nconst v = typeof make<number>;`),
+  { id: "list-pick", src: `${GROWING}const raw: any = 3;\nconst s: Pick<State, "n"> = { n: raw };\nconsole.log(s.n);\nexport {};` },
+  { id: "list-record", src: `${GROWING}function load(x: any): Readonly<Record<string, List<number>>> { return x; }\nconsole.log("ok");\nexport {};` },
+  { id: "list-partial", src: `${GROWING}function load(x: any): Partial<State> { return x; }\nconsole.log("ok");\nexport {};` },
+  made("function-result", "Readonly<{ f: () => T }>"),
+  made("function-parameter", "Readonly<{ f: (x: T) => number }>"),
+  boxed("keyof", "Record<string, keyof T>", "void", `{ v: "z" }`, `["v"]`),
+  boxed("template", "Partial<{ v: `${T}`; n: number }>", "never", `{ v: "z", n: 1 }`, ".v", " extends string"),
+  boxed("uppercase", "Partial<{ v: Uppercase<T>; n: number }>", "never", `{ v: "Z", n: 1 }`, ".v", " extends string"),
+  { ...lost("declared", `import type { Cell } from "./types.js";\nfunction box<T>(x: any): Record<string, Cell<T>> { return x; }\nconst v: any = box<void>({ a: { v: 5 } })["a"]!.v;`), files: { "types.d.ts": "export type Cell<T> = { v: T };\n" } },
 ];
 
 const SUITES: [string, Row[]][] = [["match", MATCH], ...GUARDS.map(([name, rows]): [string, Row[]] => [`guard-${name}`, rows]), ["stops", STOPS], ["callers", CALLERS], ["reaction", REACTION], ["other", OTHER], ["member", MEMBER], ["hint", HINT], ["mapped", MAPPED]];
