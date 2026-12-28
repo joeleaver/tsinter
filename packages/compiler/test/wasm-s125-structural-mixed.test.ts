@@ -292,4 +292,14 @@ f(new Src()); console.log(out, out[0]!.a);`),
   row("NF-11 with a JavaScript file, where the index record has no form", `${AB}import { n } from "./s.js";
 class Src { make(): AB { ${CAST} return r as AB; } }
 const f = (o: { make(): AB }): void => { console.log(o.make().a + n); }; f(new Src());`, { files: { "s.js": "export const n = 1;" }, refused: /SC2002/ }),
+  row("NF-12 'in' beside a primitive, on what a method returns", `
+class P { a = 1; } class Q { b = 2; }
+class Src { vs: (number | P | Q)[] = [7, new P(), new Q()]; at(i: number): number | P | Q { return this.vs[i]!; } }
+const f = (o: { at(i: number): number | P | Q }, i: number): string => { const v = o.at(i); return typeof v !== "number" && "b" in v ? \`b\${v.b}\` : "none"; };
+const s = new Src(); console.log(f(s, 0), f(s, 1), f(s, 2));`),
+  row("NF-13 the same key, given by a class met later", `
+class P { a = 1; } class Q { b = 2; }
+class Src { vs: (number | P | Q)[] = [7, new P()]; at(i: number): number | P | Q { return this.vs[i]!; } }
+const f = (o: { at(i: number): number | P | Q }, i: number): string => { const v = o.at(i); return typeof v !== "number" && "b" in v ? "b" : "none"; };
+const s = new Src(); console.log(f(s, 0), f(s, 1)); const G = class extends P { b = 3; }; s.vs.push(new G()); console.log(f(s, 2));`, met("a key 'b'")),
 ]);
