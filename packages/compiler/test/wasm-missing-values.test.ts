@@ -60,6 +60,13 @@ use(${present}); use(miss()); console.log("end"); u = ${present};
 const MAP = `new Map<string, number>([["k", 1], ["l", 2]])`;
 const SET = `new Set<string>(["k", "l"])`;
 
+/** `f` reads a bigint, then a missing one, which `body` copies from `a`. */
+const copied = (body: string, params = "i: number", calls = "f(0); try { f(9); } catch (e) { console.log(String(e)); }"): string =>
+  `const Y: bigint[] = [5n]; let n = 0;
+function f(${params}): void { const a: bigint = Y[i]!; ${body} }
+${calls}
+`;
+
 const PROGRAMS: Record<string, string> = {
   "a missing key of a Record of Maps": `const r: Record<string, Map<string, number>> = { a: new Map([["k", 1]]) };
 for (const key of ["a", "b"]) {
@@ -255,10 +262,17 @@ try { console.log(v.y === 1n); } catch (e) { console.log((e as Error).message); 
 console.log(bigs[0] === big, Object.is(bigs[0], big), bigs[0] === bigs[1]);
 const marks: symbol[] = []; console.log(marks[0], marks[0] === Symbol.for("s"));
 `,
-  "a missing value copied to a second local": `const Y: bigint[] = [5n];
-function f(i: number): void { const a: bigint = Y[i]!; const b: bigint = a; console.log(b.toString()); }
-f(0); try { f(9); } catch (e) { console.log(String(e)); }
-`,
+  "a missing value copied to a second local": copied(`const b: bigint = a; console.log(b.toString());`),
+  "a missing value copied to two locals": copied(
+    `const b: bigint = a; const c: bigint = a; if (w) console.log(b.toString()); else console.log(c.toString());`,
+    "i: number, w: boolean",
+    `for (const w of [true, false]) { f(0, w); try { f(9, w); } catch (e) { console.log(String(e)); } }`,
+  ),
+  "a missing value copied by a later write": copied(`let b: bigint = 1n; if (i !== 3) b = a; console.log(b.toString());`),
+  "a missing value copied by ?: where it holds": copied(`const b: bigint = i !== 3 ? a : 1n; console.log(b.toString());`),
+  "a missing value copied by ?: where it doesn't": copied(`const b: bigint = i === 3 ? 1n : a; console.log(b.toString());`),
+  "a missing value copied by an assignment's value": copied(`let c: bigint = 1n; const b: bigint = (c = a); console.log(b.toString()); console.log(c);`),
+  "a missing value copied by a comma": copied(`const b: bigint = (n++, a); console.log(b.toString());`),
   "both operands run before a mixed operator throws": `${HEAD}let u: bigint; const miss = (): bigint => { console.log("left"); return u; };
 const right = (n: bigint): bigint => { console.log("right"); return n; };
 caught("add", () => { console.log(miss() + right(1n)); });

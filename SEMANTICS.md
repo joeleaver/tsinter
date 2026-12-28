@@ -14142,15 +14142,16 @@ function values a `() => number` or `(message: string) => void` slot holds
   allows (a host may keep any object alive, and may never call a cleanup
   callback); Node does collect, so a long-running program may see `deref()`
   answer `undefined` and its cleanups run there, never here. `new WeakRef`
-  and `register` check their target as Node's CanBeHeldWeakly does: an
-  object, a function or a symbol not registered with `Symbol.for` is held,
-  anything else (`null` and a registered symbol included) throws Node's `WeakRef:
-  invalid target` / `FinalizationRegistry.prototype.register: invalid
-  target` TypeError. Two wrong targets are accepted without an error, a known
-  gap (GH #1232): a registered symbol whose static type is a union, such as
-  `symbol | { a: number }`, given to `new WeakRef` (`register` refuses such a
-  type at build time), and a missing value that TypeScript types as an
-  object, given to either. `register` evaluates all its arguments first, then
+  and `register` check a target typed `symbol`, `any` or `unknown` as Node's
+  CanBeHeldWeakly does: an object, a function or a symbol not registered with
+  `Symbol.for` is held, anything else (`null`, a missing value and a
+  registered symbol included) throws Node's `WeakRef: invalid target` /
+  `FinalizationRegistry.prototype.register: invalid target` TypeError. A
+  target of any other type is not checked, so a wrong one is accepted without
+  an error where Node throws, a known gap (GH #1232): for example a missing
+  value typed as an object, or, given to `new WeakRef`, a missing value or a
+  registered symbol typed `symbol | { a: number }` (`register` refuses such a
+  union at build time). `register` evaluates all its arguments first, then
   checks, as Node does, and takes holdings written as an object literal (a
   fresh object can never be the target, Node's other check); other holdings,
   a non-object unregister token and `unregister` refuse at build time. The
