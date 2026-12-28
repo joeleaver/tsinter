@@ -228,7 +228,7 @@ for (const backend of LANES) {
     }, 120_000);
     test("TP-20 the module without the other types fails after the lowering: the round with them is next", async () => {
       lowered.breaks = ["field+getter+file"];
-      await checkRow(scratch, row("TP-20", `/// <reference path="./o.d.ts" />\n${TYPES}${USE}export const later = (q: import("@x/other").Q): number => q.a;\n`, { "o.d.ts": OTHER }), backend);
+      await checkRow(scratch, row("TP-20", `/// <reference path="./o.d.ts" />\n${TYPES}${USE}const never = (q: import("@x/other").Q): number => q.a;\n`, { "o.d.ts": OTHER }), backend);
       expect(lowered.seen).toEqual(["none: refused", "own: refused", "field+getter+file: built, fails later", "own+field+getter+file: built"]);
     }, 120_000);
   });
