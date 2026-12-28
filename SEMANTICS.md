@@ -10765,7 +10765,7 @@ and calling a function-typed slot holding it (`f()`, `o.f()`) throws
 its own (`new Map([["k", m[1]]])`: `get` answers `undefined`, `has` true,
 iteration and printing show it).
 
-**A namespace's variable without an initializer** (`namespace M { export let x:
+**A namespace's exported variable without an initializer** (`namespace M { export let x:
 T; }`) is `undefined` in Node from the moment the namespace's first block runs
 until the first write; the line itself does nothing, and before that moment
 `M.x` throws. Here nothing throws (a known gap). A union, a string and every other
@@ -10775,7 +10775,11 @@ boolean as `false`; they get their `undefined` at the line. That line also
 empties a `T | undefined`, so for these three a value written inside the
 namespace before the line is lost, where Node keeps it. `export var` is
 `undefined` from the program's start for every type, and its line does nothing.
-A union with an initializer still crashes when it is read before its line.
+A union with an initializer still crashes when it is read before its line, and
+so does a variable of type `any` that is not exported.
+A namespace's `let` that is not exported has a dead zone in Node: read before
+its line it throws a ReferenceError. Here it reads as `undefined`, a number as 0
+and a boolean as `false` (the same gap, GH #1208).
 
 `Object.keys`/`values`/`entries`/`hasOwn` and an `Object.assign` target over a
 record or index-signature slot holding `undefined` throw Node's `TypeError:
