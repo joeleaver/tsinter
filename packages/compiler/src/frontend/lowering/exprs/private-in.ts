@@ -5,8 +5,9 @@ import { BOOL, DYN, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType } from ".
 import type { ClassInfo } from "../classes/class-info.js";
 import { PRIMITIVE_ARMS, classUnionInstanceOf } from "../lower-class-unions.js";
 import { dynInstanceOfProgramClass } from "./instanceof.js";
-import { holdGetterRead } from "./operands.js";
+import { holdGetterRead, pureReemittable } from "./operands.js";
 import { asDynOperand } from "./unary.js";
+import { undefThrowGuard } from "./undef-guards.js";
 import { privateNameOwner } from "./private-guard.js";
 
 /** `#name in obj` — the ergonomic brand check. In this closed world a
@@ -65,7 +66,17 @@ import { privateNameOwner } from "./private-guard.js";
         `'${pname} in …' inside a generic class (JS shares one brand across every instantiation; these layouts mint one class per instantiation)`,
       );
     }
-    return holdGetterRead(L, L.lowerExpr(expr.right), loc, (recv) => brandIn(L, expr, pname, info, recv, loc));
+    return holdGetterRead(L, L.lowerExpr(expr.right), loc, (recv) => {
+      if (recv.type.kind !== "union") return brandIn(L, expr, pname, info, recv, loc);
+      // A union can hold undefined with no arm for it (S119): no object.
+      const guarded = undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${pname}' in undefined`, loc);
+      if (guarded === recv) return brandIn(L, expr, pname, info, recv, loc);
+      const after = (check: IrStmt, read: IrExpr): IrExpr =>
+        ({ kind: "seqExpr", stmts: [check], result: brandIn(L, expr, pname, info, read, loc), type: BOOL, loc });
+      if (pureReemittable(recv)) return after({ kind: "exprStmt", expr: guarded, loc }, recv);
+      const held = L.declareHiddenLocal("%privin", recv.type);
+      return after({ kind: "varDecl", localId: held.id, init: guarded, loc }, { kind: "varRef", localId: held.id, type: recv.type, loc });
+    });
   }
 
 /** lowerPrivateIn's answer for the lowered receiver `recv`. */

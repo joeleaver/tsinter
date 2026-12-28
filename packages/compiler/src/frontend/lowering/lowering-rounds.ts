@@ -37,6 +37,14 @@
  * theirs that its other rounds leave out silently is compiled there, and can
  * come to a stop of its own at run time (S122).
  *
+ * TO TAKE A FORM OUT: its name leaves NEW_FORMS and Lift, and its `takes` and
+ * `lifted` calls go. With no name left the pair is not there. It comes back
+ * only by reverting that revert: merging its old branch again brings nothing.
+ * ANOTHER PAIR AFTER THIS ONE: once develop has the pair, its two rounds move
+ * into BEFORE_FORMS and NEW_FORMS starts empty. Added without that, a form
+ * would change rounds that are final, and LowerOptions.newForms and
+ * LowerResult.refusedBefore would mean the wrong ones.
+ *
  * WITH --dynamic no round has the types: they are the engine's there. The
  * rounds that have them are left out, whatever another came to.
  *
@@ -67,12 +75,14 @@
  * has the program lowered again in the second (LowerResult.nextRound,
  * driver/kept-defaults-build.ts buildProgram), and there it ends, refused or
  * not: no failed module leads to another pair. Nor does it where the driver
- * then builds the program without what a lowering added to it: after a module
- * of a round before the new forms' pair, that build leaves the pair out
- * (LowerOptions.newForms).
+ * then builds the program without what a lowering added to it (the crossing of
+ * ambient unions, the kept defaults, and a library's generic values,
+ * driver/compile-wasm-library.ts): after a module of a round before the new
+ * forms' pair, that build leaves the pair out (LowerOptions.newForms).
  * If none builds, the program says what it was refused with before the module
  * (LowerResult.refusedBefore): in the rounds before it, or, for either of the
- * new forms' pair, in those before the pair.
+ * new forms' pair, in those before the pair. Where that is no refusal but an
+ * exception (the second round threw), it says how its own module failed.
  *
  * Within a round nothing is known of the others: its lowering makes all of its
  * own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
@@ -87,6 +97,8 @@ import { type Lift, RefusalLifts } from "./refusal-lifts.js";
 const OWN_TYPES = "types of own modules";
 const FIELD: Lift = "field of the records left";
 const GETTER: Lift = "getter for a method";
+const SPREAD: Lift = "spread of a converted list";
+const INDEX: Lift = "index record as fixed fields";
 const IN: Lift = "in beside a primitive";
 
 export type Switch = typeof OWN_TYPES | Lift;
@@ -95,7 +107,7 @@ export type Switch = typeof OWN_TYPES | Lift;
 export type Round = readonly Switch[];
 
 /** The lifts that share the last pair of rounds (the header). */
-const NEW_FORMS: readonly Lift[] = [IN];
+const NEW_FORMS: readonly Lift[] = [SPREAD, INDEX, IN];
 
 /** The rounds before that pair, in the order they came in. */
 const BEFORE_FORMS: readonly Round[] = [
