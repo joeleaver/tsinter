@@ -8,7 +8,6 @@ import type { ClassInfo } from "../classes/class-info.js";
 import { findGenericMethodOn } from "../classes/hierarchy.js";
 import { BOOL, CAUGHT, type IrExpr, type IrStmt, type IrType, JSVAL, STRING, typeEquals, typeKey, UNDEFINED_T } from "../../../ir/nodes.js";
 import { defineHelper } from "./helper-fn.js";
-import { askBelow } from "../classes/late-classes.js";
 
 type Read = (v: IrExpr) => IrExpr;
 
@@ -109,10 +108,7 @@ export function hiddenThens(L: Lowerer, t: IrType): (IrType & { kind: "object" }
     return storesThen(L, own) ? [own] : below(s);
   });
   const info = L.classes.get(t.className);
-  if (info === undefined) return [];
-  let found: (IrType & { kind: "object" })[] = [];
-  askBelow(L, info, "a 'then'", () => (found = below(info)).map((x) => L.classes.get(x.className)!));
-  return found;
+  return info === undefined ? [] : below(info);
 }
 
 /** What a hidden slot of a copy says it was made from: an object of type

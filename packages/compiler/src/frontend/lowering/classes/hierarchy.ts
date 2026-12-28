@@ -10,7 +10,7 @@ import type { GenericFnInfo } from "../calls/generic-instances.js";
 import type { ParamShape } from "../calls/params.js";
 import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import type { ClassInfo } from "./class-info.js";
-import { askBelow, otherMemberBelow } from "./late-classes.js";
+import { askBelow, noteBelow, otherMemberBelow } from "./late-classes.js";
 
 /** The nearest declaration of static member `name` at or above `info` —
    * the compile-time prototype-chain walk (`D.x` reads C's global when C
@@ -96,7 +96,7 @@ const overridden = (c: ClassInfo, name: string): boolean => c.subclasses.some((s
    * implementation; the concrete ones below them do, via the recursion).
    * `receiver`: the call's, where it has one (late-classes.ts askBelow). */
   export function overrideBelow(L: Lowerer, info: ClassInfo, name: string, receiver?: ts.Expression): boolean {
-    askBelow(L, info, `its own '${name}' of another kind`, () => otherMemberBelow(info, name), receiver);
+    noteBelow(L, info, `its own '${name}' of another kind`, () => otherMemberBelow(info, name), receiver);
     return askBelow(L, info, `its own '${name}'`, () => overridden(info, name), receiver);
   }
 
@@ -119,7 +119,6 @@ const overridden = (c: ClassInfo, name: string): boolean => c.subclasses.some((s
     const below = (c: ClassInfo): boolean => c.subclasses.some(
       (s) => s.genericMethods?.has(name) === true || below(s),
     );
-    askBelow(L, info, `its own '${name}' that is not generic`, () => overridden(info, name), receiver);
     return askBelow(L, info, `its own generic '${name}'`, () => below(info), receiver);
   }
 

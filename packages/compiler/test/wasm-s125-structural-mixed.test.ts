@@ -128,6 +128,15 @@ class G<T> extends P { v?: T; ${g} }
 class Store { items: P[] = [new P()]; all(): P[] { return this.items; } }
 const f = <K>(o: { all(): P[] }, k: K): void => { for (const p of o.all()) console.log(k, ${use}); };
 const s = new Store(); f(s, "k"); s.items.push(new G<string>()); f(s, "k");`;
+const kinds = (p: string, g: string, use: string): string => `class P { ${p} }
+class G<T> extends P {
+  v?: T;
+  // @ts-ignore
+  ${g}
+}
+class Store { items: P[] = [new P()]; all(): P[] { return this.items; } }
+const f = <K>(o: { all(): P[] }, k: K): void => { for (const p of o.all()) console.log(k, ${use}); };
+const s = new Store(); f(s, "k"); s.items.push(new G<string>() as unknown as P); f(s, "k");`;
 const met = (what: string): Partial<Row> => ({ refused: new RegExp(`a subclass of 'P' with ${what} is first met after code that relies on there being none`) });
 /** The same with a class expression: nothing stands for it before it is met. */
 const expression = (p: string, g: string, use: string, more = ""): string => `class P { ${p} }
@@ -138,6 +147,7 @@ const statics = (p: string, g: string, use: string): string => `class P { ${p} }
 class Reg { list: (typeof P)[] = [P]; all(): (typeof P)[] { return this.list; } }
 const f = <K>(o: { all(): (typeof P)[] }, k: K): void => { for (const c of o.all()) console.log(k, ${use}); };
 const r = new Reg(); f(r, 1); const G = class extends P { ${g} }; r.list.push(G); f(r, 1);`;
+const OVERRIDDEN = `class Q extends P { override m(): number { return 9; } }\nconsole.log(new Q().m());\n`;
 const STORE = `class P { m(): number { return 1; } }
 class G<T> extends P { v?: T; override m(): number { return 2; } }
 class Store { items: P[] = [new P()]; all(): P[] { return this.items; } }\n`;
@@ -165,6 +175,31 @@ const s = new Store(); f(s, 1); const later = (): P => new G<number>(); s.items.
   row("LB-14 a static field written through a class value", statics("static n = 1;", "x = 1;", "((c.n = 5 + P.n), P.n)"), met("any body")),
   row("LB-15 the same calls where the parameter's class gets no subclass later", `${STORE}const f = <K>(o: { all(): P[] }, k: K): void => { for (const p of o.all()) console.log(k, p.m()); };
 const s = new Store(); s.items.push(new G<string>()); f(s, 1);`),
+  row("LB-16 'instanceof', decided while the class has no subclass", expression("a = 1;", "b = 2;", "(p as unknown) instanceof P"), met("any body")),
+  // The call is dispatched already, but no call after the class is met asks
+  // for the class expression's body.
+  row("LB-17 a dispatched call", expression("m(): number { return 1; }", "override m(): number { return 2; }", "p.m()", OVERRIDDEN), met("a body of its own for 'm'")),
+  row("LB-18 a dispatched getter", expression("get m(): number { return 1; }", "override get m(): number { return 2; }", "p.m",
+    "class Q extends P { override get m(): number { return 9; } }\nconsole.log(new Q().m);\n"), met("a body of its own for 'get:m'")),
+  row("LB-19 a dispatched call of a new instance", expression("m(): number { return 1; }", "override m(): number { return 2; }", "new P().m()", OVERRIDDEN)),
+  row("LB-20 a dispatched call, and an instantiation, whose bodies are all there", late("m(): number { return 1; }", "override m(): number { return 2; }", "p.m()").replace("class Store", () => `${OVERRIDDEN}class Store`)),
+  row("LB-21 a getter alone in place of an accessor pair", late("n = 0; get m(): number { return this.n; } set m(v: number) { this.n = v; }", "override get m(): number { return 7; }", "((p.m = 5), p.n)"), met("its own 'set:m' of another kind")),
+  row("LB-22 a private static read through a class value", statics("static #n = 1; static go(c: typeof P): string { try { return `ok${c.#n}`; } catch (e) { return (e as Error).name; } }", "x = 1;", "P.go(c)"), met("any body")),
+  row("LB-23 'code' asked for on an Error", `class G<T> extends Error { v?: T; code = 5; }
+class Store { items: Error[] = [new Error("a")]; all(): Error[] { return this.items; } }
+const f = <K>(o: { all(): Error[] }, k: K): void => { for (const e of o.all()) console.log(k, "code" in e); };
+const s = new Store(); f(s, 1); s.items.push(new G<string>()); f(s, 1);`, { refused: /a subclass of '%Error' with a 'code' is first met/ }),
+  row("LB-24 a class value that constructs a class expression met later", statics("a = 1;", "a = 7;", "new c().a").replace("class Reg", () => "class Q extends P { a = 5; }\nconsole.log(new Q().a);\nclass Reg")),
+  // One call of `f` with a new instance, whose own calls are exact, and one of
+  // `g` that is not: what is asked is about one parameter.
+  row("LB-25 the answers of two parameters are apart", `${STORE}const f = (o: { m(): number }): void => { console.log(o.m()); };
+const g = (o: { m(): number }, n: { m(): number }): void => { console.log(n.m()); };
+f(new P()); const q: P = new G<string>(); g(q, new P());`),
+  // Kinds TypeScript refuses, let through by a comment.
+  row("LB-26 a setter alone in place of a method", kinds("m(): number { return 1; }", "set m(x: () => number) { console.log(x); }", "p.m()"), met("its own 'm' of another kind")),
+  row("LB-27 a method in place of a getter", kinds("get m(): number { return 1; }", "m(): number { return 2; }", "typeof p.m"), met("its own 'get:m' of another kind")),
+  row("LB-28 a field in place of a getter", kinds("get m(): number { return 1; }", "m = 2;", "p.m"), met("its own 'get:m' of another kind")),
+  row("LB-29 the same in a class below that one", kinds("get m(): number { return 1; }", "m = 2;", "p.m").replace("extends P", "extends H").replace("class G", () => "class H extends P { w = 1; }\nclass G"), met("its own 'get:m' of another kind")),
 ]);
 
 const AB = `type AB = { a: number; b: number };\n`;

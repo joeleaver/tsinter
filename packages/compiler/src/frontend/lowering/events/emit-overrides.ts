@@ -22,7 +22,6 @@ import {
 } from "../../../ir/nodes.js";
 import { lowerEmitterMethodCall } from "./methods.js";
 import { strLit } from "./shared.js";
-import { askBelow } from "../classes/late-classes.js";
 
 /* ── emit overrides (`class Logged extends EventEmitter { emit(...) }`) ──
  * The one EventEmitter member a subclass may re-declare, in the FORWARDING
@@ -229,14 +228,6 @@ export function emitOverrideAtOrAbove(info: ClassInfo | null | undefined): Class
 }
 
 /** Every STRICT descendant of `info` declaring an emit override. */
-function emitOverridesBelow(L: Lowerer, info: ClassInfo): ClassInfo[] {
-  return askBelow(L, info, "its own 'emit'", () => {
-    const out: ClassInfo[] = [];
-    collectEmitOverridesBelow(info, out);
-    return out;
-  });
-}
-
 function collectEmitOverridesBelow(info: ClassInfo, out: ClassInfo[]): void {
   for (const s of info.subclasses) {
     if (s.emitOverride) out.push(s);
@@ -262,10 +253,11 @@ function topmostEmitOverridesBelow(info: ClassInfo): ClassInfo[] {
 /** An emit-override class COMPARABLE to `info` (ancestor-or-self or
  * descendant — a dynamic instance under this static type could dispatch
  * through it), or null. The meta-registration fence's test. */
-export function emitOverrideComparable(L: Lowerer, info: ClassInfo): ClassInfo | null {
+export function emitOverrideComparable(info: ClassInfo): ClassInfo | null {
   const above = emitOverrideAtOrAbove(info);
   if (above) return above;
-  const below = emitOverridesBelow(L, info);
+  const below: ClassInfo[] = [];
+  collectEmitOverridesBelow(info, below);
   return below[0] ?? null;
 }
 
@@ -416,7 +408,8 @@ export function emitDispatchExpr(
     return { kind: "call", callee, args: [L.upcastTo(receiver, anc.def.name), ...payload], type: BOOL, loc };
   }
   const above = emitOverrideAtOrAbove(info);
-  const below = emitOverridesBelow(L, info);
+  const below: ClassInfo[] = [];
+  collectEmitOverridesBelow(info, below);
   if (!above && below.length === 0) return runtime(receiver, payload);
   // Every override class an instance at this site could dispatch through
   // gets the event's specialization (descendants intercept via the vtable;
@@ -450,7 +443,8 @@ export function emitDispatchExpr(
     for (const o of topmostEmitOverridesBelow(info)) {
       const oT: IrType = { kind: "object", className: o.def.name };
       const down: IrExpr = { kind: "downcast", value: rRef(), type: oT, loc };
-      const oBelow = emitOverridesBelow(L, o);
+      const oBelow: ClassInfo[] = [];
+      collectEmitOverridesBelow(o, oBelow);
       let target: IrExpr;
       if (oBelow.length > 0) {
         L.noteVirtualEdge(o, method);

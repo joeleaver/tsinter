@@ -37,8 +37,8 @@ type Answer = boolean | readonly ClassInfo[];
  * answer is not noted about a `receiver` that is a new instance of `cls`
  * itself, and is one about the parameter where that is bound to `cls`. */
 export function askBelow<T extends Answer>(L: Lowerer, cls: ClassInfo, what: string, read: () => T, receiver?: ts.Expression): T {
+  if (!L.refusalLifts.lifted("class instance as its structure")) return read();
   const answer = read();
-  if (!L.refusalLifts.lifted("class instance as its structure")) return answer;
   if (receiver !== undefined && isNewOf(L, receiver, cls)) return answer;
   const param = receiver === undefined ? undefined : boundParam(L, receiver);
   const key = `${cls.def.name} ${what} ${param === undefined ? "" : paramId(L, param)}`;
@@ -49,13 +49,28 @@ export function askBelow<T extends Answer>(L: Lowerer, cls: ClassInfo, what: str
   return answer;
 }
 
+/** The same for a question whose answer only matters where it changes: it is
+ * not asked at all where nothing is noted. */
+export function noteBelow(L: Lowerer, cls: ClassInfo, what: string, read: () => Answer, receiver?: ts.Expression): void {
+  if (L.refusalLifts.lifted("class instance as its structure")) askBelow(L, cls, what, read, receiver);
+}
+
 /** Has a class below `cls` a member of the name of `m` (`get`, or `get:size`
- * for a getter) that is none of the kind of `m`: it hides that one, and no
- * vtable slot of `m` reaches it. */
+ * for a getter) that is none of the kind of `m`, a field included: it hides
+ * that one, and no vtable slot of `m` reaches it. */
 export function otherMemberBelow(cls: ClassInfo, m: string): boolean {
   const name = m.replace(/^[gs]et:/, "");
   return cls.subclasses.some((s) =>
-    [name, `get:${name}`, `set:${name}`].some((k) => k !== m && s.methods.has(k)) || s.genericMethods?.has(name) === true || otherMemberBelow(s, m));
+    [name, `get:${name}`, `set:${name}`].some((k) => k !== m && s.methods.has(k)) || s.fields.has(name) || otherMemberBelow(s, m));
+}
+
+/** The class expressions below `cls` with a body for its method `m`. Such a
+ * body is lowered only where a call reaches it: one that is dispatched before
+ * the class is met does not, and would run the base's. (The bodies of a class
+ * instantiation are all lowered.) */
+export function bodiesBelow(cls: ClassInfo, m: string): ClassInfo[] {
+  return cls.subclasses.flatMap((s) =>
+    [...(s.decl !== null && ts.isClassExpression(s.decl) && s.methods.has(m) ? [s] : []), ...bodiesBelow(s, m)]);
 }
 
 /** A noted answer that is another one by now, in words, or null: one about any

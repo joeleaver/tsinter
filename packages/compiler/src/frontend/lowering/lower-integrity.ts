@@ -41,7 +41,6 @@ import { lowerClassIntegrity } from "./integrity-classes.js";
 import { pureReemittable } from "./exprs/operands.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
-import { askBelow } from "./classes/late-classes.js";
 
 /** The level each mutator asks for (the stored level is one more). */
 const MUTATORS: Readonly<Record<string, 0 | 1 | 2>> = { preventExtensions: 0, seal: 1, freeze: 2 };
@@ -83,7 +82,7 @@ export function integrityOutOfTier(L: Lowerer, t: IrType): string | null {
         }
       }
       const root = L.classes.get(t.className)!;
-      const all = [root, ...askBelow(L, root, "fields of its own", () => wholeHierarchy(root))];
+      const all = [root, ...wholeHierarchy(root)];
       const late = all.find((c) => c.fieldOrder.some((f) => f.late === true));
       if (late !== undefined) return `an instance of '${t.className}' (the JavaScript class '${late.def.name}' first assigns a property past its constructor's top level)`;
       return null;

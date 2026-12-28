@@ -175,7 +175,7 @@ import { valueCallArgs } from "./call-value.js";
         `calls of the abstract method '${method}' with no concrete implementation below the receiver's static class`,
       );
     }
-    if (L.overrideBelow(info, method, access.expression)) L.noteVirtualEdge(info, method);
+    if (L.overrideBelow(info, method, access.expression)) L.noteVirtualEdge(info, method, access.expression);
     else L.noteEdge(`%${found.declarer.def.name}.${method}`);
     const receiver = lowerClassReceiver(L, access.expression, receiverIr);
     const args = L.completeArgs(call.arguments, found.sig.params, locOf(call), call);

@@ -154,7 +154,7 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
     // be, a registered meta listener is the one observer of that
     // divergence, so the registration is the honest fence site.
     if (registering && META_EVENTS.has(name)) {
-      const ov = emitOverrideComparable(L, info);
+      const ov = emitOverrideComparable(info);
       if (ov) {
         L.noLowering(
           `'${member}' of '${name}' while '${ov.def.jsName || ov.def.name}' overrides emit`,
