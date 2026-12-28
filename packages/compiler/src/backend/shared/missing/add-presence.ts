@@ -1,13 +1,14 @@
 /* The pass that puts the missing-value checks in (GH #1199, SEMANTICS.md
  * S119): every operand whose rule acts on a missing value, and that isn't
- * surely there, is wrapped in `present`; a bigint operator lists the
- * operands to test once both have run. It also drops a `present` the
+ * surely there, is wrapped in `present`; an operation that tests them once
+ * all have run lists them (`checked`). It also drops a `present` the
  * lowering made around a value that surely is there, and notes whether a
  * bigint or symbol may be missing at all (`mayMiss`). */
 import type { IrExpr, IrFunction, IrModule } from "../../../ir/nodes.js";
 import { mayMissOf } from "./may-miss.js";
 import { actingOperands } from "./operands.js";
 import { isPresent, presentLocals } from "./proof.js";
+import { isLate } from "./rule.js";
 
 type AnyNode = Record<string, unknown> & { kind: string };
 
@@ -39,19 +40,19 @@ function addToFunction(fn: IrFunction): IrFunction {
 
   const check = (node: AnyNode): unknown => {
     if (node.kind === "present") return proven(node["value"] as IrExpr) ? node["value"] : node;
-    const mixed: number[] = [];
+    const late: number[] = [];
     let out = node;
     for (const { slot, index, value, rule } of actingOperands(node)) {
       if (proven(value)) continue;
-      if (rule === "mixed") {
-        mixed.push(index!);
+      if (isLate(rule)) {
+        late.push(index!);
         continue;
       }
       const present: IrExpr = { kind: "present", value, why: rule, type: value.type, loc: value.loc };
       const held = out[slot];
       out = { ...out, [slot]: Array.isArray(held) ? held.map((x, i) => (i === index ? present : x)) : present };
     }
-    return mixed.length > 0 ? { ...out, checked: mixed } : out;
+    return late.length > 0 ? { ...out, checked: late } : out;
   };
 
   const body = rewrite(fn.body) as IrFunction["body"];

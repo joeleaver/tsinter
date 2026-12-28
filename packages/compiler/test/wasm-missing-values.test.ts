@@ -10,7 +10,7 @@
  *
  * Each program runs under Node, wasm and wasm-native. */
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -30,7 +30,14 @@ async function build(id: string, file: string, backend: "wasm" | "wasm-native"):
 }
 
 function source(id: string, text: string): string {
-  const file = join(scratch, `${id}.ts`);
+  const dir = join(scratch, id);
+  mkdirSync(dir);
+  // A program of Node's own modules has their types.
+  if (/"node:|Buffer/.test(text)) {
+    symlinkSync(join(import.meta.dirname, "../../../tests/fixtures/node-types/node_modules"), join(dir, "node_modules"));
+    writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true, skipLibCheck: true } }));
+  }
+  const file = join(dir, "main.ts");
   writeFileSync(file, text);
   return file;
 }
@@ -112,6 +119,59 @@ function use(m: WeakMap<object, number>, s: WeakSet<object>): void {
   caught("delete", () => { console.log(s.delete(key)); });
 }
 use(new WeakMap(), new WeakSet()); use(missMap(), missSet()); console.log("end"); um = new WeakMap(); us = new WeakSet();
+`,
+  "a weak collection's missing key": `${HEAD}const marks: symbol[] = [Symbol("s")];
+const arg = (n: number): number => { console.log("argument", n); return n; };
+const m = new WeakMap<symbol, number>(); const s = new WeakSet<symbol>();
+function use(x: symbol): void {
+  caught("set", () => { m.set(x, arg(1)); });
+  caught("set used", () => { console.log(m.set(x, arg(2)) === m); });
+  caught("map", () => { console.log(m.has(x), m.get(x), m.delete(x), m.has(x)); });
+  caught("add", () => { s.add(x); });
+  caught("add used", () => { console.log(s.add(x) === s); });
+  caught("set", () => { console.log(s.has(x), s.delete(x), s.has(x)); });
+}
+use(marks[0]!); use(marks[1]!);
+async function later(x: symbol): Promise<void> {
+  try { m.set(x, await Promise.resolve(arg(3))); console.log(m.get(x)); } catch (e) { console.log((e as Error).message); }
+}
+later(marks[0]!).then(() => later(marks[1]!));
+`,
+  "a missing symbol that can't be held weakly": `${HEAD}const marks: symbol[] = [Symbol("s"), Symbol.for("s")];
+const arg = (n: number): number => { console.log("argument", n); return n; };
+const registry = new FinalizationRegistry<{ a: number }>(() => {});
+for (let i = 0; i < 3; i++) {
+  const x = marks[i]!;
+  caught("ref", () => { console.log(typeof new WeakRef(x).deref()); });
+  caught("register", () => { registry.register(x, { a: arg(i) }); console.log("registered"); });
+}
+`,
+  "an awaited value is tested": `const maps: Record<string, Map<string, number>> = { m0: new Map([["k", 1]]) }; const marks: symbol[] = [Symbol.for("s")]; const bigs: bigint[] = [5n];
+const later = async <T>(x: T): Promise<T> => x;
+async function use(i: number): Promise<void> {
+  try { console.log((await later(maps["m" + i]!)).get("k")); } catch (e) { console.log((e as Error).message); }
+  try { console.log((await later(marks[i]!)).description); } catch (e) { console.log((e as Error).message); }
+  try { console.log((await later(marks[i]!)).toString()); } catch (e) { console.log((e as Error).message); }
+  try { console.log(BigInt(await later(bigs[i]!))); } catch (e) { console.log((e as Error).message); }
+}
+use(0).then(() => use(1));
+`,
+  "a bigint written to a Buffer": `${HEAD}const bigs: bigint[] = [5n];
+for (let i = 0; i < 2; i++) {
+  const x = bigs[i]!; const b = Buffer.alloc(8);
+  caught("signed", () => { console.log(b.writeBigInt64LE(x, 0), b); });
+  caught("unsigned", () => { console.log(b.writeBigUInt64BE(x), b); });
+  caught("outside", () => { b.writeBigInt64BE(x, 1); });
+}
+`,
+  "a missing Map or Set compared deeply": `import assert from "node:assert";
+const maps: Record<string, Map<string, number>> = { m0: new Map([["k", 1]]) }; const sets: Record<string, Set<string>> = { s0: new Set(["k"]) };
+function same(name: string, f: () => void): void { try { f(); console.log(name, "equal"); } catch (e) { console.log(name, (e as Error).name); } }
+for (const [i, j] of [[0, 0], [0, 1], [1, 0], [1, 1]] as [number, number][]) {
+  same("map", () => assert.deepStrictEqual(maps["m" + i]!, maps["m" + j]!));
+  same("set", () => assert.deepStrictEqual(sets["s" + i]!, sets["s" + j]!));
+  same("in a record", () => assert.deepStrictEqual({ m: maps["m" + i]!, s: sets["s" + i]! }, { m: maps["m" + j]!, s: sets["s" + j]! }));
+}
 `,
   "bigint operators": both("bigint", "7n", {
     ...Object.fromEntries(["+", "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>"].flatMap((op) => [

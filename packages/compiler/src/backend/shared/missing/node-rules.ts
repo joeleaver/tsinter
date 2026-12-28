@@ -2,7 +2,7 @@
  * kind, or a new operand of one, without an entry does not compile. */
 import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
 import { libRule } from "./lib-rules.js";
-import { ARR_RULES, BYTES_RULES, MAP_RULES, REGEX_RULES, SET_RULES, STR_RULES } from "./method-rules.js";
+import { ARR_RULES, BYTES_RULES, keyRule, MAP_RULES, REGEX_RULES, SET_RULES, STR_RULES } from "./method-rules.js";
 import type { SlotRules } from "./rule.js";
 
 export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { kind: K }>> } = {
@@ -46,9 +46,9 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   bytesNew: { source: "unreviewed" },
   bytesIntrinsic: { receiver: (e) => BYTES_RULES[e.method], args: "unreviewed" },
   mapNew: { seed: "answers" },
-  mapIntrinsic: { receiver: (e) => MAP_RULES[e.method], args: "answers" },
+  mapIntrinsic: { receiver: (e) => MAP_RULES[e.method], args: (e, i) => keyRule(e.method, e.receiver.type, i) },
   setNew: { seed: "unreviewed" },
-  setIntrinsic: { receiver: (e) => SET_RULES[e.method], args: "answers" },
+  setIntrinsic: { receiver: (e) => SET_RULES[e.method], args: (e, i) => keyRule(e.method, e.receiver.type, i) },
   // Calls.
   call: { args: "moves" },
   hostCall: { args: "unreviewed" },

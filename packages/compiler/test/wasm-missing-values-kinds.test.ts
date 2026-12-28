@@ -13,18 +13,25 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { addPresence } from "../src/backend/shared/missing/add-presence.js";
 import { checkPresence } from "../src/backend/shared/missing/check.js";
 import { REVIEWED, UNREVIEWED } from "../src/backend/shared/missing/lib-rules.js";
-import { ARR_RULES, BYTES_RULES, MAP_RULES, REGEX_RULES, SET_RULES, STR_RULES } from "../src/backend/shared/missing/method-rules.js";
+import { ARR_RULES, BYTES_RULES, keyRule, MAP_RULES, REGEX_RULES, SET_RULES, STR_RULES } from "../src/backend/shared/missing/method-rules.js";
 import { EXPR_RULES, STMT_RULES } from "../src/backend/shared/missing/node-rules.js";
 import type { Rule } from "../src/backend/shared/missing/rule.js";
 import { emitWasmModule } from "../src/backend/wasm/emitter.js";
 import { LIB_FN_SIGS } from "../src/ir/validate/sigs.js";
-import { BIGINT_T, BOOL, F64, NUMBER_STOP, STRING, VOID, type IrExpr, type IrLibFn, type IrModule, type IrType } from "../src/ir/nodes.js";
+import { BIGINT_T, BOOL, F64, NUMBER_STOP, STRING, SYMBOL_T, VOID, type IrExpr, type IrLibFn, type IrModule, type IrType } from "../src/ir/nodes.js";
 import { loc, runtimeErrorClasses } from "./fixtures/async-ir.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
+
+/** While `off`, the emitter gets its module back without the checks. */
+const pass = vi.hoisted(() => ({ off: false }));
+vi.mock("../src/backend/shared/missing/add-presence.js", async (original) => {
+  const real = await original<typeof import("../src/backend/shared/missing/add-presence.js")>();
+  return { addPresence: (mod: IrModule) => (pass.off ? mod : real.addPresence(mod)) };
+});
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-missing-kinds-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -96,9 +103,31 @@ function libRows(): Row[] {
   });
 }
 
+/** A missing symbol as the key of a weak collection. */
+function weakRows(): Row[] {
+  const map: IrType = { kind: "map", key: SYMBOL_T, value: STRING, weak: true };
+  const set: IrType = { kind: "set", elem: SYMBOL_T, weak: true };
+  const key = missing(SYMBOL_T);
+  const row = (e: { kind: "mapIntrinsic" | "setIntrinsic"; method: string; args: IrExpr[]; type: IrType }): Row => {
+    const of = e.kind === "mapIntrinsic" ? map : set;
+    const receiver = { kind: e.kind === "mapIntrinsic" ? "mapNew" : "setNew", type: of, loc } as IrExpr;
+    return { name: `weak ${of.kind}.${e.method} of a missing key`, rule: keyRule(e.method as "set" | "add", of, 0), expr: { ...e, receiver, loc } as IrExpr };
+  };
+  return [
+    row({ kind: "mapIntrinsic", method: "set", args: [key, given(STRING, "v")], type: VOID }),
+    row({ kind: "mapIntrinsic", method: "get", args: [key], type: MAYBE }),
+    row({ kind: "mapIntrinsic", method: "has", args: [key], type: BOOL }),
+    row({ kind: "mapIntrinsic", method: "delete", args: [key], type: BOOL }),
+    row({ kind: "setIntrinsic", method: "add", args: [key], type: VOID }),
+    row({ kind: "setIntrinsic", method: "has", args: [key], type: BOOL }),
+    row({ kind: "setIntrinsic", method: "delete", args: [key], type: BOOL }),
+  ];
+}
+
 const ROWS = [
   ...methodRows("mapIntrinsic", MAP, MAP_RULES),
   ...methodRows("setIntrinsic", SET, SET_RULES),
+  ...weakRows(),
   ...libRows(),
 ];
 
@@ -108,6 +137,7 @@ function ending(rule: Rule): string | null {
   if (rule === "mixed") return "TypeError: Cannot mix BigInt and other types, use explicit conversions";
   if (typeof rule !== "object") throw new Error(`a row with the rule ${rule}`);
   if ("read" in rule) return `TypeError: Cannot read properties of undefined (reading '${rule.read}')`;
+  if ("late" in rule) return `TypeError: ${rule.late}`;
   return "text" in rule ? `TypeError: ${rule.text}` : rule.stop;
 }
 
@@ -151,6 +181,17 @@ describe("the validator", () => {
   test("refuses a mixed operator that tests only one of its operands", () => {
     const add: IrExpr = { kind: "libCall", fn: "big.add", args: [missing(BIGINT_T), missing(BIGINT_T)], checked: [0], type: BIGINT_T, loc };
     expect(() => checkPresence(moduleOf(add))).toThrow(/big\.add args\[1\]/);
+  });
+
+  test("the emitter asks it", () => {
+    const bare = moduleOf({ kind: "mapIntrinsic", method: "size", receiver: missing(MAP), args: [], type: F64, loc });
+    pass.off = true;
+    try {
+      expect(() => emitWasmModule(bare)).toThrow(/mapIntrinsic\.size receiver in %main may be missing and is not checked/);
+    } finally {
+      pass.off = false;
+    }
+    expect(() => emitWasmModule(bare)).not.toThrow();
   });
 
   test("a module that needs no check comes back itself", () => {
@@ -205,6 +246,44 @@ describe("whether a bigint or symbol may be missing, which its helpers then test
     expect(mayMiss(list([two], true))).toEqual({ bigint: true });
     expect(mayMiss(missing({ kind: "array", elem: { kind: "symbol" } }))).toEqual({ symbol: true });
   });
+});
+
+/* Each of these took time with the square of its size, or overflowed the
+ * stack: at these sizes minutes, not the seconds a test may take. */
+describe("a big program", () => {
+  // Far more than a pass takes that is linear in N, far less than a quadratic one.
+  const N = 40_000, LIMIT = 20_000;
+  const ids = Array.from({ length: N }, (_, i) => `x${i}.0`);
+  const read = (i: number): IrExpr => ({ kind: "varRef", localId: ids[i]!, type: BIGINT_T, loc });
+  const declare = (i: number, init: IrExpr): IrModule["functions"][number]["body"][number] => ({ kind: "varDecl", localId: ids[i]!, init, loc });
+  const add = (a: IrExpr, b: IrExpr): IrExpr => ({ kind: "libCall", fn: "big.add", args: [a, b], type: BIGINT_T, loc });
+  const five = given(BIGINT_T, "");
+  const withBody = (body: IrModule["functions"][number]["body"], order = ids): IrModule => {
+    const m = moduleOf();
+    return { ...m, functions: [{ ...m.functions[0]!, locals: order.map((id) => ({ id, name: id, type: BIGINT_T, mutable: false })), body }] };
+  };
+
+  test("a function of many declarations", () => {
+    const m = withBody(ids.map((_, i) => declare(i, i === 0 ? five : add(read(i - 1), five))));
+    expect(addPresence(m)).toBe(m);
+    expect(() => checkPresence(m)).not.toThrow();
+  }, LIMIT);
+
+  test("a missing value handed on many times, the last local listed first", () => {
+    const m = withBody(ids.map((_, i) => declare(i, i === 0 ? missing(BIGINT_T) : read(i - 1))), [...ids].reverse());
+    const last = { kind: "exprStmt", expr: add(read(N - 1), five), loc } as const;
+    const out = addPresence({ ...m, functions: [{ ...m.functions[0]!, body: [...m.functions[0]!.body, last] }] });
+    expect(out.functions[0]!.body.at(-1)).toMatchObject({ expr: { checked: [0] } });
+    expect(out.mayMiss).toEqual({ bigint: true });
+  }, LIMIT);
+
+  test("many records, each holding the next", () => {
+    const at = (i: number): IrType => ({ kind: "array", elem: { kind: "record", shapeId: `s${i}` } });
+    const records = (end: IrType): IrModule["records"] => ids.map((_, i) => ({ id: `s${i}`, fields: [{ name: "next", type: i === N - 1 ? end : at(i + 1) }] }) as NonNullable<IrModule["records"]>[number]);
+    const uses = { ...moduleOf(...ids.map((_, i) => missing(at(i)))) };
+    expect(addPresence({ ...uses, records: records(STRING) }).mayMiss).toBeUndefined();
+    expect(addPresence({ ...uses, records: records(SYMBOL_T) }).mayMiss).toEqual({ symbol: true });
+  }, LIMIT);
 });
 
 test("the operands nobody has read: this number may only fall", () => {

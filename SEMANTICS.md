@@ -10769,7 +10769,9 @@ typed as a Map, Set, WeakMap, WeakSet, `bigint` or `symbol` that holds it
 `for (const v of s)`), the receiver tested before the arguments run; a
 comparison, `String(x)`, `typeof`, printing and a Map key answer as for any
 other `undefined`, `BigInt(x)` throws `Cannot convert undefined to a BigInt`,
-and a `bigint` operator is (l) below. The same reads of the other kinds
+a missing symbol given to `WeakMap.set`, `WeakSet.add`, `new WeakRef` or
+`FinalizationRegistry.register` throws Node's TypeError once the arguments
+have run, and a `bigint` operator is (l) below. The same reads of the other kinds
 (RegExp, typed arrays, URLs, generators, the library's handles) still trap
 where Node throws, past every `try`/`catch`.
 
@@ -16083,7 +16085,7 @@ blocks and `switch` clauses, in module code, functions, methods, async
 functions across an `await` and generators across a `yield`, the same on
 both lanes (`for await` over an array stops the build, so it was not seen).
 
-- **Kept:** `string`, a string literal union, `bigint`, objects (interface,
+- **Kept:** `string`, a string literal union, `bigint`, `symbol`, objects (interface,
   `Record`, class, `Map`, `Set`, `RegExp`, `Error`, `Promise`), arrays,
   tuples, functions, unions without `undefined` (`string | number`,
   `string | null`, `number | null`, `boolean | null`), and a type parameter

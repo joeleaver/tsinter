@@ -3,6 +3,7 @@
 import type { IrExpr, IrModule } from "../../../ir/nodes.js";
 import { actingOperands } from "./operands.js";
 import { isPresent, presentLocals } from "./proof.js";
+import { isLate } from "./rule.js";
 
 export function checkPresence(mod: IrModule): void {
   for (const fn of mod.functions) {
@@ -13,7 +14,7 @@ export function checkPresence(mod: IrModule): void {
       const node = n as Record<string, unknown>;
       if (typeof node["kind"] === "string") {
         for (const { slot, index, value, rule } of actingOperands(node as Record<string, unknown> & { kind: string })) {
-          if (rule === "mixed" && (node["checked"] as number[] | undefined)?.includes(index!)) continue;
+          if (isLate(rule) && (node["checked"] as number[] | undefined)?.includes(index!)) continue;
           if (isPresent(value as IrExpr, (locals ??= presentLocals(fn)))) continue;
           const name = [node["kind"], node["fn"] ?? node["method"]].filter((x) => x !== undefined).join(".");
           throw new Error(`emitter bug: ${name} ${slot}${index === null ? "" : `[${index}]`} in ${fn.name} may be missing and is not checked`);

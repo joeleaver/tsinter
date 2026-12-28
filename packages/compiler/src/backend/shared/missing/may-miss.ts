@@ -11,6 +11,7 @@ import { isPresent, presentLocals } from "./proof.js";
 
 export type MayMiss = NonNullable<IrModule["mayMiss"]>;
 type Kind = keyof MayMiss;
+const KINDS: readonly Kind[] = ["bigint", "symbol"];
 
 /** The kinds a value of the program may be missing of. */
 export function mayMissOf(mod: IrModule): MayMiss {
@@ -30,8 +31,8 @@ export function mayMissOf(mod: IrModule): MayMiss {
       const node = n as Record<string, unknown>;
       const type = node["type"] as IrType | undefined;
       if (typeof node["kind"] === "string" && type !== undefined) {
-        const kinds = holds(type);
-        if (kinds.size > 0 && !handsOn(node as unknown as IrExpr, isSet, called)) for (const kind of kinds) found[kind] = true;
+        const kinds = KINDS.filter((kind) => found[kind] !== true && holds(type, kind));
+        if (kinds.length > 0 && !handsOn(node as unknown as IrExpr, isSet, called)) for (const kind of kinds) found[kind] = true;
       }
       for (const key of Object.keys(node)) if (key !== "type" && key !== "loc") visit(node[key]);
     };
@@ -41,8 +42,6 @@ export function mayMissOf(mod: IrModule): MayMiss {
 }
 
 const NONE: ReadonlySet<string> = new Set();
-const NO_KIND: ReadonlySet<Kind> = new Set();
-const ITSELF: Record<Kind, ReadonlySet<Kind>> = { bigint: new Set(["bigint"]), symbol: new Set(["symbol"]) };
 
 /** Is everything `e` holds given to it by expressions of the program, each
  * looked at by itself? `isSet`: a local that is written before any read, or
@@ -117,7 +116,14 @@ function givenByCalls(mod: IrModule): (fn: IrFunction, id: string) => boolean {
  * program: named nowhere else, and no class's (a virtual call, or `new`,
  * makes such a name up). */
 function onlyCalled(mod: IrModule): ReadonlySet<string> {
-  const ofClass = (fn: IrFunction): boolean => fn.params[0]?.localId === "this.0" || (mod.classes ?? []).some((c) => fn.name.startsWith(`%${c.name}.`));
+  const classes = new Set((mod.classes ?? []).map((c) => c.name));
+  /** Is `name` "%<a class>.<rest>"? (A class's name may have dots.) */
+  const inClass = (name: string): boolean => {
+    if (!name.startsWith("%")) return false;
+    for (let at = name.indexOf("."); at >= 0; at = name.indexOf(".", at + 1)) if (classes.has(name.slice(1, at))) return true;
+    return false;
+  };
+  const ofClass = (fn: IrFunction): boolean => fn.params[0]?.localId === "this.0" || inClass(fn.name);
   const out = new Set(mod.functions.filter((fn) => !ofClass(fn)).map((fn) => fn.name));
   const visit = (n: unknown, callee: boolean): void => {
     if (typeof n === "string") {
@@ -135,60 +141,62 @@ function onlyCalled(mod: IrModule): ReadonlySet<string> {
   return out;
 }
 
-/** The kinds a value of a type is, or may hold. */
-function heldKinds(mod: IrModule): (type: IrType) => ReadonlySet<Kind> {
-  const classes = new Map((mod.classes ?? []).map((c) => [c.name, c]));
-  const records = new Map((mod.records ?? []).map((r) => [r.id, r]));
-  const unions = new Map((mod.unions ?? []).map((u) => [u.id, u]));
-  /** The types a value of `type` holds values of. */
-  const parts = (type: IrType): readonly IrType[] => {
+/** Is a value of a type of a kind, or may it hold one? The unions, records
+ * and classes of the module are worked out once, so that asking is cheap. */
+function heldKinds(mod: IrModule): (type: IrType, kind: Kind) => boolean {
+  /** Is `type` of a kind, or made of a union, record or class, that `is`
+   * accepts? */
+  const some = (type: IrType, is: (name: string) => boolean): boolean => {
     switch (type.kind) {
+      case "bigint":
+      case "symbol":
+        return is(type.kind);
+      case "union":
+        return is(`u:${type.unionId}`);
+      case "record":
+        return is(`r:${type.shapeId}`);
+      case "object":
+        return is(`o:${type.className}`);
       case "array":
       case "set":
-        return [type.elem];
+        return some(type.elem, is);
       case "map":
-        return [type.key, type.value];
-      case "union":
-        return unions.get(type.unionId)?.arms ?? [];
-      case "record": {
-        const shape = records.get(type.shapeId);
-        return [...(shape?.fields ?? []).map((f) => f.type), ...(shape?.indexValue ? [shape.indexValue] : [])];
-      }
-      case "object": {
-        const def = classes.get(type.className);
-        return [...(def?.fields ?? []).map((f) => f.type), ...(def?.base ? [{ kind: "object", className: def.base } as const] : [])];
-      }
+        return some(type.key, is) || some(type.value, is);
       case "promise":
-        return [type.inner];
+        return some(type.inner, is);
       case "generator":
-        return [type.yieldT, type.retT, type.nextT];
+        return some(type.yieldT, is) || some(type.retT, is) || some(type.nextT, is);
       case "func":
-        return [type.ret];
+        return some(type.ret, is);
       default:
-        return [];
+        return false;
     }
   };
-  const nameOf = (type: IrType): string | null =>
-    type.kind === "union" ? `u:${type.unionId}` : type.kind === "record" ? `r:${type.shapeId}` : type.kind === "object" ? `o:${type.className}` : null;
-  const reach = (type: IrType, out: Set<Kind>, seen: Set<string>): void => {
-    if (type.kind === "bigint" || type.kind === "symbol") out.add(type.kind);
-    const name = nameOf(type);
-    if (name !== null) {
-      if (seen.has(name)) return;
-      seen.add(name);
-    }
-    for (const part of parts(type)) reach(part, out, seen);
+  /** By name: the unions, records and classes that hold it. */
+  const heldBy = new Map<string, string[]>();
+  const holdsIn = (holder: string, type: IrType): void => {
+    some(type, (name) => {
+      const holders = heldBy.get(name);
+      if (holders === undefined) heldBy.set(name, [holder]);
+      else holders.push(holder);
+      return false;
+    });
   };
-  const memo = new Map<string, ReadonlySet<Kind>>();
-  return (type) => {
-    if (type.kind === "bigint" || type.kind === "symbol") return ITSELF[type.kind];
-    if (parts(type).length === 0) return NO_KIND;
-    const name = nameOf(type);
-    const known = name === null ? undefined : memo.get(name);
-    if (known !== undefined) return known;
-    const out = new Set<Kind>();
-    reach(type, out, new Set());
-    if (name !== null) memo.set(name, out);
+  for (const u of mod.unions ?? []) for (const arm of u.arms) holdsIn(`u:${u.id}`, arm);
+  for (const r of mod.records ?? []) {
+    for (const f of r.fields) holdsIn(`r:${r.id}`, f.type);
+    if (r.indexValue) holdsIn(`r:${r.id}`, r.indexValue);
+  }
+  for (const c of mod.classes ?? []) {
+    for (const f of c.fields) holdsIn(`o:${c.name}`, f.type);
+    if (c.base) holdsIn(`o:${c.name}`, { kind: "object", className: c.base });
+  }
+  const holding = (kind: Kind): ReadonlySet<string> => {
+    const out = new Set<string>([kind]);
+    // (a Set's walk reaches what is added on the way)
+    for (const name of out) for (const holder of heldBy.get(name) ?? []) out.add(holder);
     return out;
   };
+  const names: Record<Kind, ReadonlySet<string>> = { bigint: holding("bigint"), symbol: holding("symbol") };
+  return (type, kind) => some(type, (name) => names[kind].has(name));
 }

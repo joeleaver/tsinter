@@ -4,6 +4,13 @@ import type { IrExpr, IrFunction } from "../../../ir/nodes.js";
 
 type Node = Record<string, unknown> & { kind?: string };
 
+/** The list at `key`, made where there is none. */
+function listIn<T>(lists: Map<string, T[]>, key: string): T[] {
+  let list = lists.get(key);
+  if (list === undefined) lists.set(key, (list = []));
+  return list;
+}
+
 /** Is `e` surely not missing, given which locals are not? */
 export function isPresent(e: IrExpr, locals: ReadonlySet<string>): boolean {
   switch (e.kind) {
@@ -35,31 +42,44 @@ export function isPresent(e: IrExpr, locals: ReadonlySet<string>): boolean {
   }
 }
 
+/** Calls `f` with each local whose value `e` hands on, as isPresent asks. */
+function handedOn(e: IrExpr, f: (id: string) => void): void {
+  if (e.kind === "varRef") f(e.localId);
+  else if (e.kind === "assignExpr") handedOn(e.value, f);
+  else if (e.kind === "seqExpr") handedOn(e.result, f);
+  else if (e.kind === "ternary") {
+    handedOn(e.then, f);
+    handedOn(e.else_, f);
+  }
+}
+
 /** The locals of `fn` that hold a value at every read: unboxed, read only
  * after their declaration in its own statement list (so no path skips it),
  * and written only values that are present themselves (or that `vouch`
- * accepts in their place). */
+ * accepts in their place, asking only about locals the value hands on).
+ * Takes time in proportion to the function's length. */
 export function presentLocals(fn: IrFunction, vouch: typeof isPresent = isPresent): Set<string> {
   const params = new Set(fn.params.map((p) => p.localId));
   const locals = new Set(fn.locals.filter((l) => l.tdz !== true && l.boxed !== true && !params.has(l.id)).map((l) => l.id));
   if (locals.size === 0) return locals;
   const writes = new Map<string, IrExpr[]>();
   const inScope = new Set<string>();
+  /** What `inScope` holds, in the order it came in. */
+  const declared: string[] = [];
 
   const write = (id: string, value: unknown): void => {
     if (!locals.has(id)) return;
     if (value === null || value === undefined) locals.delete(id);
-    else writes.set(id, [...(writes.get(id) ?? []), value as IrExpr]);
+    else listIn(writes, id).push(value as IrExpr);
   };
   const read = (id: string): void => {
     if (!inScope.has(id)) locals.delete(id);
   };
   /** Runs `body`; what it declares ends with it. */
   const scoped = (body: () => void): void => {
-    const before = [...inScope];
+    const before = declared.length;
     body();
-    inScope.clear();
-    for (const id of before) inScope.add(id);
+    while (declared.length > before) inScope.delete(declared.pop()!);
   };
   const visit = (n: unknown): void => {
     if (n === null || typeof n !== "object") return;
@@ -79,7 +99,10 @@ export function presentLocals(fn: IrFunction, vouch: typeof isPresent = isPresen
       case "varDecl":
         visit(r["init"]);
         write(r["localId"] as string, r["init"]);
-        inScope.add(r["localId"] as string);
+        if (!inScope.has(r["localId"] as string)) {
+          inScope.add(r["localId"] as string);
+          declared.push(r["localId"] as string);
+        }
         return;
       case "assign":
       case "assignExpr":
@@ -108,14 +131,15 @@ export function presentLocals(fn: IrFunction, vouch: typeof isPresent = isPresen
   };
   visit(fn.body);
 
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const id of locals) {
-      if (writes.get(id)?.every((v) => vouch(v, locals)) !== true) {
-        locals.delete(id);
-        changed = true;
-      }
-    }
+  // One that may be missing takes with it each it is handed on to.
+  const handedTo = new Map<string, string[]>();
+  for (const id of locals) for (const v of writes.get(id) ?? []) handedOn(v, (from) => listIn(handedTo, from).push(id));
+  const toAsk = [...locals];
+  while (toAsk.length > 0) {
+    const id = toAsk.pop()!;
+    if (!locals.has(id) || writes.get(id)?.every((v) => vouch(v, locals)) === true) continue;
+    locals.delete(id);
+    for (const to of handedTo.get(id) ?? []) toAsk.push(to);
   }
   return locals;
 }

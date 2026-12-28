@@ -22,7 +22,15 @@ export type Rule =
   /** A bigint operator: one side missing is V8's TypeError for mixed types,
    * both a named stop; tested once both have run (`checked`). */
   | "mixed"
+  /** TypeError with this message, once every operand has run (`checked`). */
+  | { late: string }
   | Missing;
+
+/** The rules tested once every operand has run: the operation's node lists
+ * such operands (`checked`), and the operation tests them itself. */
+export type LateRule = "mixed" | { late: string };
+
+export const isLate = (rule: LateRule | Missing): rule is LateRule => rule === "mixed" || "late" in rule;
 
 /** The kinds whose missing value is null. The others hold it as a number
  * pattern (f64, bool) or a tagged value. */
@@ -99,6 +107,6 @@ export function every<const K extends string>(rule: Rule, keys: readonly K[]): R
 }
 
 /** Does the check have to act on this rule? */
-export function acts(rule: Rule): rule is "mixed" | Missing {
+export function acts(rule: Rule): rule is LateRule | Missing {
   return rule === "mixed" || typeof rule === "object";
 }

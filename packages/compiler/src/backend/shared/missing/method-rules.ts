@@ -1,7 +1,10 @@
 /* The rule for the receiver of each intrinsic method, over the closed
- * method lists: a new method without an entry does not compile. */
-import type {
-  IrArrIntrinsicMethod, IrBytesIntrinsicMethod, IrMapIntrinsicMethod, IrRegexIntrinsicMethod, IrSetIntrinsicMethod, IrStrIntrinsicMethod,
+ * method lists: a new method without an entry does not compile. Then the
+ * rule for a Map's or Set's arguments. */
+import {
+  WEAK_MAP_KEY_MSG, WEAK_SET_MSG,
+  type IrArrIntrinsicMethod, type IrBytesIntrinsicMethod, type IrMapIntrinsicMethod, type IrRegexIntrinsicMethod, type IrSetIntrinsicMethod,
+  type IrStrIntrinsicMethod, type IrType,
 } from "../../../ir/nodes.js";
 import { every, type Rule } from "./rule.js";
 
@@ -28,6 +31,16 @@ export const SET_RULES: Record<IrSetIntrinsicMethod, Rule> = {
   // A spread or Array.from, whose text the lowering gives.
   toArray: { stop: "iterating a Set-typed value holding undefined (Node throws a catchable TypeError — SEMANTICS.md S119 (a))" },
 };
+
+/** The rule for argument `i` of a Map's or Set's method. A missing key or
+ * element is one like any other, but a weak collection takes none. A
+ * missing object is stored there, as before. */
+export function keyRule(method: IrMapIntrinsicMethod | IrSetIntrinsicMethod, of: IrType, i: number): Rule {
+  if (i !== 0) return "answers";
+  if (of.kind === "map" && of.weak === true && method === "set") return of.key.kind === "symbol" ? { late: WEAK_MAP_KEY_MSG } : "unreviewed";
+  if (of.kind === "set" && of.weak === true && method === "add") return of.elem.kind === "symbol" ? { late: WEAK_SET_MSG } : "unreviewed";
+  return "answers";
+}
 
 export const ARR_RULES: Record<IrArrIntrinsicMethod, Rule> = {
   ...every("own", ["length", "push", "pop", "indexOf", "includes", "join", "slice", "shift", "splice", "toReversed", "toSpliced", "with"]),

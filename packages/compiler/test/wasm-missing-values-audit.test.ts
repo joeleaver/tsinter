@@ -32,6 +32,8 @@ const PROGRAMS: Record<string, string> = {
   "symbol key": use("symbol", `const m = new Map<symbol, number>([[x, 1]]); m.set(y, 2); console.log(m.get(x), m.has(y), m.delete(x));`),
   "symbol element": use("symbol", `const s = new Set<symbol>([x]); s.add(y); console.log(s.has(x), x === y);`),
   "symbol read": use("symbol", `console.log(x, x.description, x.toString(), Symbol.keyFor(x));`),
+  "weak symbol key": use("symbol", `const m = new WeakMap<symbol, number>(); m.set(x, 1); console.log(m.get(x), m.has(y), m.delete(x));`),
+  "weak symbol element": use("symbol", `const s = new WeakSet<symbol>(); s.add(x); console.log(s.has(x), s.delete(y));`),
   "Map read": use("Map<string, number>", `console.log(x.get("k"), x.has("k"), x.size, x.set("k", 1).size, x.delete("k")); x.clear();`),
   "Map iterated": use("Map<string, number>", `for (const [k, v] of x) console.log(k, v); for (const k of y.keys()) console.log(k); x.forEach((v) => console.log(v));`),
   "Set read": use("Set<string>", `console.log(x.has("k"), x.size, x.add("k").size, x.delete("k")); x.clear();`),

@@ -259,7 +259,7 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           break;
         case "mapIntrinsic":
         case "setIntrinsic":
-          if (how.checked && nodeThrows(rec as { kind: string })) f.throws = true;
+          if ((how.checked && nodeThrows(rec as { kind: string })) || rec["checked"] !== undefined) f.throws = true;
           break;
         case "bytesNew": {
           // The size form (`new Uint8Array(n)`) throws Node's "Invalid
