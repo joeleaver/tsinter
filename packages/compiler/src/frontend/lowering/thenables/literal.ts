@@ -4,6 +4,7 @@
  * PromiseLike declaration its parameters are contextually typed by, bound
  * to void. */
 import * as ts from "../../ts7/adapter.js";
+import { notePassMemory } from "../../types/pass-memory.js";
 import type { Lowerer } from "../lowerer.js";
 import { type IrExpr, type IrType, VOID } from "../../../ir/nodes.js";
 import { type ThenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
@@ -82,6 +83,7 @@ export function lowerThenMember(L: Lowerer, prop: ts.ObjectLiteralElementLike, l
     L.unsupported("SC1090", prop, "this form of a thenable's 'then' (write a method)");
   }
   return withVoidResults(L, fn, literalType, () => {
+    if (!thenMethods.has(fn)) notePassMemory("thenable's then");
     thenMethods.add(fn);
     const isAsync = fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true;
     if (!isAsync) L.lambdaRetOverrides.set(fn, slot.then.ret);

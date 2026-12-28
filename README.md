@@ -6,15 +6,18 @@ tsinter is a tiered TypeScript → WebAssembly compiler. Fully-typed code is
 compiled ahead-of-time to compact [WasmGC](https://github.com/WebAssembly/gc)
 modules with near-native performance; code the static tier cannot lower will
 fall back to an embedded interpreter tier so that *everything runs* and typing
-is a performance upgrade, not an entry requirement. The compiler itself is
-pure TypeScript — no native toolchain — so it runs anywhere JS runs, including
-inside a browser worker.
+is a performance upgrade, not an entry requirement.
 
-> **Status: pre-alpha, day one.** The frontend and typed IR work (inherited —
-> see Provenance). The WasmGC backend currently *refuses every program*, by
-> design: its refusal diagnostics are machine-readable, and the differential
-> harness histograms them into the work queue we are building from. Nothing is
-> usable yet.
+**The goal is a compiler that itself runs inside WebAssembly**: TypeScript in,
+wasm out, without leaving wasm. That is not built yet. Today the compiler runs
+on Node and starts TypeScript 7's type checker, a native program; lowering and
+the WasmGC backend are TypeScript and need no native tools. See
+[the roadmap](docs/roadmap.md#24-the-compiler-runs-inside-webassembly).
+
+> **Status: pre-alpha.** The WasmGC backend builds nearly all of the
+> differential test corpus and matches Node on it, but large real-world
+> projects don't build yet. What it cannot compile it refuses with a named
+> diagnostic.
 
 ## Why
 

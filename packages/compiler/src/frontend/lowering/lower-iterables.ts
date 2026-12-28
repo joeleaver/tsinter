@@ -30,6 +30,7 @@
  * returns of `[Symbol.iterator]()` methods. */
 import * as ts from "../ts7/adapter.js";
 import type { FnCtx } from "./fn-ctx.js";
+import { notePassMemory } from "../types/pass-memory.js";
 import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, F64, ITERATOR_SLOT, ITER_CURSOR, IrExpr, type IrGlobal, IrStmt, IrType, STRING, SrcLoc, VOID, iteratorSlotOf, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
@@ -245,6 +246,7 @@ export function markIteratorMethodCtx(ctx: FnCtx): void {
 const iteratorLambdas = new WeakSet<ts.Node>();
 
 export function markIteratorLambda(node: ts.Node): void {
+  if (!iteratorLambdas.has(node)) notePassMemory("iterator function");
   iteratorLambdas.add(node);
 }
 
