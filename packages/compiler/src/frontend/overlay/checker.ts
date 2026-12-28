@@ -118,11 +118,6 @@ export class OverlayChecker extends CheckerFacade {
     return this.inner.symbolDeclaredIn(symbol, pred);
   }
 
-  // (By the file's path, the same in both programs.)
-  override isDefaultLibraryFile(file: SourceFile): boolean {
-    return this.inner.isDefaultLibraryFile(file);
-  }
-
   override rawGetAliasedSymbol(symbol: Ts7Symbol): Ts7Symbol {
     return this.inner.rawGetAliasedSymbol(symbol);
   }
@@ -238,7 +233,7 @@ export const TRANSLATED_METHODS: readonly string[] = [
 ];
 
 export const PASSED_METHODS: readonly string[] = [
-  "setSymbolRedirect", "symbolDeclaredIn", "isDefaultLibraryFile", "rawGetAliasedSymbol", "rawGetImmediateAliasedSymbol", "rawAliasChain",
+  "setSymbolRedirect", "symbolDeclaredIn", "rawGetAliasedSymbol", "rawGetImmediateAliasedSymbol", "rawAliasChain",
   "implementationOf", "getCallSignatures",
   "getConstructSignatures", "getPropertyOfType", "getAnyType", "getStringType", "getNumberType", "getTypeOfSymbol",
   "getAliasedSymbol", "getDeclaredTypeOfSymbol", "getReturnTypeOfSignature", "getTypePredicateOfSignature",

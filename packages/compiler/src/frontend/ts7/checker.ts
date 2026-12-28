@@ -129,11 +129,6 @@ export class CheckerFacade {
     return (symbol.declarations ?? []).some((h) => pred(h.path as unknown as string));
   }
 
-  /** Is `file` one of TypeScript's own library files? (Asked by its path.) */
-  isDefaultLibraryFile(file: SourceFile): boolean {
-    return this.requireProject().program.getSourceFileMetadataByPath(file.path)?.isDefaultLibrary === true;
-  }
-
   /** declarationsOf WITHOUT the declared-surface redirect. */
   rawDeclarationsOf(symbol: Ts7Symbol): readonly Node[] {
     let decls = this.declsOf.get(symbol);
@@ -142,13 +137,6 @@ export class CheckerFacade {
       decls = (symbol.declarations ?? [])
         .map((h) => h.resolve(project))
         .filter((n): n is Node => n !== undefined);
-      // GH #111: a scope that declares the same function more than once
-      // (JS allows it outside ES modules and strict blocks) instantiates
-      // every declaration at scope entry, in order — the LAST one is the
-      // binding's value and the earlier ones are never observable. Only
-      // the live declaration is reported, so every consumer (signatures,
-      // bodies, parameters) reads the function Node runs. Overload
-      // signatures have no body and are untouched.
       const dead = deadDuplicates(decls);
       if (dead.size > 0) decls = decls.filter((d) => !dead.has(d));
       this.declsOf.set(symbol, decls);
@@ -210,7 +198,25 @@ export class CheckerFacade {
    * array where 5.9.3 answered undefined — callers treat them alike). */
   declarationsOf(symbol: Ts7Symbol): readonly Node[] {
     const r = this.redirected(symbol, "decl");
-    return r !== null ? this.declarationsOf(r) : this.rawDeclarationsOf(symbol);
+    if (r !== null) return this.declarationsOf(r);
+    let decls = this.declsOf.get(symbol);
+    if (decls === undefined) {
+      const project = this.requireProject();
+      decls = (symbol.declarations ?? [])
+        .map((h) => h.resolve(project))
+        .filter((n): n is Node => n !== undefined);
+      // GH #111: a scope that declares the same function more than once
+      // (JS allows it outside ES modules and strict blocks) instantiates
+      // every declaration at scope entry, in order — the LAST one is the
+      // binding's value and the earlier ones are never observable. Only
+      // the live declaration is reported, so every consumer (signatures,
+      // bodies, parameters) reads the function Node runs. Overload
+      // signatures have no body and are untouched.
+      const dead = deadDuplicates(decls);
+      if (dead.size > 0) decls = decls.filter((d) => !dead.has(d));
+      this.declsOf.set(symbol, decls);
+    }
+    return decls;
   }
 
   /** 5.9.3's symbol.valueDeclaration (a dead duplicate function
