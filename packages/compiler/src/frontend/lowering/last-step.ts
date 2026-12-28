@@ -103,9 +103,10 @@ export function lastStep(
     const built = withSlots(level);
     if (built !== null) return { built, hint: null };
   }
-  const built = withFamilies(options, refused, noted, off, lower, (rest) => slotsOf(rest, copies, noSlots.leftOut));
+  const { built, loss } = withFamilies(options, refused, noted, off, lower, (rest) => slotsOf(rest, copies, noSlots.leftOut));
   if (built !== null) return { built, hint: null };
-  return { built: null, hint: (slots.find((s) => s.loss !== null) ?? slots.find((s) => s.needed) ?? slots[0])?.hint() ?? null };
+  // (A slot's own loss comes first: what it needs is without families.)
+  return { built: null, hint: slots.find((s) => s.loss !== null)?.loss ?? loss ?? (slots.find((s) => s.needed) ?? slots[0])?.hint() ?? null };
 
   /** 1 and 2 at one level: the one to keep, or null where neither is whole. */
   function withSlots(level: ClosedSlotChoice): LowerResult | null {
