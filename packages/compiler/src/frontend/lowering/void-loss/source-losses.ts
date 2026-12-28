@@ -9,7 +9,7 @@ import { locOf } from "../../program.js";
 import type { SrcLoc } from "../../../ir/nodes.js";
 import type { SoleMembers } from "../../types/sole-member.js";
 import { GaveUp } from "./type-walk.js";
-import { holdsAny, holdsOpen, holdsVoid, isVoidish, isOpen, meets } from "./void-types.js";
+import { holdsAny, holdsOpen, holdsVoid, isVoidish, isOpen, mayHoldOpen, meets } from "./void-types.js";
 
 /** `rule`: the kind of loss, by the names SEMANTICS.md S172 gives them. U1 is
  * a type the check gave up on, which counts as a loss. */
@@ -71,11 +71,17 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
   const excused = new Set<string>();
   const declared = new Map<string, number>();
   const ownMembers = new Set<string>();
-  const intoParameter: ts.Node[] = [];
+  /** Where an `any` may go into a type parameter (mayHoldOpen). That loses
+   * something only where a use of a generic makes one void, which the whole
+   * program tells: `check` is for the end, and for such a program alone. In
+   * any other it could only take time, or give up and refuse the program. */
+  const maybeIntoParameter: { readonly node: ts.Node; readonly check: () => void }[] = [];
   /** What the excused literals return: thrown away, so in no place. */
   const thrownAway = new Set<ts.Node>();
   let voidInstance = false;
   const lose = (rule: VoidLoss["rule"], node: ts.Node, reason: string): void => void losses.push({ rule, loc: locOf(node), reason });
+
+  const loseIntoParameter = (node: ts.Node): void => lose("L4", node, "an 'any' goes into a type parameter that is void in some use");
 
   /** A value TypeScript calls `never`: cast to it, or `null!`. */
   const forged = (e: ts.Expression): boolean =>
@@ -155,7 +161,7 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     const anyInto = (holds: typeof holdsVoid): boolean =>
       meets(checker, from, to, (a, b) => (a.flags & ts.TypeFlags.Any) !== 0 && (b.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0 && holds(checker, b));
     if (anyInto(holdsVoid)) lose("L3", node, `an 'any' this function gives would be lost in a place of type '${checker.typeToString(to)}'`);
-    else if (anyInto(holdsOpen)) intoParameter.push(node);
+    else if (anyInto(mayHoldOpen)) maybeIntoParameter.push({ node, check: () => { if (anyInto(holdsOpen)) loseIntoParameter(node); } });
   };
 
   /** An `any`, or a value cast to `never`, in a place of another type. */
@@ -170,7 +176,7 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
       return;
     }
     if (holdsVoid(checker, place)) lose(never ? "G2" : "L3", e, `${never ? "a value cast to 'never'" : "an 'any'"} would be lost in a place of type '${checker.typeToString(place)}'`);
-    else if (holdsOpen(checker, place)) intoParameter.push(e);
+    else if (mayHoldOpen(checker, place)) maybeIntoParameter.push({ node: e, check: () => { if (holdsOpen(checker, place)) loseIntoParameter(e); } });
   };
 
   const checkCast = (e: ts.AsExpression | ts.TypeAssertion): void => {
@@ -178,7 +184,8 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     if ((to.flags & ts.TypeFlags.Never) !== 0) return;
     const from = checker.getTypeAtLocation(e.expression);
     if (holdsVoid(checker, to) && !holdsVoid(checker, from)) lose("L3", e, `a value cast to '${checker.typeToString(to)}' would be lost`);
-    else if (holdsAny(checker, from) && holdsOpen(checker, to)) intoParameter.push(e);
+    // (Its functions too are looked at only at the end, if it holds no open type.)
+    else if (holdsAny(checker, from) && mayHoldOpen(checker, to)) maybeIntoParameter.push({ node: e, check: () => { if (holdsOpen(checker, to)) loseIntoParameter(e); else checkFunctionType(e, from, to); } });
     else checkFunctionType(e, from, to);
   };
 
@@ -251,10 +258,14 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
   // question was, and ends the check: others would take as long again.
   try {
     visitAll(checkNode);
+    // (A check may add another.)
+    if (voidInstance) for (const { node, check } of maybeIntoParameter) {
+      here = node;
+      check();
+    }
   } catch (e) {
     if (!(e instanceof GaveUp) || here === undefined) throw e;
     lose("U1", here, e.message);
   }
-  if (voidInstance) for (const e of intoParameter) lose("L4", e, "an 'any' goes into a type parameter that is void in some use");
   return { losses, excused, declared };
 }
