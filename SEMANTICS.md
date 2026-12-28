@@ -12916,8 +12916,8 @@ with no value. The program is a SyntaxError as in Node, unless the module's own
 source, followed through `export *` as the engine does, has the name for
 certain, and every other name the program's modules import is there for certain
 too. Where the source does not say, the error stays, which is wrong if the name
-is there: behind a declaration file, a package, a `.cts` file or
-`import x = N.y`. In a program that links that way, a value that only a
+is there: behind a declaration file, a package, a `.cts` file, `import x = N.y`,
+or an `export default x` where the file only imports `x`. In a program that links that way, a value that only a
 `declare module` block declares is read from the file, compared as above, or
 the read is refused (SC1013), whatever the value is: an enum, a namespace, or
 one that a block for a relative path (`declare module "./m.ts"`) adds. A name

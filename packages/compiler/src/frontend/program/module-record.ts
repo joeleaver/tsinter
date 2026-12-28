@@ -81,7 +81,7 @@ export function linksForCertain(from: ts.SourceFile, spec: ts.Expression, name: 
           return stmt.moduleSpecifier !== undefined ? requested(sf, stmt.moduleSpecifier, of) : local(sf, of);
         }
       } else if (ts.isExportAssignment(stmt)) {
-        if (wanted === "default") return stmt.isExportEquals ? "unsure" : { module: sf, name: wanted };
+        if (wanted === "default") return stmt.isExportEquals || !namesValue(sf, stmt.expression) ? "unsure" : { module: sf, name: wanted };
       } else {
         const own = exported(stmt, wanted);
         if (own !== "no") return own === "unsure" ? own : { module: sf, name: wanted };
@@ -136,6 +136,12 @@ function builtinNames(spec: string): ReadonlySet<string> | null {
   } catch {
     return null;
   }
+}
+
+/** Is `e`, a default export, a value for certain? The loader drops one that
+ * only names a type; a name that `sf` does not declare itself is not followed. */
+function namesValue(sf: ts.SourceFile, e: ts.Expression): boolean {
+  return !ts.isIdentifier(e) || sf.statements.some((stmt) => binds(stmt, e.text) === "yes");
 }
 
 /** Does `stmt` itself bind `name`? "unsure" for `import name = N.y`, which may

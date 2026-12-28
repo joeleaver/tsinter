@@ -472,6 +472,8 @@ const CONFLICTS: Program[] = ([
 CONFLICTS.push(
   added("the name, and JavaScript without a name that its declaration file has", `import "./r.ts";\nimport "./aug.ts";\nimport { gone } from "./o.js";\nconsole.log("main");\nexport const f = () => gone;`,
     { ...PASSES_ON, "o.js": `export const other = 6;`, "o.d.ts": `export declare const gone: number;` }),
+  added("a default that names a type", UNREAD, { ...PASSES_ON, "n.ts": `interface I { a: number }\nexport default I;` },
+    `// @ts-ignore\nimport d from "./n.ts";\nexport const v: number = 1;\nexport { d as extra };`),
 );
 /** The file has no `extra` when it runs: Node's error, before any output. */
 const LACKS_EXTRA: Program[] = ([
@@ -562,7 +564,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
         const entry = write(p);
         const node = nodeRun([entry]);
         expect([node.stdout, node.status]).toEqual(["", 1]);
-        expect(node.stderr).toMatch(/SyntaxError: The requested module '@x\/m' contains conflicting star exports|'\.\/o\.js' does not provide an export named 'gone'/);
+        expect(node.stderr).toMatch(/SyntaxError: The requested module '@x\/m' contains conflicting star exports|'\.\/o\.js' does not provide an export named 'gone'|'\.\/n\.ts' does not provide an export named 'default'/);
         const res = await build(entry, backend);
         if (!res.ok) throw new Error(textOf(res));
         const got = backend === "wasm" ? { ...(await runWasmToTrap(res.binaryPath)), exitCode: 1 } : await nativeRun(res.binaryPath, []);
