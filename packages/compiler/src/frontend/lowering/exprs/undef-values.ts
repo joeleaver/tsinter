@@ -13,7 +13,7 @@ import { readableLater } from "./operand-hold.js";
  * value that never is one (literals, arithmetic, comparisons,
  * conversions, fresh allocations). */
 export function mayHoldSlotUndef(e: IrExpr): boolean {
-  if (definedReads.has(e)) return false;
+  if (definedReads.has(e) || e.kind === "present") return false;
   const k = e.type.kind;
   if (isUnitType(e.type) || k === "void" || k === "dyn" || k === "jsval" || k === "caught") return false;
   switch (e.kind) {
@@ -21,8 +21,6 @@ export function mayHoldSlotUndef(e: IrExpr): boolean {
       return e.dropped !== true; // (evaluated first, its receiver may)
     case "lengthHeld":
       return mayHoldSlotUndef(e.value);
-    case "libCall":
-      return !e.fn.startsWith("big."); // (every bigint operation answers a value)
     case "numLit":
     case "strLit":
     case "boolLit":
@@ -47,15 +45,13 @@ export function mayHoldSlotUndef(e: IrExpr): boolean {
   }
 }
 
+/** The kinds whose uses the missing-value pass checks (backend/shared/
+ * missing/): a read of one says that it is known to hold a value. */
+const CHECKED_LATER: ReadonlySet<IrType["kind"]> = new Set(["map", "set", "bigint", "symbol"]);
+
 /** GH #101: reads undefElse hands its continuation — known to hold a
  * value, so nothing under them re-tests for undefined. */
 const definedReads = new WeakSet<IrExpr>();
-
-/** `e`, known to hold a value: nothing tests it for undefined. */
-export function knownDefined(e: IrExpr): IrExpr {
-  definedReads.add(e);
-  return e;
-}
 
 /** GH #101 (SEMANTICS.md S119): an observer of `e` that answers otherwise
  * where `e` holds its slot's undefined — `onUndef` there (its result type
@@ -65,7 +61,7 @@ export function knownDefined(e: IrExpr): IrExpr {
 export function undefElse(L: Lowerer, e: IrExpr, loc: SrcLoc, onUndef: (t: IrType) => IrExpr, f: (read: IrExpr) => IrExpr): IrExpr {
   if (!mayHoldSlotUndef(e)) return f(e);
   return bindOnce(L, e, loc, (read) => {
-    const known: IrExpr = { ...read };
+    const known: IrExpr = read.kind === "varRef" && CHECKED_LATER.has(read.type.kind) ? { ...read, known: true } : { ...read };
     definedReads.add(known);
     const body = f(known);
     return { kind: "ternary", cond: isUndefExpr(read, false, loc), then: onUndef(body.type), else_: body, type: body.type, loc };

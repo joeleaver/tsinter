@@ -1,0 +1,65 @@
+/* The pass that puts the missing-value checks in (GH #1199, SEMANTICS.md
+ * S119): every operand whose rule acts on a missing value, and that isn't
+ * surely there, is wrapped in `present`; a bigint operator lists the
+ * operands to test once both have run. It also drops a `present` the
+ * lowering made around a value that surely is there. */
+import type { IrExpr, IrFunction, IrModule } from "../../../ir/nodes.js";
+import { actingOperands } from "./operands.js";
+import { isPresent, presentLocals } from "./proof.js";
+
+type AnyNode = Record<string, unknown> & { kind: string };
+
+/** `mod` with its checks. Shares what doesn't change; a module that needs
+ * none is returned itself. */
+export function addPresence(mod: IrModule): IrModule {
+  const functions = mapSame(mod.functions, addToFunction);
+  return functions === mod.functions ? mod : { ...mod, functions };
+}
+
+function addToFunction(fn: IrFunction): IrFunction {
+  let locals: ReadonlySet<string> | null = null;
+  const proven = (e: IrExpr): boolean => isPresent(e, (locals ??= presentLocals(fn)));
+
+  const rewrite = (n: unknown): unknown => {
+    if (n === null || typeof n !== "object") return n;
+    if (Array.isArray(n)) return mapSame(n, rewrite);
+    let node = n as Record<string, unknown>;
+    for (const key of Object.keys(node)) {
+      if (key === "type" || key === "loc") continue;
+      const was = node[key];
+      const now = rewrite(was);
+      if (now !== was) node = { ...node, [key]: now };
+    }
+    return typeof node["kind"] === "string" ? check(node as AnyNode) : node;
+  };
+
+  const check = (node: AnyNode): unknown => {
+    if (node.kind === "present") return proven(node["value"] as IrExpr) ? node["value"] : node;
+    const mixed: number[] = [];
+    let out = node;
+    for (const { slot, index, value, rule } of actingOperands(node)) {
+      if (proven(value)) continue;
+      if (rule === "mixed") {
+        mixed.push(index!);
+        continue;
+      }
+      const present: IrExpr = { kind: "present", value, why: rule, type: value.type, loc: value.loc };
+      const held = out[slot];
+      out = { ...out, [slot]: Array.isArray(held) ? held.map((x, i) => (i === index ? present : x)) : present };
+    }
+    return mixed.length > 0 ? { ...out, checked: mixed } : out;
+  };
+
+  const body = rewrite(fn.body) as IrFunction["body"];
+  return body === fn.body ? fn : { ...fn, body };
+}
+
+/** `list.map(f)`, or `list` itself where nothing changed. */
+function mapSame<T>(list: T[], f: (item: T) => T): T[] {
+  let out: T[] | null = null;
+  list.forEach((item, i) => {
+    const now = f(item);
+    if (now !== item) (out ??= [...list])[i] = now;
+  });
+  return out ?? list;
+}

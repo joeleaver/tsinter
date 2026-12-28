@@ -189,7 +189,7 @@ describe("a missing value's readers answer as Node", () => {
   }
 });
 
-const STOP = "a bigint operator over a value holding undefined (Node answers a number, which this bigint-typed result cannot hold — SEMANTICS.md S119) [SC1090 at a bigint operator]";
+const STOP = "a bigint operator over a value holding undefined (Node answers a number, which this bigint-typed result cannot hold — SEMANTICS.md S119)";
 
 describe("a bigint operator that Node answers with a number stops by name", () => {
   const rows: Record<string, string> = {

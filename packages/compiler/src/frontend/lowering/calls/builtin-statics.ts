@@ -7,7 +7,7 @@ import { locOf } from "../../program.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { lowerUrlBaseArgs } from "../builtins/url.js";
 import { undefinedAsText } from "../exprs/undef-values.js";
-import { memberRecvGuard, undefThrowGuard } from "../exprs/undef-guards.js";
+import { presentRecv } from "../exprs/present.js";
 
 /** `Object.keys(r)` / `Object.values(r)` / `Object.entries(r)` over FIXED
    * record shapes: the field list is compile-time-known, so each lowers to
@@ -65,7 +65,7 @@ import { memberRecvGuard, undefThrowGuard } from "../exprs/undef-guards.js";
       // arms from the runtime's +1-or-NULL answer.
       const type = L.irTypeOf(call);
       if (type.kind !== "union") L.badType(call, L.typeOf(call));
-      const read: IrExpr = { kind: "libCall", fn: "sym.keyFor", args: [undefThrowGuard(L, sym, "undefined is not a symbol", loc)], type, loc };
+      const read: IrExpr = { kind: "libCall", fn: "sym.keyFor", args: [sym], type, loc };
       return L.maybeNarrow(read, call);
     }
     L.unsupported(
@@ -89,12 +89,12 @@ import { memberRecvGuard, undefThrowGuard } from "../exprs/undef-guards.js";
     if (name === "toString" && call.arguments.length === 0) {
       const receiver = L.lowerExpr(access.expression);
       if (receiver.type.kind !== "symbol") return null;
-      return { kind: "libCall", fn: "sym.toString", args: [memberRecvGuard(L, access, receiver)], type: STRING, loc };
+      return { kind: "libCall", fn: "sym.toString", args: [presentRecv(access, receiver)], type: STRING, loc };
     }
     if (name === "valueOf" && call.arguments.length === 0) {
       const receiver = L.lowerExpr(access.expression);
       if (receiver.type.kind !== "symbol") return null;
-      return memberRecvGuard(L, access, receiver);
+      return presentRecv(access, receiver);
     }
     return null; // description-as-a-call, ... → the stdlib member fence
   }

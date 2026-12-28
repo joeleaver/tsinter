@@ -1,0 +1,18 @@
+/* `present`: a value, or Node's error where it is missing. */
+import type { IrExpr } from "../expr.js";
+import type { IrType, SrcLoc } from "../types.js";
+
+/** What using a missing value does (SEMANTICS.md S119). */
+export type Missing =
+  /** TypeError: Cannot read properties of undefined (reading '<read>'). */
+  | { read: string }
+  /** TypeError with this message. */
+  | { text: string }
+  /** The program ends by name (S122): Node's answer has no place here. */
+  | { stop: string };
+
+/** `value`, tested once for its slot's undefined (null in a reference
+ * kind); a missing one does what `why` says. Placed by the lowering where
+ * only the source gives the text or the place, elsewhere by
+ * backend/shared/missing/add-presence.ts. */
+export type IrExprPresent = { kind: "present"; value: IrExpr; why: Missing; type: IrType; loc: SrcLoc };

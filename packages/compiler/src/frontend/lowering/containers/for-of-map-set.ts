@@ -13,8 +13,6 @@ import {
   VOID,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { mayHoldSlotUndef } from "../exprs/undef-values.js";
-import { notIterableCheck } from "../stmts/for-of.js";
 import { forOfVarTarget } from "../stmts/hoisting.js";
 import { lowerDestructuringAssign } from "../stmts/destructuring-assign.js";
 import { locOf } from "../../program.js";
@@ -218,14 +216,10 @@ import type { ForOfIterProjection } from "./for-of-iters.js";
         loc,
       };
       const caught = L.declareHiddenLocal("%iterexc", CAUGHT);
-      // GH #1199 (SEMANTICS.md S119 (a)): the loop's own source is tested
-      // here; the source of a `.keys()` was where the method was read.
-      const check = proj === undefined && mayHoldSlotUndef(iterable) ? [notIterableCheck(ref(m.id, contT), stmt.expression, loc)] : [];
       return {
         kind: "block",
         body: [
           { kind: "varDecl", localId: m.id, init: iterable, loc },
-          ...check,
           { kind: "exprStmt", expr: iter("iterEnter", [], VOID), loc },
           {
             kind: "tryCatch",

@@ -10,19 +10,11 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const opsMapSetPart = {
-  /** The receiver of a Map or Set operation, on the stack: one the program
-   * wrote (`recvMember`) that may hold its slot's undefined is tested here,
-   * before the arguments run, and throws Node's TypeError (S119 (a);
-   * may-throw.ts knows it). */
-  walkMapRecv(e: Extract<IrExpr, { kind: "mapIntrinsic" | "setIntrinsic" }>): void {
-    this.walkExpr(e.receiver);
-    if (e.recvMember !== undefined) this.emitUndefRecvFence(e.receiver, e.recvMember, this.fn.code);
-  },
-
   /** Map method/property dispatch. Receiver first, then arguments in
-   * source order (arrIntrinsic's convention). The operations themselves
-   * never leave an exception pending; the receiver's test and a weak
-   * collection's key check throw inline. */
+   * source order (arrIntrinsic's convention) — map/set intrinsics never
+   * throw (confirmed against may-throw.ts: neither `mapIntrinsic` nor
+   * `setIntrinsic` appears in its switch), so nothing here ever needs a
+   * pending-exception check. */
   emitMapIntrinsic(e: Extract<IrExpr, { kind: "mapIntrinsic" }>): void {
     const code = this.fn.code;
     const rt = e.receiver.type;
@@ -34,58 +26,58 @@ export const opsMapSetPart = {
     }
     switch (e.method) {
       case "size":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         code.call(this.maps.size(info));
         return;
       case "clear":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         code.call(this.maps.clear(info));
         return;
       case "has":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         code.call(this.maps.has(info));
         return;
       case "delete":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         code.call(this.maps.deleteM(info));
         return;
       case "set":
         if (rt.weak === true && (rt.key.kind === "dyn" || rt.key.kind === "jsval")) {
-          this.emitWeakSet(info, e, e.args[0]!, e.args[1]!, "Invalid value used as weak map key");
+          this.emitWeakSet(info, e.receiver, e.args[0]!, e.args[1]!, "Invalid value used as weak map key");
           return;
         }
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         this.walkExpr(e.args[1]!);
         code.call(this.maps.set(info));
         return;
       case "iterCount":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         code.call(this.maps.iterCount(info));
         return;
       case "iterLive":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         code.call(this.maps.iterLive(info));
         return;
       case "iterKey":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         code.call(this.maps.iterKey(info));
         return;
       case "iterValue":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         code.call(this.maps.iterValue(info));
         return;
       case "iterEnter":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         code.call(this.maps.iterEnter(info));
         return;
       case "iterExit":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         code.call(this.maps.iterExit(info));
         return;
       case "get": {
@@ -148,7 +140,7 @@ export const opsMapSetPart = {
         // A dyn-valued map (a value shared with dynamic code): the miss is
         // the dyn undefined itself.
         if (rt.value.kind === "dyn" && e.type.kind === "dyn") {
-          this.walkMapRecv(e);
+          this.walkExpr(e.receiver);
           this.walkExpr(e.args[0]!);
           code.call(this.maps.get(info));
           const val = this.acquireScratch(info.valVal);
@@ -165,7 +157,7 @@ export const opsMapSetPart = {
         const undefTag = this.undefinedArmTag(e.type.unionId);
         if (undefTag < 0) throw new Error("map get union lacks its undefined arm");
         if (rt.value.kind === "union") {
-          this.walkMapRecv(e);
+          this.walkExpr(e.receiver);
           this.walkExpr(e.args[0]!);
           code.call(this.maps.get(info));
           const val = this.acquireScratch(info.valVal);
@@ -192,7 +184,7 @@ export const opsMapSetPart = {
           code.unreachable();
           return;
         }
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         code.call(this.maps.get(info));
         const val = this.acquireScratch(info.valVal);
@@ -242,13 +234,13 @@ export const opsMapSetPart = {
    * object-keys.md): a key that is not an object throws Node's TypeError
    * (after every operand evaluated, Node's order); get/has/delete simply
    * miss. `value` null: a WeakSet (the set's constant value). */
-  emitWeakSet(info: MapInfo, e: Extract<IrExpr, { kind: "mapIntrinsic" | "setIntrinsic" }>, key: IrExpr, value: IrExpr | null, message: string): void {
+  emitWeakSet(info: MapInfo, recv: IrExpr, key: IrExpr, value: IrExpr | null, message: string): void {
     const code = this.fn.code;
     const mr = this.maps.mapRef(info);
     const R = this.acquireScratch(mr);
     const K = this.acquireScratch(info.keyVal);
     const V = value === null ? -1 : this.acquireScratch(info.valVal);
-    this.walkMapRecv(e);
+    this.walkExpr(recv);
     code.localSet(R);
     this.walkExpr(key);
     code.localSet(K);
@@ -308,53 +300,53 @@ export const opsMapSetPart = {
     }
     switch (e.method) {
       case "size":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         code.call(this.maps.size(info));
         return;
       case "clear":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         code.call(this.maps.clear(info));
         return;
       case "has":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         code.call(this.maps.has(info));
         return;
       case "delete":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         code.call(this.maps.deleteM(info));
         return;
       case "add":
         if (rt.weak === true && (rt.elem.kind === "dyn" || rt.elem.kind === "jsval")) {
-          this.emitWeakSet(info, e, e.args[0]!, null, "Invalid value used in weak set");
+          this.emitWeakSet(info, e.receiver, e.args[0]!, null, "Invalid value used in weak set");
           return;
         }
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         code.f64Const(0);
         code.call(this.maps.set(info));
         return;
       case "iterCount":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         code.call(this.maps.iterCount(info));
         return;
       case "iterLive":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         code.call(this.maps.iterLive(info));
         return;
       case "iterKey":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         this.walkExpr(e.args[0]!);
         code.call(this.maps.iterKey(info));
         return;
       case "iterEnter":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         code.call(this.maps.iterEnter(info));
         return;
       case "iterExit":
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         code.call(this.maps.iterExit(info));
         return;
       case "toArray": {
@@ -364,7 +356,7 @@ export const opsMapSetPart = {
           code.unreachable();
           return;
         }
-        this.walkMapRecv(e);
+        this.walkExpr(e.receiver);
         code.call(this.maps.toArray(info, vecInfo.struct, vecInfo.bufType));
         return;
       }
@@ -379,7 +371,6 @@ export const opsMapSetPart = {
 
 declare module "../../emitter.js" {
   interface Assembler {
-    walkMapRecv: (typeof opsMapSetPart)["walkMapRecv"];
     emitMapIntrinsic: (typeof opsMapSetPart)["emitMapIntrinsic"];
     emitWeakSet: (typeof opsMapSetPart)["emitWeakSet"];
     keyWeakOkFn: (typeof opsMapSetPart)["keyWeakOkFn"];

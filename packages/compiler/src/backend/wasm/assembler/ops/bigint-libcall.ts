@@ -18,6 +18,7 @@ export const opsBigintLibcallPart = {
     const big = this.big;
     const args = (): void => {
       for (const a of e.args) this.walkExpr(a);
+      if (e.checked !== undefined) this.emitMixedCheck(e.checked, big.bigRef());
     };
     const strArg = (i: number): string => {
       const a = e.args[i];
