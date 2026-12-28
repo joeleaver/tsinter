@@ -188,7 +188,7 @@ const REFUSED: [Row, string][] = [
   [row("TP-59 an installed package of that name", TYPES + ONLY, { "node_modules/@x/math/package.json": `{"name":"@x/math","main":"i.js"}`, "node_modules/@x/math/i.js": `exports.q = 1;\n` }), "SC2011"],
   [{ ...row("TP-60 a path into a workspace package that Node runs as built", `${TYPES}import type { One } from "m";\n${ONLY}export const one: One = { a: 1 };\n`, BUILT, IN_M), links: LINK_M }, "SC2011 values of type 'Pt'"],
   [row("TP-61 the program's own package, whose built file is missing", TYPES + ONLY, { "package.json": `{"name":"@x/math","type":"module","exports":"./dist/math.js"}`, "src/math.ts": VALUE }, {}), "SC2011"],
-  [row("TP-62 blocks whose tsconfigs lead to two files", `/// <reference path="./sub/more.d.ts" />\n${TYPES}${ONLY}`, {
+  [row("TP-62 blocks whose tsconfigs lead to two files", `/// <reference path="./sub/more.d.ts" />\n${TYPES}import { q } from "./sub/other.ts";\n${ONLY}console.log(q);\n`, {
     "sub/more.d.ts": `declare module "@x/math" { export interface Pt { z?: number } }\n`, "sub/tsconfig.json": tsconfig({ "@x/math": ["./other.ts"] }), "sub/other.ts": VALUE,
   }), "SC2011"],
   [row("TP-63 a block that a .d.ts with exports adds", `/// <reference path="./aug.d.ts" />\n${TYPES}${ONLY}`, { "aug.d.ts": `export {};\ndeclare module "@x/math" { interface Pt { z?: number } }\n` }), "SC2011"],
