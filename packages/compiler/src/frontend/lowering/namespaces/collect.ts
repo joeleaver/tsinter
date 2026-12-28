@@ -181,6 +181,14 @@ export function nsPathPrefix(node: ts.Node, modifierDecl?: ts.Node): string {
   return `${segs.join("%")}${exported ? "" : `%${parent.getStart()}`}.`;
 }
 
+/** Is `decl` a variable a namespace's block declares, exported or not? One
+ * without an initializer has no dead zone here: code that runs before its
+ * line reads and writes its slot, where Node may throw (S119). */
+export function isNamespaceVariable(decl: ts.VariableDeclaration): boolean {
+  const stmt = decl.parent.parent;
+  return ts.isVariableStatement(stmt) && ts.isModuleBlock(stmt.parent);
+}
+
 /** The registered namespace-block kind a symbol's declaration sits in
  * ("flattened" — a lowered value namespace; "typeOnly" — a skipped
  * non-instantiated one, whose only value members are import= aliases), or
