@@ -129,11 +129,9 @@ export class CheckerFacade {
     return (symbol.declarations ?? []).some((h) => pred(h.path as unknown as string));
   }
 
-  /** Is `symbol` declared, and only in TypeScript's own library files? */
-  onlyInDefaultLibrary(symbol: Ts7Symbol): boolean {
-    const { program } = this.requireProject();
-    const files = (symbol.declarations ?? []).map((h) => program.getSourceFileMetadataByPath(h.path));
-    return files.length > 0 && files.every((f) => f?.isDefaultLibrary === true);
+  /** Is `file` one of TypeScript's own library files? (Asked by its path.) */
+  isDefaultLibraryFile(file: SourceFile): boolean {
+    return this.requireProject().program.getSourceFileMetadataByPath(file.path)?.isDefaultLibrary === true;
   }
 
   /** declarationsOf WITHOUT the declared-surface redirect. */

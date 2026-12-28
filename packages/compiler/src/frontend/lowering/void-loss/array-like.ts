@@ -1,7 +1,8 @@
 /* Is a type like an array? The walks of void-types.ts ask it of every object
- * type, for they don't look at an array's own members. The answer is always
- * checker.isArrayLikeType's; this file only spares that request where it can
- * take for ever, or where the generic already shows a yes (addsToArray).
+ * type, for they don't look at an array's own members. The answer is
+ * checker.isArrayLikeType's; this file spares that request where it can take
+ * for ever (then there is no answer), or where the generic already shows that
+ * it would be a yes (addsToArray).
  *
  * It asks whether the type is assignable to `readonly any[]`, and before the
  * checker compares two types it looks for a type parameter in the first one's
@@ -11,6 +12,7 @@
  * through its members (`{ [K in keyof M<T>]: M<T>[K] }`, where M<T> has a method
  * that gives a Set<T>): not spared, GH #1129. */
 import * as ts from "../../ts7/adapter.js";
+import { arraysAreTheLibrarys } from "./library-arrays.js";
 
 /** What a value must have to be a `readonly any[]`, whatever the program's
  * `lib` (the members ES5 gives it, without those of every object). */
@@ -58,18 +60,18 @@ export class ArrayLikes {
   /** Does the generic extend an array and leave its members as they are
    * (`interface Listed<T> extends Array<T> { more: T }`)? Then every use of it
    * is like an array, whatever its arguments: the library's `Array<X>` is one
-   * for any X. The checker would compare each use with `readonly any[]` member
-   * by member, and go through the type arguments again for each.
+   * for any X, as long as the program adds nothing to the library types that
+   * are compared (library-arrays.ts). The checker would compare each use with
+   * `readonly any[]` member by member, and go through the type arguments again
+   * for each.
    *
    * A wrong yes would hide a void, so anything unusual gets a no, which only
-   * means that the checker is asked:
+   * means that the checker is asked. Besides such an addition:
    *   - a second base, whose members can stand before the array's
    *     (`extends Partial<Listed<T>>, Array<T>`);
    *   - a member declared anew: `length: T extends "a" ? string : number` is
-   *     right for some uses only, and `@ts-ignore` lets it by;
-   *   - a member of either array that the program declares too, or a signature
-   *     it gives `ReadonlyArray` (`declare global`). What only `Array` has, like
-   *     the `pop` of our own declarations, is not compared. */
+   *     right for some uses only, and `@ts-ignore` lets it by. What only
+   *     `Array` has, like `pop`, may be: the generic's own is not compared. */
   private addsToArray(generic: ts.Type): boolean {
     let adds = arraysWithMore.get(generic);
     if (adds === undefined) arraysWithMore.set(generic, (adds = this.leavesArrayAsItIs(generic)));
@@ -84,16 +86,13 @@ export class ArrayLikes {
     // (Without a place, only the global one is found.)
     const symbol = checker.raw.resolveName("ReadonlyArray", ts.SymbolFlags.Interface);
     if (symbol === undefined) return false;
-    const compared = checker.getDeclaredTypeOfSymbol(symbol);
-    if (checker.getIndexInfosOfType(compared).length !== 1 || checker.getCallSignatures(compared).length > 0 || checker.getConstructSignatures(compared).length > 0) return false;
     // By name in the lists: a member named by a symbol can't be looked up.
     const membersOf = (t: ts.Type): Map<string, ts.Symbol> => new Map(checker.getPropertiesOfType(t).map((p) => [p.name, p]));
     const [own, inherited] = [membersOf(generic), membersOf(array)];
-    return checker.getPropertiesOfType(compared).every((p) => {
+    return checker.getPropertiesOfType(checker.getDeclaredTypeOfSymbol(symbol)).every((p) => {
       const [mine, its] = [own.get(p.name), inherited.get(p.name)];
-      return mine !== undefined && its !== undefined && checker.valueDeclarationOf(mine) === checker.valueDeclarationOf(its)
-        && checker.onlyInDefaultLibrary(p) && checker.onlyInDefaultLibrary(its);
-    });
+      return mine !== undefined && its !== undefined && checker.valueDeclarationOf(mine) === checker.valueDeclarationOf(its);
+    }) && arraysAreTheLibrarys(checker);
   }
 
   /** Is there a generic on `path` whose type arguments double, and double

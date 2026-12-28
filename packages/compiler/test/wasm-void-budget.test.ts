@@ -369,6 +369,21 @@ const ADDED: readonly [string, string, boolean][] = [
   ["interface ReadonlyArray<T> { new (): T }", "Listed<number>", false],
   ["interface More<T> { more: T } interface ReadonlyArray<T> extends More<T> {}", "Listed<number>", false],
   ["interface Array<T> { indexOf(text: string, exact: boolean): string }", "Listed<number>", true],
+  // To a type that the arrays' members name, or that one of those extends.
+  ["interface ArrayIterator<T> { other?: (x: T) => void }", "Listed<never>", false],
+  ["interface ArrayIterator<T> { other?: (x: T) => void }", "Listed<number>", true],
+  ["interface ConcatArray<T> { other?: (x: T) => void }", "Listed<never>", false],
+  ["interface ConcatArray<T> { other?: (x: T) => void }", "ArrRo<never>", false],
+  ["interface IteratorObject<T, TReturn, TNext> { other?: (x: T) => void }", "Listed<never>", false],
+  ["interface IteratorYieldResult<TYield> { other?: (x: TYield) => void }", "Listed<never>", false],
+  ["interface ArrayIterator<T> { other?: { [K in keyof T]-?: T[K] } }", "Listed<number>", false],
+  ["interface ArrayIterator<T> { other?: { [K in keyof T]-?: T[K] } }", "Listed<never>", true],
+  ["interface ArrayIterator<T> extends Set<(x: T) => void> {}", "Listed<never>", false],
+  ["interface More<T> { more?: (x: T) => void } interface ConcatArray<T> extends More<T> {}", "Listed<never>", false],
+  ["interface More { [name: string]: any } interface ConcatArray<T> extends More {}", "Listed<number>", true],
+  ["interface More { (): 1 } interface ConcatArray<T> extends More {}", "Listed<number>", true],
+  ["interface More { new (): 1 } interface ConcatArray<T> extends More {}", "Listed<number>", true],
+  ["namespace ConcatArray { const more: 1 }", "Listed<number>", true],
   // A second base: the checker is asked, also where the array's members win.
   ["", "ArrBefore<number>", false],
   ["", "ArrAfter<number>", true],
@@ -387,6 +402,29 @@ describe("is it like an array, and is the checker asked, where something is unus
     expect([answer, asked, checkers]).toEqual([like, 1, like]);
   }, 120_000);
 });
+
+/* An array of `never` at one use and not at another: the generic is remembered,
+ * and must not answer for both. */
+const PICKED = "interface Picked<T> extends Array<T extends string ? T : never> { gone: void; more?: T }";
+test.each([
+  ["", [[true, 0], [true, 0]]],
+  ["interface ArrayIterator<T> { other?: (x: T) => void }", [[true, 1], [false, 1]]],
+  ["interface ConcatArray<T> { other?: (x: T) => void }", [[true, 1], [false, 1]]],
+  // Nothing that is compared: an empty one and a base like those of @types/node, and other types.
+  ["interface ArrayIterator<T> {}", [[true, 0], [true, 0]]],
+  ["interface At<T> { at(i: number): T | undefined } interface Array<T> extends At<T> {} interface ReadonlyArray<T> extends At<T> {}", [[true, 0], [true, 0]]],
+  ["interface Set<T> { other?: (x: T) => void } interface String { other?: (x: this) => void }", [[true, 0], [true, 0]]],
+])("an array of never at one use only: %s", async (added, expected) => {
+  const found = await typed(`declare global { ${added} }\n${PICKED}`, { some: 'Picked<"a">', none: "Picked<number>" }, (checker, of) => ["some", "none"].map((name) => {
+    const like = checker.isArrayLikeType(of(name));
+    const request = vi.spyOn(checker, "isArrayLikeType");
+    const answer = new Seen(checker, []).isArrayLike(of(name)), asked = request.mock.calls.length;
+    request.mockRestore();
+    expect(answer).toBe(like);
+    return [answer, asked];
+  }));
+  expect(found).toEqual(expected);
+}, 120_000);
 
 /* Each request about a `Listed<…>` in Lists costs twice the one before, 25 s
  * for the last (GH #1169): none may be made. */
@@ -515,6 +553,8 @@ const PROGRAMS: Row[] = [
   // A value lost, in a program with such a type.
   refused("lost-first", `${GROW}const g: () => void = () => 5;\nfunction f(x: Grow<number>): Grow<number> { return x; }\n${END}`, /this function's result would be lost/),
   refused("lost-inside", `interface Grow<T> { next?: Grow<T[]>; end: { r: void } }\nfunction f(j: any): Grow<number> { return j; }\n${END}`, /gave up on|would be lost/),
+  // The members of an array are not looked at, and this one is none (array-like.ts).
+  ...["ArrayIterator", "ConcatArray"].map((added) => refused(`lost-beside-${added}`, `declare global { interface ${added}<T> { other?: (x: T) => void } }\ninterface W<T> extends Array<never> { r: void; q?: T }\nfunction is(x: unknown): x is W<number> { return true; }\nconst o: unknown = Object.assign([], { r: 5 });\nfunction f(x: unknown): void { if (is(x)) return x.r; }\nconst v: any = f(o);\nconsole.log(v);\n${END}`, /at main\.ts:5 a type predicate may call any value void/)),
   refused("lost-box", `${BOX}const g: () => void = () => new Box(1).map((x) => x + 1).x;\nconst w: any = g();\nconsole.log(w);\n${END}`, /this function's result would be lost/),
 ];
 
