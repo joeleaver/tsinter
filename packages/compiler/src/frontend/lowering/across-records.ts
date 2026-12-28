@@ -154,6 +154,7 @@ export class RecordSources {
       case "unionWrap":
       case "unionNarrow":
       case "upcast":
+      case "present":
       case "downcast":
       // A new container of the references given: the array, Map or Set is
       // not the record.
