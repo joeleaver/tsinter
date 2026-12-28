@@ -321,8 +321,8 @@ test("the host functions are those of the round that is kept, and each starts wi
 
 describe("the step after the last round", () => {
   /** What the steps leave for later, by their round: it builds, throws, or is
-   * refused. `asks`: what those lowerings ask for. */
-  interface Later { left?: Record<string, "builds" | "throws" | "refused">; asks?: readonly Switch[] }
+   * refused. `asks`: what those lowerings ask for; `losses`: the values they lose. */
+  interface Later { left?: Record<string, "builds" | "throws" | "refused">; asks?: readonly Switch[]; losses?: Record<string, string> }
   /** The rounds, then the steps, by the round each is made for and the one
    * whose refusal it goes by. `steps`: what a step does; else it is refused.
    * `asks`: what a step's own lowerings ask for. */
@@ -335,8 +335,8 @@ describe("the step after the last round", () => {
       ran.push(on === as.on ? name : `${name} by ${nameOf(as.on)}`);
       if (steps[name] === "throws") throw new Error(name);
       const module = { module: fibModule, diagnostics: [{ code: name }] } as unknown as LowerResult;
-      const left = later.left?.[name] === undefined ? null : ({ of: name } as unknown as FamilyChoice);
-      return { built: steps[name] === "builds" ? module : null, hint: null, later: left, asked: new Set(asks.filter((s) => !on.includes(s as Switch)) as Switch[]) };
+      const left = later.left?.[name] === undefined ? null : ({ of: name, loss: later.losses?.[name] ?? null } as unknown as FamilyChoice);
+      return { built: steps[name] === "builds" ? module : null, hint: null, lost: false, later: left, asked: new Set(asks.filter((s) => !on.includes(s as Switch)) as Switch[]) };
     }, (left, on, as) => {
       const name = nameOf(on);
       const { of } = left as unknown as { of: string };
@@ -381,8 +381,23 @@ describe("the step after the last round", () => {
     expect(stepped({ asks: [F] }, { "-": "throws" }, [], { left: { "-": "builds", F: "refused" } })).toEqual([["-", "F", "T by -", "later F"], null]);
   });
 
+  test("of several values lost later, the first round's is told, each at its refusal", () => {
+    const told = (losses: Record<string, string>, asks: readonly Switch[] = []): (string | undefined)[] => {
+      const { tried } = made({ asks: [F] });
+      const { hints } = stepAfter(ROUNDS, tried.ended, (on) => ({ built: null, hint: null, lost: false, later: { loss: losses[nameOf(on)] ?? null } as unknown as FamilyChoice, asked: new Set(asks.filter((s) => !on.includes(s))) }), () => ({ built: null, asked: new Set() }));
+      return tried.ended.slice(0, 4).map((e) => (e === undefined ? undefined : hints.get(e.result)));
+    };
+    const of = (...names: (string | undefined)[]): unknown => names;
+    const at = (name: string): number => ROUNDS.slice(0, 4).findIndex((r) => nameOf(r) === name);
+    const plain = told({ "-": "one", F: "two" });
+    expect([plain[at("-")], plain[at("F")]]).toEqual(of("one", "two"));
+    // "T" goes by the refusal of the first round: the first round's loss stays.
+    expect(told({ "-": "one", T: "three" }, [T])[at("-")]).toBe("one");
+    expect(told({ T: "three" }, [T])[at("-")]).toBe("three");
+  });
+
   /** Through lowerInRounds: every round refused, and a step that answers. */
-  const whole = (answer: { built: LowerResult | null; hint: string | null; later?: LowerResult | null }, options = {}): { r: LowerResult; steps: number; imports: string[] } => {
+  const whole = (answer: { built: LowerResult | null; hint: string | null; lost?: boolean; later?: LowerResult | null; loss?: string }, options = {}): { r: LowerResult; steps: number; imports: string[] } => {
     const used = new Map<string, { module: string; name: string }>();
     setLibHost({ used } as unknown as LibHostState);
     let steps = 0;
@@ -395,8 +410,8 @@ describe("the step after the last round", () => {
           expect(settings).toBe(as);
           expect([...used.keys()]).toEqual([]);
           used.set("step", { module: "m", name: "step" });
-          const { later } = answer;
-          return steps++ === 0 ? { built: null, hint: null, later: null } : { ...answer, later: later === undefined ? null : ({ gives: later } as unknown as FamilyChoice) };
+          const { later, loss } = answer;
+          return steps++ === 0 ? { built: null, hint: null, lost: false, later: null } : { ...answer, lost: answer.lost ?? false, later: later === undefined ? null : ({ gives: later, loss: loss ?? null } as unknown as FamilyChoice) };
         },
         later: (left, settings, as) => {
           expect(settings).toBe(as);
@@ -421,6 +436,17 @@ describe("the step after the last round", () => {
     expect(whole({ built: null, hint: null }).r.diagnostics).toEqual([{ code: "F", hint: "why" }]);
     expect(whole({ built: null, hint: "lost" }).r.diagnostics).toEqual([{ code: "F", hint: "why; lost" }]);
     expect(whole({ built: null, hint: "lost", later: null }).r.diagnostics).toEqual([{ code: "F", hint: "why; lost" }]);
+  });
+  test("a value that only what is left for later loses is told, but no hint where that builds", () => {
+    const hint = (answer: { hint: string | null; lost?: boolean; later: LowerResult | null }): unknown => {
+      const { r } = whole({ built: null, loss: "later", ...answer });
+      return r.module === null ? (r.diagnostics[0] as { hint?: string }).hint : r.refusedAs!.map((d) => d.hint);
+    };
+    expect(hint({ hint: null, later: null })).toBe("why; later");
+    expect(hint({ hint: "a literal", later: null })).toBe("why; later");
+    expect(hint({ hint: "first", lost: true, later: null })).toBe("why; first");
+    expect(hint({ hint: "first", lost: true, later: MODULE })).toEqual(["why"]);
+    expect(hint({ hint: null, later: MODULE })).toEqual(["why"]);
   });
   test("it is not made where a failed module is followed by the next round", () => {
     for (const fromRound of [2, ROUNDS.length, ROUNDS.length + 1]) {
@@ -491,7 +517,7 @@ describe("a build that fails after the lowering", () => {
         const built = both && o.ambientUnions && (name === "5" || six !== "refused");
         return { module: built ? fibModule : null, diagnostics: [{ code: name }], ...(built ? { ambientUnions: true, name } : {}) } as unknown as LowerResult;
       }, {
-        first: () => ({ built: step === "refused" ? null : { module: fibModule, diagnostics: [], name: "step" } as unknown as LowerResult, hint: "hint", later: null }),
+        first: () => ({ built: step === "refused" ? null : { module: fibModule, diagnostics: [], name: "step" } as unknown as LowerResult, hint: "hint", lost: false, later: null }),
         later: () => null,
       });
       noteAdded(added, lowered, () => new Map());

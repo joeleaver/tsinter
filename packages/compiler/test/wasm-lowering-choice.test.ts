@@ -402,6 +402,30 @@ describe("the lowerings", () => {
     expect(await run({ refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "builds" }, false)).toEqual({ tried: ["plain", "tuples", "slots"], kept: "slots", crossed: false });
   });
 
+  test("the hint: a slot's own loss, then that of the slots beside families, then what kept a member from a slot", () => {
+    const shapes: Record<string, IrRecordShape> = { r0: { id: "r0", fields: [{ name: "w", type: { kind: "f64" } }] }, r1: { id: "r1", fields: [{ name: "s", type: { kind: "string" }, optional: true }, { name: "w", type: { kind: "f64" } }] } };
+    const refused = { module: null, diagnostics: [{ code: "SC1090", message: "refused", loc: { file: "main.ts", start: 5, end: 6 } }] } as unknown as LowerResult;
+    /** The hint, and is it a value lost? */
+    const hint = (own: string | null, beside: string | null): [string | null, boolean] => {
+      const round = new RefusedRound();
+      round.open = true;
+      const pairs = new RecordFamilies(null);
+      pairs.note([["r0", "r1"]], { file: "main.ts", start: 0, end: 1 }, { shape: (id) => shapes[id] ?? null, arms: () => null });
+      round.note(refused, round.copies, false, pairs);
+      let asked = 0;
+      const step = lastStep({}, round, () => refused, () => {
+        const loses = asked++ === 0 ? own : beside;
+        const level = { level: "generic", needed: true, loss: null as string | null, note: () => {}, mayBuild: () => true, hint: () => level.loss ?? "a literal", isWhole: () => {
+          level.loss = loses;
+          return false;
+        } };
+        return [level as unknown as ClosedSlotChoice];
+      });
+      return [step.hint, step.lost];
+    };
+    expect([hint("own", "beside"), hint("own", null), hint(null, "beside"), hint(null, null)]).toEqual([["own", true], ["own", true], ["beside", true], ["a literal", false]]);
+  });
+
   test("two types of one shape that only a lowering with a module noted, one that is not whole, still make a family", () => {
     const shapes = new Map<string, IrRecordShape>([["r0", { id: "r0", fields: [{ name: "w", type: { kind: "f64" } }] }],
       ["r1", { id: "r1", fields: [{ name: "s", type: { kind: "string" }, optional: true }, { name: "w", type: { kind: "f64" } }] }]]);

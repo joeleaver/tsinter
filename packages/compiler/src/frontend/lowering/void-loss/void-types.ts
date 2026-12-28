@@ -81,6 +81,12 @@ function aliasArguments(checker: ts.TypeChecker, t: ts.Type): readonly ts.Type[]
  * an argument of the name does, in what a function there gives or takes too:
  * `Record<string, () => T>`.
  *
+ * A `T` that only a function outside the arguments has gets a no: `{ m:
+ * Readonly<Record<string, number>>; get: () => T }`. That is safe only because
+ * an `any` can't become a record that holds a function (SC1090). Once it can,
+ * this has to look into functions everywhere ('function-beside-name' in
+ * wasm-closed-slot-checks.test.ts is the row that then builds).
+ *
  * Only for a type that mayHoldOpen says yes to, in a program that uses a
  * generic with void: a no then lets the program build. Functions lead to far
  * more types than holdsVoid sees, also to ones that never end (`chunk():

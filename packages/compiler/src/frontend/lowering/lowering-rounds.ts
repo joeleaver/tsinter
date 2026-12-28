@@ -279,11 +279,14 @@ export type RunStep = (on: Round, as: Ended) => Stepped & { readonly asked: Read
 export type RunLater = (later: FamilyChoice, on: Round, as: Ended) => { readonly built: LowerResult | null; readonly asked: ReadonlySet<Switch> };
 
 /** The step after the last round (the header). `ended`: Tried.ended. The first
- * module, or, by the round's refusal, what the step adds to it. */
+ * module, or, by the round's refusal, what the step adds to it, or what is
+ * left of it where that alone loses a value. */
 export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: RunStep, runLater: RunLater): { built: LowerResult | null; hints: ReadonlyMap<LowerResult, string> } {
   const made: (Ended & { readonly later: FamilyChoice | null })[] = [];
   const askedIn = (on: Round, ...sets: readonly ReadonlySet<Switch>[]): Set<Switch> => new Set(sets.flatMap((s) => [...s]).filter((s) => !on.includes(s)));
   const hints = new Map<LowerResult, string>();
+  /** The refusals for which a step lost a value. */
+  const lost = new Set<LowerResult>();
   for (const [i, on] of rounds.entries()) {
     const as = ended[i];
     if (as === undefined || made.some((m) => repeats(m, on))) continue;
@@ -296,6 +299,7 @@ export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: 
       }
       made.push({ on, result: as.result, asked: askedIn(on, as.asked, step.asked), later: step.later });
       if (step.hint !== null && !hints.has(as.result)) hints.set(as.result, step.hint);
+      if (step.lost) lost.add(as.result);
       return step.built;
     });
     if (built !== null) return { built, hints };
@@ -314,6 +318,12 @@ export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: 
         return null;
       }
       again.push({ on, result: as.result, asked: askedIn(on, of.asked, step?.asked ?? new Set()) });
+      // (A value lost here says more than a hint of the steps that is none.)
+      const loss = later?.loss ?? null;
+      if (loss !== null && !lost.has(as.result)) {
+        hints.set(as.result, loss);
+        lost.add(as.result);
+      }
       return step?.built ?? null;
     });
     if (built !== null) return { built, hints };

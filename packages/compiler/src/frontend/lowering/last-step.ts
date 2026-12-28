@@ -30,6 +30,11 @@
  * build keeps its lowering, whatever 9 could build (GH #1221). Within 9 the
  * rounds come in their order, each with all its levels.
  *
+ * WHAT A ROUND'S REFUSAL SAYS BESIDES. The first value that one of the round's
+ * lowerings here, else whole, would lose, in the order they are made. Only where
+ * none loses one: the function literal that kept a covered member from being
+ * lowered.
+ *
  * Of a pair, the one without the crossing is lowered first and is the baseline
  * of the other. Where it is refused, the one with the crossing only has to be
  * whole by itself. Slots are tried only where every refusal is one they can
@@ -70,6 +75,8 @@ export interface Stepped {
   readonly built: LowerResult | null;
   /** What it adds to the refusal of that round. */
   readonly hint: string | null;
+  /** Is `hint` a value that a lowering would lose? */
+  readonly lost: boolean;
   /** What 9 of the header has left to do in this round, if anything. */
   readonly later: FamilyChoice | null;
 }
@@ -88,7 +95,7 @@ export function lastStep(
 ): Stepped {
   const [first, ...others] = round.made;
   const refusal = first?.refusal ?? null;
-  if (!round.open || first === undefined || refusal === null) return { built: null, hint: null, later: null };
+  if (!round.open || first === undefined || refusal === null) return { built: null, hint: null, lost: false, later: null };
   const { uncrossed: off, copies, noSlots } = round;
   const plain = refusal.result;
   const slots = slotsOf(plain, copies, noSlots.leftOut);
@@ -113,12 +120,14 @@ export function lastStep(
   const mayCross = (): boolean => options.ambientUnions !== false && off.used;
   for (const level of slots) {
     const built = withSlots(level);
-    if (built !== null) return { built, hint: null, later: null };
+    if (built !== null) return { built, hint: null, lost: false, later: null };
   }
   const families = new FamilyChoice(options, refused, noted, off);
   const built = families.first({ lower, slotsOf: (rest) => slotsOf(rest, copies, noSlots.leftOut) });
-  if (built !== null) return { built, hint: null, later: null };
-  return { built: null, later: families.hasLater ? families : null, hint: (slots.find((s) => s.loss !== null) ?? slots.find((s) => s.needed) ?? slots[0])?.hint() ?? null };
+  if (built !== null) return { built, hint: null, lost: false, later: null };
+  // (A slot's own loss comes first: what it needs is without families.)
+  const loss = slots.find((s) => s.loss !== null)?.loss ?? families.loss;
+  return { built: null, later: families.hasLater ? families : null, lost: loss !== null, hint: loss ?? (slots.find((s) => s.needed) ?? slots[0])?.hint() ?? null };
 
   /** 1 and 2 at one level: the one to keep, or null where neither is whole. */
   function withSlots(level: ClosedSlotChoice): LowerResult | null {

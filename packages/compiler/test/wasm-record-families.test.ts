@@ -569,6 +569,34 @@ describe("which lowering a program gets", () => {
     expect(whole(new RecordFamilies(noted()), { ...result, module: null })).toBe(true);
   });
 
+  test("the first loss of the closed slots beside them is told, whatever the second lowering comes to", () => {
+    // (At another place than the pair, so families do not lift it.)
+    const refused = { module: null, diagnostics: [{ code: "SC1090", message: "refused", loc: { ...HERE, start: 1 } }], runtimeFences: [] } as unknown as LowerResult;
+    /** `says`: the loss of the level that each lowering makes, in order. */
+    const lossOf = (...says: (string | null)[]): { loss: string | null; built: LowerResult | null; lowered: number } => {
+      const off = new AmbientUnions(false);
+      off.noteUse({ getSourceFile: () => ({ fileName: "main.ts" }), getStart: () => 0, end: 1 } as unknown as ts.Expression);
+      let lowered = 0;
+      const slots = (): ClosedSlotChoice[] => {
+        const level = { level: "generic", loss: null as string | null, note: () => {}, mayBuild: () => true, isWhole: () => {
+          level.loss = says[lowered - 1]!;
+          return false;
+        } };
+        return [level as unknown as ClosedSlotChoice];
+      };
+      const choice = new FamilyChoice({}, [{ result: refused, tupleArms: new TupleArms(false), crossing: false }], noted(), off);
+      const built = choice.first({ slotsOf: slots, lower: () => {
+        lowered++;
+        return refused;
+      } });
+      return { loss: choice.loss, built, lowered };
+    };
+    expect(lossOf("one", "two")).toEqual({ loss: "one", built: null, lowered: 2 });
+    expect(lossOf("one", null)).toEqual({ loss: "one", built: null, lowered: 2 });
+    expect(lossOf(null, "two")).toEqual({ loss: "two", built: null, lowered: 2 });
+    expect(lossOf(null, null)).toEqual({ loss: null, built: null, lowered: 2 });
+  });
+
   test("a read that no check covers is found", () => {
     const union = { kind: "union", unionId: "U" } as const;
     const read = { kind: "unionNarrow", unionId: "U", tag: 1, type: { kind: "string" }, loc: HERE, value: { kind: "recordGet", obj: { kind: "varRef", localId: "a", type: { kind: "record", shapeId: "F" }, loc: HERE }, shapeId: "F", field: "s", type: union, loc: HERE } };

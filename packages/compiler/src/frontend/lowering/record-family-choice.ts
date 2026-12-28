@@ -54,6 +54,7 @@ class Known {
 export class FamilyChoice {
   /** After `first`. */
   private readonly known: Known;
+  private lost: string | null = null;
 
   constructor(
     private readonly options: LowerOptions,
@@ -62,6 +63,14 @@ export class FamilyChoice {
     private readonly off: AmbientUnions,
   ) {
     this.known = new Known(noted);
+  }
+
+  /** For the refusal, where no lowering is kept: what the closed slots beside
+   * the families say of one that was whole but for a value it loses
+   * (ClosedSlotChoice.loss). Of several the first one made: those of `first`
+   * come before those of `later`. */
+  get loss(): string | null {
+    return this.lost;
   }
 
   /** The program with the first able level, or null. */
@@ -127,6 +136,7 @@ export class FamilyChoice {
         const result = lower(settings);
         if (table.unsafe !== null) return null;
         const whole = level === undefined ? settings.tupleArms.isWhole(result, plain) : level.isWhole(result, settings, plain);
+        this.lost ??= level?.loss ?? null;
         return whole ? { ...result, refusedAs: plain.diagnostics } : null;
       };
       // (Both answer null where the lowering throws.)
