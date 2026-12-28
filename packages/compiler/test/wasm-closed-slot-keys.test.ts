@@ -101,6 +101,8 @@ const REFUSED: Row[] = [
     ["callback", "() => A | undefined", "() => U | undefined", CALLED, "lib.put(t, () => held);"],
     ["callback-block", "() => A | undefined", "() => U | undefined", CALLED, "lib.put(t, function () { return held; });"],
     ["callback-typed", "() => A | undefined", "() => U | undefined", CALLED, "lib.put(t, (): A | undefined => held);"],
+    ["callback-cond", "() => A | undefined", "() => U | undefined", CALLED, "lib.put(t, held.a > 0 ? () => held : () => undefined);"],
+    ["callback-gives-cond", "() => A | undefined", "() => U | undefined", CALLED, "lib.put(t, () => (held.a > 0 ? held : undefined));"],
     ["callback-held", "() => A | undefined", "() => U | undefined", CALLED, "const f = (): A | undefined => held;\nlib.put(t, f);"],
     ["callback-in-field", "{ f: () => A | undefined }", "{ f: () => U | undefined }", "console.log(p.f());", "const f = (): A | undefined => held;\nlib.put(t, { f });"],
     ["callback-given", "{ on(u: U | undefined): void }", "{ on(u: A | undefined): void }", "p.on({ a: 4 });", "lib.put(t, { on(u) { console.log(u); } });"],
@@ -134,6 +136,8 @@ const MATCH: Row[] = [
   { id: "has-it", src: generic("U", "U", show("p"), "lib.put(t, { a: 1, o: \"x\" }); const u: U = { a: 2, o: \"y\" }; lib.put(t, u);") },
   { id: "has-it-overloaded", src: overloaded("U", "U", show("p"), "lib.put(\"t\", { a: 1, o: \"x\" });") },
   { id: "has-it-given", src: given("U", "U", show("p"), "lib.put(t, { a: 1, o: \"x\" });") },
+  // The function's type has the argument's own type beside the one with the key.
+  { id: "own-arm", src: generic("(A | string)[]", "(A | U | string)[]", "console.log(p);", "lib.put(t, [held]);") },
   // Nothing lists the keys.
   { id: "unread", src: generic("A", "U", "console.log(p.a, p.o);", "lib.put(t, held);") },
   { id: "unread-given", src: given("A", "U", "console.log(p.a, p.o);", "lib.put(t, { a: 1 });") },
