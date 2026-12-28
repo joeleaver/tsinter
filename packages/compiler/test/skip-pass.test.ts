@@ -18,9 +18,11 @@ import { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import { describe as described, PassCheck, setPassCheck } from "../src/frontend/lowering/pass-check.js";
 import { walksItself } from "../src/frontend/lowering/regex/match-walks.js";
 import { mapType, MapTypeBudgetError } from "../src/frontend/types/map-type.js";
+import { alreadyMapped, forgetRememberedTypes } from "../src/frontend/types/remembered-types.js";
 import { notePassMemory, passMemoryGrown, passMemorySize } from "../src/frontend/types/pass-memory.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
 import * as ad from "../src/frontend/ts7/adapter.js";
+import { BOUND_PARTS_ROWS } from "./bound-parts-rows.js";
 import { checkRow, scratchDir } from "./top10-paperclip-rows.js";
 import { options7 } from "./ts7/harness.js";
 
@@ -93,12 +95,12 @@ const ROWS: PassRow[] = [
 
 let nth = 0;
 /** What a build of `src` gives: its bytes or none, and its messages. */
-async function build(src: string, check: PassCheck | null, main = "main.ts"): Promise<{ bytes: string | null; messages: string[] }> {
+async function build(src: string, check: PassCheck | null, others: Record<string, string> = {}): Promise<{ bytes: string | null; messages: string[] }> {
   // One folder for every build of a row: messages and bytes can name it.
   const dir = join(scratch, `build-${nth}`);
   mkdirSync(dir, { recursive: true });
-  const entry = join(dir, main);
-  writeFileSync(entry, src);
+  const entry = join(dir, "main.ts");
+  for (const [name, text] of Object.entries({ ...others, "main.ts": src })) writeFileSync(join(dir, name), text);
   const outPath = join(dir, "p.wasm");
   rmSync(outPath, { force: true });
   setPassCheck(check);
@@ -127,6 +129,22 @@ describe("a pass left out", () => {
       expect(never.passes).toBe(row.passes + row.leftOut);
       if (row.refuses !== undefined) expect(before.messages.join("\n")).toContain(row.refuses);
       else await checkRow(scratch, { id: row.id, files: { "main.ts": row.src } }, "wasm");
+    }, 240_000);
+  }
+
+  // A pass left out read an entry of the one before it here, and the build
+  // that makes it stopped with SC9001 (bound-parts-leftover.test.ts, which also
+  // runs these against Node).
+  for (const row of BOUND_PARTS_ROWS) {
+    test(`SP-LEFTOVER ${row.id}`, async () => {
+      nth++;
+      const { "main.ts": src, ...others } = row.files;
+      const never = await build(src!, new PassCheck("never"), others);
+      expect(never.messages).toEqual([]);
+      const count = new PassCheck("count");
+      expect(await build(src!, count, others)).toEqual(never);
+      expect(await build(src!, new PassCheck("compare"), others)).toEqual(never);
+      expect([count.passes, count.leftOut]).toEqual(row.id.startsWith("BP-NOTAG") ? [2, 0] : [2, 2]);
     }, 240_000);
   }
 
@@ -306,6 +324,18 @@ describe("tables that outlive a pass tell of new entries, once", () => {
       if (groups === undefined) delete process.env["TSINTER_RECURSIVE_GROUPS"];
       else process.env["TSINTER_RECURSIVE_GROUPS"] = groups;
     }
+  });
+
+  test("SP-FORGOTTEN no answer from before a type passed the budget is given", () => {
+    withLowerer("type A = number[]; export {};\n", (l, _main, alias) => {
+      const a = alias("A");
+      expect(alreadyMapped(a, l.typeCtx)).toBe(undefined);
+      const answer = mapType(a, l.typeCtx);
+      expect(alreadyMapped(a, l.typeCtx)).toBe(answer);
+      // What mapType does at the budget (SP-BUDGET): types that mapped may refuse now.
+      forgetRememberedTypes();
+      expect(alreadyMapped(a, l.typeCtx)).toBe(undefined);
+    });
   });
 
   test("SP-THEN a generic method lowered as a thenable's then", async () => {

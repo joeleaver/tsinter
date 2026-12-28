@@ -14,12 +14,16 @@
  * never wrong; the first pass or discovery has usually filled the tables.
  *
  * ADDING A MODULE-LEVEL TABLE, or a field to one of the objects all passes
- * share (LowererMode)? No type and no test will say that it belongs here.
- * It needs no call only if one of these is true:
+ * share (LowererMode)? test/pass-memory-tables.test.ts lists the tables of
+ * lowering/ and types/ and fails for a new one until it has a line with its
+ * reason; a field, or a table elsewhere, nothing will point out. It needs no
+ * call only if one of these is true:
  *  - its entries hang on the Lowerer, or on the IR of one pass;
  *  - an entry is a function of the source and the checker alone, and is read
  *    only through the function that makes it (a memo);
- *  - what is put in during a pass is taken out again before the pass ends;
+ *  - what is put in during a pass is taken out again before the pass ends, on
+ *    a throw as well: a refusal is a throw that the pass outlives, and an entry
+ *    it leaves behind answers in the next pass with a node of this one's IR;
  *  - no pass reads it: only what comes after the lowering does, and it gets the
  *    same from one pass as from two equal ones. */
 
