@@ -55,6 +55,9 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
     // (throwaway) so the report covers everything the source declares — with
     // the unreached share in its own group.
     const lowered = fe.lower({
+      // Only a build can tell whether a module with opened types holds: it may
+      // accept a program that is refused here (lowering/opened-choice.ts).
+      openedTypes: false,
       dynamic: opts.dynamic ?? false,
       coverage: true,
     });

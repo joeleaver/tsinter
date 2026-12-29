@@ -8,11 +8,13 @@ import { KeptDefaults } from "../src/frontend/lowering/keep-default.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import type { RoundSettings } from "../src/frontend/lowering/lowering-rounds.js";
 import { OpenedChoice } from "../src/frontend/lowering/opened-choice.js";
+import { ordersShown } from "../src/frontend/types/opened-order.js";
 import { atKey, TupleArms } from "../src/frontend/lowering/tuple-arms.js";
 
 /** The attempt over made-up lowerings: the kept module has a stop at "noted",
- * the one with opened types stops at `places`. */
-function attempted(places: readonly string[]): boolean {
+ * the one with opened types stops at `places`. `ordered`: were its unions shown
+ * to keep their order? */
+function attempted(places: readonly string[], ordered = true): boolean {
   const at = (name: string) => ({ file: name, start: 0, end: 0 });
   const stopping = (names: readonly string[]): LowerResult => ({
     module: { functions: [{ body: names.map((n) => ({ kind: "runtimeFence", message: "'f' through a 'g' slot (the result cannot convert to 'x')", always: true, loc: at(n) })) }] },
@@ -20,7 +22,11 @@ function attempted(places: readonly string[]): boolean {
   }) as unknown as LowerResult;
   const first = stopping(["noted", "other"]);
   const choice = new OpenedChoice({}, (_settings, _round, opened) => {
-    if (opened.on) return stopping(places);
+    if (opened.on) {
+      const result = stopping(places);
+      if (ordered) opened.ordered.add(result.module!);
+      return result;
+    }
     (opened as unknown as { pairs: Map<string, Map<string, unknown>> }).pairs.set("wide", new Map([["narrow", {}]]));
     opened.places.add(atKey(at("noted")));
     return first;
@@ -37,5 +43,30 @@ function attempted(places: readonly string[]): boolean {
 describe("the attempt is kept", () => {
   test("where it takes the noted stop away and makes none", () => expect(attempted(["other"])).toBe(true));
   test("not where the noted stop is still there", () => expect(attempted(["noted"])).toBe(false));
+  test("not where the order of a union is not shown", () => expect(attempted(["other"], false)).toBe(false));
   test("not where it stops at a new place", () => expect(attempted(["other", "new"])).toBe(false));
+});
+
+describe("the order of a union's members", () => {
+  type Shapes = Record<string, string[]>;
+  /** Records by their fields' names, and one union of `members`. */
+  const tables = (shapes: Shapes, ...unions: string[][]) => ({
+    types: { shape: (id: string) => ({ id, fields: shapes[id]!.map((name) => ({ name, type: { kind: "f64" as const } })) }), arms: () => null },
+    unions: unions.map((ids, i) => ({ id: `u${i}`, arms: ids.map((shapeId) => ({ kind: "record" as const, shapeId })) })),
+  });
+  const plain = { r0: ["w"], r1: ["w", "n"], r2: ["o"] };
+  const shown = (opened: string[], ...base: string[][]): boolean =>
+    ordersShown(tables(plain, opened), (w, n) => w === "r0" && n === "r1", tables(plain, ...base), (w, n) => w === "r0" && n === "r1");
+
+  test("is compared with the opened type as the plain record it was", () => {
+    expect(shown(["r0", "r1", "r2"], ["r0", "r2"])).toBe(true);
+    expect(shown(["r2", "r0", "r1"], ["r0", "r2"])).toBe(false);
+  });
+  test("agrees with every union it was, in all that one has", () => {
+    expect(shown(["r0", "r1", "r2"], ["r0", "r2"], ["r1", "r0", "r2"])).toBe(false);
+  });
+  test("is not shown where the union was not there", () => {
+    expect(shown(["r0", "r1", "r2"])).toBe(false);
+    expect(shown(["r0", "r1"])).toBe(true);
+  });
 });

@@ -136,6 +136,9 @@ export interface LowerResult {
    * could be kept: what this lowering is compared with the other one by
    * (ambient-union-rounds.ts). */
   wholeProgram?: WholeProgram;
+  /** The module has opened types (types/opened-types.ts). One that fails after
+   * the lowering is built again without (LowerOptions.openedTypes). */
+  openedTypes?: true;
   /** GH #1026: the module keeps a default a `??` would lose
    * (keep-default.ts). One that fails after the lowering is built again
    * without (LowerOptions.keptDefaults). */
@@ -199,6 +202,11 @@ export interface LowerOptions {
   ambientUnions?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
+  /** Given for a module without opened types (types/opened-types.ts): `false`
+   * where there is no build that could say whether one with them holds
+   * (analyze()), else why the module that had them failed after the lowering. A
+   * refusal then says so. */
+  openedTypes?: false | OpenedFailure;
   /** The number of the first round to try (lowering-rounds.ts), for a program
    * whose module of an earlier round failed: that one and what follows it in
    * its pair, no other. Left out, all rounds from the first. */
@@ -221,6 +229,12 @@ export interface LowerOptions {
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
+/** Why a module with opened types was given up after the lowering. */
+export interface OpenedFailure {
+  readonly why: string;
+  readonly loc?: SrcLoc;
+}
+
 export interface LowererMode {
   /** Names of bodies the discovery pass reached; null lowers everything. */
   reachable?: ReadonlySet<string> | null;

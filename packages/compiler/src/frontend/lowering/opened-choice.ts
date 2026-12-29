@@ -29,8 +29,8 @@
  * crossing beside a baseline that builds, kept defaults).
  *
  * WHAT IS KEPT. The lowering with opened types where it is whole by the terms
- * its settings had, checks no dynamic value into an opened type
- * (opened-checks.ts), holds no stop of alwaysStops at a noted place, and none at
+ * its settings had, has the members of its unions in the order they had
+ * (types/opened-order.ts), holds no stop of alwaysStops at a noted place, and none at
  * a place where the module before it had none; none at all where everything was
  * refused before it. Places are compared, not counts:
  * one helper serves several lines, with the position of the first. Else the
@@ -39,10 +39,20 @@
  * the opened type (S122) is no such stop: it ends only a program whose value is
  * none of the narrower types.
  *
- * ORDER OF MEMBERS. Its record types have the ids they have in the lowering
- * whose settings it has (ShapeRegistry.keepIds): the members of a union are
- * sorted by them, and a dynamic value takes the first member that fits. So a
- * union that both have keeps its order.
+ * With everything refused before it, any stop of alwaysStops drops it, also one
+ * that has nothing to do with the opening: there is no module to compare with,
+ * and the program would build and then stop.
+ *
+ * And it has to hold after the lowering. The backend gives up a module that
+ * checks a dynamic value into an opened type (OpenedCheck), and after that or
+ * any other failure the driver builds the program again without opened types
+ * (driver/kept-defaults-build.ts). analyze() has no such build, so it lowers
+ * without them: a build may accept a program that it refuses.
+ *
+ * ORDER OF MEMBERS. The members of a union are sorted by their ids, and a
+ * dynamic value takes the first member that fits. So the record types have the
+ * ids they have in the lowering whose settings it has (ShapeRegistry.keepIds),
+ * and then each union is compared with that lowering's.
  *
  * An opened module takes the place of the one before it for the driver too:
  * its nextRound, refusedBefore and refusedAs are that one's. */
@@ -136,6 +146,9 @@ export class OpenedChoice {
       if (from === undefined) return NONE;
       ids = from.opened.idsIn(null) ?? noted.opened.idsIn(null);
     }
+    const { openedTypes } = this.options;
+    if (openedTypes === false) return NONE;
+    if (openedTypes !== undefined) return { built: null, hint: this.dropped(notes, openedTypes.why, openedTypes.loc) };
     const chosen = from;
     return again(chosen.round, (round) => this.open(chosen, round, notes, ids, before));
   }
@@ -173,7 +186,7 @@ export class OpenedChoice {
     const base = before ?? refused;
     let hint: string | null = null;
     const drop = (why: string, loc?: SrcLoc): null => {
-      hint = `tried with '${notes.wide.join("', '")}' as a union of the record types that pass through it, and dropped${loc === undefined ? "" : ` for ${this.line(loc)}`}: ${why}`;
+      hint = this.dropped(notes, why, loc);
       return null;
     };
     // (Null too where the lowering throws.)
@@ -192,7 +205,11 @@ export class OpenedChoice {
     });
     if (built === null) return { built, hint: hint ?? drop("the lowering failed") ?? hint };
     const { nextRound, refusedBefore, newForms, refusedAs = refused.diagnostics } = before ?? {};
-    return { built: { ...built, refusedAs, ...(nextRound !== undefined ? { nextRound } : {}), ...(refusedBefore !== undefined ? { refusedBefore } : {}), ...(newForms !== undefined ? { newForms } : {}) }, hint: null };
+    return { built: { ...built, openedTypes: true, refusedAs, ...(nextRound !== undefined ? { nextRound } : {}), ...(refusedBefore !== undefined ? { refusedBefore } : {}), ...(newForms !== undefined ? { newForms } : {}) }, hint: null };
+  }
+
+  private dropped(notes: OpenedTypes, why: string, loc?: SrcLoc): string {
+    return `tried with '${notes.wide.join("', '")}' as a union of the record types that pass through it, and dropped${loc === undefined ? "" : ` for ${this.line(loc)}`}: ${why}`;
   }
 
   private line(loc: SrcLoc): string {

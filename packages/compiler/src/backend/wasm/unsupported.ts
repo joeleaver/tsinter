@@ -19,7 +19,7 @@ import type { SrcLoc } from "../../ir/nodes.js";
  * program again without opened types (driver/kept-defaults-build.ts). */
 export class OpenedCheck extends Error {
   constructor(readonly loc?: SrcLoc) {
-    super("a dynamic value checked into an opened type could lose fields");
+    super("a dynamic value checked into it there could lose fields");
     this.name = "OpenedCheck";
   }
 }

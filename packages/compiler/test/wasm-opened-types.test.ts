@@ -365,6 +365,23 @@ interface Bank { coin(c: number): Token; note(c: number): Token }
 const bank: Bank = { coin(c: number): Coin { return { kind: "coin", cents: c }; }, note(c: number): Note { return { kind: "coin", cents: c, serial: "s" }; } };
 if (gen.v > 5) console.log(bank.coin(1).kind, bank.note(1).kind);
 ` },
+  // The same where a later pass adds a slot to one of the members (S125).
+  { id: "opened-order-slot", src: `${GENERIC}interface Token { kind: string }
+type Note = { kind: string; cents: number; serial: string }; type Coin = { kind: string; cents: number };
+class A {
+  q0: { h0: number } = { h0: 0 };
+  q1: { h1: number } = { h1: 1 };
+  n: Note = { kind: "n", cents: 1, serial: "x" };
+  s: (Note | Coin)[] = JSON.parse('[{"kind":"n","cents":1,"serial":"x"},{"kind":"c","cents":2}]');
+}
+const a = new A(); console.log(a.n.serial, a.s);
+class B { k = 0; kind = "c"; cents = 2; } class D extends B { extra = 1; }
+const take = (b: B) => { const { k, ...r } = b; console.log(k, r); return r; };
+take(new B()); take(new D());
+interface Bank { coin(c: number): Token; note(c: number): Token }
+const bank: Bank = { coin(c: number): Coin { return { kind: "coin", cents: c }; }, note(c: number): Note { return { kind: "coin", cents: c, serial: "s" }; } };
+if (gen.v > 5) console.log(bank.coin(1).kind, bank.note(1).kind);
+` },
 ];
 
 /** The same programs with a generic interface member as well: closed slots and
@@ -574,6 +591,15 @@ const lib: Lib = { p(): P { return { id: 1, a: "aa" }; } };
 const p = lib.p();
 console.log((p as P).a); console.log(structuredClone(p));
 `, refuses: /SC1090/, refusesHint: /dropped for .*main\.ts:7: a dynamic value checked into it/ },
+  { id: "opened-listener", src: `// a listener's arguments are dynamic values: the field and the identity would go
+import { EventEmitter } from "node:events";
+interface Token { readonly id: number } type P = { id: number; a: string }; interface Lib { p(): Token; ok(t: Token): boolean }
+const made = new WeakSet<object>();
+const lib: Lib = { p(): P { const r: P = { id: 1, a: "aa" }; made.add(r); return r; }, ok(t: Token): boolean { return made.has(t); } };
+const e = new EventEmitter(); e.on("paid", (t: Token) => { console.log(lib.ok(t)); });
+e.once("paid", (t: Token) => { console.log(t); });
+ const t = lib.p(); console.log(lib.ok(t), (t as P).a); e.emit("paid", t);
+`, nodeTypes: true, refuses: /SC1090/, refusesHint: /a dynamic value checked into it/ },
   { id: "opened-parameter", src: `// a method that takes the narrower type: no call of it converts
 interface Token { readonly kind: "coin" | "note" }
 type Real = { kind: "coin"; cents: number } | { kind: "note"; cents: number; serial: string };
@@ -641,6 +667,10 @@ console.log(list[0] === a, list[0]);
 ` },
 ];
 
+/** Builds with a stop, which opening removes; the backend gives the opened
+ * module up for the copy (OpenedCheck), and the program is built again. */
+const DROPPED: Row = { id: "opened-dropped", src: GENERIC + REFUSED.find((r) => r.id === "opened-clone")!.src };
+
 describe("an opened interface gives Node's answer", () => {
   for (const backend of ["wasm", "wasm-native"] as const) {
     test.each([...RIGHT, ...BOTH, ORDER])(`$id (${backend})`, (row) => check(row, backend));
@@ -653,10 +683,11 @@ describe("what opening does not lift keeps its name", () => {
   }
 });
 
-describe("a program that needs no opening", () => {
+describe("a program that builds without opening", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  test.each(SAME)("$id keeps its bytes", async ({ id, src }) => {
+  test.each([...SAME, DROPPED])("$id keeps its bytes", async ({ id, src }) => {
+    const attempts = vi.spyOn(OpenedChoice.prototype, "attempt");
     const dir = mkdtempSync(join(tmpdir(), "opened-same-"));
     try {
       const entry = join(dir, `${id}.ts`);
@@ -667,6 +698,8 @@ describe("a program that needs no opening", () => {
         return readFileSync(built.binaryPath!);
       };
       const now = await bytes();
+      const opened = attempts.mock.results.map((r) => (r.value as { built: unknown }).built !== null);
+      if (id === DROPPED.id) expect(opened).toEqual([true, false]);
       vi.spyOn(OpenedChoice.prototype, "attempt").mockReturnValue({ built: null, hint: null });
       expect(now.equals(await bytes())).toBe(true);
     } finally {

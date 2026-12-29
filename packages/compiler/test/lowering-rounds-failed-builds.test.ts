@@ -41,6 +41,22 @@ describe("a build that fails after the lowering", () => {
     expect(crossing.tried).toEqual([undefined, undefined, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12]);
   });
 
+  test("starts again without opened types, with nothing else tried in between", async () => {
+    const tried: unknown[] = [];
+    const result = await buildProgram(async (added) => {
+      const { openedTypes, fromRound, ambientUnions } = addedOptions(added);
+      tried.push([openedTypes?.why, fromRound, ambientUnions]);
+      // The crossing's module fails first, and leaves a round.
+      const crossing = ambientUnions;
+      noteAdded(added, { module: fibModule, nextRound: 3, ...(crossing ? { ambientUnions: true } : openedTypes === undefined ? { openedTypes: true } : {}) } as unknown as LowerResult, () => new Map());
+      if (!crossing && openedTypes === undefined) throw new Error("broken");
+      return says(!crossing, "without");
+    });
+    expect(result).toEqual(says(true, "without"));
+    const why = "the compiler failed on it (broken)";
+    expect(tried).toEqual([[undefined, undefined, true], [undefined, undefined, false], [why, undefined, true], [why, undefined, false]]);
+  });
+
   /** The same through the lowering's rounds, with new forms, for a program
    * whose lowerings ask for everything. `modules`: the rounds that give one;
    * `crossed`: those that give one with the crossing; `dies`: the round whose

@@ -17,9 +17,25 @@
  * The build again without the crossing starts at the first round, and can be
  * refused in every one, while the failed module left a round to go on from.
  * The step after the last round (lowering/last-step.ts) then waits: it comes
- * once the rounds that are left have failed too, in one more build. */
+ * once the rounds that are left have failed too, in one more build.
+ *
+ * OUTERMOST of all are the opened types (frontend/lowering/opened-choice.ts). A
+ * module with them that fails after the lowering, by OpenedCheck or anything
+ * else, an exception included, is given up at once: none of the ways above is
+ * tried for it, it notes nothing for them, and the whole of the above runs
+ * again from entirely new state with openedTypes off. That is the build the
+ * program has without opened types, with its bytes or its refusal. Outermost,
+ * because the opening comes last in a lowering, over the crossing, the slots
+ * and the rounds: what these do after a failure is known only for modules
+ * without it. The builds up to the opened module are the ones that the second
+ * run makes too, so there are at most twice as many as without opened types.
+ *
+ * An exception of a module that something was added to is not reported where the
+ * build without it succeeds; that is so for the crossing and the kept defaults
+ * as well. For opened types a refusal names it in its hint. */
 import { emissionChoices } from "../backend/wasm/emitter.js";
-import type { LowerResult } from "../frontend/lowering/lower-api.js";
+import { OpenedCheck, WasmUnsupportedError } from "../backend/wasm/unsupported.js";
+import type { LowerResult, OpenedFailure } from "../frontend/lowering/lower-api.js";
 import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
 import { type AmbientUnionBuild, buildAmbientUnions, crossedModuleRuns } from "./ambient-union-build.js";
 import type { IrModule } from "../ir/nodes.js";
@@ -44,6 +60,15 @@ export interface AddedLowerings {
   /** The same for the kept defaults. */
   readonly defaults: AmbientUnionBuild;
   readonly rounds: RoundsBuild;
+  readonly opened: OpenedBuild;
+}
+
+/** The opened types of one run of all the rounds. */
+interface OpenedBuild {
+  /** Why the run before this one, which had them, failed: this one has none. */
+  readonly failed: OpenedFailure | null;
+  /** Did its last lowering give a module with them? */
+  made: boolean;
 }
 
 /** Which rounds one build may take its module from, and what its lowerings
@@ -73,44 +98,70 @@ const newRounds = (from: number | undefined, stepNow = false): RoundsBuild => ({
 /** Does the step wait for the rounds an earlier lowering of the build left? */
 const stepWaits = (r: RoundsBuild): boolean => r.from === undefined && !r.stepNow && r.next > 0 && r.next <= ROUNDS.length;
 
+/** What a refusal without opened types says of the failure with them. */
+function openedFailure(end: { readonly result: CompileResult } | { readonly error: unknown }): OpenedFailure {
+  if ("result" in end) {
+    const [first] = end.result.ok ? [] : end.result.diagnostics;
+    return first === undefined ? { why: "no engine takes the module" } : { why: first.message, loc: first.loc };
+  }
+  const { error } = end;
+  if (error instanceof OpenedCheck || error instanceof WasmUnsupportedError) return { why: error.message, ...(error.loc !== undefined ? { loc: error.loc } : {}) };
+  return { why: `the compiler failed on it (${error instanceof Error ? error.message : String(error)})` };
+}
+
 /** `last`: the number of the last round. */
 export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>, last = ROUNDS.length): Promise<CompileResult> {
+  const opened: OpenedBuild = { failed: null, made: false };
+  let end: { readonly result: CompileResult } | { readonly error: unknown };
+  try {
+    end = { result: await buildRounds(build, last, opened) };
+  } catch (error) {
+    end = { error };
+  }
+  if (opened.made && !("result" in end && end.result.ok)) return buildRounds(build, last, { failed: openedFailure(end), made: false });
+  if ("error" in end) throw end.error;
+  return end.result;
+}
+
+/** All the rounds, with one state of the opened types. */
+async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResult>, last: number, opened: OpenedBuild): Promise<CompileResult> {
   /** What a build came to: its result, or the exception it ended in. */
   type End = { readonly result: CompileResult } | { readonly error: unknown };
   const succeeded = (end: End): boolean => "result" in end && end.result.ok;
   const buildFrom = async (rounds: RoundsBuild): Promise<End> => {
     let end: End;
     try {
-      end = { result: await buildAmbientUnions((defaults) => buildAmbientUnions((unions) => build({ unions, defaults, rounds }))) };
+      end = { result: await buildAmbientUnions((defaults) => buildAmbientUnions((unions) => build({ unions, defaults, rounds, opened }))) };
     } catch (error) {
       end = { error };
     }
-    return succeeded(end) || rounds.refused === null ? end : { result: rounds.refused };
+    return succeeded(end) || opened.made || rounds.refused === null ? end : { result: rounds.refused };
   };
   const fromFirst = newRounds(undefined);
   let rounds = fromFirst;
   const first = await buildFrom(rounds);
   let end = first;
-  while (!succeeded(end) && rounds.next > 0 && rounds.next <= last) {
+  while (!succeeded(end) && !opened.made && rounds.next > 0 && rounds.next <= last) {
     rounds = newRounds(rounds.next);
     end = await buildFrom(rounds);
   }
   // It goes as the first build did, and then has the step. Refused there too,
   // the program says the same, with the step's hint.
-  if (!succeeded(end) && fromFirst.stepLeft) {
+  if (!succeeded(end) && !opened.made && fromFirst.stepLeft) {
     const withStep = await buildFrom(newRounds(undefined, true));
     if ("result" in withStep) return withStep.result;
   }
   // Failed every way: as the first build did.
-  if (!succeeded(end)) end = first;
+  if (!succeeded(end) && !opened.made) end = first;
   if ("error" in end) throw end.error;
   return end.result;
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; newForms?: false; lastStep?: false } => ({
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; newForms?: false; lastStep?: false; openedTypes?: OpenedFailure } => ({
   ambientUnions: a.unions.allowed,
   keptDefaults: a.defaults.allowed,
+  ...(a.opened.failed !== null ? { openedTypes: a.opened.failed } : {}),
   ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}),
   ...(a.rounds.older ? { newForms: false as const } : {}),
   ...(stepWaits(a.rounds) ? { lastStep: false as const } : {}),
@@ -118,6 +169,12 @@ export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptD
 
 /** Notes which of them the lowering has. */
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
+  a.opened.made = lowered.openedTypes === true;
+  // Nothing else is tried after such a module, or known of it.
+  if (a.opened.made) {
+    a.unions.crossed = a.defaults.crossed = false;
+    return;
+  }
   a.unions.crossed = lowered.ambientUnions === true;
   a.defaults.crossed = lowered.keptDefaults === true;
   if (lowered.module === null && stepWaits(a.rounds)) a.rounds.stepLeft = true;
@@ -129,8 +186,8 @@ export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: 
 
 /** Has the module one of them? Then, if it fails, the next thing to try is
  * the program without it, and nothing else. */
-export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.defaults.crossed;
+export const hasAdded = (a: AddedLowerings): boolean => a.opened.made || a.unions.crossed || a.defaults.crossed;
 
 /** Does an engine take the module (crossedModuleRuns)? */
 export const addedModuleRuns = (a: AddedLowerings, bytes: Uint8Array): boolean =>
-  crossedModuleRuns(a.unions, bytes) && crossedModuleRuns(a.defaults, bytes);
+  crossedModuleRuns({ allowed: true, crossed: a.opened.made }, bytes) && crossedModuleRuns(a.unions, bytes) && crossedModuleRuns(a.defaults, bytes);
