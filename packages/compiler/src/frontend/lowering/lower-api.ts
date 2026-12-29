@@ -18,7 +18,7 @@ import type { OwnModules } from "../types/own-modules.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import type { OverlayStats } from "../overlay/index.js";
-import type { IrModule, IrStmt } from "../../ir/nodes.js";
+import type { IrModule, IrStmt, SrcLoc } from "../../ir/nodes.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../npm.js";
 import type { StartupCrash } from "../program.js";
 import type { ArmFailures } from "./arm-failures.js";

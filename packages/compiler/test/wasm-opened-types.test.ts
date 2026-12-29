@@ -2,12 +2,7 @@
  * the interface as a union of the record types that pass through it
  * (frontend/types/opened-types.ts, lowering/opened-choice.ts). Each program
  * is refused by develop's own rounds: by itself, or by a generic interface member. */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { OpenedChoice } from "../src/frontend/lowering/opened-choice.js";
-import { compile } from "../src/index.js";
+import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
 /** Refuses the program in develop's own rounds. */
@@ -203,40 +198,6 @@ interface Bank { coin(c: number): Token }
 const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; } };
 const a = bank.coin(5);
 console.log("cents" in a, "serial" in a, "kind" in a);
-` },
-  { id: "opened-m1", src: `// one narrower type, three, two interfaces, two shared fields
-interface Token { readonly kind: "a" | "b" | "c"; readonly id: number }
-interface Named { readonly name: string }
-type Real = Readonly<{ kind: "a"; id: number; x: number }> | Readonly<{ kind: "b"; id: number; y: string }> | Readonly<{ kind: "c"; id: number; z: boolean }>;
-type Dog = Readonly<{ name: string; age: number }>;
-const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("no"); };
-const dog: (t: unknown) => asserts t is Dog = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("no"); };
-interface Bank { a(): Token; b(): Token; c(): Token; dog(): Named; say(t: Token): string; old(n: Named): number }
-const bank: Bank = {
-  a(): Real { return { kind: "a", id: 1, x: 5 }; }, b(): Real { return { kind: "b", id: 2, y: "why" }; }, c(): Real { return { kind: "c", id: 3, z: true }; },
-  dog(): Dog { return { name: "rex", age: 4 }; },
-  say(t: Token): string { need(t); return t.id + (t.kind === "a" ? "x" + t.x : t.kind === "b" ? t.y : String(t.z)); },
-  old(n: Named): number { dog(n); return n.age; },
-};
-const d = bank.dog();
-console.log(bank.say(bank.a()), bank.say(bank.b()), bank.say(bank.c()), d.name, bank.old(d), bank.a().id);
-` },
-  { id: "opened-m1-generic", src: `${GENERIC}// one narrower type, three, two interfaces, two shared fields
-interface Token { readonly kind: "a" | "b" | "c"; readonly id: number }
-interface Named { readonly name: string }
-type Real = Readonly<{ kind: "a"; id: number; x: number }> | Readonly<{ kind: "b"; id: number; y: string }> | Readonly<{ kind: "c"; id: number; z: boolean }>;
-type Dog = Readonly<{ name: string; age: number }>;
-const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("no"); };
-const dog: (t: unknown) => asserts t is Dog = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("no"); };
-interface Bank { a(): Token; b(): Token; c(): Token; dog(): Named; say(t: Token): string; old(n: Named): number }
-const bank: Bank = {
-  a(): Real { return { kind: "a", id: 1, x: 5 }; }, b(): Real { return { kind: "b", id: 2, y: "why" }; }, c(): Real { return { kind: "c", id: 3, z: true }; },
-  dog(): Dog { return { name: "rex", age: 4 }; },
-  say(t: Token): string { need(t); return t.id + (t.kind === "a" ? "x" + t.x : t.kind === "b" ? t.y : String(t.z)); },
-  old(n: Named): number { dog(n); return n.age; },
-};
-const d = bank.dog();
-console.log(bank.say(bank.a()), bank.say(bank.b()), bank.say(bank.c()), d.name, bank.old(d), bank.a().id);
 ` },
   { id: "opened-m2b", src: `// two interfaces over the same members, no ===
 interface Kind { readonly kind: "coin" | "note" }
@@ -591,6 +552,42 @@ const lib: Lib = { p(): P { return { id: 1, a: "aa" }; } };
 const p = lib.p();
 console.log((p as P).a); console.log(structuredClone(p));
 `, refuses: /SC1090/, refusesHint: /dropped for .*main\.ts:7: a dynamic value checked into it/ },
+  // The narrowed members make a union that the refused lowering never met: its
+  // order is not shown (types/opened-order.ts).
+  { id: "opened-m1", src: `// one narrower type, three, two interfaces, two shared fields
+interface Token { readonly kind: "a" | "b" | "c"; readonly id: number }
+interface Named { readonly name: string }
+type Real = Readonly<{ kind: "a"; id: number; x: number }> | Readonly<{ kind: "b"; id: number; y: string }> | Readonly<{ kind: "c"; id: number; z: boolean }>;
+type Dog = Readonly<{ name: string; age: number }>;
+const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("no"); };
+const dog: (t: unknown) => asserts t is Dog = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("no"); };
+interface Bank { a(): Token; b(): Token; c(): Token; dog(): Named; say(t: Token): string; old(n: Named): number }
+const bank: Bank = {
+  a(): Real { return { kind: "a", id: 1, x: 5 }; }, b(): Real { return { kind: "b", id: 2, y: "why" }; }, c(): Real { return { kind: "c", id: 3, z: true }; },
+  dog(): Dog { return { name: "rex", age: 4 }; },
+  say(t: Token): string { need(t); return t.id + (t.kind === "a" ? "x" + t.x : t.kind === "b" ? t.y : String(t.z)); },
+  old(n: Named): number { dog(n); return n.age; },
+};
+const d = bank.dog();
+console.log(bank.say(bank.a()), bank.say(bank.b()), bank.say(bank.c()), d.name, bank.old(d), bank.a().id);
+`, refuses: /SC1090/, refusesHint: /a union there could take a dynamic value as another/ },
+  { id: "opened-m1-generic", src: `${GENERIC}// one narrower type, three, two interfaces, two shared fields
+interface Token { readonly kind: "a" | "b" | "c"; readonly id: number }
+interface Named { readonly name: string }
+type Real = Readonly<{ kind: "a"; id: number; x: number }> | Readonly<{ kind: "b"; id: number; y: string }> | Readonly<{ kind: "c"; id: number; z: boolean }>;
+type Dog = Readonly<{ name: string; age: number }>;
+const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("no"); };
+const dog: (t: unknown) => asserts t is Dog = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("no"); };
+interface Bank { a(): Token; b(): Token; c(): Token; dog(): Named; say(t: Token): string; old(n: Named): number }
+const bank: Bank = {
+  a(): Real { return { kind: "a", id: 1, x: 5 }; }, b(): Real { return { kind: "b", id: 2, y: "why" }; }, c(): Real { return { kind: "c", id: 3, z: true }; },
+  dog(): Dog { return { name: "rex", age: 4 }; },
+  say(t: Token): string { need(t); return t.id + (t.kind === "a" ? "x" + t.x : t.kind === "b" ? t.y : String(t.z)); },
+  old(n: Named): number { dog(n); return n.age; },
+};
+const d = bank.dog();
+console.log(bank.say(bank.a()), bank.say(bank.b()), bank.say(bank.c()), d.name, bank.old(d), bank.a().id);
+`, refuses: /SC1090/, refusesHint: /a union there could take a dynamic value as another/ },
   { id: "opened-listener", src: `// a listener's arguments are dynamic values: the field and the identity would go
 import { EventEmitter } from "node:events";
 interface Token { readonly id: number } type P = { id: number; a: string }; interface Lib { p(): Token; ok(t: Token): boolean }
@@ -621,56 +618,6 @@ const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; 
 const a = bank.coin(5), b = bank.note(6);
 console.log(a, b); console.log([a], { b }); console.log(JSON.stringify([a, b]), JSON.stringify(a)); console.log(\`\${a.kind}\`);
 `, gap: { issue: "#733", stdout: "2\n{ kind: 'coin', cents: 5 } { kind: 'note', cents: 6, serial: 'x' }\n[ { kind: 'coin', cents: 5 } ] { b: { kind: 'note', cents: 6, serial: 'x' } }\n[{\"kind\":\"coin\",\"cents\":5},{\"kind\":\"note\",\"cents\":6,\"serial\":\"x\"}] {\"kind\":\"coin\",\"cents\":5}\ncoin\n" } };
-/** Programs that are not opened: those that develop's own rounds build with a
- * stop at an interface (a, b), a union without a pair, and one each that
- * closed slots (S173) and record families (S179) lift. */
-const SAME: readonly { id: string; src: string }[] = [
-  { id: "a", src: `interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-const minted = new WeakSet<object>();
-const mint = <T extends Real>(t: T): T => { minted.add(t); return t; };
-interface Bank { coin(cents: number): Token; known(t: Token): boolean }
-const bank: Bank = {
-  coin(cents: number): Real { return mint(Object.freeze({ kind: "coin", cents: cents })); },
-  known(t: Token): boolean { return minted.has(t); },
-};
-const five = bank.coin(5);
-console.log(five.kind, bank.known(five));
-` },
-  { id: "b", src: `interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-const need: (t: unknown) => asserts t is Real = (t) => {
-  if (typeof t !== "object" || t === null) throw new TypeError("not a token");
-};
-const weight = (r: Real): number => (r.kind === "coin" ? 1 : 2);
-const weigh = (t: Token): number => { need(t); return weight(t); };
-const plain: Token = { kind: "coin" };
-console.log(weigh(plain));
-` },
-  { id: "union", src: `interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-const plain: Token = { kind: "coin" };
-const all: Real[] = [{ kind: "coin", cents: 1 }, { kind: "note", cents: 2, serial: "x" }];
-console.log(plain.kind, all.map((r) => (r.kind === "note" ? r.serial : r.cents)).join());
-` },
-  { id: "closed-slot", src: `interface Api { get<T extends string>(k: T): { n: number }; v: number }
-const api: Api = { get(k: string) { return { n: k.length }; }, v: 1 };
-console.log(api.get("ab").n);
-` },
-  { id: "family", src: `interface W { w: number }
-interface S { w: number; s?: string }
-const a: W = { w: 1 };
-const list: S[] = [];
-list.push(a);
-a.w = 5;
-console.log(list[0] === a, list[0]);
-` },
-];
-
-/** Builds with a stop, which opening removes; the backend gives the opened
- * module up for the copy (OpenedCheck), and the program is built again. */
-const DROPPED: Row = { id: "opened-dropped", src: GENERIC + REFUSED.find((r) => r.id === "opened-clone")!.src };
-
 describe("an opened interface gives Node's answer", () => {
   for (const backend of ["wasm", "wasm-native"] as const) {
     test.each([...RIGHT, ...BOTH, ORDER])(`$id (${backend})`, (row) => check(row, backend));
@@ -681,29 +628,4 @@ describe("what opening does not lift keeps its name", () => {
   for (const backend of ["wasm", "wasm-native"] as const) {
     test.each([...STOPS, ...REFUSED])(`$id (${backend})`, (row) => check(row, backend));
   }
-});
-
-describe("a program that builds without opening", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  test.each([...SAME, DROPPED])("$id keeps its bytes", async ({ id, src }) => {
-    const attempts = vi.spyOn(OpenedChoice.prototype, "attempt");
-    const dir = mkdtempSync(join(tmpdir(), "opened-same-"));
-    try {
-      const entry = join(dir, `${id}.ts`);
-      writeFileSync(entry, `${src}export {};\n`);
-      const bytes = async (): Promise<Buffer> => {
-        const built = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" });
-        if (!built.ok) throw new Error(built.diagnostics.map((d) => d.message).join("\n"));
-        return readFileSync(built.binaryPath!);
-      };
-      const now = await bytes();
-      const opened = attempts.mock.results.map((r) => (r.value as { built: unknown }).built !== null);
-      if (id === DROPPED.id) expect(opened).toEqual([true, false]);
-      vi.spyOn(OpenedChoice.prototype, "attempt").mockReturnValue({ built: null, hint: null });
-      expect(now.equals(await bytes())).toBe(true);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
 });

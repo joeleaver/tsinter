@@ -9,11 +9,12 @@
  * Unions are compared by the names of their members (ShapeNames: structure, no
  * ids). An opened type is there taken as the plain record it was: the narrower
  * types that opening put beside it are left out, at every depth. So a union
- * finds the ones it was in the base, `Token | Note` as well as `Token[] |
- * Note[]`. There may be more than one (`Token | Note` and `Token | TokenA |
- * Note` are one union once Token holds TokenA): it has to agree with each, in
- * all the members that one has. With none, or with members that have no name or
- * share one, its order is not shown.
+ * finds the one it was in the base, `Token | Note` as well as `Token[] |
+ * Note[]`, and has to agree with it in all the members that one has. Its order
+ * is not shown where it was none there (a refused lowering has not met all the
+ * unions of the program), where it was two (`Token | Note` and `Token | TokenA |
+ * Note` are one union once Token holds TokenA), or where members have no name or
+ * share one. An opened type alone was no union, and had no order.
  *
  * What opening ADDED to a union is compared with nothing. Its place comes from
  * its id, like any member's. A dynamic value never gets as far as choosing
@@ -62,8 +63,10 @@ export function ordersShown(opened: UnionTables, isNarrower: IsNarrower, base: U
   for (const m of membersOf(base, wasNarrower)) before.set(keyOf(m), [...(before.get(keyOf(m)) ?? []), m]);
   return membersOf(opened, isNarrower).every((m) => {
     if (m.all.includes(null) || new Set(m.all).size < m.all.length) return false;
-    const same = before.get(keyOf(m)) ?? [];
-    if (same.length === 0) return m.kept.length === 1;
-    return same.every((b) => m.all.filter((n) => b.all.includes(n)).join() === b.all.join());
+    // (Unions that differ in their undefined or scalars only are one here.)
+    const was = new Set((before.get(keyOf(m)) ?? []).map((b) => b.all.join("\n")));
+    if (was.size === 0) return m.kept.length === 1;
+    const [one] = was;
+    return was.size === 1 && m.all.filter((n) => one!.split("\n").includes(n!)).join("\n") === one;
   });
 }

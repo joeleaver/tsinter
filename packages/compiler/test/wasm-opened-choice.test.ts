@@ -62,8 +62,10 @@ describe("the order of a union's members", () => {
     expect(shown(["r0", "r1", "r2"], ["r0", "r2"])).toBe(true);
     expect(shown(["r2", "r0", "r1"], ["r0", "r2"])).toBe(false);
   });
-  test("agrees with every union it was, in all that one has", () => {
-    expect(shown(["r0", "r1", "r2"], ["r0", "r2"], ["r1", "r0", "r2"])).toBe(false);
+  test("agrees with the one it was, in all that one has", () => {
+    expect(shown(["r0", "r1", "r2"], ["r0", "r1", "r2"])).toBe(true);
+    expect(shown(["r0", "r1", "r2"], ["r1", "r0", "r2"])).toBe(false);
+    expect(shown(["r0", "r1", "r2"], ["r0", "r2"], ["r0", "r1", "r2"])).toBe(false);
   });
   test("is not shown where the union was not there", () => {
     expect(shown(["r0", "r1", "r2"])).toBe(false);
