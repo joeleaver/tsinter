@@ -68,9 +68,9 @@ export const stmtControlPart = {
           this.rawSlotSet(s.localId);
           return;
         }
-        // Declared-uninitialized needs nothing: wasm locals are zeroed and
-        // the frontend's definite-assignment guarantee (see IrStmt varDecl)
-        // means no read precedes the first assign.
+        // Declared-uninitialized needs nothing: wasm locals are zeroed, and
+        // where that is not the undefined a read before the first assign
+        // answers, the local has been given it (unassigned-unions.ts).
         if (s.init !== null) this.storeVar(s.localId, s.init, s.loc);
         return;
       }

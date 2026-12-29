@@ -6,7 +6,7 @@
  * keys into the frame after its elements (the enumerable string keys,
  * then the enumerable symbol keys, printed `Symbol(desc): value`); every
  * other printer is as it was. */
-import { BOOL, DYN, F64, STRING, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, STRING, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 
 type Local = { id: string; name: string; type: IrType; mutable: boolean };
@@ -23,7 +23,7 @@ export function extrasEntries(
   child: (value: IrExpr) => IrExpr,
   loc: SrcLoc,
 ): { locals: Local[]; stmts: IrStmt[]; count: () => IrExpr } | null {
-  if (!L.extrasLive.has(typeKey(t))) return null;
+  if (!L.extrasLive.has(t)) return null;
   const ref = (id: string, type: IrType): IrExpr => ({ kind: "varRef", localId: id, type, loc });
   const str = (value: string): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
   const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
@@ -83,7 +83,7 @@ export function extrasEntries(
  * carry them, or null: Node's empty-array shortcut (`[]`) needs both no
  * element and no named member (`[ k: 1 ]` otherwise). */
 export function noExtras(L: Lowerer, t: IrType, v: IrExpr, loc: SrcLoc): IrExpr | null {
-  if (!L.extrasLive.has(typeKey(t))) return null;
+  if (!L.extrasLive.has(t)) return null;
   const tbl: IrExpr = { kind: "arrExtras", value: v, type: { kind: "jsval" }, loc };
   const keys: IrExpr = { kind: "libCall", fn: "dyn.objEntriesSym", args: [{ kind: "dynFromJsval", value: tbl, type: DYN, loc }], type: DYN, loc };
   const len: IrExpr = {

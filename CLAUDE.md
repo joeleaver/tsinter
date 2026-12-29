@@ -15,4 +15,9 @@ are absolute:
    `/home/joe/dev/tsinter-tools/heavy.sh <worktree> -- <command>`; if no host
    is free, wait. Repeat this in every agent and reviewer brief.
 
+**Goal:** the compiler itself runs inside WebAssembly: TypeScript in, wasm out
+(GH #1239, [roadmap 2.4](./docs/roadmap.md#24-the-compiler-runs-inside-webassembly)).
+Not built yet. Don't add native programs or child processes to the
+`--backend wasm` path.
+
 Current focus and what to build next: [docs/roadmap.md](./docs/roadmap.md).

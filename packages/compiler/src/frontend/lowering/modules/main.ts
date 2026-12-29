@@ -34,7 +34,7 @@ import { dynUndefinedExpr } from "../binding-types.js";
     const varInits: IrStmt[] = [];
     for (const gs of L.varGlobalEntryInits.values()) {
       for (const g of gs) {
-        const wrapped = g.type.kind === "dyn" ? dynUndefinedExpr(loc) : L.unassignedSlotInit(g.type, loc);
+        const wrapped = g.type.kind === "dyn" ? dynUndefinedExpr(loc) : L.unassignedGlobalInit(g.type, loc);
         if (wrapped) {
           const init: IrStmt = { kind: "assign", localId: g.id, value: wrapped, loc };
           // GH #256: not a source write — the TDZ pass leaves it unguarded

@@ -35,15 +35,17 @@ export function deferJsCollectionDiags(L: Lowerer, sf: ts.SourceFile, diagsBefor
   L.runtimeFences.record("collection", ...captured.filter((d) => d.code !== "SC9001"));
 }
 
-/** Registers the entry-init note for a `var` module global: JS hoists
+/** Registers the entry-init note for a `var` module global (and for a
+   * namespace's `let x: A | B;`, isNamespaceVariable): JS hoists
    * module vars to `undefined` at module entry, so an undefined-armed slot
    * must hold the interned undefined arm BEFORE the body runs (a function
    * called above the declaration statement may read it — lowerFileInit
    * emits the assigns right after the run-once guard). Checked-dynamic
    * slots hold the dyn undefined the same way (a NULL dyn is a trap, not
    * a value). On the WasmGC lanes a number or boolean slot holds its
-   * undefined the same way (GH #255: a closure may read it first); every
-   * ref-typed slot starts null, its undefined already. */
+   * undefined the same way (GH #255: a closure may read it first); a
+   * union slot holds the unions' undefined (S119), and every other ref-typed
+   * slot starts null, its undefined already. */
   export function noteVarGlobalEntryInit(L: Lowerer, sf: ts.SourceFile, g: IrGlobal): void {
     // 'any' globals need the entry init exactly like undefined-armed
     // unions: tsc never guards `any` reads, so `var x: any;` is readable
