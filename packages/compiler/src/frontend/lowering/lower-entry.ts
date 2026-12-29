@@ -446,6 +446,7 @@ function lowerSetUp(
   const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
   const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : lowered;
   settings.closedSlots.late = lateFields(emit)[0] ?? null;
+  settings.closedSlots.added = emit.closedSlotKeys.seen;
   if (result.module !== null) {
     settings.recordFamilies.unsafe ??= unsafeFamilies(emit, result.module, settings.closedSlots.late !== null);
     stampLostKeys(emit, result.module);

@@ -58,6 +58,7 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwExpectingPart = {
   coerceInto(this: Lowerer, node: ts.Node, expr: IrExpr, expected: IrType): IrExpr {
+    this.closedSlotKeys.conversion(this, node, expr.type, expected, expr.loc);
     const kept = keepDefault(this, node, expr, expected);
     if (kept !== null) return kept;
     const asserted = intoNullSlot(this, expr, expected, (value) => this.coerceInto(node, value, expected));

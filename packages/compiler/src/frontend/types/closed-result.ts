@@ -85,7 +85,15 @@ export class ReturnedLiterals {
     return this.all.every((s) => this.fits(s, t));
   }
 
-  private fits(s: Shown, t: IrType): boolean {
+  /** The fields of a `t` that `fit` takes, in it and in all it holds, which
+   * one of the literals does not write. */
+  lacked(t: IrType): readonly { readonly type: IrType & { kind: "record" }; readonly field: string }[] {
+    const lacked: { type: IrType & { kind: "record" }; field: string }[] = [];
+    for (const s of this.all) this.fits(s, t, lacked);
+    return lacked;
+  }
+
+  private fits(s: Shown, t: IrType, lacked: { type: IrType & { kind: "record" }; field: string }[] = []): boolean {
     const { shapes, unions } = this.ctx;
     if ("primitive" in s) return armsOf(unions, t).some((a) => typeEquals(a, s.primitive));
     if ("other" in s) {
@@ -95,16 +103,18 @@ export class ReturnedLiterals {
     const [into, ...more] = armsOf(unions, t).filter((a) => !isUnitType(a));
     if (into === undefined || more.length > 0) return false;
     if ("elems" in s) {
-      if (into.kind === "array") return s.elems.every((e) => this.fits(e, into.elem));
+      if (into.kind === "array") return s.elems.every((e) => this.fits(e, into.elem, lacked));
       const tuple = into.kind === "record" ? shapes.settled(into.shapeId) : undefined;
-      return tuple?.tuple === true && tuple.fields.length === s.elems.length && tuple.fields.every((f, i) => this.fits(s.elems[i]!, f.type));
+      return tuple?.tuple === true && tuple.fields.length === s.elems.length && tuple.fields.every((f, i) => this.fits(s.elems[i]!, f.type, lacked));
     }
     const shape = into.kind === "record" ? shapes.settled(into.shapeId) : undefined;
     if (shape === undefined || shape.tuple === true || shape.indexValue !== undefined) return false;
     if ([...s.fields.keys()].some((name) => !shape.fields.some((f) => f.name === name))) return false;
     return shape.fields.every((f) => {
       const own = s.fields.get(f.name);
-      return own === undefined ? this.mayLack(f) : this.fits(own, f.type);
+      if (own !== undefined) return this.fits(own, f.type, lacked);
+      lacked.push({ type: into as IrType & { kind: "record" }, field: f.name });
+      return this.mayLack(f);
     });
   }
 
