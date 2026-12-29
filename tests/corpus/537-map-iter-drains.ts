@@ -46,3 +46,23 @@ console.log(copy.size, m.size, copy.get("b") ?? -1);
 // An empty map drains to empty arrays.
 const empty = new Map<string, string>();
 console.log([...empty.keys()].length, [...empty.entries()].length);
+
+// The Map itself, spread or handed to Array.from, gives the same pairs:
+// a copy of its entries that shares their values.
+const listed = [...m];
+listed.sort((a, b) => b[1] - a[1]);
+console.log(listed[0]![0], listed, Array.from(m));
+m.delete("c");
+m.set("e", 5);
+console.log(listed.length, [...m], [...empty], Array.from(empty).length);
+const shared = Array.from(grouped);
+shared[0]![1].push(8);
+console.log(grouped.get("evens"), new Map([...m]).get("e"));
+const absent = new Map([["m", m]]).get("other")!;
+for (const read of [() => [...absent], () => Array.from(absent)]) {
+  try {
+    console.log(read());
+  } catch (e) {
+    console.log((e as Error).name, (e as Error).message);
+  }
+}

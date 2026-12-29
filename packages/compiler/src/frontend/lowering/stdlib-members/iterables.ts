@@ -24,6 +24,7 @@ import { presentIterable } from "../exprs/present.js";
 import { mayHoldSlotUndef, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { isArrayNarrowed } from "../isarray-narrowing.js";
 import { nodeThrowExpr } from "../lower-errors.js";
+import { mapPairs } from "../containers/map.js";
 import { strCharsCall } from "../containers/array-from.js";
 import { arrayFromUnion } from "./array-from-union.js";
 import { num, ref, bin, arrLen, decl, assign, ret, exprStmt, whileLoop, internHelper } from "./shared.js";
@@ -220,6 +221,11 @@ export function lowerArrayFromIterable(L: Lowerer, call: ts.CallExpression): IrE
     const src = L.lowerExpr(args[0]!);
     if (src.type.kind === "union") return arrayFromUnion(L, args[0]!, src, null, resT, loc);
     if (resT.kind !== "array") return null;
+    // A Map gives its `[key, value]` pairs. (Here and not in convertIterable:
+    // `new Set(map)` keeps its refusal.)
+    if (src.type.kind === "map") {
+      return mapPairs(L, presentIterable(L, src, NOT_ITERABLE) as IrExpr & { type: IrType & { kind: "map" } }, resT.elem, loc);
+    }
     const r = iterableValues(L, src, resT.elem, loc, NOT_ITERABLE);
     if (!r) return null;
     return r.fresh ? r.arr : { kind: "arrIntrinsic", method: "slice", receiver: r.arr, args: [], type: r.arr.type, loc };
