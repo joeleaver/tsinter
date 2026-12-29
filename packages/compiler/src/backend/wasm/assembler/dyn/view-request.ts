@@ -32,7 +32,8 @@
  * stale request. If traps ever become catchable, the clear must move into
  * a finally around the invocation.
  *
- * Programs without IrModule.viewResults emit none of this.
+ * Programs without IrModule.viewResults emit none of this. The same calls
+ * may take a value parsed for them (dyn/new-results.ts).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { Code } from "../../code.js";
@@ -60,13 +61,27 @@ export const viewRequestPart = {
    * `callee` the local holding the callee box the call runs (null: the
    * call reads its callee itself, and asks nothing). */
   emitAskingView(c: Code, asks: true | undefined, callee: number | null, invoke: () => void): void {
-    if (asks !== true || callee === null || this.mod.viewResults === undefined) {
+    if (asks !== true) {
       invoke();
       return;
     }
+    this.emitTakingNewValue(c, callee, () => {
+      if (callee === null || this.mod.viewResults === undefined) {
+        invoke();
+        return;
+      }
+      this.pushCalleeClosure(c, callee);
+      c.globalSet(this.viewRequestGlobal());
+      invoke();
+      c.refNull(EQ_HEAP);
+      c.globalSet(this.viewRequestGlobal());
+    });
+  },
+
+  /** The closure of the callee box in local `callee` when it is a function
+   * box (only a FUNC box holds a $dynFn payload), else null. */
+  pushCalleeClosure(c: Code, callee: number): void {
     const dyn = this.dyn;
-    // The callee's closure when it is a function box (only a FUNC box holds
-    // a $dynFn payload), else null.
     c.localGet(callee);
     c.refIsNull();
     c.ifResult(EQ_REF);
@@ -82,10 +97,6 @@ export const viewRequestPart = {
     c.refNull(EQ_HEAP);
     c.end();
     c.end();
-    c.globalSet(this.viewRequestGlobal());
-    invoke();
-    c.refNull(EQ_HEAP);
-    c.globalSet(this.viewRequestGlobal());
   },
 
   /** A thunk's entry (its closure in local 0): takes the request into a
@@ -125,6 +136,7 @@ declare module "../../emitter.js" {
   interface Assembler {
     viewRequestGlobal: (typeof viewRequestPart)["viewRequestGlobal"];
     emitAskingView: (typeof viewRequestPart)["emitAskingView"];
+    pushCalleeClosure: (typeof viewRequestPart)["pushCalleeClosure"];
     emitTakeViewRequest: (typeof viewRequestPart)["emitTakeViewRequest"];
     callLiftedHelper: (typeof viewRequestPart)["callLiftedHelper"];
   }

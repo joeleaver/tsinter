@@ -10,11 +10,13 @@
  * crossing unwraps the program's own view of exactly the slot's type by
  * reference (`jsUnview`), takes `undefined`/`null` and the scalars the union
  * lists as their arms, and ends the program at S115's named fence for
- * anything else. */
+ * anything else, except a call's answer that was parsed for that call and
+ * that nothing else holds (island-views/new-results.ts). */
 import type { Lowerer } from "./lowerer.js";
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import { isUnitType, typeKey } from "../../ir/nodes.js";
 import { classUnionExitHelper, classUnview, viewableClass } from "./class-views.js";
+import { fmtS } from "./island-views/shared.js";
 import { unviewWhat } from "./island-views/exits.js";
 import { exitsAsThenable, thenableExit } from "./thenables/island.js";
 import { isScalarArm, soleValueArm, unitArmsExitHelper } from "./unit-arm-exit.js";
@@ -70,25 +72,29 @@ export function crossesAsOwnView(L: Lowerer, t: IrType): boolean {
 }
 
 /** The own-view unwrap of a record, an array (`jsUnview`) or a class
- * instance (`classUnview`): its own view of exactly `t`, else the fence. */
-function unview(L: Lowerer, value: IrExpr, t: IrType, loc: SrcLoc): IrExpr {
+ * instance (`classUnview`): its own view of exactly `t`, else the fence.
+ * `takesNew`: a call's answer parsed for it is built as `t` instead
+ * (island-views/new-results.ts); no other value ever is, so an exit of
+ * something else than a call may say so too. */
+function unview(L: Lowerer, value: IrExpr, t: IrType, loc: SrcLoc, takesNew: boolean): IrExpr {
   if (t.kind === "object") return classUnview(L, value, t, loc);
-  return { kind: "jsUnview", value, typeKey: typeKey(t), what: unviewWhat(L, t), type: t, loc };
+  return { kind: "jsUnview", value, typeKey: typeKey(t), what: unviewWhat(L, t), type: t, loc, ...(takesNew ? { takesNew: `a '${fmtS(L, t)}' slot` } : {}) };
 }
 
 /** The crossing of `value` (a jsval) into `t`, which crossesAsOwnView or
  * crossesBesideScalars accepted. */
 export function ownViewExit(L: Lowerer, value: IrExpr, t: IrType): IrExpr {
   const loc = value.loc;
-  if (t.kind !== "union") return unview(L, value, t, loc);
+  if (t.kind !== "union") return unview(L, value, t, loc, t.kind === "record" || t.kind === "array");
   // A `PromiseLike<void>`: its promise, or its thenable's view.
   const thenable = thenableExit(L, value, t);
   if (thenable !== null) return thenable;
-  const arm = soleViewArm(L, t.unionId) ?? viewArmBesideScalars(L, t.unionId);
+  const sole = soleViewArm(L, t.unionId);
+  const arm = sole ?? viewArmBesideScalars(L, t.unionId);
   // A record/array arm with `undefined`/`null` or scalars (unit-arm-exit.ts):
   // those values take their arms, anything else the arm's own-view exit.
   const helper = arm !== null
-    ? unitArmsExitHelper(L, t.unionId, arm, "aexit", (v) => unview(L, v, arm, loc), loc)
+    ? unitArmsExitHelper(L, t.unionId, arm, "aexit", (v) => unview(L, v, arm, loc, sole !== null), loc)
     : classUnionExitHelper(L, t.unionId, loc);
   if (helper === null) throw new Error("lowerer bug: an own-view union exit crossesAsOwnView accepted has no helper");
   return { kind: "call", callee: helper, args: [value], type: t, loc };

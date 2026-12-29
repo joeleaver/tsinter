@@ -8,9 +8,11 @@
  * copying it (backend: dyn/view-request.ts). This module marks the calls
  * and builds the lifts: one per result type a boxed function can answer
  * such a call with. */
+import type * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { typeKey, type IrExpr, type IrFunction, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { tupleOverArray } from "../tuple-pairs.js";
+import { noteBuildableUse } from "./new-results.js";
 import { viewFactory } from "./view-factory.js";
 import { carriesAccessors, nestsNodeClassShape } from "./view-of.js";
 
@@ -21,12 +23,13 @@ function compositeArms(L: Lowerer, t: IrType): IrType[] {
 }
 
 /** Marks `value`, when it is a dynamic call whose result lands in `t`
- * through the own-view exit. */
-export function askForView(L: Lowerer, value: IrExpr, t: IrType): IrExpr {
+ * through the own-view exit; `e` is the call. */
+export function askForView(L: Lowerer, value: IrExpr, t: IrType, e: ts.Expression): IrExpr {
   if (value.kind !== "jsOp" || (value.op !== "callFn" && value.op !== "callMethod")) return value;
   const arms = compositeArms(L, t);
   if (arms.length === 0) return value;
   for (const a of arms) L.viewResultTypes.add(typeKey(a));
+  noteBuildableUse(L, e, t);
   return { ...value, viewResult: true };
 }
 

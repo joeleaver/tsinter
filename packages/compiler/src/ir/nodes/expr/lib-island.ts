@@ -181,7 +181,11 @@ export type IrExprLibIsland =
       /** Any other value answers the slot's null instead of throwing: a
        * test that never throws (GH #656's matchAll iterator, kept as an
        * extras table, regex/match-iterator.ts). */
-      orNull?: true }
+      orNull?: true;
+      /** GH #1056: the slot of an ambient global's use that also takes a
+       * value a function has just parsed for it (IrModule.newResults), by
+       * building the typed value from it: the slot, as its stop names it. */
+      takesNew?: string }
   /** Is the dynamic value a class-instance VIEW whose instance is a
    * `className` (subclasses included)? `type` is bool; never throws. The
    * dynamic side of `v instanceof C` for a program class C (class-views.ts):

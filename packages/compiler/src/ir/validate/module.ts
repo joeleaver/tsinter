@@ -358,6 +358,18 @@ export function validateModule(mod: IrModule, imports: HostImports = mod.wasmLib
       errors.push({ message: `viewResults: "${name}" does not lift a ${key} to its view`, loc: fn?.loc ?? { file: mod.sourceFile, start: 0, end: 0 } });
     }
   }
+  for (const name of mod.newResults?.fns ?? []) {
+    const fn = functionsByName.get(name);
+    if (fn !== undefined && ((fn.returnType.kind !== "jsval" && fn.returnType.kind !== "dyn") || fn.async === true || fn.generator !== undefined)) {
+      errors.push({ message: `newResults: "${name}" does not answer a dynamic value`, loc: fn.loc });
+    }
+  }
+  for (const [id, names] of Object.entries(mod.newResults?.absent ?? {})) {
+    const fields = recordsById.get(id)?.fields ?? [];
+    for (const name of names) {
+      if (!fields.some((f) => f.name === name)) errors.push({ message: `newResults: shape "${id}" has no field "${name}"`, loc: { file: mod.sourceFile, start: 0, end: 0 } });
+    }
+  }
   for (const fn of mod.functions) {
     validateFunction(
       fn,

@@ -10216,7 +10216,8 @@ value (one dynamic code built, a view of another type) end the program at
 this entry's fence (S122:
 `tsinter: unsupported: Cannot store … (SEMANTICS.md S115) [SC1090]`)
 where the U1a amendment would take a judged copy: the global object still
-holds the value, so a copy is never taken there. Before IT4 every such use
+holds the value, so a copy is never taken there (one kind of call answer
+is held by nothing: *Parsed results* below). Before IT4 every such use
 stopped by name when the global was defined. **Tested by:** corpus
 `3061-ambient-global-own-views`;
 `packages/compiler/test/ambient-global-own-views.test.ts` (AGV-01..06).
@@ -10286,7 +10287,8 @@ function; a member named `constructor`, `__proto__` or by an index).
 Before, a fresh result reached the exit as that copy and ended the program
 at this note's fence. The result's view is of the function's own result
 type, so a result of another type still ends there: another element type, a
-tuple of another length, or an `any` result dynamic code built. A tuple
+tuple of another length, or an `any` result dynamic code built (but see
+*Parsed results*). A tuple
 and an array of its element type are one object (S164), so a `number[]`
 result behind a tuple declaration (`[number, number, number]`, GH #727)
 is that array, and a tuple result behind a `number[]` declaration that
@@ -10295,6 +10297,46 @@ whose result type has no view (a record with accessors) keeps the copy and
 the fence. **Tested by:** corpus `3268-ambient-call-array-result`;
 `packages/compiler/test/wasm-ambient-globals.test.ts` (the GH #713 rows);
 the library row `p5-ambient-array-results`.
+
+*Parsed results (GH #1056, 2026-12-28).* A compiled function on the global
+object that answers parsed JSON (`globalThis.f = (): unknown =>
+JSON.parse(text)`), called through a declaration with a record, array or
+tuple type, alone or with `undefined`/`null` (`declare function f():
+Peg[]`), gives the call a typed value built from the answer. That is no
+copy anyone can see, because the call takes it only when both of these
+hold:
+
+- **Nothing else holds the answer.** Every return of the function is
+  `JSON.parse(text)` without a reviver, `[]`, `null` or `undefined`, or a
+  `? :`, a `??` or a call by name of a plain function over these, each typed
+  `any` or `unknown`. That is judged from the source; an async function, a
+  generator, a method, a function in a JavaScript file, a cast to another
+  type or a variable on the way is a no. As the program runs, the answer
+  also has to be the very value that this function, entered by this call,
+  has just returned. A function that keeps what it or another function
+  parsed therefore stops as before.
+- **It fits the declared type exactly.** Each record has the type's keys in
+  the declared order and no other, and may lack one only where the type
+  itself declares it with `?`: an absent `b: string | undefined` stops, also
+  where S091 (c) counts that field as optional elsewhere. Each value has the
+  declared kind (a literal type's value is not compared, as in *Unions with
+  scalars*), and a union's first arm that accepts the value fits exactly. A
+  type of an index signature alone takes any keys. The key `__proto__`
+  never fits.
+
+The type may hold numbers, strings, booleans, `null`, `undefined`,
+`unknown`, and arrays, tuples, records and unions of these. A record type
+that has both declared keys and an index signature, or that declares a
+number-like key where Node would not list it, is never built.
+
+Everything else ends at this note's fence. Where only the second point
+fails, the message names the path and the key: `Cannot store object into a
+'Peg[]' slot: it was parsed for this call, but does not fit the type exactly:
+$[1].spot has the undeclared key 'z' (SEMANTICS.md S115) [SC1090]`. Node
+never makes that check and goes on. A declared union with scalars, and a
+use that is no call (`declare const cfg: Cfg` over a parsed object), keep
+what they did. **Tested by:** `packages/compiler/test/ambient-new-results.test.ts`
+(ANR-01..41).
 
 *Call results as receivers (2026-12-15, Playweft's mesh.ts).* A call's
 result used directly as a receiver (`f().map(…)`, `f().x`, `pw.ray(…).hit`)

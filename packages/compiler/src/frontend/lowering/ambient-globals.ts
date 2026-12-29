@@ -557,7 +557,7 @@ export function lowerAmbientGlobalUse(L: Lowerer, e: ts.Identifier | ts.Property
   const crossing = t !== null && !crossesAsOwnView(L, t) && crossesBesideScalars(L, t);
   const value = lowerChain(L, c, crossing);
   if (t === null) return value;
-  return crossing || crossesAsOwnView(L, t) ? ownViewExit(L, askForView(L, value, t), t) : L.coerceToExpected(value, t);
+  return crossing || crossesAsOwnView(L, t) ? ownViewExit(L, askForView(L, value, t, e), t) : L.coerceToExpected(value, t);
 }
 
 /** `typeof k` on an ambient global: Node's answer for an unresolvable
