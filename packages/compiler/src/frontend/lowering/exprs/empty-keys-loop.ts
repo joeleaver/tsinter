@@ -12,7 +12,7 @@
  *    read stays refused: an object of type `{}` may have keys, or may have
  *    lost them in a conversion;
  *  - the BODY: the loop runs at most once, and until then the function does
- *    nothing with `p` that could add a key or hand it on (emptyKeysLoops).
+ *    nothing with `p` that could add a key or hand it on (findEmptyKeysLoops).
  *    What is not known to be harmless counts as such a use. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
@@ -63,13 +63,27 @@ export function neverRead(L: Lowerer, read: ts.ElementAccessExpression): boolean
     emptyKeysLoops(L, decl, i).some((loop) => inside(read, loop.statement)));
 }
 
-/** The loops over `Object.keys(p)` with a read `p[k]` in them that find the
- * argument for `p`, the parameter `i`, as the call gave it. (A loop without
- * such a read compiles in the ordinary instance.) */
-function emptyKeysLoops(L: Lowerer, fn: GenericFnInfo["decl"], i: number): ts.ForOfStatement[] {
+/** What findEmptyKeysLoops answered in this pass. It asks the syntax and the
+ * checker's symbols alone, and walks the whole function: once per parameter,
+ * not once per call and read. */
+const emptyKeysLoopsOf = new WeakMap<Lowerer, Map<ts.ParameterDeclaration, readonly ts.ForOfStatement[]>>();
+
+function emptyKeysLoops(L: Lowerer, fn: GenericFnInfo["decl"], i: number): readonly ts.ForOfStatement[] {
   const param = fn.parameters[i];
+  if (param === undefined) return [];
+  let known = emptyKeysLoopsOf.get(L);
+  if (known === undefined) emptyKeysLoopsOf.set(L, (known = new Map()));
+  let loops = known.get(param);
+  if (loops === undefined) known.set(param, (loops = findEmptyKeysLoops(L, fn, param)));
+  return loops;
+}
+
+/** The loops over `Object.keys(p)` with a read `p[k]` in them that find the
+ * argument for `p`, the parameter `param`, as the call gave it. (A loop without
+ * such a read compiles in the ordinary instance.) */
+function findEmptyKeysLoops(L: Lowerer, fn: GenericFnInfo["decl"], param: ts.ParameterDeclaration): ts.ForOfStatement[] {
   const { body } = fn;
-  if (param === undefined || body === undefined || !ts.isBlock(body) || !ts.isIdentifier(param.name)) return [];
+  if (body === undefined || !ts.isBlock(body) || !ts.isIdentifier(param.name)) return [];
   if (param.initializer !== undefined || param.dotDotDotToken !== undefined || param.questionToken !== undefined) return [];
   const { name } = param;
   const symbol = L.checker.getSymbolAtLocation(name);
