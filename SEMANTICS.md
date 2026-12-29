@@ -11628,6 +11628,31 @@ without is compiled exactly as before
 function or an argument in a JavaScript file is as before, so such a call
 there still stops when it runs.
 
+Instantiations that differ in a phantom field (amendment, GH #1166): an
+optional field typed by a type parameter, whose name nothing in the program
+writes (`interface Tag<V> { readonly kind: string; readonly ghost?: V }`),
+holds only `undefined`, in a program that is refused otherwise
+(frontend/lowering/lowering-rounds.ts). All instantiations of its type are then
+one shape, and nothing is copied: values, identity, keys, JSON and printing are
+Node's. The name counts, not the type: a literal, an assignment, a class field,
+a declaration file's ordinary member of that name, or a write by a key known at
+run time on an object that has the field, and the program is refused as before
+(frontend/types/phantom-fields.ts). So it is, with the messages it had, where a
+dynamic value could bring the key (frontend/types/phantom-crossings.ts):
+- the program can make a dynamic object with a key that its source does not
+  spell (JSON.parse, `o[k] = v`, an index-signature record), and reads a dynamic
+  value back as a type with such a record in it;
+- it can write such a key on a dynamic object that is there, and such a record
+  has gone into an `any` or `unknown`. One that is only the argument of `add`,
+  `has` or `delete` of a Set (the key of a Map's `get`, `set`, `has`, `delete`)
+  has not gone in, if the collection is a `const` and every mention of it is
+  such a call.
+
+This asks whether the program can do so anywhere, not whether the value gets
+there, so it refuses some programs that would be right. `Object.entries` and
+`Object.values` of such a record, and `??` with a default on the field of one
+instantiation, are refused too.
+
 (b) **Every other flow copies, and a copy the program could observe is
 refused at compile time** (SC1090, "the slot would hold a COPY where
 JavaScript shares the object"): a write to a copied field through the copy

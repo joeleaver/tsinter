@@ -158,6 +158,9 @@ export interface LowerResult {
   /** Set on a module of the new forms' pair of rounds or of a later one
    * (lowering-rounds.ts). */
   newForms?: true;
+  /** Set on a module whose round had the phantom fields' lift on
+   * (lowering-rounds.ts, IF_ASKED). */
+  phantomFields?: true;
 }
 
 export interface LowerOptions {
@@ -210,6 +213,9 @@ export interface LowerOptions {
    * added: the crossing, the kept defaults or a library's generic values
    * (lowering-rounds.ts). */
   newForms?: boolean;
+  /** Beside fromRound: the module that failed had the phantom fields' lift on,
+   * so the round to go on with has it too. */
+  phantomFields?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */

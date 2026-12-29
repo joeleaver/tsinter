@@ -39,6 +39,7 @@
  *
  * Where a refusal in JavaScript stops only the statement that runs it, the
  * module builds, and so nothing is lifted there. */
+import type { PhantomScan } from "../types/phantom-fields.js";
 
 export type Lift =
   /** `r.n` on a union the checker narrowed to its records (GH #1133,
@@ -70,7 +71,12 @@ export type Lift =
   /** `const e: T | undefined = xs[i]` and `xs.length` on a readonly list after
    * `Array.isArray(xs)`: read off the typed list, not off its dynamic view
    * (isarray-static-read.ts). Never asked for (see above). */
-  | "read of a tested list";
+  | "read of a tested list"
+  /** An optional field typed by a type parameter that nothing writes (GH
+   * #1166, ../types/phantom-fields.ts): one slot in every instantiation of its
+   * type. Asked for by a refused lowering with two shapes that differ in
+   * nothing else (phantom-lift.ts), and on only after that. */
+  | "phantom field";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */
@@ -78,8 +84,13 @@ export class RefusalLifts {
   private readonly met = new Set<Lift>();
   private readonly had = new Set<Lift>();
 
-  /** `on`: the refusals lifted. */
-  constructor(private readonly on: readonly Lift[] = []) {}
+  /** The rule for dynamic values refused a module of this lowering
+   * (phantom-lift.ts). */
+  ruledOut = false;
+
+  /** `on`: the refusals lifted. `phantoms`: the program's phantom fields; the
+   * lift for them is neither made nor asked for without. */
+  constructor(private readonly on: readonly Lift[] = [], readonly phantoms: PhantomScan | null = null) {}
 
   /** Is the use to be compiled? If not, it is to be refused as ever. */
   takes(lift: Lift): boolean {

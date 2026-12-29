@@ -346,6 +346,13 @@ export class Lowerer extends LowererTypeState {
     // Dual members (types/dual-members.ts): data members a program literal
     // satisfies with an accessor. Built before anything maps a type.
     (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.staticAliases, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], this.refusalLifts.lifted("getter for a method"), this.typeCtx.soleLiterals?.own ?? null);
+    // Phantom fields (types/phantom-fields.ts), likewise. Without a name the
+    // lift changes nothing, so it is not noted as used.
+    if (this.refusalLifts.offers("phantom field") && this.refusalLifts.phantoms !== null) {
+      const { names } = this.refusalLifts.phantoms;
+      (this.typeCtx as { phantoms?: ReadonlySet<string> }).phantoms = names;
+      if (names.size > 0) this.refusalLifts.lifted("phantom field");
+    }
     // Where a `() => void` function's result is kept for a promise to
     // adopt (thenables/void-places.ts). Built before anything maps a type.
     (this.typeCtx as { voidPlaces?: VoidPlaces }).voidPlaces = buildVoidPlaces(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
