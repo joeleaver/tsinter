@@ -264,7 +264,9 @@ import { receiverResult } from "./map.js";
       L.liftedFns.push(buildSetCombineFn(helper, name, setT, loc));
     }
     // GH #1199 (SEMANTICS.md S119): V8's check of the argument.
-    const arg = present(other, { text: `Set.prototype.${name} argument must be an object` });
+    // An empty receiver answers these without a look at the argument.
+    const untouched = name === "isSubsetOf" || name === "isDisjointFrom" || name === "difference";
+    const arg = present(other, { text: `Set.prototype.${name} argument must be an object` }, untouched);
     return { kind: "call", callee: helper, args: [receiver, arg], type: resultT, loc };
   }
 

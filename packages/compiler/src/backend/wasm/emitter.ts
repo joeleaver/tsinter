@@ -63,6 +63,8 @@ import { lowerResumableFunctions, type Refuse } from "./statemachine.js";
 import { resolveGivenPromises } from "./given-promises.js";
 import { addPresence } from "../shared/missing/add-presence.js";
 import { checkPresence } from "../shared/missing/check.js";
+import { splitTests } from "../shared/missing/late-stops.js";
+import { runsEngine, throwsStrays } from "./stray-throws.js";
 import type { WModule } from "./smb/wir.js";
 import { WasmUnsupportedError } from "./unsupported.js";
 import type { I32Plan, Range } from "./i32.js";
@@ -320,7 +322,8 @@ function newAssembler(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Asse
   // operands like any other.
   const checked = addPresence(mod);
   checkPresence(checked);
-  const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(checked), isResumable), refuse);
+  const tested = throwsStrays(checked, runsEngine(checked)) ? splitTests(checked) : checked;
+  const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(tested), isResumable), refuse);
   const plain = new Set(mod.functions.filter((fn) => !isResumable(fn)).map((fn) => fn.name));
   const fillPlain = (m: WModule): WModule => fillUnassignedUnions(m, (fn) => plain.has(fn.name));
   return new Assembler(fillPlain(inlineArrayCallbacks(resumed, fillPlain(resumed))), refuse, guess);

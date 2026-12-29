@@ -80,6 +80,13 @@ for (const [k, v] of m) console.log(k, same(v, q)); for (const v of m.values()) 
 const byQ = new Map<Q, number>([[q, 1]]); byQ.set(p, 2); console.log(byQ.get(q), byQ.get(p), byQ.get({ x: 1 })); for (const k of byQ.keys()) console.log(same(k, q));
 const s = new Set<Q>([q]); s.add(p); console.log(s.size, s.has(q), s.has({ x: 1 })); for (const v of s) console.log(same(v, q)); console.log(same([...s][1]!, p)); s.delete(q); console.log(s.size); s.clear();`,
   },
+  // The check for a missing Map or Set (S119) hands on the one it was given.
+  {
+    id: "a-loop-over-a-map-or-set-that-may-be-missing",
+    src: `${Q}
+let m: Map<string, Q>; let s: Set<Q>; const fill = (): void => { m = new Map([["a", q]]); s = new Set([p]); }; fill();
+function go(): void { m.forEach((v, k) => { console.log(k, same(v, q)); }); s.forEach((v) => { console.log(same(v, p)); }); for (const [, v] of m) console.log(same(v, q)); for (const v of s) console.log(same(v, p)); } go();`,
+  },
   {
     id: "async-functions",
     src: `${Q}
@@ -194,7 +201,7 @@ describe("the list of sources", () => {
     expect(exprKinds.length).toBeGreaterThan(80);
     expect(exprKinds.filter((kind) => kept([use({ kind, ...parts, type: q })])).join(" ")).toBe(
       "arrayGet arrayLit assignExpr awaitExpr call callValue chainRecv classRef closure downcast fieldGet logical mapNew new nullish optChain " +
-        "orDefault recordGet recordKeyGet selfRef seqExpr setNew slotUndef ternary unionDisc unionNarrow unionWrap upcast varRef virtualCall",
+        "orDefault present recordGet recordKeyGet selfRef seqExpr setNew slotUndef ternary unionDisc unionNarrow unionWrap upcast varRef virtualCall",
     );
   });
 

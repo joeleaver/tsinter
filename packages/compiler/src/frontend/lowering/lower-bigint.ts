@@ -201,7 +201,7 @@ export function lowerBigIncDec(L: Lowerer, target: { id: string }, op: "+" | "-"
 export function lowerBigIntCall(arg: IrExpr, loc: SrcLoc): IrExpr | null {
   switch (arg.type.kind) {
     case "bigint":
-      return present(arg, { text: "Cannot convert undefined to a BigInt" });
+      return present(arg, { text: "Cannot convert undefined to a BigInt" }, true);
     case "f64":
       if (arg.kind === "numLit" && Number.isInteger(arg.value)) return bigLitOf(BigInt(arg.value), loc);
       return bigCall("big.fromNum", [arg], loc); // (a tuple's length: tuple-length-settle.ts folds it)

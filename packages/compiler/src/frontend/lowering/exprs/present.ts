@@ -11,9 +11,10 @@ export function mayBeMissing(e: IrExpr): boolean {
   return mayHoldSlotUndef(e);
 }
 
-/** `e`, or what `why` says where it is missing. */
-export function present(e: IrExpr, why: Missing): IrExpr {
-  return mayBeMissing(e) ? { kind: "present", value: e, why, type: e.type, loc: e.loc } : e;
+/** `e`, or what `why` says where it is missing. `early`: the operation may
+ * never touch it (IrExprPresent). */
+export function present(e: IrExpr, why: Missing, early = false): IrExpr {
+  return mayBeMissing(e) ? { kind: "present", value: e, why, ...(early ? { early } : {}), type: e.type, loc: e.loc } : e;
 }
 
 /** The receiver of `access`, whose member the program reads; `?.` has

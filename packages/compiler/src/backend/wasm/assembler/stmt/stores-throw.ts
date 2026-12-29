@@ -302,7 +302,10 @@ export const stmtStoresThrowPart = {
         this.fn.tryStack.push(hasCatch ? catchPos : excPos);
         const retEntry = { pos: retPos, used: false };
         if (hasFinally) this.fn.finallyStack.push(retEntry);
+        const outerCaught = this.fn.missingCaught;
+        if (!this.checksCalls && hasCatch && !outerCaught) this.fn.missingCaught = this.takesMissing(s);
         this.walkBody(s.tryBody);
+        this.fn.missingCaught = outerCaught;
         this.fn.tryStack.pop();
         this.brTo(hasFinally ? normPos : endPos, false);
 

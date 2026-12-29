@@ -10,12 +10,17 @@
  * before the shared checks: the function runs on, and the value is raised at
  * its end. Who throws it, and who could read it, isn't asked. */
 import { RUNTIME_ERROR_CLASSES, type IrModule, type IrType } from "../../ir/nodes.js";
+import { libCallWhere } from "./assembler/reach/core.js";
+import type { WModule } from "./smb/wir.js";
 
 type Rec = Record<string, unknown>;
 
 /** Gives a stream hooks of the program's: with it, or later (`r._read = …`,
  * also to one from Readable.from, which has none by itself). */
 const GIVES_HOOKS = /^((readable|writable|duplex|transform|passthrough)\.(new|init)|stream\.set[A-Z])/;
+
+/** Has the module the island engine? */
+export const runsEngine = (mod: WModule): boolean => libCallWhere(mod, (fn) => fn === "island.eval");
 
 /** Can a hook of one of the program's streams throw a value that is no Error?
  * `undefined` and `null` are such values too. `engine`: does the module

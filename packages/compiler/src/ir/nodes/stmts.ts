@@ -247,5 +247,8 @@ export type IrStmt =
       catchBody: IrStmt[] | null;
       catchLocalId: string | null;
       finallyBody: IrStmt[] | null;
+      /** Lowering's own, around an async function's body: whatever is thrown
+       * there rejects its promise. */
+      rejects?: true;
       loc: SrcLoc;
     };

@@ -97,7 +97,7 @@ function withInits<T>(node: T, ids: ReadonlySet<string>, init: (d: IrStmt & { ki
 /** Expressions that evaluate every operand (those `visit` doesn't list in
  * their order: here an operand doesn't count for another). */
 const EVERY_OPERAND: ReadonlySet<string> = new Set([
-  "unary", "toBool", "toString", "unionWrap", "unionNarrow", "unionIsTag", "unionEq", "isUndef",
+  "unary", "toBool", "toString", "present", "unionWrap", "unionNarrow", "unionIsTag", "unionEq", "isUndef",
   "callValue", "arrIntrinsic", "strIntrinsic",
 ]);
 

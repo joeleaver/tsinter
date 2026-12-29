@@ -6,6 +6,7 @@ import { WEAK_MAP_KEY_MSG, WEAK_SET_MSG, type IrExpr } from "../../../../ir/node
 import { DK, DYN_KIND } from "../../dynb/layout.js";
 import type { MapInfo } from "../../maps.js";
 import { I32 } from "../../module.js";
+import { readMissing } from "../undef/present.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -255,9 +256,19 @@ export const opsMapSetPart = {
       code.i32Eqz();
     }
     this.openIf();
+    if (key.type.kind === "symbol") this.emitMissingGate(message);
     this.emitSetCellError(code, "%TypeError", "TypeError", (c) => this.pushStrLitInto(c, message), null);
     this.emitUnwind();
     this.close();
+    if (!this.checksCalls) {
+      // (`early` receivers, backend/shared/missing/late-stops.ts)
+      code.localGet(R);
+      code.refIsNull();
+      this.openIf();
+      code.call(this.missingStop(readMissing(value === null ? "add" : "set")));
+      code.unreachable();
+      this.close();
+    }
     code.localGet(R);
     code.localGet(K);
     if (value !== null) code.localGet(V);

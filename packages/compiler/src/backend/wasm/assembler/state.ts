@@ -89,6 +89,9 @@ export interface FnState {
    * unwind branches to (a catch block, or a finally's exception entry).
    * Empty ⇒ the unwind returns a dummy out of the function. */
   tryStack: number[];
+  /** Without the shared checks (SEMANTICS.md S175): is a missing value's
+   * error, raised here, taken by a `catch` of this function? */
+  missingCaught: boolean;
   /** Enclosing finally regions' PENDING-RETURN entries, innermost last: a
    * `return` inside try/catch parks its value in pretLocal and branches
    * to the innermost entry instead of returning (emit-stmts.ts's

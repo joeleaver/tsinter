@@ -10771,7 +10771,9 @@ comparison, `String(x)`, `typeof`, printing and a Map key answer as for any
 other `undefined`, `BigInt(x)` throws `Cannot convert undefined to a BigInt`,
 a missing symbol given to `WeakMap.set`, `WeakSet.add`, `new WeakRef` or
 `FinalizationRegistry.register` throws Node's TypeError once the arguments
-have run, and a `bigint` operator is (l) below. The same reads of the other kinds
+have run, and a `bigint` operator is (l) below. In a program whose stream
+hooks may throw a value that is no Error, some of these end the program by name
+instead (S175). The same reads of the other kinds
 (RegExp, typed arrays, URLs, generators, the library's handles) still trap
 where Node throws, past every `try`/`catch`.
 
@@ -16452,6 +16454,41 @@ console.log("end");
 //           end, Uncaught TypeError: Invalid value used in weak set; exit 1
 ```
 
+A missing Map, Set, WeakMap, WeakSet, `bigint` or `symbol` (S119, GH #1199)
+throws its TypeError in such a program only where a `catch` of the same
+function takes it, or the function is async, whose promise it rejects. No
+caller would know of the error, and code after the call would run. So
+everywhere else the program ends with a line that names the error, past every
+`catch` and `finally`. It ends once the operation's other operands have run
+(in `m.get(key())`, after `key()`, which Node doesn't call):
+
+```ts
+let m: Map<string, number>; const missing = () => m;
+function get(): void { console.log(missing().get("k")); }
+try { get(); } catch { console.log("caught"); }
+// Node:     caught; exit 0
+// tsinter:  the same; in a program with the stream above:
+//           tsinter: unsupported: Cannot read properties of undefined (reading
+//           'get') (Node throws a catchable TypeError — SEMANTICS.md S175)
+//           [SC1090]; exit 1
+```
+
+An operation that refuses or answers by another operand first still does, as
+before the check existed: a zero divisor, a negative exponent or a radix out of
+range is its RangeError, a weak collection refuses its key, `x ** 0n` is `1n`,
+`BigInt.asIntN(0, x)` is `0n`, and `BigInt(x)` hands the missing value on. An
+empty set's `isSubsetOf`, `isDisjointFrom` and `difference` answer without a
+look at a missing argument; a set with elements ends there with `dereferencing
+a null pointer`.
+
+The program ends by name too
+- in a `catch` around the read whose own code can throw, if the function is a
+  callback, a method or called by one: the runtime may have called it, and
+  doesn't pass on what it throws,
+- in a generator, and
+- while the value a hook threw is still pending. That value is reported first,
+  as `Uncaught plain`.
+
 The whole program counts, whichever stream and whoever catches the value. It is
 such a program if it makes a stream, or gives one a function of its own, and
 - has a `throw` of something that is no Error or may be none, or a generator's
@@ -16466,7 +16503,9 @@ variable of a `catch` doesn't: it only passes on what was thrown before.
 
 A program avoids all this by throwing only Errors, each made in its `throw`.
 
-**Tested by:** `packages/compiler/test/stray-throws.test.ts`. Tracked in GH
+**Tested by:** `packages/compiler/test/stray-throws.test.ts`,
+`packages/compiler/test/stray-throws-missing.test.ts`,
+`packages/compiler/test/wasm-missing-values-forms.test.ts`. Tracked in GH
 #1094.
 
 ## S176 — An import of a name the module does not export runs, if the checker's error is silenced and the name is never used: a silent wrong answer, a known gap *(wasm and wasm-native)*

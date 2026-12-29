@@ -54,6 +54,33 @@ export function presentLocals(fn: { body: unknown; locals: readonly { id: string
   return out;
 }
 
+/** The kinds whose throw callers know of in every module. In a module built
+ * without the shared checks (SEMANTICS.md S175) a check raises whatever a
+ * stream's hook left pending, too early for the function that ran the hook. So
+ * there the analysis counts these kinds alone, which it did before the shared
+ * checks existed, and leaves out every other kind that can throw: the module's
+ * callers go on as they did. A kind added here ends programs that run on in
+ * Node; test/may-throw-kinds.test.ts holds the list. */
+export const KNOWN_UNCHECKED: ReadonlySet<string> = new Set([
+  "throw", "rethrow", "varRef", "dynCheck", "caughtCheck", "fieldIncDec", "dynCall", "dynInvoke", "%dyn.method", "dynKeyGet",
+  "dynDestrCheck", "dynIterN", "awaitExpr", "awaitUnionExpr", "intrinsic", "yieldExpr", "genResume", "recordKeySet", "jsonStringify",
+  "toString", "jsOp", "jsExit", "jsMarshal", "jsBridgePromise", "jsView", "jsUnview", "libCall", "bytesNew", "bytesIntrinsic",
+  "arrIntrinsic", "regexIntrinsic",
+  // the receiver of a member read or a method call (S119 (a))
+  "recordGet", "fieldGet", "unionDisc", "unionKeyGet", "arrayGet", "virtualCall", "call",
+]);
+
+export interface MayThrow {
+  /** The functions that may throw. */
+  fns: Set<string>;
+  /** May a closure's call throw? */
+  indirect: boolean;
+  /** Can an exception raised by `body`, a part of `fn`, reach a call from the
+   * runtime (a listener's, a hook's), which without the shared checks nobody
+   * asks about? */
+  escapes: (fn: { name: string; body: unknown; locals: IrModule["functions"][number]["locals"] }, body: unknown) => boolean;
+}
+
 /** Cheap may-throw analysis (cost discipline: functions that transitively
  * CANNOT throw pay for no pending-exception checks). A function may throw
  * iff it contains a `throw`, calls a may-throw function (direct `call` or
@@ -65,7 +92,7 @@ export function presentLocals(fn: { body: unknown; locals: readonly { id: string
  * internal await and throwing library calls are the exceptions: both can
  * surface a catchable rejection/error and seed the fixpoint like a `throw`.
  * `how`: what libFnThrows asks. */
-export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false, checked: SHARED_CHECKS.on }): { fns: Set<string>; indirect: boolean } {
+export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false, checked: SHARED_CHECKS.on }): MayThrow {
   interface Facts {
     throws: boolean;
     callees: string[];
@@ -97,7 +124,10 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
   }
   const undefSlots = (mod as { undefSlots?: true }).undefSlots === true;
   const fnByName = new Map(mod.functions.map((fn) => [fn.name, fn]));
-  for (const fn of mod.functions) {
+  // The functions that something else than a call of the program's names: a
+  // closure, a class's method, a table of hooks. The runtime may call them.
+  const named = new Set<string>();
+  const factsOf = (fn: Parameters<MayThrow["escapes"]>[0], body: unknown): Facts => {
     const f: Facts = { throws: false, callees: [], callsValue: false };
     const present = undefSlots ? presentLocals(fn) : new Set<string>();
     // TDZ locals (forward-captured consts): every read tests the box and
@@ -112,6 +142,7 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
       }
       if (node === null || typeof node !== "object") return;
       const rec = node as Record<string, unknown>;
+      let throws = false; // counted at the end, by KNOWN_UNCHECKED
       // Unit U (S119 (a)): a binding-read receiver marked for the backend's
       // undefined test throws Node's catchable TypeError.
       if (typeof rec["undefRecv"] === "string") f.throws = true;
@@ -126,18 +157,18 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
               : rec["kind"] === "virtualCall" ? (rec["args"] as unknown[])[0]
                 : rec["kind"] === "call" && fnByName.get(rec["callee"] as string)?.params[0]?.localId === "this.0" && !(rec["callee"] as string).endsWith(".constructor") ? (rec["args"] as unknown[])[0]
                   : undefined;
-        if (recv !== undefined && !provenPresent(recv, present)) f.throws = true;
+        if (recv !== undefined && !provenPresent(recv, present)) throws = true;
       }
       switch (rec["kind"]) {
         case "throw":
         case "rethrow":
         case "unionKeyGet": // of its null or undefined arm
-          f.throws = true;
+          throws = true;
           break;
         // A runtime fence ENDS the program (GH #86, SEMANTICS.md S122) —
         // it never unwinds into a caller, so it seeds nothing.
         case "varRef":
-          if (tdzIds.size > 0 && tdzIds.has(rec["localId"] as string)) f.throws = true;
+          if (tdzIds.size > 0 && tdzIds.has(rec["localId"] as string)) throws = true;
           break;
         case "dynCheck":
         case "caughtCheck":
@@ -147,7 +178,7 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           // body throws (argument/result validation inside a later
           // callValue) — those adapters are emitter-synthesized, invisible
           // to closureTargets, so they force the indirect answer below.
-          f.throws = true;
+          throws = true;
           if ((rec["type"] as { kind?: string } | undefined)?.kind === "func") {
             sawDynFuncAdapter = true;
           }
@@ -155,7 +186,7 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
         case "fieldIncDec":
           // A checked-dynamic field's ++/-- validates the number out of
           // the box — that dynCheck throws catchably on non-numbers.
-          if (rec["fieldDyn"] === true) f.throws = true;
+          if (rec["fieldDyn"] === true) throws = true;
           break;
         case "dynCall":
         // Prototype dispatch throws the same family (not-a-function,
@@ -166,41 +197,41 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           // Calling a dyn value throws catchably: the not-a-function
           // TypeError, the boxed thunk's per-argument checks, and
           // whatever the boxed closure itself throws all surface here.
-          f.throws = true;
+          throws = true;
           break;
         case "dynKeyGet":
           // The keyed read throws JS's TypeError on an undefined/null
           // receiver (the `?.` form answers undefined instead), and
           // HANDLE receivers can throw the loud unmodeled-property
           // ladder on either form — seed both.
-          f.throws = true;
+          throws = true;
           break;
         case "dynDestrCheck":
         case "dynIterN":
           // Destructuring guards throw V8's TypeErrors on nullish /
           // non-iterable sources.
-          f.throws = true;
+          throws = true;
           break;
         case "awaitExpr":
         case "awaitUnionExpr":
           // Awaiting a rejected promise re-throws into the awaiter.
-          f.throws = true;
+          throws = true;
           break;
         case "intrinsic":
           // Module dependency evaluation has await's rejection behavior,
           // while deliberately avoiding await's extra settled-promise turn.
-          if (rec["name"] === "module.await") f.throws = true;
+          if (rec["name"] === "module.await") throws = true;
           break;
         case "yieldExpr":
           // A consumer .throw() surfaces at the yield (and .return()'s
           // GENRET sentinel unwinds from here too).
-          f.throws = true;
+          throws = true;
           break;
         case "genResume":
           // A body exception (or the injected .throw payload on a
           // non-suspended generator) propagates into the resumer; the
           // reentrancy TypeError throws here too.
-          f.throws = true;
+          throws = true;
           break;
         case "recordKeySet": {
           // A dynamic-keyed write can collide with a DECLARED field, where
@@ -213,7 +244,7 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
             rec["overflowOnly"] !== true &&
             shape && (!shape.indexValue || (shape.indexValue.kind === "dyn" && shape.fields.length > 0))
           ) {
-            f.throws = true;
+            throws = true;
           }
           break;
         }
@@ -226,15 +257,15 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           // types, and a never-taken caller-side check costs one flag
           // read.
           const vt = (rec["value"] as { type?: { kind?: string } }).type?.kind;
-          if (vt === "dyn" || vt === "record" || vt === "array" || vt === "union" || (vt === "bigint" && how.checked)) f.throws = true;
+          if (vt === "dyn" || vt === "record" || vt === "array" || vt === "union" || (vt === "bigint" && how.checked)) throws = true;
           break;
         }
         case "toString": {
           const ot = (rec["operand"] as { type?: { kind?: string } }).type?.kind;
-          if (caughtToStrThrows && ot === "caught") f.throws = true;
+          if (caughtToStrThrows && ot === "caught") throws = true;
           // GH #134: String(u) / `${u}` over a dynamic value calls its
           // toString / valueOf member, whose throw propagates.
-          if (ot === "dyn") f.throws = true;
+          if (ot === "dyn") throws = true;
           break;
         }
         case "jsOp":
@@ -246,27 +277,27 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           // Island operations bridge engine exceptions into the cell
           // (jsMarshal only on engine-level surprise, but the emitted
           // pending check exists — seed conservatively).
-          f.throws = true;
+          throws = true;
           break;
         case "libCall":
           // Throwing runtime calls (fs.*, json.parse) count exactly like a
           // `throw` statement (the table in runtime-throws.ts).
-          if (libFnThrows(rec["fn"] as IrLibFn, how) || rec["checked"] !== undefined) f.throws = true;
+          if (libFnThrows(rec["fn"] as IrLibFn, how) || (rec["checked"] !== undefined && how.checked)) throws = true;
           break;
         case "present":
           // Its error is catchable; a named stop ends the program.
-          if (!("stop" in (rec["why"] as Missing))) f.throws = true;
+          if (!("stop" in (rec["why"] as Missing))) throws = true;
           break;
         case "mapIntrinsic":
         case "setIntrinsic":
-          if ((how.checked && nodeThrows(rec as { kind: string })) || rec["checked"] !== undefined) f.throws = true;
+          if (nodeThrows(rec as { kind: string }) || rec["checked"] !== undefined) throws = true;
           break;
         case "bytesNew": {
           // The size form (`new Uint8Array(n)`) throws Node's "Invalid
           // typed array length" RangeError on a bad length; copy/array
           // sources never throw.
           const source = rec["source"] as { type?: { kind?: string } } | null;
-          if (source && source.type?.kind === "f64") f.throws = true;
+          if (source && source.type?.kind === "f64") throws = true;
           break;
         }
         case "bytesIntrinsic":
@@ -274,15 +305,15 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           // RangeErrors (Node's bounds discipline); the rest trap or
           // cannot fail.
           if (MAY_THROW_BYTES_METHODS.has(rec["method"] as IrBytesIntrinsicMethod)) {
-            f.throws = true;
+            throws = true;
           }
           // indexOf and friends throw Node's TypeError for a needle that
           // holds its slot's undefined (the emitter asks the same).
-          if (undefSlots && NUMBER_SEARCHES.has(rec["method"] as string) && mayBeSlotUndef((rec["args"] as WExpr[])[0]!)) f.throws = true;
+          if (undefSlots && NUMBER_SEARCHES.has(rec["method"] as string) && mayBeSlotUndef((rec["args"] as WExpr[])[0]!)) throws = true;
           break;
         case "arrIntrinsic":
           if (MAY_THROW_ARR_METHODS.has(rec["method"] as IrArrIntrinsicMethod)) {
-            f.throws = true;
+            throws = true;
           }
           break;
         case "regexIntrinsic":
@@ -295,7 +326,7 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           // doc comment), which never touches the pending-exception
           // system this table feeds at all.
           if (rec["method"] === "replaceAll" || rec["method"] === "split" || rec["method"] === "splitLimit" || rec["method"] === "matchAll" || rec["method"] === "matchAllInto" || rec["method"] === "collectAll") {
-            f.throws = true;
+            throws = true;
           }
           break;
         case "call": {
@@ -343,25 +374,30 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           closureTargets.add(rec["fnName"] as string);
           break;
       }
+      if (throws && (how.checked || KNOWN_UNCHECKED.has(rec["kind"] as string))) f.throws = true;
       for (const key of Object.keys(rec)) {
-        if (key !== "loc" && key !== "type") visit(rec[key]);
+        const value = rec[key];
+        if (typeof value === "string" && key !== "callee" && rec["kind"] !== "strLit" && fnByName.has(value)) named.add(value);
+        if (key !== "loc" && key !== "type") visit(value);
       }
     };
-    visit(fn.body);
-    facts.set(fn.name, f);
-  }
+    visit(body);
+    return f;
+  };
+  for (const fn of mod.functions) facts.set(fn.name, factsOf(fn, fn.body));
 
   const may = new Set<string>();
   for (const [name, f] of facts) if (f.throws) may.add(name);
   let indirect =
     sawDynFuncAdapter ||
     [...closureTargets].some((t) => may.has(t) && !asyncFns.has(t) && !genFns.has(t));
+  const throwsIn = (f: Facts): boolean => f.throws || (f.callsValue && indirect) || f.callees.some((c) => may.has(c));
   let changed = true;
   while (changed) {
     changed = false;
     for (const [name, f] of facts) {
       if (may.has(name)) continue;
-      if ((f.callsValue && indirect) || f.callees.some((c) => may.has(c))) {
+      if (throwsIn(f)) {
         may.add(name);
         changed = true;
       }
@@ -371,5 +407,20 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
       changed = true;
     }
   }
-  return { fns: may, indirect };
+  let fromRuntime: Set<string> | null = null;
+  const calledFromRuntime = (name: string): boolean => {
+    if (fromRuntime === null) {
+      const inTables = (v: unknown): void => {
+        if (typeof v === "string" && fnByName.has(v)) named.add(v);
+        else if (v !== null && typeof v === "object") for (const x of Object.values(v)) inTables(x);
+      };
+      for (const [key, table] of Object.entries(mod)) if (key !== "functions" && key !== "entry") inTables(table);
+      fromRuntime = new Set(named);
+      for (const cls of mod.classes ?? []) for (const fn of facts.keys()) if (fn.startsWith(`%${cls.name}.`)) fromRuntime.add(fn);
+      // A Set's loop also visits what is added on the way.
+      for (const fn of fromRuntime) for (const callee of facts.get(fn)?.callees ?? []) fromRuntime.add(callee);
+    }
+    return fromRuntime.has(name);
+  };
+  return { fns: may, indirect, escapes: (fn, body) => calledFromRuntime(fn.name) && throwsIn(factsOf(fn, body)) };
 }

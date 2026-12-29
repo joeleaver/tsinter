@@ -3,22 +3,103 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { F64, I32, I64 } from "../../module.js";
+import type { Code } from "../../code.js";
 import type { WExpr } from "../../smb/wir.js";
 import { emitBigRel } from "../code-helpers.js";
 import { MISSING_TO_BIGINT_MSG, MIXED_BIGINT_MSG } from "../../bigintb/layout.js";
+import { readMissing } from "../undef/present.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
+/** Does ToIndex take the double in local `n` (else it throws a RangeError)? */
+function emitIsIndex(code: Code, n: number): void {
+  code.localGet(n);
+  code.f64Const(-1);
+  code.f64Le();
+  code.localGet(n);
+  code.f64Const(2 ** 53 - 1);
+  code.f64Gt();
+  code.i32Or();
+  code.i32Eqz();
+}
+
 export const opsBigintLibcallPart = {
+  /** BigInt.asIntN's and asUintN's operands stand on the stack and stay
+   * there. For a missing value the helper throws, once ToIndex took the
+   * width: without the shared checks emitMissingGate decides about it here. */
+  emitAsNGate(): void {
+    const code = this.fn.code;
+    const big = this.big.bigRef();
+    const value = this.acquireScratch(big);
+    const width = this.acquireScratch(F64);
+    code.localSet(value);
+    code.localSet(width);
+    code.localGet(value);
+    code.refIsNull();
+    this.openIf();
+    emitIsIndex(code, width);
+    this.openIf();
+    // No bit of the value is asked for: 0n, whatever it is.
+    code.localGet(width);
+    code.f64Trunc();
+    code.f64Const(0);
+    code.f64Eq();
+    if (this.fn.missingCaught) {
+      code.globalGet(this.exc().kindG);
+      code.i32And();
+    }
+    this.openIf();
+    code.globalGet(this.big.literal(0n));
+    code.localSet(value);
+    code.else_();
+    this.emitMissingGate(MISSING_TO_BIGINT_MSG);
+    this.close();
+    this.close();
+    this.close();
+    code.localGet(width);
+    code.localGet(value);
+    this.releaseScratch(F64, width);
+    this.releaseScratch(big, value);
+  },
+
+  /** `x.toString(radix)`'s operands stand on the stack and stay there. The
+   * helper refuses a radix out of range, and only then touches the value; the
+   * early test handed a missing one on (backend/shared/missing/late-stops.ts). */
+  emitRadixGate(): void {
+    const code = this.fn.code;
+    const big = this.big.bigRef();
+    const value = this.acquireScratch(big);
+    const radix = this.acquireScratch(F64);
+    code.localSet(radix);
+    code.localTee(value);
+    code.refIsNull();
+    code.localGet(radix);
+    code.f64Const(2);
+    code.f64Ge();
+    code.i32And();
+    code.localGet(radix);
+    code.f64Const(37);
+    code.f64Lt();
+    code.i32And();
+    this.openIf();
+    code.call(this.missingStop(readMissing("toString")));
+    code.unreachable();
+    this.close();
+    code.localGet(value);
+    code.localGet(radix);
+    this.releaseScratch(F64, radix);
+    this.releaseScratch(big, value);
+  },
+
   /** The big.* libCalls (bigint.ts): operands in order, then the helper;
    * the throwing ones run the pending check. */
   emitBigLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
     if (!e.fn.startsWith("big.")) return false;
     const code = this.fn.code;
     const big = this.big;
-    const args = (): void => {
+    const args = (refuses: ((right: number) => void) | null = null): void => {
       for (const a of e.args) this.walkExpr(a);
-      if (e.checked !== undefined) this.emitMixedCheck(e.checked, big.bigRef());
+      if (e.checked !== undefined) this.emitMixedCheck(e.checked, big.bigRef(), refuses);
     };
     const strArg = (i: number): string => {
       const a = e.args[i];
@@ -45,10 +126,16 @@ export const opsBigintLibcallPart = {
         return call(big.arith(e.fn === "big.add" ? "add" : e.fn === "big.sub" ? "sub" : "mul"), e.fn === "big.mul");
       case "big.div":
       case "big.rem":
-        args();
+        args((right) => { // a zero divisor
+          big.isZero(code, right);
+        });
         return call(big.divRem(e.fn === "big.div" ? "div" : "rem"), true);
       case "big.pow":
-        args();
+        args((right) => { // a negative exponent, or zero
+          big.isNeg(code, right);
+          big.isZero(code, right);
+          code.i32Or();
+        });
         return call(big.pow(), true);
       case "big.and":
       case "big.or":
@@ -61,7 +148,8 @@ export const opsBigintLibcallPart = {
         return call(big.shift(e.fn === "big.shl"), true);
       case "big.ushr":
         // both operands evaluate, then V8's TypeError
-        args();
+        if (this.checksCalls) args();
+        else for (const a of e.args) this.walkExpr(a);
         code.drop();
         code.drop();
         throwType("BigInts have no unsigned right shift, use >> instead");
@@ -119,6 +207,7 @@ export const opsBigintLibcallPart = {
         return call(big.inspect(), false);
       case "big.toStrRadix":
         args();
+        if (this.mayMiss.bigint === true && !this.checksCalls) this.emitRadixGate();
         return call(big.toStrRadix(), true);
       case "big.toLocale":
         args();
@@ -135,6 +224,7 @@ export const opsBigintLibcallPart = {
       case "big.asIntN":
       case "big.asUintN":
         args();
+        if (this.mayMiss.bigint === true && !this.checksCalls) this.emitAsNGate();
         return call(big.asN(e.fn === "big.asIntN" ? 1 : 0), true);
       case "big.bufRead": {
         // (bytes, offset, kind): readDouble's 8-byte bounds ladder over raw bits
@@ -163,6 +253,7 @@ export const opsBigintLibcallPart = {
           code.localTee(value);
           code.refIsNull();
           this.openIf();
+          this.emitMissingGate(MIXED_BIGINT_MSG);
           code.localGet(recv);
           code.localGet(off);
           code.call(this.bytesB.readNumFloatHelper(kind.endsWith("le") ? "f64le" : "f64be", true));
@@ -223,14 +314,8 @@ export const opsBigintLibcallPart = {
         code.localGet(value);
         code.refIsNull();
         this.openIfResult(I64);
-        code.localGet(off);
-        code.f64Const(-1);
-        code.f64Le();
-        code.localGet(off);
-        code.f64Const(2 ** 53 - 1);
-        code.f64Gt();
-        code.i32Or();
-        code.i32Eqz();
+        this.emitMissingGate(MISSING_TO_BIGINT_MSG);
+        emitIsIndex(code, off);
         this.openIf();
         throwType(MISSING_TO_BIGINT_MSG);
         this.close();
@@ -261,5 +346,7 @@ export const opsBigintLibcallPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     emitBigLibCall: (typeof opsBigintLibcallPart)["emitBigLibCall"];
+    emitRadixGate: (typeof opsBigintLibcallPart)["emitRadixGate"];
+    emitAsNGate: (typeof opsBigintLibcallPart)["emitAsNGate"];
   }
 }

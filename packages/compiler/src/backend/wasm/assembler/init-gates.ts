@@ -29,6 +29,7 @@ export const NOT_GATES: Readonly<Record<Exclude<InitField, Gate>, string>> = {
   i32Plan: "which numbers are kept as integers: the same values either way",
   checksCalls: "whether the module's runtime calls are checked: read off the module that is built, by the types of what it throws, and either answer builds a whole module",
   mayThrow: "which functions may throw: follows mayThrowIndirect, and is not proven harmless either (GH #1051)",
+  throwEscapes: "mayThrow's, asked only without the shared checks, about what a missing value does: it throws or ends the program by name",
 };
 
 /** The Assembler's other fields that initAssembler changes, itself or in a
