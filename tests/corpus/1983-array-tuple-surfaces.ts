@@ -48,3 +48,17 @@ console.log(String.raw({ raw: ["only"] }));
 console.log(String.raw({ raw: ["p", "q", "r"] }, true));
 const obj = { raw: ["<", ">"] };
 console.log(String.raw(obj, { a: 1 }));
+
+// `Array(n)` is `new Array(n)`: a typed array filled by index.
+interface Cell { n: number; s: string }
+const file: Cell[] = Array(3);
+for (let i = 0; i < 3; i++) file[i] = { n: i, s: `c${i}` };
+console.log(file, file.length);
+console.log(Array<number>(2).fill(0), Array<string>("a", "b"));
+try {
+  console.log(Array<number>(-1).length);
+} catch (e) {
+  console.log((e as Error).name, (e as Error).message);
+}
+const sized = (n: number | undefined): (number | undefined)[] => Array(n);
+console.log(sized(2).length, sized(undefined).length);
