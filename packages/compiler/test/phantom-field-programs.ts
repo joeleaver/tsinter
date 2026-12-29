@@ -182,7 +182,7 @@ export const BY_RULE: [id: string, src: string][] = [
   // The scan of the names sees no declaration of the real field.
   ["a-real-field-by-a-mapped-type", `${T}
 ${NB}
-const r = JSON.parse('{"kind":"r","gho' + 'st":7}') as Required<Tag<number>>;
+const r = JSON.parse('{"kind":"r","gho' + 'st":7}') as { kind: string } & Record<Exclude<keyof Tag, "kind">, number>;
 const t: Tag<number> | undefined = r;
 console.log(f(N), f(B), t?.ghost, t);`],
   ["a-prototype-brings-the-key", `${T}
