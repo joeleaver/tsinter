@@ -192,8 +192,12 @@ export const lwFnAdaptersPart = {
    * value ANSWERS AT IDENTITY SITES: the adapter function carries
    * `adapterOf: "f.0"` (ir/nodes/module.ts), so every identity question
    * (===, refEqFn, deepStrictEqual, EventEmitter's off() family) answers
-   * for the wrapped function, without altering calling behavior. */
-  funcCoerceAdapter(fromT: IrType & { kind: "func" }, toT: IrType & { kind: "func" }, loc: SrcLoc): string | null {
+   * for the wrapped function, without altering calling behavior.
+   *
+   * `resultConverts`: the result is a function that coerceToExpected
+   * converts, as the caller has made sure (a getter's, exprs/getter-result.ts).
+   * Any other such result strands. */
+  funcCoerceAdapter(fromT: IrType & { kind: "func" }, toT: IrType & { kind: "func" }, loc: SrcLoc, resultConverts = false): string | null {
     // A closed slot takes its own function alone, under no adapter (S173).
     if (toT.sole !== undefined) return null;
     // Nor is an overloaded or a given member's read as another function: its
@@ -231,7 +235,7 @@ export const lwFnAdaptersPart = {
     }
     let voidRet: "dyn" | "jsval" | "strand" | null = null;
     let strandRet = false;
-    if (toT.ret.kind !== "void" && !this.coercibleValue(fromT.ret, toT.ret)) {
+    if (toT.ret.kind !== "void" && !resultConverts && !this.coercibleValue(fromT.ret, toT.ret)) {
       if (fromT.ret.kind !== "void") {
         // A RESULT that cannot convert — the strandParams stance, result
         // side (the production/development function-choice ternary: the
@@ -244,7 +248,7 @@ export const lwFnAdaptersPart = {
       }
     }
     if (toT.ret.kind === "void" && fromT.ret.kind === "jsval") return null;
-    const key = `fnadapt:${typeKey(fromT)}:${typeKey(toT)}`;
+    const key = `fnadapt${resultConverts ? "-result" : ""}:${typeKey(fromT)}:${typeKey(toT)}`;
     const existing = this.retagHelpers.get(key);
     if (existing) return existing;
     const name = `%fn.adapt.${this.retagHelpers.size}`;

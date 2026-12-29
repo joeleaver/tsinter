@@ -17,6 +17,7 @@ import { isUnseenLoss } from "./confined-literal.js";
 import { writesGenericMember } from "./object-literal-generic.js";
 import { isUndefLit } from "../island-views/view-of.js";
 import { asDynOperand } from "./unary.js";
+import { accessorClosure } from "./getter-result.js";
 import { settledDropNames, propNameText } from "./object-literal-keys.js";
 import { isLengthConstant } from "../tuple-length.js";
 
@@ -79,7 +80,7 @@ export function lowerAccessorMember(
     }
     throw shapeMismatch(prop);
   }
-  const closure = forwardedGetter(L, prop, slotT) ?? L.coerceInto(prop, L.lowerLambda(prop), slotT);
+  const closure = forwardedGetter(L, prop, slotT) ?? accessorClosure(L, prop, slotT);
   if (!typeEquals(closure.type, slotT)) L.badType(prop, L.typeOf(prop));
   for (const f of computedMember(L, cx, prop, name, closure)) fields.push({ name: slotName, value: f.value });
 }

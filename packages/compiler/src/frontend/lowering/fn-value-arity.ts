@@ -88,6 +88,16 @@ export function cleanFuncAdaptable(L: Lowerer, src: FuncT, dst: FuncT): boolean 
   return src.ret.kind === "void" && (dst.ret.kind === "dyn" || dst.ret.kind === "jsval");
 }
 
+/** The type that the getter returning `e` gives where that is the member's, not
+ * its own (accessorClosure, exprs/getter-result.ts), or null. */
+function getterResult(L: Lowerer, e: ts.Expression): IrType | null {
+  let at: ts.Node = e.parent;
+  while (ts.isParenthesizedExpression(at)) at = at.parent;
+  if (!ts.isReturnStatement(at)) return null;
+  while (at !== undefined && !ts.isFunctionLike(at)) at = at.parent;
+  return at !== undefined && ts.isGetAccessorDeclaration(at) ? (L.lambdaRetOverrides.get(at) ?? null) : null;
+}
+
 /** The value rule for a function whose declaration has optional, defaulted
  * or rest parameters. `contextual` is the value's expression (an arrow, a
  * function expression, a reference), or null for a nested function
@@ -151,7 +161,7 @@ export function admitFunctionValue(L: Lowerer, blame: ts.Node,
     if (m !== null) return m;
     return isJsSourceFile(e.getSourceFile()) ? dynFallbackType(L, e, t) : null;
   };
-  const mapped = target ? L.mapTypeOf(target) : ownType(contextual);
+  const mapped = getterResult(L, contextual) ?? (target ? L.mapTypeOf(target) : ownType(contextual));
   if (mapped && typeEquals(mapped, funcType)) return;
   // A union-typed slot (`runner || defaultRunner` under a
   // `CommandRunner | undefined` context): the value can only inhabit
