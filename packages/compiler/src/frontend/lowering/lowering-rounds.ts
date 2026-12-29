@@ -542,11 +542,7 @@ export function lowerInRounds(
         return linked(settings, () => run(settings));
       });
   /** The module of a round after develop's six, or of the step. */
-  const settled = (module: LowerResult): LowerResult => {
-    const { built, hint } = opening(module);
-    if (built !== null || hint === null) return built ?? module;
-    return { ...module, runtimeFences: module.runtimeFences.map((d, i) => (i === 0 ? { ...d, hint } : d)) };
-  };
+  const settled = (module: LowerResult): LowerResult => opening(module).built ?? module;
   if (tried.built !== null) return tried.built.newForms === true ? settled(tried.built) : tried.built;
   // Here every round is refused, and none has run again for what to say.
   if (step === undefined || from > 1 || options.lastStep === false) return tried.refusal();

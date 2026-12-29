@@ -29,8 +29,8 @@
  * its settings had, holds no stop of ALWAYS at a noted place, and none at a
  * place where the module before it had none. Places are compared, not counts:
  * one helper serves several lines, with the position of the first. Else the
- * module, or the refusal, before it stands, and says which line dropped the
- * attempt. A checked way back from the opened type (S122) is no such stop: it
+ * module, or the refusal, before it stands. A refusal says which line dropped
+ * the attempt; a built module has no place to say it. A checked way back from the opened type (S122) is no such stop: it
  * ends only a program whose value is none of the narrower types.
  *
  * An opened module takes the place of the one before it for the driver too:
@@ -79,7 +79,7 @@ type Lower = (settings: KeepingSettings, round: RoundSettings, opened: OpenedTyp
 
 export interface OpenedAttempt {
   readonly built: LowerResult | null;
-  /** Which line dropped the attempt, if one was made. */
+  /** Which line dropped the attempt, if one was made: for a refusal. */
   readonly hint: string | null;
 }
 
