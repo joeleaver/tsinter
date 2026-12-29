@@ -12800,11 +12800,15 @@ compiled as the program's own, where they were refused (SC2011) before, if
 - no code of the program can load that file under the name without showing it.
   Any request of `node:module` (`createRequire`) leaves the types foreign, and
   so does any use of CommonJS's `require` other than a call with one plain
-  string, or of its `module` other than `module.exports`. In a TypeScript file
-  that uses a `require` or `module` the program itself declares, every use
-  does. A variable or parameter of the program's that has such a name doesn't.
-  What else could load it ends the program by name: `import()` of a computed
-  name (SC2012) and `import.meta.resolve` (S139). `eval` and `Function` throw
+  string, or of its `module` other than `module.exports`. Where the program
+  itself declares Node's `require` or `module` (`declare const require: any`),
+  any use of it in a TypeScript file does too. A function, class, parameter,
+  `let`, `const` or import of the program's own with such a name doesn't, nor
+  does a `var` inside a function; a `var` at the top of a file does, and so
+  does the variable of a `catch` that stands in no function. What else could
+  load it is refused or ends the program by name: `import()` of a computed name (SC2012),
+  `import.meta.resolve` (S139), and `process.getBuiltinModule` and
+  `process.mainModule`, which aren't supported. `eval` and `Function` throw
   (S132).
 
 No value enters under the name then: one imported by the file's own path has

@@ -105,6 +105,7 @@ const STOPS: [Program, string][] = [
   [program("TQ-40 a computed import() in a .js file", `import { go } from "./k.js";\n${tried(`await go("@x/math")`)}`, "3\n", { files: { "k.js": "export const go = (n) => import(n);\n" } }), "'import()'"],
   [program("TQ-41 import.meta.resolve", `let s = "";\ntry { s = import.meta.resolve("@x/math"); } catch { s = "none"; }\nconsole.log(s.slice(-7));\n`, "math.ts\n", { nodeTypes: true }), "import.meta.resolve(specifier)"],
   [inCts("TQ-42 process.mainModule", tried(`(process as any).mainModule.require("@x/math")`), "declare const process: any;\n"), "reading a standard global through globalThis"],
+  [inCts("TQ-80 process.getBuiltinModule", tried(`(process as any).getBuiltinModule("node:module").createRequire((process as any).argv[1])("@x/math")`), "declare const process: any;\n"), "reading a standard global through globalThis"],
 ];
 
 async function build(p: Program, backend: (typeof LANES)[number]): Promise<Awaited<ReturnType<typeof compile>>> {
