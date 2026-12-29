@@ -120,8 +120,8 @@ export const UNREVIEWED = [
   "fsp.mkdirRecursive", "fsp.mkdirRecursiveMode", "fsp.writeFileMode", "fsp.writeFileExclMode", "fsp.unlink", "fsp.realpath", "fsp.mkdtemp",
   "fsp.copyFile", "fsp.access", "fsp.rmOpts", "fsp.chmod", "fsp.readdir", "fsp.rm", "fsp.stat", "process.envGet", "process.envSet",
   "process.envUnset", "process.kill", "process.stdoutWrite", "process.stderrWrite", "error.new", "error.newCoded", "error.nodeThrow",
-  "global.undefRead", "global.tdzCheck", "class.name", "error.ctor", "error.toString", "error.code", "error.syscall", "error.errno", "error.domCode",
-  "error.domHasCause", "error.domCause", "error.domClone", "dyn.errInstanceofClass", "dyn.keyGuard", "dyn.keyText", "error.stackReset", "dyn.hasOwn",
+  "global.undefRead", "global.tdzCheck", "class.name", "error.toString",
+  "error.domClone", "dyn.errInstanceofClass", "dyn.keyGuard", "dyn.keyText", "error.stackReset", "dyn.hasOwn",
   "dyn.packPushSpread", "om.delete", "om.builtinValue", "console.call", "console.stop", "console.voidResult", "om.dynClass", "regex.new",
   "emitter.ctor", "emitter.on", "emitter.off", "emitter.onDyn", "emitter.offDyn", "emitter.onGen", "emitter.offGen", "emitter.emitGen",
   "emitter.countGen", "emitter.countFnGen", "emitter.removeAllGen", "emitter.removeAll", "emitter.emit", "emitter.emitError", "emitter.count",
@@ -137,7 +137,7 @@ export const UNREVIEWED = [
   "assert.eqStr", "assert.eqBool", "assert.deepResult", "assert.deqEnter", "assert.match", "assert.throwsNone", "assert.throwsMismatch",
   "assert.throwsRegex", "assert.eqSym", "assert.eqDyn", "assert.shapeBegin", "assert.shapeStr", "assert.shapeRe", "assert.shapeEnd",
   "assert.regexErrTest", "assert.unwantedRejection", "assert.expectsErrDyn", "assert.ifErrorErr", "assert.ifErrorStr", "assert.refEqBytes",
-  "assert.refEqFn", "assert.bytesDeepEq", "insp.str", "insp.regex", "insp.buffer", "insp.error", "insp.entry", "insp.circCheck", "insp.seenPush",
+  "assert.refEqFn", "assert.bytesDeepEq", "insp.str", "insp.buffer", "insp.entry", "insp.circCheck", "insp.seenPush",
   "insp.refWrap", "insp.key", "insp.end", "strdec.write", "strdec.next", "strdec.end", "rl.question", "rl.onClose", "dc.channel", "dc.subscribe",
   "dc.unsubscribe", "dc.hasSubscribers", "dc.tracingChannel", "async.queueJob", "date.parseGetTime", "ab.byteLength", "ab.slice", "ab.view",
   "ab.bufferFrom", "ab.asView", "typed.ctor", "bytes.proven", "text.decode", "fs.mkdirRecursiveSync", "fs.rmOptsSync", "fs.rmRetrySync",
@@ -170,6 +170,17 @@ export const REVIEWED: Record<Reviewed, Rule | readonly Rule[]> = {
   // prints "undefined".)
   "sym.toString": "answers",
   "sym.keyStr": "answers",
+  "error.code": { read: "code" },
+  "error.syscall": { read: "syscall" },
+  "error.errno": { read: "errno" },
+  "error.domCode": { read: "code" },
+  "error.domCause": { read: "cause" },
+  "error.domHasCause": { text: "Cannot use 'in' operator to search for 'cause' in undefined" },
+  // `super()`'s receiver is `this`.
+  "error.ctor": "made",
+  // The lowering prints a missing one as "undefined".
+  "insp.error": "made",
+  "insp.regex": "made",
 };
 
 const NONE: ReadonlySet<string> = new Set(NO_REFERENCE);

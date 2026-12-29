@@ -3,7 +3,8 @@
  *
  *  - an operation whose rule throws or stops does so, with the table's
  *    text, over a missing operand;
- *  - one whose rule is "answers" doesn't trap over one;
+ *  - one whose rule is "answers" doesn't trap over one, nor one that is
+ *    given a pattern in its place;
  *  - the validator refuses a module where a needed check is absent;
  *  - the number of operands nobody has read may only fall.
  *
@@ -17,12 +18,12 @@ import { afterAll, describe, expect, test, vi } from "vitest";
 import { addPresence } from "../src/backend/shared/missing/add-presence.js";
 import { checkPresence } from "../src/backend/shared/missing/check.js";
 import { REVIEWED, UNREVIEWED } from "../src/backend/shared/missing/lib-rules.js";
-import { ARR_RULES, BYTES_RULES, keyRule, MAP_RULES, REGEX_RULES, SET_RULES, STR_RULES } from "../src/backend/shared/missing/method-rules.js";
+import { ARR_RULES, BYTES_RULES, keyRule, MAP_RULES, patternRule, REGEX_RULES, SET_RULES, STR_RULES } from "../src/backend/shared/missing/method-rules.js";
 import { EXPR_RULES, STMT_RULES } from "../src/backend/shared/missing/node-rules.js";
 import type { Rule } from "../src/backend/shared/missing/rule.js";
 import { emitWasmModule } from "../src/backend/wasm/emitter.js";
-import { LIB_FN_SIGS } from "../src/ir/validate/sigs.js";
-import { BIGINT_T, BOOL, F64, NUMBER_STOP, STRING, SYMBOL_T, VOID, type IrExpr, type IrLibFn, type IrModule, type IrType } from "../src/ir/nodes.js";
+import { LIB_FN_SIGS, REGEX_INTRINSIC_SIGS } from "../src/ir/validate/sigs.js";
+import { BIGINT_T, BOOL, F64, NUMBER_STOP, STRING, SYMBOL_T, VOID, type IrExpr, type IrLibFn, type IrModule, type IrRegexIntrinsicMethod, type IrType } from "../src/ir/nodes.js";
 import { loc, runtimeErrorClasses } from "./fixtures/async-ir.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
@@ -38,6 +39,11 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** `string | undefined`: what `get`, `description` and `keyFor` answer. */
 const MAYBE: IrType = { kind: "union", unionId: "maybe" };
+const MAYBE_NUMBER: IrType = { kind: "union", unionId: "maybeNumber" };
+/** What `match` and `exec` answer. */
+const MATCHED: IrType = { kind: "union", unionId: "matched" };
+const ERROR: IrType = { kind: "object", className: "%Error" };
+const DOM_ERROR: IrType = { kind: "object", className: "%DOMException" };
 const MAP: IrType = { kind: "map", key: STRING, value: STRING };
 const SET: IrType = { kind: "set", elem: STRING };
 
@@ -47,7 +53,11 @@ function moduleOf(...exprs: IrExpr[]): IrModule {
     sourceFile: "kinds.ts",
     entry: "%main",
     classes: runtimeErrorClasses,
-    unions: [{ id: "maybe", arms: [STRING, { kind: "undefinedT" }] }],
+    unions: [
+      { id: "maybe", arms: [STRING, { kind: "undefinedT" }] },
+      { id: "maybeNumber", arms: [F64, { kind: "undefinedT" }] },
+      { id: "matched", arms: [{ kind: "array", elem: STRING }, { kind: "nullT" }] },
+    ],
     functions: [{ name: "%main", params: [], returnType: VOID, locals: [], body: exprs.map((expr) => ({ kind: "exprStmt", expr, loc })), loc }],
   };
 }
@@ -65,6 +75,8 @@ function given(type: IrType, text: string): IrExpr {
       return { kind: "strLit", value: text, type: STRING, loc };
     case "bigint":
       return { kind: "libCall", fn: "big.lit", args: [{ kind: "strLit", value: "5", type: STRING, loc }], type: BIGINT_T, loc };
+    case "array":
+      return { kind: "arrayLit", elems: [], type, loc };
     default:
       throw new Error(`no value for a ${type.kind}`);
   }
@@ -89,10 +101,34 @@ const LITERAL: Partial<Record<IrLibFn, string>> = { "big.cmp": "<", "big.cmpNum"
 /** Their bytes operand is unread, so no module can run them with it given. */
 const NOT_RUN: IrLibFn[] = ["big.bufWrite", "big.dvSet"];
 
+/** A read of an Error's own state. */
+function errorRow(fn: IrLibFn, rule: Rule): Row {
+  const type = fn === "error.errno" ? MAYBE_NUMBER : fn.startsWith("error.dom") ? LIB_FN_SIGS[fn].result : MAYBE;
+  return { name: fn, rule, expr: { kind: "libCall", fn, args: [missing(fn.startsWith("error.dom") ? DOM_ERROR : ERROR)], type, loc } };
+}
+
+/** An Error's fields. */
+const fieldRows = (): Row[] =>
+  ["message", "name"].map((field) => ({ name: `error field ${field}`, rule: { read: field }, expr: { kind: "fieldGet", obj: missing(ERROR), className: "%Error", field, type: STRING, loc } as IrExpr }));
+
+/** A missing RegExp, as the receiver or as a string method's pattern. */
+function regexRows(): Row[] {
+  return (Object.keys(REGEX_RULES) as IrRegexIntrinsicMethod[]).flatMap((method): Row[] => {
+    const { receiver, argTypes, result } = REGEX_INTRINSIC_SIGS[method];
+    const own = receiver.kind === "regex";
+    const rule = own ? REGEX_RULES[method] : patternRule(method, 0);
+    if (rule === "unreviewed") return [];
+    const type = result === VOID && method !== "setLastIndex" ? MATCHED : result;
+    const args = argTypes.map((t) => (t.kind === "regex" ? missing(t) : given(t, "k")));
+    return [{ name: `regex ${method}`, rule, expr: { kind: "regexIntrinsic", method, receiver: own ? missing(receiver) : given(receiver, "k"), args, type, loc } as IrExpr }];
+  });
+}
+
 /** One row for each operand of a reviewed function that has a rule. */
 function libRows(): Row[] {
   return (Object.entries(REVIEWED) as [IrLibFn, Rule | readonly Rule[]][]).flatMap(([fn, rules]) => {
     if (rules === "made" || NOT_RUN.includes(fn)) return [];
+    if (fn.startsWith("error.")) return [errorRow(fn, rules as Rule)];
     const { argTypes, result } = LIB_FN_SIGS[fn] as { argTypes: readonly IrType[]; result: IrType };
     return argTypes.flatMap((t, at): Row[] => {
       if (t.kind !== "bigint" && t.kind !== "symbol") return [];
@@ -129,6 +165,8 @@ const ROWS = [
   ...methodRows("setIntrinsic", SET, SET_RULES),
   ...weakRows(),
   ...libRows(),
+  ...fieldRows(),
+  ...regexRows(),
 ];
 
 /** What the program must say as it ends; null: it goes on. */
@@ -137,6 +175,7 @@ function ending(rule: Rule): string | null {
   if (rule === "mixed") return "TypeError: Cannot mix BigInt and other types, use explicit conversions";
   if (typeof rule !== "object") throw new Error(`a row with the rule ${rule}`);
   if ("read" in rule) return `TypeError: Cannot read properties of undefined (reading '${rule.read}')`;
+  if ("regex" in rule) return null;
   if ("late" in rule) return `TypeError: ${rule.late}`;
   return "text" in rule ? `TypeError: ${rule.text}` : rule.stop;
 }
@@ -318,5 +357,5 @@ test("the operands nobody has read: this number may only fall", () => {
   const slots = [...Object.values(EXPR_RULES), ...Object.values(STMT_RULES)].reduce((n, rules) => n + count(rules), 0);
   const methods = [MAP_RULES, SET_RULES, ARR_RULES, STR_RULES, REGEX_RULES, BYTES_RULES].reduce((n, rules) => n + count(rules), 0);
   const lib = UNREVIEWED.length + Object.values(REVIEWED).filter((r) => Array.isArray(r) && r.includes("unreviewed")).length;
-  expect({ slots, methods, lib }).toEqual({ slots: 66, methods: 82, lib: 678 });
+  expect({ slots, methods, lib }).toEqual({ slots: 65, methods: 72, lib: 669 });
 });

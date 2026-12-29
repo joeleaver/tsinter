@@ -1,6 +1,6 @@
 /* GH #1199, #974, #1198 (SEMANTICS.md S119): the readers of a Map, Set,
- * WeakMap, WeakSet, bigint or symbol whose slot holds `undefined`, a value
- * TypeScript types as present. They used to trap past every try/catch
+ * WeakMap, WeakSet, bigint, symbol, array, Error or RegExp whose slot holds
+ * `undefined`, a value TypeScript types as present. They used to trap past every try/catch
  * ("dereferencing a null pointer").
  *
  *  - where Node throws a TypeError the program does, with Node's text;
@@ -33,7 +33,7 @@ function source(id: string, text: string): string {
   const dir = join(scratch, id);
   mkdirSync(dir);
   // A program of Node's own modules has their types.
-  if (/"node:|Buffer/.test(text)) {
+  if (/"node:|Buffer|NodeJS/.test(text)) {
     symlinkSync(join(import.meta.dirname, "../../../tests/fixtures/node-types/node_modules"), join(dir, "node_modules"));
     writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true, skipLibCheck: true } }));
   }
@@ -65,6 +65,12 @@ const copied = (body: string, params = "i: number", calls = "f(0); try { f(9); }
   `const Y: bigint[] = [5n]; let n = 0;
 function f(${params}): void { const a: bigint = Y[i]!; ${body} }
 ${calls}
+`;
+
+/** `body` uses `v.y`, a key the Record doesn't have. */
+const noKey = (type: string, body: string): string =>
+  `const v: Record<string, ${type}> = {};
+try { ${body} } catch (e) { console.log((e as Error).message); }
 `;
 
 const PROGRAMS: Record<string, string> = {
@@ -221,6 +227,46 @@ for (const [i, j] of [[0, 0], [0, 1], [1, 0], [1, 1]] as [number, number][]) {
     element: `const s = new Set<symbol>([x, x]); console.log(s.size, s.has(x), [...s].length, s);`,
     elementAdded: `const s = new Set<symbol>(); s.add(x).add(Symbol.for("t")); console.log(s.size, s.has(x), s);`,
     unknown: `const f = (p: unknown): void => console.log(typeof p, p === undefined, p); f(x);`,
+  }),
+  "a missing key of a Record: Error message": noKey("Error", `console.log(v.y.message);`),
+  "a missing key of a Record: Error name": noKey("Error", `console.log(v.y.name);`),
+  "a missing key of a Record: Error printed": noKey("Error", `console.log(v.y);`),
+  "a missing key of a Record: RegExp source": noKey("RegExp", `console.log(v.y.source);`),
+  "a missing key of a Record: RegExp as a pattern": noKey("RegExp", `console.log("a".replace(v.y, "b"));`),
+  "a missing key of a Record: array length": noKey("number[]", `v.y.length = 0;`),
+  "a missing key of a Record: array sorted": noKey("number[]", `console.log(v.y.sort());`),
+  array: both("number[]", "[3, 1, 2]", {
+    sort: `x.sort(((): undefined => { console.log("argument"); return undefined; })());`,
+    toSorted: `console.log(x.toSorted((a, b) => b - a));`,
+    find: `console.log(x.find((n) => n === 2), x.findIndex((n) => n === 2));`,
+    in: `console.log(0 in x);`,
+    keys: `for (const i of x.keys()) console.log(i);`,
+    entries: `for (const [i, n] of x.entries()) console.log(i, n);`,
+    values: `for (const n of x.values()) console.log(n);`,
+    bytes: `console.log(new Uint8Array(x).length);`,
+    length: `x.length = ((): number => { console.log("value"); return 1; })(); console.log(x);`,
+  }),
+  error: both("NodeJS.ErrnoException", `new TypeError("t")`, {
+    message: `console.log(x.message, x.name);`,
+    code: `console.log(x.code);`,
+    syscall: `console.log(x.syscall);`,
+    errno: `console.log(x.errno);`,
+    toString: `console.log(x.toString());`,
+    in: `console.log("message" in x);`,
+    inCode: `console.log("code" in x);`,
+    text: `console.log(String(x), \`<\${x}>\`);`,
+  }) + `console.log([miss()].length); { const none: Record<string, Error> = {}; console.log([none.k], { e: none.k }); }
+`,
+  regexp: both("RegExp", "/b/g", {
+    test: `console.log(x.test(((): string => { console.log("argument"); return "abc"; })()));`,
+    exec: `console.log(x.exec(((): string => { console.log("argument"); return "abc"; })())?.[0]);`,
+    flags: `console.log(x.flags);`,
+    global: `console.log(x.global);`,
+    lastIndex: `x.lastIndex = ((): number => { console.log("value"); return 1; })(); console.log(x.lastIndex);`,
+    lastIndexAdded: `x.lastIndex += ((): number => { console.log("value"); return 1; })(); console.log(x.lastIndex);`,
+    print: `console.log(x, [x], { x });`,
+    pattern: `console.log("a undefined b".replace(x, "[$&]"), "abc".match(x), "abc".search(x), "abc".split(x));`,
+    all: `console.log("undefined, undefined".replaceAll(x, "-"), [..."abc".matchAll(x)].length);`,
   }),
   "the receiver is tested before the arguments run": `${HEAD}let um: Map<string, number>; const missMap = (): Map<string, number> => { console.log("receiver"); return um; };
 let us: Set<string>; const missSet = (): Set<string> => { console.log("receiver"); return us; };

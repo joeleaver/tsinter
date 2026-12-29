@@ -44,7 +44,9 @@ export function keyRule(method: IrMapIntrinsicMethod | IrSetIntrinsicMethod, of:
 
 export const ARR_RULES: Record<IrArrIntrinsicMethod, Rule> = {
   ...every("own", ["length", "push", "pop", "indexOf", "includes", "join", "slice", "shift", "splice", "toReversed", "toSpliced", "with"]),
-  ...every("unreviewed", ["pushSpread", "sort", "toSorted", "typedSort"]),
+  // In the sort helpers, whose receiver the lowering tests at the call.
+  ...every("made", ["sort", "toSorted"]),
+  ...every("unreviewed", ["pushSpread", "typedSort"]),
 };
 
 export const STR_RULES: Record<IrStrIntrinsicMethod, Rule> = every("own", [
@@ -53,11 +55,38 @@ export const STR_RULES: Record<IrStrIntrinsicMethod, Rule> = every("own", [
   "toWellFormed", "localeCompare", "localeCompareBase", "cpAt",
 ]);
 
-export const REGEX_RULES: Record<IrRegexIntrinsicMethod, Rule> = every("unreviewed", [
-  "test", "match", "matchAll", "matchAllInto", "groupNames", "search", "source", "flags", "replace", "replaceAll",
-  "split", "matchInto", "exec", "execInto", "lastIndex", "setLastIndex", "collect", "collectAll", "splitLimit",
-  "strReplace", "strReplaceAll", "strCollect", "strCollectAll",
-]);
+export const REGEX_RULES: Record<IrRegexIntrinsicMethod, Rule> = {
+  test: read("test"),
+  exec: read("exec"),
+  execInto: read("exec"),
+  source: read("source"),
+  flags: read("flags"),
+  lastIndex: read("lastIndex"),
+  setLastIndex: { text: "Cannot set properties of undefined (setting 'lastIndex')" },
+  // Asked of a pattern that matched: one of undefined names no group.
+  groupNames: { regex: "(?:)", flags: "" },
+  // These have a string for a receiver, and the pattern as an argument.
+  ...every("unreviewed", [
+    "match", "matchAll", "matchAllInto", "search", "replace", "replaceAll", "split", "matchInto", "collect", "collectAll",
+    "splitLimit", "strReplace", "strReplaceAll", "strCollect", "strCollectAll",
+  ]),
+};
+
+/** A string method's missing pattern: Node reads no Symbol.replace (or
+ * match, search, split) off undefined, and goes on with a pattern made
+ * from it. `new RegExp(undefined)` is the empty one; replace looks for the
+ * text "undefined"; split without a separator leaves the string whole, as
+ * a class that matches nothing does. */
+const PATTERN_RULES: Partial<Record<IrRegexIntrinsicMethod, Rule>> = {
+  ...every({ regex: "(?:)", flags: "" }, ["match", "matchInto", "search"]),
+  ...every({ regex: "(?:)", flags: "g" }, ["matchAll", "matchAllInto"]),
+  ...every({ regex: "[]", flags: "" }, ["split", "splitLimit"]),
+  ...every({ regex: "undefined", flags: "" }, ["replace", "collect"]),
+  ...every({ regex: "undefined", flags: "g" }, ["replaceAll", "collectAll"]),
+};
+
+/** The rule for argument `i` of a regex intrinsic. */
+export const patternRule = (method: IrRegexIntrinsicMethod, i: number): Rule => (i === 0 ? PATTERN_RULES[method] : undefined) ?? "unreviewed";
 
 export const BYTES_RULES: Record<IrBytesIntrinsicMethod, Rule> = every("unreviewed", [
   "buffer", "length", "byteLength", "get", "slice", "subarray", "toReversed", "with", "join", "toArray", "setFrom",

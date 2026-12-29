@@ -15,6 +15,8 @@ import {
   type SrcLoc,
 } from "../../../ir/nodes.js";
 import { nodeThrowExpr } from "../lower-errors.js";
+import { mayBeMissing, present } from "../exprs/present.js";
+import { checkAfterArgs } from "../exprs/undef-guards.js";
 import {
   num,
   ref,
@@ -140,7 +142,13 @@ export function lowerArrayLengthWrite(L: Lowerer, left: ts.PropertyAccessExpress
       ];
     },
   );
-  return { kind: "exprStmt", expr: { kind: "call", callee: helper, args: [recv, n], type: VOID, loc }, loc };
+  const write = (a: IrExpr, len: IrExpr): IrExpr => ({ kind: "call", callee: helper, args: [a, len], type: VOID, loc });
+  if (!mayBeMissing(L, recv)) return { kind: "exprStmt", expr: write(recv, n), loc };
+  // GH #1199 (SEMANTICS.md S119): a missing array throws once n has run.
+  const expr = checkAfterArgs(L, recv, [n], loc,
+    (a) => present(L, a, { text: "Cannot set properties of undefined (setting 'length')" }),
+    (a, [len]) => write(a, len!));
+  return { kind: "exprStmt", expr, loc };
 }
 
 /** Array.prototype.fill(value, start, end): relative start and end (the

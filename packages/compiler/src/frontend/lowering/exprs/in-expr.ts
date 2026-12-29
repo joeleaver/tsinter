@@ -31,6 +31,7 @@ import { foldedStringKeyOf } from "./object-literal-keys.js";
 import { heldFirst } from "./operand-hold.js";
 import { droppableStatic, bindOnce, holdGetterRead, pureReemittable } from "./operands.js";
 import { lowerPrivateIn } from "./private-in.js";
+import { mayBeMissing, presentForIn } from "./present.js";
 import { probeLowerDyn } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { undefThrowGuard } from "./undef-guards.js";
@@ -81,7 +82,8 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
       if (ts.isNumericLiteral(kNode) && L.mapTypeOf(L.typeOf(expr.right))?.kind === "array") {
         // Unit U (SEMANTICS.md S119 (b)): `i in a` tells a hole from
         // undefined — fenced once the program made a hole.
-        const recvArr = holeFencedArray(L, L.lowerExpr(expr.right), "the 'in' operator", loc);
+        const given = L.lowerExpr(expr.right);
+        const recvArr = holeFencedArray(L, given.type.kind === "array" ? presentForIn(L, given, String(Number(kNode.text))) : given, "the 'in' operator", loc);
         if (recvArr.type.kind === "array") {
           const len: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: recvArr, args: [], type: F64, loc };
           const n = Number(kNode.text);
@@ -230,6 +232,14 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
     return holdGetterRead(L, L.lowerExpr(expr.right), loc, (recv) => inReceiver(L, expr, key, recv, loc));
   }
 
+  /** `key in recv` for a member every Error has: true, once a receiver
+   * that may be missing is tested (a caught value never is). */
+  function alwaysHas(L: Lowerer, recv: IrExpr, key: string, loc: SrcLoc): IrExpr {
+    const yes: IrExpr = { kind: "boolLit", value: true, type: BOOL, loc };
+    if (!mayBeMissing(L, recv)) return yes;
+    return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: presentForIn(L, recv, key), loc }], result: yes, type: BOOL, loc };
+  }
+
   /** inWithKey over the lowered receiver `recv0`. */
   function inReceiver(L: Lowerer, expr: ts.BinaryExpression, key: string, recv0: IrExpr, loc: SrcLoc): IrExpr {
     // A receiver re-read (the static folds below) is safe for plain reads
@@ -259,7 +269,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         }
         if ((key === "code" || key === "message" || key === "name") &&
           (recv.kind === "varRef" || recv.kind === "caughtNarrow")) {
-          return { kind: "boolLit", value: true, type: BOOL, loc };
+          return alwaysHas(L, recv, key, loc);
         }
       }
       let info = L.classes.get(recv.type.className) ?? null;
@@ -303,7 +313,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
               );
             }
           }
-          return bindOnce(L, recv, loc, (r) => {
+          return bindOnce(L, presentForIn(L, recv, key), loc, (r) => {
             const read: IrExpr = { kind: "libCall", fn: "error.code", args: [r], type: codeType, loc };
             let answer: IrExpr = { kind: "unionIsTag", unionId: codeType.unionId, tag: undefTag, negated: true, value: read, type: BOOL, loc };
             for (const c of coded) {
@@ -313,7 +323,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
           });
         }
         if ((key === "message" || key === "name") && (recv.kind === "varRef" || recv.kind === "caughtNarrow")) {
-          return { kind: "boolLit", value: true, type: BOOL, loc };
+          return alwaysHas(L, recv, key, loc);
         }
         L.unsupported(
           "SC1090",

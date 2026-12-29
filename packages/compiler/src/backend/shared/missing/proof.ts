@@ -24,6 +24,12 @@ export function isPresent(e: IrExpr, locals: ReadonlySet<string>): boolean {
     case "regexLit":
     case "strLit":
       return true;
+    case "caughtNarrow":
+    case "caughtCheck":
+    case "dynCheck":
+      // Each hands on an instance of the class, or throws: a caught
+      // undefined fails the cast itself.
+      return e.type.kind === "object";
     case "libCall":
       // Every bigint operation answers a value, or throws.
       return (e.fn.startsWith("big.") && e.type.kind === "bigint") || e.fn === "sym.new" || e.fn === "sym.newAnon" || e.fn === "sym.for";

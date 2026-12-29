@@ -10,7 +10,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { v8ForOfMessage } from "../calls/call-printer.js";
 import { lowerArraySource } from "../isarray-narrowing.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
-import { presentIterable, presentRecv } from "../exprs/present.js";
+import { presentIterable, presentIterated, presentRecv } from "../exprs/present.js";
 import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
 import { streamSidesOf } from "../stream/shared.js";
 import { asDynOperand } from "../exprs/unary.js";
@@ -236,7 +236,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         // the index or the [index, element] pair (containers/for-of-iters.ts).
         // `values` falls through to the receiver unwrap below.
         if (recv?.kind === "array" && (proj === "keys" || proj === "entries")) {
-          const container = L.lowerExpr(src.expression.expression);
+          const container = presentIterated(L, src.expression.expression, L.lowerExpr(src.expression.expression));
           if (container.type.kind === "array") {
             return lowerForOfArrayIter(L, stmt, container as IrExpr & { type: IrType & { kind: "array" } }, proj);
           }
@@ -312,8 +312,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         iterSrc = e.expression.expression;
       }
     }
-    iterSrc ??= stmt.expression;
-    let iterable = lowerArraySource(L, iterSrc);
+    let iterable = iterSrc === null ? lowerArraySource(L, stmt.expression) : presentIterated(L, iterSrc, lowerArraySource(L, iterSrc));
     if (iterable.type.kind === "bytes") {
       return lowerForOfBytes(
         L,
