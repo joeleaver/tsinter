@@ -35,7 +35,7 @@ const STOPS: Row[] = [
 const LOST: Record<string, string> = {
   "json-cast": `console.log(make({}), make(JSON.parse('{"a":"x"}') as typeof e));`,
   "spread-wider": "const s: typeof e = { ...w }; console.log(make(s));",
-  "getter": `console.log(make({ get a(): string { return "x"; } }));`,
+  "getter": `const s: typeof e = { get a(): string { return "x"; } }; console.log(make(s));`,
   "record-cast": `function via<F extends { [k: string]: string }>(r: Record<string, string>, f: F): number { return make(r as F); }\nconsole.log(via({ a: "x" }, {}));`,
   "rest": `let r = e; let x: string;\nfunction h(v: { x: string }): number { ({ x, ...r } = v); return make(r); }\nconsole.log(h(JSON.parse('{"x":"1","a":"x"}') as { x: string }));`,
   "rest-declared": `function h({ x, ...r }: { x: string }): number { return make(r) + x.length; }\nconsole.log(make({}), h(JSON.parse('{"x":"1","a":"x"}') as { x: string }));`,
