@@ -8,6 +8,7 @@ import { type LibHostState, setLibHost } from "../src/frontend/lib-host.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import { lowerInRounds, type Round, ROUNDS, roundsWith, type RunRound, type Switch, type RoundSettings, type Tried, tryRounds } from "../src/frontend/lowering/lowering-rounds.js";
+import { PhantomsRuledOut } from "../src/frontend/lowering/phantom-lift.js";
 import { RefusedWithoutThem } from "../src/frontend/lowering/own-module-types.js";
 import { type Lift, RefusalLifts } from "../src/frontend/lowering/refusal-lifts.js";
 import { fibModule } from "./fixtures/fib-ir.js";
@@ -25,7 +26,8 @@ const B = "in beside a primitive";
 const L = "module implemented by a file";
 const C = "class instance as its structure";
 const R = "read of a tested list";
-const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [I]: "I", [B]: "B", [L]: "L", [C]: "C", [R]: "R", [N]: "N", [M]: "M" };
+const P = "phantom field";
+const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [I]: "I", [B]: "B", [L]: "L", [C]: "C", [R]: "R", [P]: "P", [N]: "N", [M]: "M" };
 const nameOf = (on: Round): string => on.map((s) => LETTER[s]).join("") || "-";
 
 /** A program without a file, so none that implements a module. */
@@ -36,10 +38,12 @@ const DEVELOPS = roundsWith([]);
 /** The list with one new form, and with two. */
 const ONE = roundsWith([N]);
 const TWO = roundsWith([N, M]);
+/** With the phantom fields beside a form. */
+const PHANTOMS = roundsWith([N, P]);
 
 test("the rounds: six, and one more pair that all new forms share", () => {
   const six = [[], [F], [T], [T, F], [F, G], [T, F, G]];
-  expect(ROUNDS).toEqual([...six, [F, G, S, I, B, L, C, R], [T, F, G, S, I, B, L, C, R]]);
+  expect(ROUNDS).toEqual([...six, [F, G, S, I, B, L, C, R, P], [T, F, G, S, I, B, L, C, R, P]]);
   expect(DEVELOPS).toEqual(six);
   expect(ONE).toEqual([...six, [F, G, N], [T, F, G, N]]);
   expect(TWO).toEqual([...six, [F, G, N, M], [T, F, G, N, M]]);
@@ -47,7 +51,7 @@ test("the rounds: six, and one more pair that all new forms share", () => {
 
 /** How a round ends: refused with these codes, or as said. "stops" is the early
  * stop, where the round may. */
-type End = readonly string[] | "builds" | "throws" | "stops";
+type End = readonly string[] | "builds" | "throws" | "stops" | "ruled out";
 interface Made {
   /** The switches a round asks for; one it has is not noted. Default: all. */
   asks?: readonly string[] | ((round: string) => readonly string[]);
@@ -59,6 +63,7 @@ interface Made {
   noTypes?: boolean;
   /** Without the new forms' pair. */
   noForms?: boolean;
+  phantomsAsked?: boolean;
 }
 
 function made(how: Made): { ran: string[]; tried: Tried } {
@@ -68,12 +73,13 @@ function made(how: Made): { ran: string[]; tried: Tried } {
     ran.push(name);
     const end = how.ends?.[name] ?? [name];
     if (end === "throws") throw new Error(`died in ${name}`);
+    if (end === "ruled out") throw new PhantomsRuledOut();
     if (end === "stops" && mayStop) throw new RefusedWithoutThem();
     const asks = typeof how.asks === "function" ? how.asks(name) : (how.asks ?? [T, F, G]);
     const diagnostics = end === "builds" ? [] : (end === "stops" ? [name] : end).map((code) => ({ code }));
     return { result: { module: end === "builds" ? fibModule : null, diagnostics } as unknown as LowerResult, asked: new Set(asks.filter((s) => !on.includes(s as Switch)) as Switch[]) };
   };
-  return { ran, tried: tryRounds(how.rounds ?? DEVELOPS, how.from ?? 1, run, how.noTypes, how.noForms) };
+  return { ran, tried: tryRounds(how.rounds ?? DEVELOPS, how.from ?? 1, run, how.noTypes, how.noForms, how.phantomsAsked) };
 }
 const ranFor = (how: Made): string[] => made(how).ran;
 const codes = (r: LowerResult): string[] => r.diagnostics.map((d) => d.code);
@@ -414,7 +420,8 @@ test("the host functions are those of the round that is kept, and each starts wi
         used.set(name, { module: "m", name });
         const end = ends[name];
         if (end === "throws") throw new Error("died");
-        if (end === "stops" && mayStop) throw new RefusedWithoutThem();
+        if (end === "ruled out") throw new PhantomsRuledOut();
+    if (end === "stops" && mayStop) throw new RefusedWithoutThem();
         return { result: { module: end === "builds" ? fibModule : null, diagnostics: [] } as unknown as LowerResult, asked: new Set<Switch>([T, F, G]) };
       });
       expect(tried.built).not.toBeNull();
@@ -435,6 +442,43 @@ test("asking whether a refusal is lifted does not say its use was met", () => {
   const lifts = new RefusalLifts([F]);
   expect([lifts.lifted(F), lifts.takes(F), lifts.lifted(G), [...lifts.asked]]).toEqual([true, true, false, []]);
   expect([lifts.takes(G), [...lifts.asked]]).toEqual([false, [G]]);
+});
+
+describe("the phantom fields", () => {
+  const all = (how: Made): { ran: string[]; built: boolean; says: string[] } => {
+    const { ran, tried } = made({ rounds: PHANTOMS, ...how });
+    return { ran: ran.slice(ran.findIndex((r) => r.includes("N"))), built: tried.built !== null, says: tried.built === null ? codes(tried.refusal()) : [] };
+  };
+  test("are on only where a lowering before the round asked for them", () => {
+    expect(all({ asks: [N] })).toEqual({ ran: ["FGN"], built: false, says: ["FGN"] });
+    expect(all({ asks: [N, P], ends: { FGNP: "builds" } })).toEqual({ ran: ["FGNP"], built: true, says: [] });
+    // The other form uncovers them.
+    expect(all({ asks: (on) => (on === "FGN" ? [T, P] : [T, N]), ends: { TFGNP: "builds" } })).toEqual({ ran: ["FGN", "TFGNP"], built: true, says: [] });
+    expect(all({ from: 8, asks: [P] }).ran).toEqual(["TFGN"]);
+    expect(all({ from: 8, asks: [P], phantomsAsked: true }).ran[0]).toBe("TFGNP");
+  });
+  test("are left out again where no round builds with them", () => {
+    expect(all({ asks: [T, N, P], ends: { FGN: "builds" } })).toEqual({ ran: ["FGNP", "TFGNP", "FGN"], built: true, says: [] });
+    expect(all({ asks: [T, N, P] })).toEqual({ ran: ["FGNP", "TFGNP", "FGN", "TFGN"], built: false, says: ["TFGNP"] });
+    // Nothing else was asked for: no lowering is repeated.
+    expect(ranFor({ rounds: PHANTOMS, asks: [P] })).toEqual(["-", "FGNP"]);
+    expect(said({ rounds: PHANTOMS, asks: [P] })).toEqual(["FGNP"]);
+  });
+  test("a module that the rule refuses is as if there were no such form", () => {
+    expect(all({ asks: [T, N, P], ends: { FGNP: "ruled out", FGN: "builds" } })).toEqual({ ran: ["FGNP", "FGN"], built: true, says: [] });
+    expect(all({ asks: [T, N, P], ends: { FGNP: "ruled out" } })).toEqual({ ran: ["FGNP", "FGN", "TFGN"], built: false, says: ["TFGN"] });
+    expect(all({ asks: [T, N, P], ends: { TFGNP: "ruled out" } })).toEqual({ ran: ["FGNP", "TFGNP", "FGN", "TFGN"], built: false, says: ["TFGN"] });
+    expect(said({ rounds: PHANTOMS, asks: [P], ends: { FGNP: "ruled out" } })).toEqual(["-"]);
+  });
+  test("a module with them, if it fails, goes on with them", () => {
+    const added = { unions: { allowed: true }, defaults: { allowed: true }, rounds: { from: undefined, next: 0, older: false, phantoms: false, hadPhantoms: false, refused: null } } as unknown as Parameters<typeof noteAdded>[0];
+    const { built } = made({ rounds: PHANTOMS, asks: [T, N, P], ends: { FGNP: "builds" } }).tried;
+    expect(built).toMatchObject({ nextRound: 8, newForms: true, phantomFields: true });
+    noteAdded(added, built!, () => new Map());
+    expect(added.rounds).toMatchObject({ next: 8, phantoms: true });
+    expect(addedOptions({ ...added, rounds: { ...added.rounds, hadPhantoms: true } })).toMatchObject({ phantomFields: true });
+    expect(made({ rounds: PHANTOMS, asks: [N], ends: { FGN: "builds" } }).tried.built).not.toHaveProperty("phantomFields");
+  });
 });
 
 describe("a build that fails after the lowering", () => {

@@ -87,6 +87,7 @@ const CTX_READS: Record<keyof TypeMapperCtx, Reads> = {
   soleClass: "reports",
   protoLiterals: "fixed",
   dualMembers: "fixed",
+  phantoms: "fixed",
   // The arms are the pass's; a literal method's own result reports.
   dynArmResultType: "reports",
   dynArmParamType: "fixed",

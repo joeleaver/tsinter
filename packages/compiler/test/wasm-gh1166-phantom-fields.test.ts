@@ -1,0 +1,235 @@
+/* Phantom fields (GH #1166, frontend/types/phantom-fields.ts): an optional
+ * field typed by a type parameter that nothing in the program writes has one
+ * slot in every instantiation, so `Tag<number>` and `Tag<boolean>` are one
+ * shape. Rows that equal Node on both lanes, the programs that stay refused
+ * with the words they had, those that never needed it and keep their bytes,
+ * and the other new forms beside it. The rounds themselves, over lowerings made
+ * up: lowering-rounds.test.ts. */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Lift } from "../src/frontend/lowering/refusal-lifts.js";
+import { compile } from "../src/index.js";
+import { build, nodeRun, outputOf, program, write } from "./implemented-module-programs.js";
+import { AS_BEFORE, BY_RULE, DYNAMIC, EV_DEFINED, EV_FROM_UNKNOWN, EV_GUARD, EV_IMPORT, EV_LIB, EV_MAIN, EV_SAVE, EV_TYPES, EV_TYPES_EXPORTED, NB, NEAR, OTHERS, QUIET, STATIC, T, WAYS } from "./phantom-field-programs.js";
+import { check, type Row } from "./two-lane-rows.js";
+
+const state = vi.hoisted(() => ({
+  /** A form that is not there. */
+  off: null as string | null,
+  /** Of each lowering, whether it had the phantom fields. */
+  seen: [] as boolean[],
+}));
+
+vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
+  const real = await original<typeof import("../src/frontend/lowering/lowering-rounds.js")>();
+  const lowerInRounds: typeof real.lowerInRounds = (prog, options, refusalsStand, lower) =>
+    real.lowerInRounds(prog, options, refusalsStand, (round) => {
+      state.seen.push(round.refusalLifts.lifted("phantom field"));
+      return lower(round);
+    }, real.ROUNDS.map((on) => on.filter((s) => s !== state.off)));
+  return { ...real, lowerInRounds };
+});
+
+beforeEach(() => {
+  state.off = null;
+  state.seen.length = 0;
+});
+
+const scratch = mkdtempSync(join(tmpdir(), "tsinter-phantom-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+const TSCONFIG = JSON.stringify({ compilerOptions: { strict: true, skipLibCheck: true, target: "es2022", module: "nodenext", allowImportingTsExtensions: true, noEmit: true }, include: ["*.ts"] });
+
+/** What the build of the program says or gives: its refusal in full, or its
+ * bytes. Every build of an id is at the same path, which a module holds. */
+async function outcome(id: string, src: string, more: { files?: Record<string, string>; dynamic?: true } = {}): Promise<{ said: string } | { bytes: Buffer }> {
+  const dir = join(scratch, id);
+  for (const [name, text] of Object.entries({ "main.ts": `${src}\nexport {};\n`, "tsconfig.json": TSCONFIG, ...more.files })) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
+  const r = await compile(join(dir, "main.ts"), { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm", dynamic: more.dynamic });
+  return r.ok ? { bytes: readFileSync(r.binaryPath) } : { said: JSON.stringify(r.diagnostics.map((d) => [d.code, d.message, d.hint, d.loc.start]), null, 1) };
+}
+const without = async <R>(form: Lift, run: () => Promise<R>): Promise<R> => {
+  state.off = form;
+  try {
+    return await run();
+  } finally {
+    state.off = null;
+  }
+};
+
+/** One program, each of `programs` a module of it. */
+const together = (id: string, programs: Readonly<Record<string, string>>): Row => ({
+  id,
+  src: Object.keys(programs).map((name) => `import "./${name}.ts";`).join("\n"),
+  files: Object.fromEntries(Object.entries(programs).map(([name, src]) => [`${name}.ts`, `${src}\nexport {};\n`])),
+  tsconfig: TSCONFIG,
+});
+
+/** Another form's use: it needs the spread of a converted list. */
+const SPREAD = `const xs: number[] = [1, 2], out: (number | string)[] = ["a"];
+out.push(...xs);`;
+
+const ROWS: Row[] = [
+  together("nothing-dynamic", STATIC),
+  together("into-dynamic-values-and-back", DYNAMIC),
+  together("quiet-collections", QUIET),
+  ...Object.entries(EV_DEFINED).map(([id, src]) => ({ id, src })),
+  { id: "events-global", src: EV_MAIN + EV_SAVE, files: { "types.d.ts": EV_TYPES, "events.ts": EV_LIB }, tsconfig: TSCONFIG },
+  { id: "events-module", src: EV_IMPORT("./types.d.ts") + EV_MAIN + EV_FROM_UNKNOWN, files: { "types.d.ts": EV_TYPES_EXPORTED, "events.ts": EV_IMPORT("./types.d.ts") + EV_LIB + EV_GUARD }, tsconfig: TSCONFIG },
+  { id: "events-declare-module", src: EV_IMPORT("evtypes") + EV_MAIN, files: { "types.d.ts": `declare module "evtypes" {\n${EV_TYPES_EXPORTED}\n}`, "events.ts": EV_IMPORT("evtypes") + EV_LIB }, tsconfig: TSCONFIG },
+  {
+    id: "a-keyed-record-that-stays-any",
+    src: `${T}\n${NB}
+const rec: Record<string, unknown> = { kind: "n" }; rec["gho" + "st"] = 7;
+const a: any = rec; const t: Tag<number> = a;
+console.log(f(N), f(B), f(t), t.ghost);`,
+  },
+  { id: "the-issue-with-dynamic", src: STATIC["01-issue"], dynamic: true },
+];
+
+describe.each(["wasm", "wasm-native"] as const)("equal Node on %s", (backend) => {
+  for (const row of ROWS) {
+    test(row.id, async () => {
+      await check(row, backend);
+      expect(state.seen.at(-1)).toBe(true);
+    }, 120_000);
+  }
+});
+
+describe("refused, with all the words it has where there is no such form", () => {
+  const same = (id: string, src: string, more: Parameters<typeof outcome>[2] = {}): void => {
+    test(id, async () => {
+      const now = await outcome(id, src, more);
+      expect(now).toHaveProperty("said");
+      expect(now).toEqual(await without("phantom field", () => outcome(id, src, more)));
+    }, 120_000);
+  };
+  describe("the rule for dynamic values", () => {
+    for (const [id, src] of BY_RULE) same(id, src);
+    same("json-with-dynamic", BY_RULE[0]![1], { dynamic: true });
+    // Refused for several uses, and each is named.
+    same("n6-all-messages", `${T}
+const o: any = JSON.parse('{"kind":"n","gho":1}');
+const make = <V extends Val>(kind: string): Tag<V> => Object.freeze({ kind: kind });
+const N = make<number>("n"), B = make<boolean>("b");
+const is = (g: Tag | null): g is Tag => g === N || g === B;
+const t = o as Tag<number>;
+console.log(is(N), is(B), is(t));`);
+  });
+  describe("a record that gets out of its Set or Map", () => {
+    for (const [id, src] of WAYS) same(id, src);
+  });
+  describe("a field that something writes, or may", () => {
+    for (const [id, src] of NEAR) same(id, src);
+    same("a-computed-name", `${T}\nconst key = ["gho", "st"].join("") as "ghost";\nconst K = { kind: "k", [key]: 7 };\n${NB}\nconst t: Tag<number> = K;\nconsole.log(f(N), f(B), f(t), t.ghost);`);
+    same("declared-in-a-dts", `${T}\n${NB}\nconsole.log(f(N), f(B));`, { files: { "raw.d.ts": "interface Raw { readonly kind: string; readonly ghost: number }\n" } });
+  });
+});
+
+describe("refused for another reason too", () => {
+  for (const [id, src] of OTHERS) {
+    test(id, async () => {
+      expect(await outcome(id, src)).toHaveProperty("said");
+      expect(state.seen).toContain(true);
+    }, 120_000);
+  }
+});
+
+describe("builds without the form, and is that build to the byte", () => {
+  for (const [id, src] of AS_BEFORE) {
+    test(id, async () => {
+      const now = await outcome(id, src);
+      expect(now).toHaveProperty("bytes");
+      expect(state.seen).not.toContain(true);
+      expect(now).toEqual(await without("phantom field", () => outcome(id, src)));
+    }, 120_000);
+  }
+});
+
+describe("beside another form", () => {
+  /** Built by the spread alone. `tried`: were the phantom fields? */
+  const spread: [id: string, src: string, tried: boolean][] = [
+    ["n2-the-rule-refuses-the-lift", `${T}
+const o: any = JSON.parse('{"kind":"n","gho":1}');
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+const t = o as Tag<number>;
+${SPREAD}
+console.log(t.kind, N.kind, B.kind, out.length);`, true],
+    // The slot of undefined alone has no lowering for this `??`.
+    ["n4-never-asked-for", `${T}
+const N: Tag<number> = { kind: "n" };
+${SPREAD}
+console.log(N.ghost ?? 1, out.join());`, false],
+    ["n4-asked-for-and-in-the-way", `${T}
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+${SPREAD}
+console.log(N.ghost ?? 1, B.ghost ?? false, out.join());`, true],
+    // `m.get("a")` is a quiet call, and the add that starts with it is none.
+    ["out-of-a-set-in-a-map", `${T}
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+${SPREAD}
+const inner = new Set<any>(), m = new Map<string, Set<any>>();
+m.set("a", inner); m.get("a")!.add(N);
+for (const x of inner) x["gho" + "st"] = 7;
+console.log(N, N.ghost, B, out.join());`, true],
+    ["parsed-as-a-type-with-the-field", `${T}
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+${SPREAD}
+interface Real { kind: string; ghost: number }
+const r = JSON.parse('{"kind":"r","gho' + 'st":7}') as Real;
+const t: Tag<number> | undefined = r;
+console.log(t?.ghost, t, B, out.join());`, false],
+  ];
+  for (const [id, src, tried] of spread) {
+    test(id, async () => {
+      const now = await outcome(id, src);
+      expect(now).toHaveProperty("bytes");
+      expect(state.seen.includes(true)).toBe(tried);
+      expect(state.seen.at(-1)).toBe(false);
+      expect(now).toEqual(await without("phantom field", () => outcome(id, src)));
+      await check({ id, src }, "wasm");
+      await check({ id, src }, "wasm-native");
+    }, 120_000);
+  }
+
+  const ISSUE = `${T}\n${NB}\nconsole.log(f(N), f(B));`;
+  /** Each needs both forms. */
+  const both: [form: Lift, use: string][] = [
+    ["spread of a converted list", `${SPREAD}\nconsole.log(out.join());`],
+    ["index record as fixed fields", `const r: Record<string, number> = { a: 8, b: 1 };
+const g = (): { a: number; b: number } => r as { a: number; b: number };
+console.log(g().a);`],
+    ["in beside a primitive", `interface P { n: number }
+interface Q { s: string }
+const has = (r: number | P | Q): boolean => typeof r === "object" && "s" in r;
+console.log(has({ s: "x" }), has({ n: 1 }), has(4));`],
+    ["class instance as its structure", `class Host { get(f: string): number { return f.length; } }
+const use = (o: { get(f: string): number }): number => o.get("abc");
+console.log(use(new Host()));`],
+    ["module implemented by a file", `import { v } from "@x/m";\nconsole.log(v);`],
+    ["read of a tested list", `interface P { n: number }
+const all = (xs: readonly (P | "none")[]): void => {
+  if (!Array.isArray(xs)) return;
+  for (let i = 0; i < xs.length; i++) { const e: P | "none" | undefined = xs[i]; if (e !== undefined && typeof e !== "string") console.log(e.n); }
+};
+all([{ n: 1 }, "none"]);`],
+  ];
+  for (const [form, use] of both) {
+    test(`needs both: ${form}`, async () => {
+      const entry = write(program(form, "export const v: number;", "export const v: number = 1;", `${ISSUE}\n${use}`));
+      const node = nodeRun([entry]);
+      expect([node.stderr, node.status]).toEqual(["", 0]);
+      for (const backend of ["wasm", "wasm-native"] as const) {
+        const built = await outputOf(await build(entry, backend), form, backend);
+        expect([built.stdout, built.exitCode]).toEqual([node.stdout, 0]);
+      }
+      expect((await without("phantom field", () => build(entry, "wasm"))).ok).toBe(false);
+      // The read is no refusal: without the form it stops when it runs.
+      if (form !== "read of a tested list") expect((await without(form, () => build(entry, "wasm"))).ok).toBe(false);
+    }, 120_000);
+  }
+});

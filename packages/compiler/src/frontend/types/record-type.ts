@@ -430,6 +430,14 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       ) {
         return null;
       }
+      // A phantom field holds only undefined, whatever its type argument.
+      if (ctx.phantoms?.has(p.name) === true) {
+        const decls = checker.declarationsOf(p);
+        if (decls.length > 0 && decls.every((d) => ts.isPropertySignature(d) && d.postfixToken?.kind === ts.SyntaxKind.QuestionToken)) {
+          fields.push({ name: p.name, type: unitOnlyUnion(ctx.unions), optional: true });
+          continue;
+        }
+      }
       const fieldTs = checker.getTypeOfSymbol(p);
       const optionSlot = optionMember ? nodeOptionMemberSlot(p.name, ctx) : null;
       if (optionSlot !== null) {

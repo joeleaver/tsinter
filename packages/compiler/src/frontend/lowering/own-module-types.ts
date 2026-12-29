@@ -41,7 +41,11 @@
  *    Nor does "read of a tested list" give a type a form: it lowers a read in
  *    a body, or in the literal's own members, off the list a name already
  *    holds (isarray-static-read.ts), and maps no type but the index's and the
- *    slot's.
+ *    slot's. "phantom field" gives a field of a record another slot, inside the
+ *    walk over the record's members (types/record-type.ts): the refusal of a
+ *    foreign type literal is made before that walk. It is on only in the new
+ *    forms' pair, so the lowering that stops never has it; and nothing has asked
+ *    for it then, so a later round with the types on does that itself.
  *  - No setting gives the constant another type or a dynamic value. That
  *    takes a cast, a spread, a call or a value that is dynamic itself
  *    (dyn-arm.ts dynArmGlobalDecl), and here the value is an object literal
