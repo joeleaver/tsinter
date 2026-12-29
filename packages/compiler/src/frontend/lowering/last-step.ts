@@ -133,7 +133,7 @@ export function lastStep(
   function withSlots(level: ClosedSlotChoice): LowerResult | null {
     /** `base`: what the lowering is judged by. */
     const closed = (ambientUnions: AmbientUnions, base: LowerResult): LowerResult | null => {
-      const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(level.level), recordFamilies: noted };
+      const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(level.level), recordFamilies: noted, judge: level };
       const result = lower(settings);
       return level.isWhole(result, settings, base) ? { ...result, refusedAs: plain.diagnostics } : null;
     };

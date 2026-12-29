@@ -132,6 +132,7 @@ export class FamilyChoice {
           tupleArms: new TupleArms(share || !open),
           closedSlots: new ClosedSlots(level?.level ?? "none"),
           recordFamilies: table,
+          ...(level === undefined ? {} : { judge: level }),
         };
         const result = lower(settings);
         if (table.unsafe !== null) return null;

@@ -68,6 +68,7 @@ function holds(t: IrType, id: string, types: CompleteTypes, seen = new Set<strin
 export class OpenedTypes {
   /** By the name of the wide type: the narrow ones, by theirs. */
   private readonly pairs = new Map<string, Map<string, ts.Type>>();
+  private readonly shown = new Set<string>();
   /** Where a pair was noted: file and start. */
   readonly places = new Set<string>();
   private readonly open: ReadonlyMap<string, ReadonlyMap<string, ts.Type>>;
@@ -88,6 +89,11 @@ export class OpenedTypes {
     return this.pairs.size > 0;
   }
 
+  /** The wide types noted, for a message. */
+  get wide(): readonly string[] {
+    return [...this.shown];
+  }
+
   /** The narrow types of the wide type `name`, in the order they were met. */
   of(name: string): readonly ts.Type[] | null {
     const narrow = this.open.get(name);
@@ -101,6 +107,7 @@ export class OpenedTypes {
       this.pairs.set(wide, known);
     }
     for (const at of other.places) this.places.add(at);
+    for (const w of other.shown) this.shown.add(w);
   }
 
   /** A value goes between the record type `wide` and `narrow`, one or several
@@ -123,6 +130,7 @@ export class OpenedTypes {
     const known = this.pairs.get(name) ?? new Map<string, ts.Type>();
     for (const [own, t] of found) if (!known.has(own)) known.set(own, t);
     this.pairs.set(name, known);
+    this.shown.add(`{ ${shape.fields.map((f) => f.name).join(", ")} }`);
     this.places.add(`${loc.file}\0${loc.start}`);
     return true;
   }

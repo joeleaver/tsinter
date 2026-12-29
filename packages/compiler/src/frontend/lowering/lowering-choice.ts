@@ -30,7 +30,7 @@
  * the cycle diagnostics are settled by the first and the same in all. */
 import { lowerAgain } from "../lib-host.js";
 import { AmbientUnions, crossedIfWhole } from "./ambient-union-rounds.js";
-import { ClosedSlots } from "./closed-slot-choice.js";
+import { type ClosedSlotChoice, ClosedSlots } from "./closed-slot-choice.js";
 import { RefusedRound } from "./last-step.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { RecordFamilies } from "../types/record-families.js";
@@ -42,6 +42,8 @@ export interface LowerSettings {
   readonly tupleArms: TupleArms;
   readonly closedSlots: ClosedSlots;
   readonly recordFamilies: RecordFamilies;
+  /** What judges the lowering besides its tuples, where it has closed slots. */
+  readonly judge?: ClosedSlotChoice;
 }
 
 /** `lower` lowers the program afresh with the settings given; `hasJs`: does

@@ -29,6 +29,9 @@ import { GenericLowering } from "./calls/generic-lowering.js";
 import { wholeProgramOf } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
+import type { SrcLoc } from "../../ir/nodes.js";
+import type { OpenedTypes } from "../types/opened-types.js";
+import { OpenedChoice } from "./opened-choice.js";
 import { chooseLowering, type LowerSettings } from "./lowering-choice.js";
 import { laterStep, lastStep, RefusedRound, type SlotsOf } from "./last-step.js";
 import { familyConversions, stampLostKeys, unsafeFamilies } from "./record-families.js";
@@ -92,24 +95,26 @@ export function lowerToIr(
   // A refused program is lowered again with more switched on; each time with
   // all the choices below.
   const js = (): boolean => hasJs(program, moduleOrder, options);
-  const lower = (settings: KeepingSettings, round: RoundSettings): LowerResult =>
-    lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round });
+  const lines = (loc: SrcLoc): number => (program.getSourceFile(loc.file)?.getLineAndCharacterOfPosition(loc.start).line ?? 0) + 1;
+  const choice = new OpenedChoice(options, (settings, round, openedTypes) =>
+    lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round, openedTypes }), lines);
   /** What each round leaves for the step after the last one (last-step.ts). */
   const left = new Map<RoundSettings, RefusedRound>();
-  const inStep = (round: RoundSettings) => (settings: LowerSettings): LowerResult => lower({ ...settings, keptDefaults: new KeptDefaults(false) }, round);
+  const inStep = (round: RoundSettings) => (settings: LowerSettings): LowerResult => choice.lower({ ...settings, keptDefaults: new KeptDefaults(false) }, round, true);
   const slotsIn = (round: RoundSettings): SlotsOf => (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules);
   return lowerInRounds(program, options, () => options.dynamic !== true && !js(), (round) => {
     const refused = new RefusedRound();
     left.set(round, refused);
-    return chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => lower(settings, round));
+    return chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => choice.lower(settings, round, false));
   }, {
     first: (round, as) => lastStep(options, left.get(as)!, inStep(round), slotsIn(round)),
     later: (later, round, as) => laterStep(later, left.get(as)!, inStep(round), slotsIn(round)),
+    opened: (before, placeOf, again) => choice.attempt(before, placeOf, again),
   });
 }
 
 /** What is on in one lowering, for every pass of it (LowererMode). */
-type PassSettings = KeepingSettings & RoundSettings;
+type PassSettings = KeepingSettings & RoundSettings & { readonly openedTypes: OpenedTypes };
 
 /** The program with the generic functions its `any` slots take, or without
  * them where that is not whole. */
