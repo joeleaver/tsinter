@@ -69,7 +69,8 @@ function primitivesAndOneRecord(L: Lowerer, elem: IrType): boolean {
 /** The initializer of `const e: T = xs[i]`, read off the list; null where it is
  * no such read (the header). To be asked BEFORE the initializer is lowered: the
  * dynamic read makes functions that turn the list and its elements into dynamic
- * values, and they stay in the module though nothing calls them. */
+ * values, and they stay in the module though nothing calls them. So
+ * lowerVarDecl in lowererb/statements.ts asks before its handle rescue too. */
 export function testedInitializer(L: Lowerer, decl: ts.VariableDeclaration): IrExpr | null {
   let read = decl.initializer;
   if (decl.type === undefined || read === undefined || !testsLists(L)) return null;

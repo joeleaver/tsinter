@@ -223,13 +223,6 @@ const f = (xs: readonly K[]): void => { ${NOT_ARRAY}; const e: K | undefined = x
 f([new K(3)]); f([]);` },
     { id: "a-function-as-element", src: `const f = (xs: readonly (() => number)[]): void => { ${NOT_ARRAY}; const e: (() => number) | undefined = xs[0]; console.log(typeof e); };
 f([() => 1]); f([]);` },
-    // No dynamic value can be checked into such a record, so a constant with
-    // an `any` initializer holds the dynamic value itself, before this form
-    // is asked (lowererb/statements.ts lowerVarDecl).
-    { id: "a-record-that-holds-a-function", src: `interface Talk { readonly event: string; readonly go?: (n: number) => void }
-const a: Talk = { event: "a" };
-const f = (xs: readonly Talk[]): void => { ${NOT_ARRAY}; for (let i = 0; i < xs.length + 1; i++) { const e: Talk | undefined = xs[i]; if (e !== undefined) console.log(e.event); else console.log("none"); } };
-f([a]);` },
     { id: "a-record-with-fewer-fields", src: `const f = (xs: readonly { a: number; b: string }[]): void => { ${NOT_ARRAY}; for (let i = 0; i < 2; i++) { const e: { a: number } | undefined = xs[i]; if (e !== undefined) console.log(e.a); } };
 f([{ a: 1, b: "x" }]);` },
   ].map(other),
@@ -311,6 +304,70 @@ const heard = (system: string, events: readonly Hearable[] | undefined): string[
 };
 console.log(heard("s", [a, TIMES, b]), heard("s", undefined));
 try { heard("s: ", [c]); } catch (x) { console.log((x as Error).message); }` },
+]);
+/** Records of a type no dynamic value can be read back into: the values of an
+ * optional field may be an instance of a class. The dynamic read of such an
+ * element leaves the constant `e` dynamic, whatever its written type, or is
+ * refused (SC1090) where the list cannot be shown to dynamic code at all, as
+ * with a `Map` in the record. `body` uses `e`; `calls` calls `hear`. */
+const TONES = `class Tone { constructor(readonly pitch: number) {} high(): boolean { return this.pitch > 4; } }
+type Tones = Readonly<Record<string, string | number | Tone>>;
+interface Talk<T extends Tones = Tones> { readonly event: string; readonly tones?: T }
+const known = new Set<unknown>();
+const talk = (event: string, tones?: Tones): Talk => { const t: Talk = tones === undefined ? { event } : { event, tones }; known.add(t); return t; };
+const a = talk("a"), b = talk("b", { x: new Tone(7), y: "low" });
+const tried = (f: () => string): void => { try { console.log(f()); } catch (x) { console.log((x as Error).name, (x as Error).message); } };`;
+const HEAR = `if (typeof e === "string") names.push("word " + e); else if (e !== null && e !== undefined && known.has(e)) names.push("talk " + e.event); else names.push(e === null ? "null" : e === undefined ? "undefined" : "stranger " + e.event);`;
+const hear = (id: string, body: string, calls: string, more: Partial<FormRow> = {}): FormRow => ({ id, src: `${TONES}
+const hear = (list: readonly (string | Talk | null | undefined)[] | number): string => {
+  if (!Array.isArray(list)) throw new TypeError("no list");
+  const names: string[] = [];
+  for (let i = 0; i < list.length; i++) { const e: string | Talk | null | undefined = list[i]; ${body} }
+  return names.join();
+};
+${calls}`, ...more });
+rows("records that cannot come out of a dynamic value", [
+  hear("each-kind-of-element", HEAR, `tried(() => hear([a, "w", b, "", a])); tried(() => hear([null, a, undefined, b])); tried(() => hear(new Array<Talk>(2)));
+tried(() => hear([{ event: "a" }, { event: "b", tones: { x: new Tone(7), y: "low" } }, a])); tried(() => hear([])); tried(() => hear(5));`, { read: "typed" }),
+  { id: "an-instance-in-the-field", read: "typed", src: `${TONES}
+const last = (list: readonly (string | Talk)[]): string => {
+  if (!Array.isArray(list)) throw new TypeError("no list");
+  let name = "none";
+  for (let i = 0; i < list.length; i++) { const e: string | Talk | undefined = list[i]; if (typeof e !== "string" && e !== undefined && known.has(e)) name = e.event; }
+  return name;
+};
+const pitch = (t: Talk): string => { const x = t.tones?.["x"]; return x instanceof Tone ? x.pitch + " " + x.high() : "none"; };
+const all: (string | Talk)[] = [a, "w", b];
+tried(() => last(all)); console.log(pitch(a), pitch(b));` },
+  { id: "the-index-counts-on-once", read: "typed", src: `${TONES}
+const pairs = (list: readonly (string | Talk)[]): string => {
+  if (!Array.isArray(list)) throw new TypeError("no list");
+  let i = 0, out = "";
+  const at = (): number => { if (i > 3) throw new RangeError("at " + i); return i++; };
+  while (i < list.length + 9) { const e: string | Talk | undefined = list[at()]; const g: string | Talk | undefined = list[i++]; if (typeof e === "string") out = "e " + e; if (typeof g === "string") out = "g " + g; console.log(i, typeof e, typeof g, out); }
+  return out;
+};
+tried(() => pairs([a, "w", "v", b]));` },
+  { id: "a-list-no-dynamic-code-can-see", read: "typed", src: `interface Row { readonly name: string; readonly seats: Map<string, number> }
+const row = (name: string): Row => ({ name, seats: new Map([[name, 1]]) });
+const f = (rows: readonly (Row | string)[]): void => {
+  if (!Array.isArray(rows)) throw new TypeError("no list");
+  for (let i = 0; i < rows.length + 1; i++) { const e: Row | string | null | undefined = rows[i]; if (typeof e === "string") console.log("word", e); else if (e !== null && e !== undefined) console.log("row", e.name); else console.log(e === undefined); }
+};
+f([row("a"), "w", row("b")]); f([]); f(new Array<Row>(1));` },
+  // No dynamic value can be checked into this record either. For the uses the
+  // form does not know, the constant holds the dynamic value itself; the form is
+  // asked before that (lowererb/statements.ts lowerVarDecl).
+  { id: "a-record-that-holds-a-function", read: "typed", src: `interface Talk { readonly event: string; readonly go?: (n: number) => void }
+const a: Talk = { event: "a" };
+const f = (xs: readonly Talk[]): void => { ${NOT_ARRAY}; for (let i = 0; i < xs.length + 1; i++) { const e: Talk | undefined = xs[i]; if (e !== undefined) console.log(e.event); else console.log("none"); } };
+f([a]);` },
+  // Uses that are not on the list keep the dynamic read, with its answer or its refusal.
+  { id: "a-list-no-dynamic-code-can-see-passed-on", refuses: /SC1090/, src: `interface Row { readonly name: string; readonly seats: Map<string, number> }
+const f = (rows: readonly Row[]): void => { if (!Array.isArray(rows)) return; const e: Row | undefined = rows[0]; if (e !== undefined) console.log(((r: Row): string => r.name)(e)); };
+f([{ name: "a", seats: new Map() }]);` },
+  hear("its-field-used", `if (typeof e !== "string" && e !== null && e !== undefined) names.push(e.tones === undefined ? "none" : "some");`, `tried(() => hear([a, b]));`, { read: "dynamic" }),
+  hear("passed-on", `if (typeof e !== "string" && e !== null && e !== undefined) names.push(((t: Talk): string => t.event)(e));`, `tried(() => hear([a, b]));`, { refuses: /SC1090/ }),
 ]);
 /* With a type of its own for each definition the form is not enough: the list
  * of them is still refused, for the types it joins (GH #1166). */
@@ -436,6 +493,11 @@ N.f(() => {}); N.f(() => { N.xs = "qr"; });` },
 const f = (): void => { if (Array.isArray(xs)) { cut(); ${LATER} } else console.log("no"); }; f(); f();`, files: { "other.ts": `export let xs: ${LIST} = [1, 2]; export const cut = (): void => { xs = "qr"; };\n` } },
   { id: "exported-and-written", ...left, src: `import { f, cut } from "./other.ts"; f(() => {}); f(cut);`, files: { "other.ts": `export let xs: ${LIST} = [1, 2]; export const cut = (): void => { xs = "qr"; };
 export const f = (c: () => void): void => { if (Array.isArray(xs)) { c(); ${LATER} } else console.log("no"); };\n` } },
+  // Writes through `!` and a cast are refused. arrayTested relies on it: the
+  // check that nothing writes the name (bindingNeverReassigned) does not see
+  // them. When one of these builds, that check must learn it first.
+  cutBetween("let-written-through-a-not-null", `let xs: ${LIST} = [1, 2]; const cut = (): void => { xs! = "qr"; };`, { refuses: /SC1090/, refusesText: /assignment to non-variables/ }),
+  cutBetween("let-written-through-a-cast", `let xs: ${LIST} = [1, 2]; const cut = (): void => { (xs as ${LIST}) = "qr"; };`, { refuses: /SC1090/, refusesText: /assignment to non-variables/ }),
   // These keep their value, and are left out all the same.
   { id: "imported-const", ...left, src: `import { xs } from "./other.ts"; if (Array.isArray(xs)) { ${LATER} }`, files: { "other.ts": `export const xs: ${LIST} = JSON.parse("[1,2]") as ${LIST};\n` } },
   { id: "destructured-const", ...left, src: `const f = (o: { xs: ${LIST} }): void => { const { xs } = o; if (Array.isArray(xs)) { o.xs = "qr"; ${LATER} } else console.log("no"); };

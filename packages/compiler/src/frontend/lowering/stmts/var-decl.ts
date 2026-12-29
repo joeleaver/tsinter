@@ -57,7 +57,9 @@ function jsLetAssignedUnion(L: Lowerer, decl: ts.VariableDeclaration, sym: ts.Sy
   return found;
 }
 
-export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: boolean): IrStmt | null {
+/** `tested`: the initializer, where the caller has already had it lowered as
+ * the typed read of a tested list's element (testedInitializer). */
+export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: boolean, tested: IrExpr | null = null): IrStmt | null {
     // --provenance-sources: an elided pure-annotated dead const emits
     // nothing (collectGlobals registered no global by the same test —
     // see provenanceElidedConstDecl). Checked FIRST: the mixin/alias
@@ -348,7 +350,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     try {
       init = evolved !== null
         ? L.lowerExprExpecting(decl.initializer, evolved)
-        : (testedInitializer(L, decl) ?? L.lowerExpr(decl.initializer));
+        : (tested ?? testedInitializer(L, decl) ?? L.lowerExpr(decl.initializer));
     } catch (e) {
       // R2 (S129): no salvage after a stub touch — the binding's uses are
       // the SC2004 cascade, which defers with the touch's fence.
