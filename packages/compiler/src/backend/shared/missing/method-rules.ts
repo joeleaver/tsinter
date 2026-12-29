@@ -88,12 +88,25 @@ const PATTERN_RULES: Partial<Record<IrRegexIntrinsicMethod, Rule>> = {
 /** The rule for argument `i` of a regex intrinsic. */
 export const patternRule = (method: IrRegexIntrinsicMethod, i: number): Rule => (i === 0 ? PATTERN_RULES[method] : undefined) ?? "unreviewed";
 
-export const BYTES_RULES: Record<IrBytesIntrinsicMethod, Rule> = every("unreviewed", [
-  "buffer", "length", "byteLength", "get", "slice", "subarray", "toReversed", "with", "join", "toArray", "setFrom",
+/** A DataView's accesses, by the name the program calls. */
+const DATA_VIEW_METHODS = [
+  ["dvGetUint8", "getUint8"], ["dvGetInt8", "getInt8"], ["dvGetUint16", "getUint16"], ["dvGetInt16", "getInt16"], ["dvGetUint32", "getUint32"],
+  ["dvGetInt32", "getInt32"], ["dvGetFloat32", "getFloat32"], ["dvGetFloat64", "getFloat64"], ["dvGetBigUint64Number", "getBigUint64"],
+  ["dvGetBigInt64Number", "getBigInt64"], ["dvSetUint8", "setUint8"], ["dvSetInt8", "setInt8"], ["dvSetUint16", "setUint16"], ["dvSetInt16", "setInt16"],
+  ["dvSetUint32", "setUint32"], ["dvSetInt32", "setInt32"], ["dvSetFloat32", "setFloat32"], ["dvSetFloat64", "setFloat64"],
+] as const satisfies readonly (readonly [IrBytesIntrinsicMethod, string])[];
+type DataViewMethod = (typeof DATA_VIEW_METHODS)[number][0];
+
+export const BYTES_RULES: Record<IrBytesIntrinsicMethod, Rule> = {
+  length: read("length"),
+  byteLength: read("byteLength"),
+  byteOffset: read("byteOffset"),
+  get: { element: "read" },
+  ...Object.fromEntries(DATA_VIEW_METHODS.map(([method, name]) => [method, read(name)])) as Record<DataViewMethod, Rule>,
+  ...every("unreviewed", [
+  "buffer", "slice", "subarray", "toReversed", "with", "join", "toArray", "setFrom",
   "setFromArray", "toString", "readNum", "writeNum", "readNumVar", "writeNumVar", "equals", "compareBuf", "indexOf",
   "lastIndexOf", "includes", "indexOfNum", "lastIndexOfNum", "includesNum", "fill", "fillNum", "fillStr", "fillElem",
-  "copy", "swap16", "swap32", "swap64", "writeStr", "byteOffset", "isDataView", "dataViewNew", "dvGetUint8", "dvGetInt8",
-  "dvGetUint16", "dvGetInt16", "dvGetUint32", "dvGetInt32", "dvGetFloat32", "dvGetFloat64", "dvGetBigUint64Number",
-  "dvGetBigInt64Number", "dvSetUint8", "dvSetInt8", "dvSetUint16", "dvSetInt16", "dvSetUint32", "dvSetInt32",
-  "dvSetFloat32", "dvSetFloat64",
-]);
+  "copy", "swap16", "swap32", "swap64", "writeStr", "isDataView", "dataViewNew",
+  ]),
+};

@@ -271,7 +271,11 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           if (source && source.type?.kind === "f64") f.throws = true;
           break;
         }
+        case "bytesSet":
+          if (rec["checked"] !== undefined) f.throws = true;
+          break;
         case "bytesIntrinsic":
+          if (rec["checked"] !== undefined) f.throws = true;
           // setFrom and the numeric read/write families throw catchable
           // RangeErrors (Node's bounds discipline); the rest trap or
           // cannot fail.

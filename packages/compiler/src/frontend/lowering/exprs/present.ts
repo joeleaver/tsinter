@@ -35,10 +35,10 @@ export function presentRecv(L: Lowerer, access: ts.PropertyAccessExpression, rec
   return access.questionDotToken ? receiver : present(L, receiver, { read: access.name.text });
 }
 
-/** The array behind a call that makes its iterator (`a.values()`,
- * `a[Symbol.iterator]()`): `node` is the array's expression, `e` its value. */
+/** The array or typed array behind a call that makes its iterator (`a.values()`,
+ * `a[Symbol.iterator]()`): `node` is its expression, `e` its value. */
 export function presentIterated(L: Lowerer, node: ts.Expression, e: IrExpr): IrExpr {
-  if (e.type.kind !== "array") return e;
+  if (e.type.kind !== "array" && e.type.kind !== "bytes") return e;
   const access = node.parent;
   return present(L, e, ts.isPropertyAccessExpression(access) ? { read: access.name.text } : { text: "undefined is not iterable (cannot read property Symbol(Symbol.iterator))" });
 }

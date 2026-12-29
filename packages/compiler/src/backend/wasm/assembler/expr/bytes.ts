@@ -97,6 +97,7 @@ export const exprBytesPart = {
           case "get":
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!);
+            if (e.checked !== undefined) this.emitElementCheck("read", 0);
             code.call(this.bytesB.get(elem));
             return;
           case "slice":

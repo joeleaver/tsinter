@@ -142,7 +142,7 @@ export const STMT_RULES: { [K in IrStmt["kind"]]: SlotRules<Extract<IrStmt, { ki
   for: { cond: "scalar" },
   switch: { disc: "unreviewed", cases: "unreviewed" },
   arraySet: { arr: "own", index: "scalar", value: "moves" },
-  bytesSet: { arr: "unreviewed", index: "scalar", value: "scalar" },
+  bytesSet: { arr: { element: "set" }, index: "scalar", value: "scalar" },
   forOf: { iterable: "unreviewed" },
   return: { value: "moves", park: "made" },
   fieldSet: { obj: "own", value: "moves" },

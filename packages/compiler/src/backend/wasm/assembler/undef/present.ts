@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { NUMBER_STOP, type Missing } from "../../../../ir/nodes.js";
-import type { ValType } from "../../module.js";
+import { F64, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { MIXED_BIGINT_MSG } from "../../bigintb/layout.js";
 import type { Assembler } from "../../emitter.js";
@@ -50,6 +50,30 @@ export const presentPart = {
     this.emitUnwind();
   },
 
+  /** An element access's test, once its operands have run: the typed array,
+   * the index and, for a write, the value (`above`: 1) are on the stack and
+   * left there. */
+  emitElementCheck(what: "read" | "set", above: 0 | 1): void {
+    const code = this.fn.code;
+    const t = this.bytesB.bytesRef();
+    const [held, index, value] = [this.acquireScratch(t), this.acquireScratch(F64), this.acquireScratch(F64)];
+    if (above === 1) code.localSet(value);
+    code.localSet(index);
+    code.localTee(held);
+    code.refIsNull();
+    this.openIf();
+    code.localGet(index);
+    code.call(what === "read" ? this.undefIndexThrowHelper() : this.undefIndexSetThrowHelper());
+    this.emitUnwind();
+    this.close();
+    code.localGet(held);
+    code.localGet(index);
+    if (above === 1) code.localGet(value);
+    this.releaseScratch(F64, value);
+    this.releaseScratch(F64, index);
+    this.releaseScratch(t, held);
+  },
+
   /** A bigint operator's test, both operands (type `t`) on the stack and
    * left there: `checked` lists those that may be missing. One missing is
    * V8's TypeError; both are a number in Node, a named stop here. */
@@ -90,6 +114,7 @@ declare module "../../emitter.js" {
   interface Assembler {
     emitPresent: (typeof presentPart)["emitPresent"];
     emitMissing: (typeof presentPart)["emitMissing"];
+    emitElementCheck: (typeof presentPart)["emitElementCheck"];
     emitMixedCheck: (typeof presentPart)["emitMixedCheck"];
   }
 }

@@ -24,13 +24,16 @@ export type Rule =
   | "mixed"
   /** TypeError with this message, once every operand has run (`checked`). */
   | { late: string }
+  /** An element access: Node's TypeError naming the index, once every
+   * operand has run (`checked`). */
+  | { element: "read" | "set" }
   | Missing;
 
 /** The rules tested once every operand has run: the operation's node lists
  * such operands (`checked`), and the operation tests them itself. */
-export type LateRule = "mixed" | { late: string };
+export type LateRule = "mixed" | { late: string } | { element: "read" | "set" };
 
-export const isLate = (rule: LateRule | Missing): rule is LateRule => rule === "mixed" || "late" in rule;
+export const isLate = (rule: LateRule | Missing): rule is LateRule => rule === "mixed" || "late" in rule || "element" in rule;
 
 /** The kinds whose missing value is null. The others hold it as a number
  * pattern (f64, bool) or a tagged value. */

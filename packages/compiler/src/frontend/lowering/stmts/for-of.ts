@@ -317,7 +317,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       return lowerForOfBytes(
         L,
         stmt,
-        iterable as IrExpr & { type: IrType & { kind: "bytes" } },
+        (iterSrc === null ? presentIterable(L, iterable, notIterableText(stmt.expression, "undefined")) : iterable) as IrExpr & { type: IrType & { kind: "bytes" } },
         labels,
       );
     }

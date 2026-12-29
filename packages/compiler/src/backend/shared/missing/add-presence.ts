@@ -7,7 +7,8 @@
 import type { IrExpr, IrFunction, IrModule } from "../../../ir/nodes.js";
 import { mayMissOf } from "./may-miss.js";
 import { actingOperands } from "./operands.js";
-import { isPresent, presentLocals } from "./proof.js";
+import { proveModule, type ModuleProof } from "./across.js";
+import { testOnce } from "./once.js";
 import { isLate } from "./rule.js";
 
 type AnyNode = Record<string, unknown> & { kind: string };
@@ -15,15 +16,15 @@ type AnyNode = Record<string, unknown> & { kind: string };
 /** `mod` with its checks. Shares what doesn't change; a module that needs
  * none, and can hold no missing bigint or symbol, is returned itself. */
 export function addPresence(mod: IrModule): IrModule {
-  const functions = mapSame(mod.functions, addToFunction);
+  const proof = proveModule(mod);
+  const functions = mapSame(mod.functions, (fn) => testOnce(addToFunction(fn, proof), proof));
   const checked = functions === mod.functions ? mod : { ...mod, functions };
   const mayMiss = mayMissOf(checked);
   return mayMiss.bigint || mayMiss.symbol ? { ...checked, mayMiss } : checked;
 }
 
-function addToFunction(fn: IrFunction): IrFunction {
-  let locals: ReadonlySet<string> | null = null;
-  const proven = (e: IrExpr): boolean => isPresent(e, (locals ??= presentLocals(fn)));
+function addToFunction(fn: IrFunction, proof: ModuleProof): IrFunction {
+  const proven = proof.of(fn);
 
   const rewrite = (n: unknown): unknown => {
     if (n === null || typeof n !== "object") return n;
@@ -45,7 +46,7 @@ function addToFunction(fn: IrFunction): IrFunction {
     for (const { slot, index, value, rule } of actingOperands(node)) {
       if (proven(value)) continue;
       if (isLate(rule)) {
-        late.push(index!);
+        late.push(index ?? 0);
         continue;
       }
       const present: IrExpr = { kind: "present", value, why: rule, type: value.type, loc: value.loc };

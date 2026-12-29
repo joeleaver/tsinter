@@ -174,6 +174,9 @@ export type IrExprBuiltin =
       receiver: IrExpr;
       args: IrExpr[];
       bytesKind?: undefined;
+      /** `get`: its receiver may be missing, tested once the index has run
+       * (backend/shared/missing/). */
+      checked?: number[];
       type: IrType;
       loc: SrcLoc;
     }

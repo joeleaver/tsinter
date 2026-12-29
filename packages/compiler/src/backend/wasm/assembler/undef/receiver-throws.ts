@@ -104,12 +104,19 @@ export const undefReceiverThrowsPart = {
    * index `i` of undefined — the one shared cold path of every run-time
    * index read. */
   undefIndexThrowHelper(): number {
-    if (this.undefIndexThrowFunc !== null) return this.undefIndexThrowFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([F64], []), "%w.undef.index");
-    this.undefIndexThrowFunc = idx;
+    return (this.undefIndexThrowFunc ??= this.indexThrowFn("%w.undef.index", "Cannot read properties of undefined (reading '"));
+  },
+
+  /** %w.undef.indexSet(i): the same for a write. */
+  undefIndexSetThrowHelper(): number {
+    return (this.undefIndexSetThrowFunc ??= this.indexThrowFn("%w.undef.indexSet", "Cannot set properties of undefined (setting '"));
+  },
+
+  indexThrowFn(name: string, before: string): number {
+    const idx = this.mb.declareFunc(this.mb.funcType([F64], []), name);
     const c = new Code();
     this.emitSetCellError(c, "%TypeError", "TypeError", (x) => {
-      this.pushStrLitInto(x, "Cannot read properties of undefined (reading '");
+      this.pushStrLitInto(x, before);
       x.localGet(0);
       x.call(this.f64ToStrHelper());
       x.call(this.concatHelper());
@@ -229,6 +236,8 @@ declare module "../../emitter.js" {
     emitNullishReadThrow: (typeof undefReceiverThrowsPart)["emitNullishReadThrow"];
     undefThunk: (typeof undefReceiverThrowsPart)["undefThunk"];
     undefIndexThrowHelper: (typeof undefReceiverThrowsPart)["undefIndexThrowHelper"];
+    undefIndexSetThrowHelper: (typeof undefReceiverThrowsPart)["undefIndexSetThrowHelper"];
+    indexThrowFn: (typeof undefReceiverThrowsPart)["indexThrowFn"];
     undefKeyThrowHelper: (typeof undefReceiverThrowsPart)["undefKeyThrowHelper"];
     recvProven: (typeof undefReceiverThrowsPart)["recvProven"];
     setterChecksLate: (typeof undefReceiverThrowsPart)["setterChecksLate"];
