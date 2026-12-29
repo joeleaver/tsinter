@@ -138,7 +138,7 @@ export function phantomMayArrive(mod: IrModule, phantoms: ReadonlySet<string>, e
       else break;
     }
     if (k === undefined) return true;
-    // A prototype brings whatever keys it has.
+    // A prototype brings whatever keys it has (setProp below, too).
     if (k.kind === "strLit") return phantoms.has(k.value) || k.value === "__proto__";
     return k.type.kind !== "f64" && !(k.kind === "toString" && k.operand.type.kind === "f64");
   };
@@ -156,6 +156,7 @@ export function phantomMayArrive(mod: IrModule, phantoms: ReadonlySet<string>, e
     if (fn.startsWith("island.") && fn !== "island.castFail") both("code of the engine");
   };
   const visitJsOp = (op: string, name: string, args: readonly IrExpr[]): void => {
+    if (op === "setProp" && name === "__proto__") both("a prototype set");
     if (op === "setIdx" && unseen(args[1])) both("a write by a key known at run time");
     if (op === "objLit" && args.some((a, i) => i % 2 === 0 && unseen(a))) made = "a literal with a key known at run time";
     if (op === "objSpread") merges = true;
