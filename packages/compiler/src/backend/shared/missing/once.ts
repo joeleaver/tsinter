@@ -1,7 +1,8 @@
 /* One test for a value that doesn't change (GH #1199): after a missing-value
  * test of a place that lasts (places.ts), the later reads of it are known to
  * hold a value, and no loop tests one that was there when it began. Nor does
- * a loop test any other place nothing in it can change.
+ * a loop test any other place nothing in it can change: that is read once,
+ * into a local.
  *
  * A loop whose condition reads it first (`i < b.length`) gets the test in
  * front. Any other loop is there twice: without the tests for a value that is
@@ -13,7 +14,7 @@
 import type { IrExpr, IrFunction, IrLocal, IrStmt } from "../../../ir/nodes.js";
 import { HOIST_SLOTS, STMT_HOIST_SLOTS, type HoistSlot } from "../../wasm/smb/hoist-slots.js";
 import type { ModuleProof } from "./across.js";
-import { each, placeOf, stillLoop, testedValue, type Node, type Place } from "./places.js";
+import { each, placeOf, readKnown, stillLoop, testedValue, type Node, type Place } from "./places.js";
 
 /** The places known to hold a value, by key. */
 type Facts = ReadonlySet<string>;
@@ -37,11 +38,25 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
   each(fn.body, (n) => (any ||= testedValue(n) !== null));
   if (!any) return fn;
   const added: IrLocal[] = [];
+  /** The locals that hold a place's value through the loop being walked. */
+  let held: ReadonlyMap<string, string> = new Map();
   const place = (n: Node): Place | null => {
     const value = testedValue(n);
     return value === null ? null : placeOf(value, fn, proof);
   };
   const isKnown = (at: Place, known: Facts): boolean => known.has(at.lasts ? at.key : HERE + at.key);
+  /** The access without its test: of the local that holds the value, if any. */
+  const withoutTest = (n: Node, at: Place): Node => {
+    const id = held.get(at.key);
+    return untested(n, id === undefined ? at.value : { kind: "varRef", localId: id, type: at.value["type"], loc: at.value["loc"] });
+  };
+  /** Reads the place into a local of its own. */
+  const hold = (at: Place, value: Node): IrStmt => {
+    const id = `held%m${added.length}`;
+    added.push({ id, name: id, type: at.value["type"], mutable: false } as IrLocal);
+    held = new Map([...held, [at.key, id]]);
+    return { kind: "varDecl", localId: id, init: value, loc: at.value["loc"] } as unknown as IrStmt;
+  };
 
   /** `n` rewritten with `known` holding a value, and what holds one after. */
   const walk = (n: unknown, known: Facts): [unknown, Facts] => {
@@ -70,7 +85,7 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
     }
     const at = place(out);
     if (at !== null) {
-      if (isKnown(at, after)) out = untested(out);
+      if (isKnown(at, after)) out = withoutTest(out, at);
       else if (at.lasts) after = new Set([...after, at.key]);
     }
     if (node.kind === "varDecl") after = without(after, [node["localId"] as string]);
@@ -102,6 +117,10 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
     const written = stillLoop(node);
     /** Does the place hold a value all through the loop if it does before? */
     const holds = (at: Place): boolean => at.roots.every((id) => !declared.has(id) && (at.lasts || written?.has(id) === false));
+    /** Can nothing in the loop change what the place reads? (A local is as
+     * good as one that holds it.) */
+    const same = (at: Place): boolean => at.value.kind !== "varRef" && at.roots.every((id) => written?.has(id) === false);
+    const heldBefore = held;
     const front: IrStmt[] = [];
     let entry = known;
     if ((node.kind === "while" || node.kind === "for") && plainInit(node["init"] as Node | null | undefined)) {
@@ -109,7 +128,7 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
         const at = place(test);
         if (at === null || !holds(at)) break;
         if (isKnown(at, entry)) continue;
-        front.push({ kind: "exprStmt", expr: test as unknown as IrExpr, loc: test["loc"] } as IrStmt);
+        front.push(same(at) ? hold(at, test) : ({ kind: "exprStmt", expr: test as unknown as IrExpr, loc: test["loc"] } as IrStmt));
         entry = new Set([...entry, at.lasts ? at.key : HERE + at.key]);
       }
     }
@@ -118,10 +137,12 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
     // What holds through this loop alone is not known after it, unless a loop
     // around it knew it.
     entry = new Set([...entry].filter((key) => !key.startsWith(HERE) || known.has(key)));
+    const slow = left.size === 0 ? null : copy(knownOnly(node, inside) as Node, declared);
+    const holding = [...left.values()].filter(same).map((at) => hold(at, { ...readKnown(at.value), known: true }));
     const fast = loopParts(node, new Set([...inside, ...left.keys()]));
-    if (left.size === 0) return [front.length === 0 ? fast : inBlock([...front, fast as unknown as IrStmt], node), entry];
-    const slow = copy(knownOnly(node, inside) as Node, declared);
-    const twice = { kind: "if", cond: allThere([...left.values()]), then: [fast], else_: [slow], loc: node["loc"] } as unknown as IrStmt;
+    held = heldBefore;
+    if (slow === null) return [front.length === 0 ? fast : inBlock([...front, fast as unknown as IrStmt], node), entry];
+    const twice = { kind: "if", cond: allThere([...left.values()]), then: [...holding, fast], else_: [slow], loc: node["loc"] } as unknown as IrStmt;
     return [front.length === 0 ? twice : inBlock([...front, twice], node), entry];
   };
 
@@ -156,7 +177,7 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
       if (now !== out[key]) out = { ...out, [key]: now };
     }
     const at = typeof out.kind === "string" ? place(out) : null;
-    return at !== null && isKnown(at, known) ? untested(out) : out;
+    return at !== null && isKnown(at, known) ? withoutTest(out, at) : out;
   };
 
   /** The loop once more, its own locals under names of their own. */
@@ -196,11 +217,11 @@ const without = (facts: Facts, ids: Iterable<string>): Facts => {
   return out.size === facts.size ? facts : out;
 };
 
-/** A test of a value known to be there: the value, or the access without it. */
-function untested(n: Node): Node {
-  if (n.kind === "present") return { ...(n["value"] as Node), known: true };
+/** A test of `value`, known to be there: the value, or the access without it. */
+function untested(n: Node, value: Node): Node {
+  if (n.kind === "present") return { ...value, known: true };
   const slot = n.kind === "bytesSet" ? "arr" : "receiver";
-  const out: Node = { ...n, [slot]: { ...(n[slot] as Node), known: true } };
+  const out: Node = { ...n, [slot]: { ...value, known: true } };
   delete out["checked"];
   return out;
 }
@@ -244,7 +265,7 @@ function allThere(places: readonly Place[]): IrExpr {
     values.set(at.key, at.value);
   }
   const bool = { kind: "bool" };
-  const [first, ...more] = [...values.values()].map((v): IrExpr => ({ kind: "isUndef", operand: v, type: bool, loc: v["loc"] }) as unknown as IrExpr);
+  const [first, ...more] = [...values.values()].map((v): IrExpr => ({ kind: "isUndef", operand: readKnown(v), type: bool, loc: v["loc"] }) as unknown as IrExpr);
   const missing = more.reduce((left, right): IrExpr => ({ kind: "logical", op: "||", left, right, type: { kind: "bool" }, loc: left.loc }), first!);
   return { kind: "unary", op: "!", operand: missing, type: { kind: "bool" }, loc: missing.loc };
 }

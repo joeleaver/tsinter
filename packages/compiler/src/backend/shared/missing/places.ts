@@ -23,6 +23,10 @@ export interface Place {
   lasts: boolean;
 }
 
+/** The read of a field declared without a value (`b!: T`), out of its slot
+ * `T | undefined`: a missing one is a missing T, and it never throws. */
+const isDeferredRead = (n: Node): boolean => n.kind === "call" && (n["callee"] as string).startsWith("%deferred.read.");
+
 export const each = (n: unknown, f: (node: Node) => void): void => {
   if (n === null || typeof n !== "object") return;
   if (Array.isArray(n)) return n.forEach((x) => each(x, f));
@@ -47,6 +51,10 @@ export function placeOf(e: Node, fn: IrFunction, proof: ModuleProof): Place | nu
     if (fn.locals.some((l) => l.id === id && l.tdz === true)) return null;
     return { key: id, roots: [id], through: [], value: e, lasts: proof.once(fn, id) };
   }
+  if (isDeferredRead(e)) {
+    const slot = placeOf((e["args"] as Node[])[0]!, fn, proof);
+    return slot === null ? null : { ...slot, key: `${slot.key}\0?`, value: e, lasts: false };
+  }
   const field = e.kind === "fieldGet" || (e.kind === "recordGet" && e["spreadCopy"] !== true && e["single"] !== true);
   if (!field && !(e.kind === "arrayGet" && proof.missReads)) return null;
   const from = (field ? e["obj"] : e["arr"]) as Node;
@@ -63,6 +71,13 @@ export function placeOf(e: Node, fn: IrFunction, proof: ModuleProof): Place | nu
   if (index.kind !== "varRef") return null;
   const at = placeOf(index, fn, proof);
   return at === null ? null : { key: `${base.key}\0[@${at.key}`, roots: [...base.roots, ...at.roots], through, value: e, lasts: false };
+}
+
+/** The place's value, with everything it is read through known to be there. */
+export function readKnown(e: Node): Node {
+  if (isDeferredRead(e)) return { ...e, args: [readKnown((e["args"] as Node[])[0]!)] };
+  const base = e.kind === "arrayGet" ? "arr" : e.kind === "varRef" ? null : "obj";
+  return base === null ? e : { ...e, [base]: { ...readKnown(e[base] as Node), known: true } };
 }
 
 /** What changes no field, element or global but by what it names itself. */
@@ -92,7 +107,7 @@ export function stillLoop(loop: Node): ReadonlySet<string> | null {
     else if (n.kind === "bytesIntrinsic") still = STILL_BYTES.test(n["method"] as string);
     else if (n.kind === "arrIntrinsic" || n.kind === "strIntrinsic") still = n["method"] === "length" || n["method"] === "charCodeAt";
     else if (n.kind === "libCall") still = (n["fn"] as string).startsWith("math.");
-    else still = STILL.has(n.kind);
+    else still = STILL.has(n.kind) || isDeferredRead(n);
     for (const [key, v] of Object.entries(n)) if (key !== "kind" && typeof v === "string") written.add(v);
   });
   return still ? written : null;

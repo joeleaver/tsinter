@@ -74,7 +74,7 @@ export function isPresent(e: IrExpr, locals: ReadonlySet<string>, across?: Acros
     case "varRef":
       return e.known === true || e.localId === "this.0" || locals.has(e.localId) || across?.globals.has(e.localId) === true;
     case "call":
-      return across?.results.has(e.callee) === true || /^%undef\.(recv|iter|fence)\./.test(e.callee);
+      return e.known === true || across?.results.has(e.callee) === true || /^%undef\.(recv|iter|fence)\./.test(e.callee);
     case "assignExpr":
       return isPresent(e.value, locals, across);
     case "seqExpr":
