@@ -10320,7 +10320,9 @@ hold:
   itself declares it with `?`: an absent `b: string | undefined` stops, also
   where S091 (c) counts that field as optional elsewhere. Each value has the
   declared kind (a literal type's value is not compared, as in *Unions with
-  scalars*), and a union's first arm that accepts the value fits exactly. A
+  scalars*), and a union's first arm that accepts the value fits exactly (the
+  value is then of that arm, so a later write to a member of another arm that
+  would fit too can stop, as after a cast). A
   type of an index signature alone takes any keys. The key `__proto__`
   never fits.
 

@@ -56,40 +56,52 @@ function isDynamicType(t: ts.Type): boolean {
   return (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;
 }
 
+/** One function's proof under way. `open`: the functions being proven, whose
+ * recursive calls answer what one of their other returns makes. `makes`: a
+ * parsed value or a `[]` was among the answers; a function that only throws
+ * or answers `null` has nothing to hand over. */
+interface Proof {
+  readonly open: Set<ts.Node>;
+  makes: boolean;
+}
+
 /** Is every object `e` can evaluate to made by this evaluation and held by
- * nothing else? (`null` and `undefined` are no objects.) `open` holds the
- * functions whose proof is under way: a recursive call answers what one of
- * their other returns makes. */
-function isNew(L: Lowerer, e: ts.Expression, open: Set<ts.Node>): boolean {
+ * nothing else? (`null` and `undefined` are no objects.) */
+function isNew(L: Lowerer, e: ts.Expression, proof: Proof): boolean {
   const n = unwrapDynamic(L, e);
   if (n.kind === ts.SyntaxKind.NullKeyword) return true;
   if (ts.isIdentifier(n)) return n.text === "undefined" && (L.typeOf(n).flags & ts.TypeFlags.Undefined) !== 0;
-  if (ts.isArrayLiteralExpression(n)) return n.elements.length === 0;
-  if (ts.isConditionalExpression(n)) return isNew(L, n.whenTrue, open) && isNew(L, n.whenFalse, open);
+  if (ts.isArrayLiteralExpression(n)) {
+    proof.makes = true;
+    return n.elements.length === 0;
+  }
+  if (ts.isConditionalExpression(n)) return isNew(L, n.whenTrue, proof) && isNew(L, n.whenFalse, proof);
   if (ts.isBinaryExpression(n)) {
-    return n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken && isNew(L, n.left, open) && isNew(L, n.right, open);
+    return n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken && isNew(L, n.left, proof) && isNew(L, n.right, proof);
   }
   if (!ts.isCallExpression(n) || n.questionDotToken !== undefined || !isDynamicType(L.typeOf(n))) return false;
   if (ts.isPropertyAccessExpression(n.expression)) {
+    proof.makes = true;
     return n.expression.questionDotToken === undefined && isStdCall(L, n, "JSON", "parse") &&
       n.arguments.length === 1 && !ts.isSpreadElement(n.arguments[0]!);
   }
   const fn = fixedUserFunction(L, n);
-  return fn !== null && !isJsSourceFileName(fn.getSourceFile().fileName) && returnsOnlyNew(L, fn, open);
+  return fn !== null && !isJsSourceFileName(fn.getSourceFile().fileName) && returnsOnlyNew(L, fn, proof);
 }
 
 /** Does every return of `fn` answer a new value (isNew)? */
-function returnsOnlyNew(L: Lowerer, fn: ts.Node, open: Set<ts.Node>): boolean {
+function returnsOnlyNew(L: Lowerer, fn: ts.Node, proof: Proof): boolean {
+  const { open } = proof;
   if (open.has(fn)) return true;
   const body = (fn as { body?: ts.Node }).body;
   if (body === undefined) return false;
   open.add(fn);
   let all = true;
-  if (ts.isExpression(body)) all = isNew(L, body, open);
+  if (ts.isExpression(body)) all = isNew(L, body, proof);
   else {
     ts.walkPreorder(body, (x) => {
       if (x !== body && ts.isFunctionLike(x)) return "skip";
-      if (ts.isReturnStatement(x) && x.expression !== undefined && !isNew(L, x.expression, open)) all = false;
+      if (ts.isReturnStatement(x) && x.expression !== undefined && !isNew(L, x.expression, proof)) all = false;
       return undefined;
     });
   }
@@ -183,7 +195,10 @@ export function buildNewResults(L: Lowerer): NonNullable<IrModule["newResults"]>
   if (L.buildableUses.length === 0 || L.dynamicAnswers.size === 0) return null;
   const uses = L.buildableUses.filter((u) => buildable(L, u.mapped, new Set()));
   if (uses.length === 0) return null;
-  const fns = [...L.dynamicAnswers].filter(([, node]) => returnsOnlyNew(L, node, new Set())).map(([name]) => name);
+  const fns = [...L.dynamicAnswers].filter(([, node]) => {
+    const proof: Proof = { open: new Set(), makes: false };
+    return returnsOnlyNew(L, node, proof) && proof.makes;
+  }).map(([name]) => name);
   if (fns.length === 0) return null;
   const absent = ownOptionals(L, uses.map((u) => u.type));
   if (absent === null) return null;

@@ -173,7 +173,7 @@ const HELD: [Row, string][] = [
   [row("ANR-12 the function keeps what another function on the global object parsed", LIST, `let l: unknown = null;\nG.g = (): unknown => JSON.parse('[{"a":1}]');\nG.f = (): unknown => {\n  l = g();\n  return l;\n};\n${USE}console.log(l === null);\n`), INTO_LIST],
   [row("ANR-13 the function keeps what an inner function it made parsed", LIST, `let l: unknown = null;\nG.f = (): unknown => {\n  const made: (() => unknown)[] = [];\n  for (let i = 0; i < 2; i++) made.push((): unknown => JSON.parse('[{"a":' + i + "}]"));\n  l = made[1]!();\n  return l;\n};\n${USE}console.log(l === null);\n`), INTO_LIST],
   [row("ANR-14 one answer for every call", BOX, `const kept: unknown = JSON.parse('{"a":1}');\nG.f = (): unknown => kept;\n${USE}`), INTO_BOX],
-  [row("ANR-15 a parsed value stored on the global object and read as a value", BOX, `G.f = (): unknown => JSON.parse('{"a":1}');\nconst make = G.f as () => unknown;\nG.held = make();\nconsole.log("before");\nconst r = held;\nconsole.log(r);\n`), INTO_BOX],
+  [row("ANR-15 a parsed value stored on the global object and read as a value", BOX, `G.f = (): unknown => JSON.parse('{"a":1}');\nconst make = G.f as () => unknown;\nif (f().a === 1) console.log("before");\nG.held = make();\nconst r = held;\nconsole.log(r);\n`), INTO_BOX],
   [row("ANR-16 after a call that threw, a function that keeps its value", BOX, `let l: unknown = null;\nconst parse = (t: string): unknown => JSON.parse(t);\nG.f = (): unknown => {\n  l = parse('{"a":1}');\n  throw new Error("x");\n};\ntry {\n  console.log(f());\n} catch {\n  console.log("before");\n}\nG.f = (): unknown => l;\nconst r = f();\nconsole.log(r);\n`), INTO_BOX],
   [row("ANR-17 a function replaced by one that answers what the first one parsed", BOX, `let l: unknown = null;\nconst make = (): unknown => JSON.parse('{"a":1}');\nG.f = make;\nconsole.log("before");\nconst first = f();\nG.f = (): unknown => {\n  l ??= make();\n  return l;\n};\nconst r = f();\nconsole.log(r, first === r);\n`), INTO_BOX],
   [row("ANR-18 a function that calls itself and answers the inner answer it kept", BOX, `let l: unknown = null;\nG.f = (): unknown => {\n  if (l === null) {\n    l = 0;\n    l = g();\n    return l;\n  }\n  return JSON.parse('{"a":1}');\n};\nG.g = G.f;\n${USE}`), INTO_BOX],
@@ -210,7 +210,7 @@ const MISFITS: [Row, string][] = [
   misfit("ANR-36 a list where a record is declared", "{ a: number }", "[1]", "$ is array, not object"),
 ];
 
-const NO_NOTES = row("ANR-41 a program with no such function carries nothing of this", LIST, `const l: { a: number }[] = [];\nG.f = (): { a: number }[] => l;\nconsole.log(f() === l);\n`);
+const NO_NOTES = row("ANR-41 a program with no such function carries nothing of this", LIST, `const l: { a: number }[] = [];\nG.g = (): unknown => {\n  throw new Error("none");\n};\nG.f = (): { a: number }[] => l;\nconsole.log(f() === l);\n`);
 
 describe("host functions that answer parsed JSON", () => {
   for (const r of SAME) {
