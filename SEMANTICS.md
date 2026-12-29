@@ -10833,8 +10833,22 @@ a missing symbol given to `WeakMap.set`, `WeakSet.add`, `new WeakRef` or
 `FinalizationRegistry.register` throws Node's TypeError once the arguments
 have run, and a `bigint` operator is (l) below. A program whose stream
 hooks may throw a value that is no Error has none of what GH #1199 added (S175).
-The same reads of the other kinds (typed arrays, URLs, generators, the library's
-handles) still trap where Node throws, past every `try`/`catch`.
+A typed array, Buffer, DataView, ArrayBuffer, URL or URLSearchParams throws them
+too, for every member, element, iteration, spread and destructuring. A missing
+argument answers as in Node: `a.set(u)` throws `Cannot convert undefined or
+null to object`, `Buffer.concat`, `Buffer.from`, `equals`, `compare`, `copy`,
+`indexOf`, `write`, `fileURLToPath` and their like throw `ERR_INVALID_ARG_TYPE`
+after the arguments have run, `new DataView(u)` throws its TypeError, a missing
+`fill` value is zeros, `new Uint8Array(u)` and `new URLSearchParams(u)` are
+empty, a missing `join` separator is `,` and a missing base of a URL is none.
+The generated code tests such a value only where the program doesn't show it to
+be there, and once for a loop that can't change it: a loop that isn't too
+long is there twice, with the tests and without.
+In library mode a missing one given to a host function, or answered to the host
+where the interface says `list<u8>`, stops by name (S122).
+Still a trap where Node throws, past every `try`/`catch`: a missing generator or
+handle of the library (a timer, a stream), and a missing typed array given to a
+library function other than these (`zlib`, `TextDecoder.decode`, `Atomics.wait`).
 
 **A namespace's exported variable without an initializer** (`namespace M { export let x:
 T; }`) is `undefined` in Node from the moment the namespace's first block runs

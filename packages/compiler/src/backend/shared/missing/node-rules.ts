@@ -2,7 +2,8 @@
  * kind, or a new operand of one, without an entry does not compile. */
 import { RUNTIME_ERROR_CLASSES, type IrExpr, type IrStmt } from "../../../ir/nodes.js";
 import { libRule } from "./lib-rules.js";
-import { ARR_RULES, BYTES_RULES, keyRule, MAP_RULES, patternRule, REGEX_RULES, SET_RULES, STR_RULES } from "./method-rules.js";
+import { ARR_RULES, bytesArgRule, BYTES_RULES, keyRule, MAP_RULES, patternRule, REGEX_RULES, SET_RULES, STR_RULES } from "./method-rules.js";
+import { BUFFER_FROM, TO_THE_HOST } from "./texts.js";
 import type { SlotRules } from "./rule.js";
 
 export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { kind: K }>> } = {
@@ -43,15 +44,17 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   arrayNewLen: { length: "scalar" },
   arrayGet: { arr: "own", index: "scalar" },
   arrIntrinsic: { receiver: (e) => ARR_RULES[e.method], args: "unreviewed" },
-  bytesNew: { source: "unreviewed" },
-  bytesIntrinsic: { receiver: (e) => BYTES_RULES[e.method], args: "unreviewed" },
+  // `new Uint8Array(undefined)` is empty; Buffer.from refuses it.
+  bytesNew: { source: (e) => (e.bytesKind === "Buffer" ? BUFFER_FROM : e.source?.type.kind === "bytes" ? { zeros: 0 } : "made") },
+  bytesIntrinsic: { receiver: (e) => BYTES_RULES[e.method], args: (e, i) => bytesArgRule(e.method, i) },
   mapNew: { seed: "answers" },
   mapIntrinsic: { receiver: (e) => MAP_RULES[e.method], args: (e, i) => keyRule(e.method, e.receiver.type, i) },
   setNew: { seed: "unreviewed" },
   setIntrinsic: { receiver: (e) => SET_RULES[e.method], args: (e, i) => keyRule(e.method, e.receiver.type, i) },
   // Calls.
   call: { args: "moves" },
-  hostCall: { args: "unreviewed" },
+  // A string is not read yet.
+  hostCall: { args: (e, i) => (e.args[i]!.type.kind === "bytes" ? TO_THE_HOST : "unreviewed") },
   closure: {},
   callValue: { callee: "own", args: "moves" },
   selfRef: {},

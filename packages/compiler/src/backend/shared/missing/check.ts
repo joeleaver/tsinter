@@ -1,7 +1,7 @@
 /* The validator of the missing-value checks: runs in every compile, after
  * add-presence.ts, and refuses a module where one is absent. */
 import type { IrModule } from "../../../ir/nodes.js";
-import { actingOperands } from "./operands.js";
+import { actingOperands, isAllThere } from "./operands.js";
 import { proveModule } from "./across.js";
 import { isLate } from "./rule.js";
 
@@ -16,7 +16,7 @@ export function checkPresence(mod: IrModule): void {
       if (typeof node["kind"] === "string") {
         for (const { slot, index, value, rule } of actingOperands(node as Record<string, unknown> & { kind: string })) {
           if (isLate(rule) && (node["checked"] as number[] | undefined)?.includes(index ?? 0)) continue;
-          if (proven(value)) continue;
+          if (isAllThere(value, rule, proven)) continue;
           const name = [node["kind"], node["fn"] ?? node["method"]].filter((x) => x !== undefined).join(".");
           throw new Error(`emitter bug: ${name} ${slot}${index === null ? "" : `[${index}]`} in ${fn.name} may be missing and is not checked`);
         }

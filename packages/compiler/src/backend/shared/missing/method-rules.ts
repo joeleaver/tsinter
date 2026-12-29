@@ -6,6 +6,7 @@ import {
   type IrArrIntrinsicMethod, type IrBytesIntrinsicMethod, type IrMapIntrinsicMethod, type IrRegexIntrinsicMethod, type IrSetIntrinsicMethod,
   type IrStrIntrinsicMethod, type IrType,
 } from "../../../ir/nodes.js";
+import { argOf, ITERATING, NAMED_BY_THE_CALL, NEEDLE } from "./texts.js";
 import { every, type Rule } from "./rule.js";
 
 const read = (name: string): Rule => ({ read: name });
@@ -103,10 +104,36 @@ export const BYTES_RULES: Record<IrBytesIntrinsicMethod, Rule> = {
   byteOffset: read("byteOffset"),
   get: { element: "read" },
   ...Object.fromEntries(DATA_VIEW_METHODS.map(([method, name]) => [method, read(name)])) as Record<DataViewMethod, Rule>,
-  ...every("unreviewed", [
-  "buffer", "slice", "subarray", "toReversed", "with", "join", "toArray", "setFrom",
-  "setFromArray", "toString", "readNum", "writeNum", "readNumVar", "writeNumVar", "equals", "compareBuf", "indexOf",
-  "lastIndexOf", "includes", "indexOfNum", "lastIndexOfNum", "includesNum", "fill", "fillNum", "fillStr", "fillElem",
-  "copy", "swap16", "swap32", "swap64", "writeStr", "isDataView", "dataViewNew",
-  ]),
+  ...Object.fromEntries((["buffer", "slice", "subarray", "toReversed", "with", "join", "toString", "equals", "copy", "swap16", "swap32", "swap64"] as const).map((name) => [name, read(name)])) as
+    Record<"buffer" | "slice" | "subarray" | "toReversed" | "with" | "join" | "toString" | "equals" | "copy" | "swap16" | "swap32" | "swap64", Rule>,
+  ...every(read("set"), ["setFrom", "setFromArray"]),
+  compareBuf: read("compare"),
+  ...every(read("indexOf"), ["indexOf", "indexOfNum"]),
+  ...every(read("lastIndexOf"), ["lastIndexOf", "lastIndexOfNum"]),
+  ...every(read("includes"), ["includes", "includesNum"]),
+  ...every(read("fill"), ["fill", "fillNum", "fillStr", "fillElem"]),
+  writeStr: read("write"),
+  // `x.buffer` is the one way to it.
+  dataViewNew: read("buffer"),
+  // The lowering gives the text: the member is one of many names.
+  ...every(NAMED_BY_THE_CALL, ["readNum", "writeNum", "readNumVar", "writeNumVar"]),
+  // A spread, a rest or Array.from, whose text the lowering gives.
+  ...every(ITERATING, ["toArray", "isDataView"]),
 };
+
+/** The arguments of the typed array methods that take a reference. */
+const BYTES_ARGUMENTS: ReadonlyMap<string, Rule> = new Map(Object.entries({
+  ...every({ after: "Cannot convert undefined or null to object" }, ["setFrom", "setFromArray"]),
+  equals: argOf("otherBuffer", "an instance of Buffer or Uint8Array"),
+  ...every(argOf("target", "an instance of Buffer or Uint8Array"), ["compareBuf", "copy"]),
+  ...every(NEEDLE, ["indexOf", "lastIndexOf", "includes"]),
+  // undefined fills with zeros.
+  fill: { zeros: 1 },
+  fillStr: { str: "\0" },
+  writeStr: { arg: "argument must be a string" },
+  join: { str: "," },
+} satisfies { [M in IrBytesIntrinsicMethod]?: Rule | (() => string) }));
+
+/** The rule for argument `i` of a typed array's method. (Any further one of
+ * a reference kind is a literal of the lowering's.) */
+export const bytesArgRule = (method: IrBytesIntrinsicMethod, i: number): Rule => (i === 0 ? BYTES_ARGUMENTS.get(method) : undefined) ?? "made";

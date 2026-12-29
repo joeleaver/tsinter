@@ -1,6 +1,6 @@
 /* Cheap whole-module may-throw analysis (see computeMayThrow). Pure function
  * of the IR module; the emitter consults the result to place unwind checks. */
-import type { IrArrIntrinsicMethod, IrBytesIntrinsicMethod, IrLibFn, IrModule, Missing } from "../../ir/nodes.js";
+import { goesOn, type IrArrIntrinsicMethod, type IrBytesIntrinsicMethod, type IrLibFn, type IrModule, type Missing } from "../../ir/nodes.js";
 import { mayBeSlotUndef } from "../wasm/assembler/ir-facts.js";
 import type { WExpr } from "../wasm/smb/wir.js";
 import { libFnThrows, nodeThrows, SHARED_CHECKS, type CallsRead } from "./runtime-throws.js";
@@ -260,8 +260,8 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           break;
         case "present":
           // Its error is catchable; a named stop ends the program, and a
-          // literal in its place throws nothing.
-          if (!("stop" in (rec["why"] as Missing)) && !("regex" in (rec["why"] as Missing))) f.throws = true;
+          // value in its place throws nothing.
+          if (!("stop" in (rec["why"] as Missing)) && !goesOn(rec["why"] as Missing)) f.throws = true;
           break;
         case "bytesNew": {
           // The size form (`new Uint8Array(n)`) throws Node's "Invalid

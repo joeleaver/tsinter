@@ -57,7 +57,7 @@ function iterableValues(
   if (!mayHoldSlotUndef(src)) return convertIterable(L, src, elem, loc);
   let converted: { arr: IrExpr; fresh: boolean } | null = null;
   const arr = bindOnce(L, src, loc, (x) => {
-    converted = convertIterable(L, x, elem, loc);
+    converted = convertIterable(L, x.kind === "varRef" && x.type.kind === "bytes" ? { ...x, known: true } : x, elem, loc);
     if (converted === null) return x;
     const t = converted.arr.type;
     return {

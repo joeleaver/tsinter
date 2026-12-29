@@ -27,6 +27,8 @@ export interface ModuleProof {
   /** Does the field read (`fieldGet`, `recordGet`) hold a value from the
    * first one written to it on? */
   kept(read: Node): boolean;
+  /** Does the function surely answer a value? */
+  answers(name: string): boolean;
   /** Does a read past an array's end answer undefined? */
   missReads: boolean;
 }
@@ -60,6 +62,7 @@ export function proveModule(mod: IrModule): ModuleProof {
       },
       once: () => false,
       kept: () => false,
+      answers: () => false,
       missReads: false,
     };
   }
@@ -163,6 +166,7 @@ export function proveModule(mod: IrModule): ModuleProof {
     once: (fn, id) => !written.has(at(fn.name, id)) && (id === "this.0" || fn.locals.some((l) => l.id === id && l.tdz !== true)),
     kept: (read) =>
       across.kept.has(read.kind === "fieldGet" ? across.fieldKey(read["className"] as string, read["field"] as string) : recordKey(read["shapeId"] as string, read["field"] as string)),
+    answers: (name) => across.results.has(name),
     missReads: mod.undefSlots === true,
   };
 }
@@ -231,8 +235,9 @@ function start(mod: IrModule, byName: ReadonlyMap<string, IrFunction>, classes: 
   values.delete(mod.entry);
   for (const fn of functions) {
     eachNode(fn.body, (n) => {
-      if (n.kind === "closure") values.add(n["fnName"] as string);
-      else if (n.kind === "classRef") classValues.add(n["className"] as string);
+      // A node that names a function may run it, with what it doesn't show.
+      if (n.kind !== "call") for (const v of Object.values(n)) if (typeof v === "string" && byName.has(v)) values.add(v);
+      if (n.kind === "classRef") classValues.add(n["className"] as string);
       else if (n.kind === "dynFrom" || n.kind?.startsWith("js") === true) {
         const of = (n["value"] as { type?: IrType } | undefined)?.type?.kind;
         if (n.kind !== "jsonStringify" && of !== "f64" && of !== "string" && of !== "bool") dynamic = true;

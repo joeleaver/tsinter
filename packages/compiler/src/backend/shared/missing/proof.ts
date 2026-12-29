@@ -33,8 +33,8 @@ export const recordKey = (shapeId: string, field: string): string => `%r:${shape
 /** The library functions that make a typed array, an ArrayBuffer, a URL or a
  * URLSearchParams, or throw. */
 const MAKES_BYTES = new Set<string>([
-  "ab.new", "ab.view", "ab.bufferFrom", "ab.asView", "ab.slice", "typed.newFromDyn", "buffer.fromStr", "buffer.concat", "buffer.concatLen",
-  "crypto.randomBytes", "url.new", "url.newBase", "url.searchParams", "sp.new", "sp.parse", "sp.copy", "sp.fromPairs", "sp.with",
+  "ab.new", "ab.view", "ab.bufferFrom", "ab.asView", "ab.slice", "buffer.fromStr", "buffer.concat", "buffer.concatLen",
+  "crypto.randomBytes", "url.new", "url.newBase", "url.searchParams", "sp.new", "sp.parse", "sp.copy", "sp.fromPairs", "sp.with", "typed.newFromDyn", "url.pathToFileURL", "url.pathToFileURLHost",
 ]);
 
 /** Is `e` surely not missing, given which locals are not? `across`: what the
@@ -61,6 +61,8 @@ export function isPresent(e: IrExpr, locals: ReadonlySet<string>, across?: Acros
     case "setNew":
     case "regexLit":
     case "strLit":
+    case "strConcat":
+    case "toString":
       return true;
     case "caughtNarrow":
     case "caughtCheck":
@@ -70,7 +72,7 @@ export function isPresent(e: IrExpr, locals: ReadonlySet<string>, across?: Acros
       return e.type.kind === "object";
     case "libCall":
       // Every bigint operation answers a value, or throws.
-      return (e.fn.startsWith("big.") && e.type.kind === "bigint") || e.fn === "sym.new" || e.fn === "sym.newAnon" || e.fn === "sym.for" || MAKES_BYTES.has(e.fn);
+      return (e.fn.startsWith("big.") && e.type.kind === "bigint") || e.fn === "sym.new" || e.fn === "sym.newAnon" || e.fn === "sym.for" || MAKES_BYTES.has(e.fn) || (e.type.kind === "string" && (e.fn.startsWith("url.") || e.fn === "dyn.toStringCoerce"));
     case "varRef":
       return e.known === true || e.localId === "this.0" || locals.has(e.localId) || across?.globals.has(e.localId) === true;
     case "call":

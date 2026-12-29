@@ -27,13 +27,24 @@ export type Rule =
   /** An element access: Node's TypeError naming the index, once every
    * operand has run (`checked`). */
   | { element: "read" | "set" }
+  /** The ArrayBuffer of a view: without one the view is a new empty typed
+   * array, whatever the offset and the length say (`checked`). */
+  | "view"
+  /** The list of Buffer.concat: Node's TypeError where it, or an element of
+   * it, is missing (`checked`). */
+  | "list"
+  /** The rows of `new URLSearchParams(rows)`: without them it is empty, and
+   * a missing row is Node's TypeError (`checked`). */
+  | "pairs"
   | Missing;
 
 /** The rules tested once every operand has run: the operation's node lists
  * such operands (`checked`), and the operation tests them itself. */
-export type LateRule = "mixed" | { late: string } | { element: "read" | "set" };
+export type LateRule = "mixed" | "view" | "list" | "pairs" | { late: string } | { element: "read" | "set" };
 
-export const isLate = (rule: LateRule | Missing): rule is LateRule => rule === "mixed" || "late" in rule || "element" in rule;
+const LATE: ReadonlySet<Rule> = new Set<LateRule>(["mixed", "view", "list", "pairs"]);
+
+export const isLate = (rule: LateRule | Missing): rule is LateRule => typeof rule === "string" || "late" in rule || "element" in rule;
 
 /** The kinds whose missing value is null. The others hold it as a number
  * pattern (f64, bool) or a tagged value. */
@@ -111,5 +122,5 @@ export function every<const K extends string>(rule: Rule, keys: readonly K[]): R
 
 /** Does the check have to act on this rule? */
 export function acts(rule: Rule): rule is LateRule | Missing {
-  return rule === "mixed" || typeof rule === "object";
+  return typeof rule === "object" || LATE.has(rule);
 }

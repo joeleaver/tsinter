@@ -2,8 +2,8 @@
  * that backend/shared/missing/add-presence.ts and the lowering put in.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { NUMBER_STOP, type Missing } from "../../../../ir/nodes.js";
-import { F64, type ValType } from "../../module.js";
+import { goesOn, NUMBER_STOP, type Missing, type SrcLoc } from "../../../../ir/nodes.js";
+import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { MIXED_BIGINT_MSG } from "../../bigintb/layout.js";
 import type { Assembler } from "../../emitter.js";
@@ -11,6 +11,24 @@ import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 /** V8's message for reading a member of a missing value. */
 const readMissing = (name: string): string => `Cannot read properties of undefined (reading '${name}')`;
+
+/** What takes a missing value's place where the program goes on. */
+function insteadOf({ why, type, loc }: Extract<WExpr, { kind: "present" }>): WExpr {
+  if ("regex" in why) return { kind: "regexLit", pattern: why.regex, flags: why.flags, type, loc };
+  if ("str" in why) return { kind: "strLit", value: why.str, type, loc };
+  const count = "zeros" in why ? why.zeros : 0;
+  const length: WExpr = { kind: "numLit", value: count, type: { kind: "f64" }, loc };
+  switch (type.kind) {
+    case "bytes":
+      return { kind: "bytesNew", source: count === 0 ? null : length, bytesKind: "internal", type, loc };
+    case "arraybuffer":
+      return { kind: "libCall", fn: "ab.new", args: [length], type, loc };
+    case "searchParams":
+      return { kind: "libCall", fn: "sp.new", args: [], type, loc };
+    default:
+      throw new Error(`emitter bug: nothing stands for a missing ${type.kind}`);
+  }
+}
 
 export const presentPart = {
   /** The value, left on the stack, after its test. */
@@ -24,8 +42,8 @@ export const presentPart = {
     code.localTee(held);
     code.refIsNull();
     this.openIf();
-    if ("regex" in e.why) {
-      this.walkExpr({ kind: "regexLit", pattern: e.why.regex, flags: e.why.flags, type: e.type, loc: e.loc });
+    if (goesOn(e.why)) {
+      this.walkExpr(insteadOf(e));
       code.localSet(held);
     } else {
       this.emitMissing(e.why);
@@ -36,16 +54,17 @@ export const presentPart = {
   },
 
   /** What a missing value does (the test has found one). */
-  emitMissing(why: Exclude<Missing, { regex: string }>): void {
+  emitMissing(why: Extract<Missing, { read: string } | { text: string } | { stop: string } | { arg: string } | { after: string }>): void {
     const code = this.fn.code;
     if ("stop" in why) {
       code.call(this.undefThunk(why.stop, (c, text) => this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, text))));
       code.unreachable();
       return;
     }
-    const text = "read" in why ? readMissing(why.read) : why.text;
+    const text = "read" in why ? readMissing(why.read) : "text" in why ? why.text : "arg" in why ? why.arg : why.after;
+    const errorCode = "arg" in why ? "ERR_INVALID_ARG_TYPE" : null;
     code.call(this.undefThunk(text, (c, message) =>
-      this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, message), null),
+      this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, message), errorCode),
     ));
     this.emitUnwind();
   },
@@ -72,6 +91,38 @@ export const presentPart = {
     this.releaseScratch(F64, value);
     this.releaseScratch(F64, index);
     this.releaseScratch(t, held);
+  },
+
+  /** The test of `new T(buffer, offset, length)`, its four operands on the
+   * stack and left there: without a buffer, those of an empty one. */
+  emitViewCheck(loc: SrcLoc): void {
+    const code = this.fn.code;
+    const t = this.mapType({ kind: "arraybuffer" }, loc)!;
+    const buffer = this.acquireScratch(t);
+    const [offset, length] = [this.acquireScratch(F64), this.acquireScratch(F64)];
+    const hasLength = this.acquireScratch(I32);
+    code.localSet(length);
+    code.localSet(hasLength);
+    code.localSet(offset);
+    code.localTee(buffer);
+    code.refIsNull();
+    this.openIf();
+    code.f64Const(0);
+    code.call(this.bytesB.abNewHelper());
+    code.localSet(buffer);
+    code.f64Const(0);
+    code.localSet(offset);
+    code.i32Const(0);
+    code.localSet(hasLength);
+    this.close();
+    code.localGet(buffer);
+    code.localGet(offset);
+    code.localGet(hasLength);
+    code.localGet(length);
+    this.releaseScratch(I32, hasLength);
+    this.releaseScratch(F64, length);
+    this.releaseScratch(F64, offset);
+    this.releaseScratch(t, buffer);
   },
 
   /** A bigint operator's test, both operands (type `t`) on the stack and
@@ -115,6 +166,7 @@ declare module "../../emitter.js" {
     emitPresent: (typeof presentPart)["emitPresent"];
     emitMissing: (typeof presentPart)["emitMissing"];
     emitElementCheck: (typeof presentPart)["emitElementCheck"];
+    emitViewCheck: (typeof presentPart)["emitViewCheck"];
     emitMixedCheck: (typeof presentPart)["emitMixedCheck"];
   }
 }

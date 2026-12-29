@@ -26,9 +26,10 @@ const SUSPENDS: ReadonlySet<string> = new Set(["awaitExpr", "awaitUnionExpr", "y
 /** The kinds that run their first operand always and the others perhaps. */
 const FIRST_ONLY: Readonly<Record<string, string>> = { ternary: "cond", logical: "left", nullish: "left", orDefault: "left", if: "cond", switch: "disc" };
 
-/** A loop of more nodes is not there twice: next to what it does a test costs
- * nothing, and its code would. */
-const MOST_NODES = 1500;
+/** A loop whose two copies would have more nodes together, the loops in it that
+ * are there twice counted so, is there once: next to what so much code does a
+ * test costs nothing, and its code would. */
+const MOST_NODES = 3000;
 /** The key of a place that doesn't last, which holds through one loop. */
 const HERE = "~";
 
@@ -38,6 +39,8 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
   each(fn.body, (n) => (any ||= testedValue(n) !== null));
   if (!any) return fn;
   const added: IrLocal[] = [];
+  /** The loops that would be too big twice. */
+  const tooBig = new Set<Node>();
   /** The locals that hold a place's value through the loop being walked. */
   let held: ReadonlyMap<string, string> = new Map();
   const place = (n: Node): Place | null => {
@@ -106,14 +109,11 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
 
   const loop = (node: Node, known: Facts): [unknown, Facts] => {
     const declared = new Set<string>();
-    let whole = true;
-    let nodes = 0;
+    let whole = !tooBig.has(node) && 2 * sizeOf(node) <= MOST_NODES;
     each(node, (n) => {
-      nodes++;
       if (n.kind === "varDecl") declared.add(n["localId"] as string);
       if (SUSPENDS.has(n.kind)) whole = false;
     });
-    if (nodes > MOST_NODES) whole = false;
     const written = stillLoop(node);
     /** Does the place hold a value all through the loop if it does before? */
     const holds = (at: Place): boolean => at.roots.every((id) => !declared.has(id) && (at.lasts || written?.has(id) === false));
@@ -121,6 +121,7 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
      * good as one that holds it.) */
     const same = (at: Place): boolean => at.value.kind !== "varRef" && at.roots.every((id) => written?.has(id) === false);
     const heldBefore = held;
+    const addedBefore = added.length;
     const front: IrStmt[] = [];
     let entry = known;
     if ((node.kind === "while" || node.kind === "for") && plainInit(node["init"] as Node | null | undefined)) {
@@ -141,6 +142,11 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
     const holding = [...left.values()].filter(same).map((at) => hold(at, { ...readKnown(at.value), known: true }));
     const fast = loopParts(node, new Set([...inside, ...left.keys()]));
     held = heldBefore;
+    if (slow !== null && sizeOf(slow) + sizeOf(fast) > MOST_NODES) {
+      tooBig.add(node);
+      added.length = addedBefore;
+      return loop(node, known);
+    }
     if (slow === null) return [front.length === 0 ? fast : inBlock([...front, fast as unknown as IrStmt], node), entry];
     const twice = { kind: "if", cond: allThere([...left.values()]), then: [...holding, fast], else_: [slow], loc: node["loc"] } as unknown as IrStmt;
     return [front.length === 0 ? twice : inBlock([...front, twice], node), entry];
@@ -201,6 +207,12 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
   const [body] = inOrder(fn.body, new Set());
   if (body === fn.body) return fn;
   return { ...fn, body: body as IrStmt[], ...(added.length > 0 ? { locals: [...fn.locals, ...added] } : {}) };
+}
+
+function sizeOf(node: Node): number {
+  let nodes = 0;
+  each(node, () => nodes++);
+  return nodes;
 }
 
 const NAMES_LOCAL: ReadonlySet<string> = new Set(["localId", "captures", "catchLocalId"]);
