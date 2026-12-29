@@ -9,20 +9,19 @@
  *   - a phantom record gone IN to a dynamic value, and a WRITE by such a key
  *     through one.
  * A record that only goes in is never refused: nothing can give it the key.
+ * A type that has a REAL property of the name (Required<Tag<number>>,
+ * Record<"ghost", number>) refuses the module at once, whatever flows where:
+ * the scan of the names sees only those that are declared.
  * Nor has one gone in that is only the argument of a quiet call
  * (phantom-fields.ts buildQuietCalls): nobody gets it back.
  *
  * A NEW WAY into or out of dynamic values, or for one to get a key, belongs in
  * the lists below. One that is missing ends in the slot's own stop by name, not
  * in a wrong value. */
-import type { IrExpr, IrModule, IrType } from "../../ir/nodes.js";
+import type { IrExpr, IrModule, IrType, SrcLoc } from "../../ir/nodes.js";
 import { quietKey } from "./phantom-fields.js";
 
 type Node = Record<string, unknown> & { readonly kind: string };
-interface Place {
-  readonly file?: string;
-  readonly start?: number;
-}
 
 const IN = new Set(["dynFrom", "jsMarshal", "jsView", "jsViewOfClass", "throw"]);
 const BACK = new Set(["dynCheck", "jsExit", "jsUnview", "jsFits", "caughtNarrow", "caughtCheck"]);
@@ -37,9 +36,11 @@ const PLAIN_GLOBALS = new Set(["undefined", "Number", "Promise", "Array", "RegEx
 const GIVES_KEYS = /^(assign|define|create|fromEntries|setPrototypeOf|getOwnPropertyDescriptors|parse)/;
 const QUIET_METHODS = new Set(["add", "has", "delete", "get", "set"]);
 
-const placeOf = (n: object, outer: Place | undefined): Place | undefined => {
-  const { loc } = n as { readonly loc?: Place };
-  return loc?.file !== undefined ? loc : outer;
+/** Is it one of `quiet`? By its OWN place: the lowering makes other nodes
+ * inside such a call, and they have no part in it. */
+const isQuiet = (n: Node, quiet: ReadonlySet<string>): boolean => {
+  const { loc } = n as { readonly loc?: SrcLoc };
+  return loc !== undefined && (n.kind === "setIntrinsic" || n.kind === "mapIntrinsic") && QUIET_METHODS.has(n["method"] as string) && quiet.has(quietKey(loc.file, loc.start, loc.end));
 };
 
 /** The crossings that are only arguments of quiet calls: the nodes, and the
@@ -53,20 +54,19 @@ function quietCrossings(mod: IrModule, quiet: ReadonlySet<string>): { readonly n
   for (const f of mod.functions) if (f.name.startsWith("%view.")) fns.add(f.name);
   /** Every mention of a view function that is no such argument. */
   const named: { readonly fn: string; readonly by: string }[] = [];
-  const walk = (v: unknown, by: string, outer: Place | undefined): void => {
+  const walk = (v: unknown, by: string): void => {
     if (v === null || typeof v !== "object") return;
     const n = v as Node;
-    const at = placeOf(n, outer);
-    if ((n.kind === "setIntrinsic" || n.kind === "mapIntrinsic") && QUIET_METHODS.has(n["method"] as string) && quiet.has(quietKey(at?.file, at?.start))) nodes.add((n["args"] as unknown[])[0]);
+    if (isQuiet(n, quiet)) nodes.add((n["args"] as unknown[])[0]);
     for (const [key, x] of Object.entries(n)) {
       if (key === "loc" || key === "kind") continue;
       for (const y of Array.isArray(x) ? x : [x]) {
-        if (typeof y !== "string") walk(y, by, at);
+        if (typeof y !== "string") walk(y, by);
         else if (fns.has(y) && !(n.kind === "call" && key === "callee" && nodes.has(n))) named.push({ fn: y, by });
       }
     }
   };
-  for (const f of mod.functions) walk(f.body, f.name, placeOf(f, undefined));
+  for (const f of mod.functions) walk(f.body, f.name);
   for (let again = true; again;) {
     again = false;
     for (const { fn, by } of named) if (!fns.has(by) && fns.delete(fn)) again = true;
@@ -113,6 +113,8 @@ function typesOf(mod: IrModule, phantoms: ReadonlySet<string>) {
   return {
     reaches,
     phantom: (t: IrType): boolean => t.kind === "record" && records.get(t.shapeId)?.fields.some((f) => f.optional === true && phantoms.has(f.name)) === true,
+    /** The slot of a phantom field: null and undefined alone. */
+    missing: (t: IrType): boolean => t.kind === "union" && unions.get(t.unionId)?.arms.every((a) => a.kind === "nullT" || a.kind === "undefinedT") === true,
     /** An index-signature record. */
     open: (t: IrType): boolean => t.kind === "record" && records.get(t.shapeId)?.indexValue !== undefined,
     dynamic: (t: IrType): boolean => t.kind === "dyn" || t.kind === "jsval",
@@ -122,7 +124,9 @@ function typesOf(mod: IrModule, phantoms: ReadonlySet<string>) {
 /** Why a dynamic value may bring the key of one of `phantoms`, or null.
  * `engine`: package code runs in the engine, and nothing is known of it. */
 export function phantomMayArrive(mod: IrModule, phantoms: ReadonlySet<string>, engine: boolean, quiet: ReadonlySet<string>): string | null {
-  const { reaches, phantom, open, dynamic } = typesOf(mod, phantoms);
+  const { reaches, phantom, open, dynamic, missing } = typesOf(mod, phantoms);
+  const real = mod.records?.find((r) => r.fields.some((f) => phantoms.has(f.name) && !(f.optional === true && missing(f.type))));
+  if (real !== undefined) return "a type with a real property of the name";
   const keptOut = quietCrossings(mod, quiet);
 
   /** May the key be a phantom's name that the scan did not see? A number is no
@@ -134,7 +138,8 @@ export function phantomMayArrive(mod: IrModule, phantoms: ReadonlySet<string>, e
       else break;
     }
     if (k === undefined) return true;
-    if (k.kind === "strLit") return phantoms.has(k.value);
+    // A prototype brings whatever keys it has.
+    if (k.kind === "strLit") return phantoms.has(k.value) || k.value === "__proto__";
     return k.type.kind !== "f64" && !(k.kind === "toString" && k.operand.type.kind === "f64");
   };
 

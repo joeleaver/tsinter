@@ -17,6 +17,12 @@ const N = make<number>("n"), B = make<boolean>("b"), O = make<never>("o");
 const is = (g: Tag | null | undefined): g is Tag => g === N || g === B || g === O;
 const num = (): Tag<number> => N;
 console.log(is(num()), is(B), is({ kind: "n" }), is(undefined));`,
+  "01-another-type-with-the-phantom": `${T}
+interface Also<W> { readonly kind: string; readonly ghost?: W }
+const A: Also<string> = { kind: "a" };
+const t: Tag<string> = A;
+${NB}
+console.log(f(N), f(B), f(t), t.ghost, t);`,
   "02-func-field": `type Val = number | boolean | string;
 interface Tag<V extends Val = Val> { readonly kind: string; readonly ghost?: (v: V) => void }
 const make = <V extends Val>(kind: string): Tag<V> => Object.freeze({ kind: kind });
@@ -154,6 +160,14 @@ const make = <V extends Val>(kind: string): Tag<V> => { const e: Tag<V> = Object
 const X = make<number>("x"), Y = make<boolean>("y");
 const names = (l: readonly (Tag | string)[]): string[] => { const r: string[] = []; for (const t of l) { if (typeof t === "string") r.push(t); else if (defined.has(t)) r.push(t.kind); else r.push("?"); } return r; };
 console.log(names([X, "lit", Y, N]).join());`,
+  // Calls that start where a quiet one does, with another argument.
+  "q08-a-set-in-a-map": `${T}
+${NB}
+${KEYED}
+const inner = new Set<any>(), m = new Map<string, Set<any>>(), s = new Set<unknown>();
+m.set("a", inner); m.get("a")!.add(1); s.add(N);
+for (const x of inner) console.log(x);
+console.log(s.has(N), s.has(B), m.has("a"));`,
   "q07-same-name-elsewhere": `${T}
 ${NB}
 ${KEYED}
@@ -165,6 +179,16 @@ console.log(other(), s.has(N), s.has(B));`,
 
 /** Refused by the rule for dynamic values. */
 export const BY_RULE: [id: string, src: string][] = [
+  // The scan of the names sees no declaration of the real field.
+  ["a-real-field-by-a-mapped-type", `${T}
+${NB}
+const r = JSON.parse('{"kind":"r","gho' + 'st":7}') as Required<Tag<number>>;
+const t: Tag<number> | undefined = r;
+console.log(f(N), f(B), t?.ghost, t);`],
+  ["a-prototype-brings-the-key", `${T}
+${NB}
+const u: any = N; u.__proto__ = JSON.parse('{"gho' + 'st":7}');
+console.log(f(N), f(B), N.ghost);`],
   ["15-nm-json", `${T}
 const N = JSON.parse('{"kind":"n","gho' + 'st":7}') as Tag<number>, B: Tag<boolean> = { kind: "b" };
 const f = (g: Tag): boolean => g === N || g === B;

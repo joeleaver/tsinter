@@ -168,6 +168,21 @@ console.log(N.ghost ?? 1, out.join());`, false],
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${SPREAD}
 console.log(N.ghost ?? 1, B.ghost ?? false, out.join());`, true],
+    // `m.get("a")` is a quiet call, and the add that starts with it is none.
+    ["out-of-a-set-in-a-map", `${T}
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+${SPREAD}
+const inner = new Set<any>(), m = new Map<string, Set<any>>();
+m.set("a", inner); m.get("a")!.add(N);
+for (const x of inner) x["gho" + "st"] = 7;
+console.log(N, N.ghost, B, out.join());`, true],
+    ["parsed-as-a-type-with-the-field", `${T}
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+${SPREAD}
+interface Real { kind: string; ghost: number }
+const r = JSON.parse('{"kind":"r","gho' + 'st":7}') as Real;
+const t: Tag<number> | undefined = r;
+console.log(t?.ghost, t, B, out.join());`, false],
   ];
   for (const [id, src, tried] of spread) {
     test(id, async () => {

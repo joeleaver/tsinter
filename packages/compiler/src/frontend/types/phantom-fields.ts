@@ -40,19 +40,41 @@ const isWriteTarget = (e: ts.Node): boolean => {
   return !(ts.isVariableDeclaration(p) || ts.isPropertyAccessExpression(p) || ts.isCallExpression(p) || ts.isIfStatement(p) || ts.isTypeOfExpression(p) || ts.isReturnStatement(p) || ts.isTemplateSpan(p));
 };
 
-/** Does this mention of a candidate's name leave it a phantom? */
+/** Is the variable that `d` declares, itself or in a pattern, exported (from a
+ * module or a namespace)? Then it is a property of the namespace object. */
+function isExported(d: ts.Node): boolean {
+  let p: ts.Node = d;
+  while (ts.isBindingElement(p) || ts.isObjectBindingPattern(p) || ts.isArrayBindingPattern(p) || ts.isVariableDeclaration(p) || ts.isVariableDeclarationList(p)) p = p.parent;
+  return ts.isVariableStatement(p) && (p.modifiers?.length ?? 0) > 0;
+}
+
+/** Does this mention of a candidate's name leave it a phantom? Only what is
+ * shown to give no object a property of the name; each line says why. */
 function harmless(n: ts.Node): boolean {
   const p = n.parent;
-  if (ts.isPropertySignature(p) && p.name === n) return true;
+  // It declares a phantom too, with the same slot. A property of any other
+  // type is a real one: a parsed value cast to it may hold the key.
+  if (ts.isPropertySignature(p)) return p.name === n && candidate(p) !== null;
+  // `ghost.x` names a variable; `t.ghost` only reads.
   if (ts.isPropertyAccessExpression(p)) return p.expression === n || !isWriteTarget(p);
-  if (ts.isBindingElement(p)) return true;
-  if (ts.isBinaryExpression(p)) return p.operatorToken.kind === ts.SyntaxKind.InKeyword || ts.isIdentifier(n);
-  if (ts.isPropertyAssignment(p)) return p.initializer === n && ts.isIdentifier(n);
-  if (ts.isLiteralTypeNode(p)) return true;
-  // A parameter property is a field.
+  // `Tag["ghost"]` reads the type of a property declared elsewhere. Any other
+  // literal type can make one: `Record<"ghost", number>`.
+  if (ts.isLiteralTypeNode(p)) return ts.isIndexedAccessTypeNode(p.parent) && p.parent.indexType === p;
+  // `{ ghost: x } = t` reads, whichever way the name is written.
+  if (ts.isBindingElement(p) && p.propertyName === n) return true;
+  // `"ghost" in t` only asks.
+  if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.InKeyword) return true;
+  // Another string may become a key.
+  if (!ts.isIdentifier(n)) return false;
+  // From here on `n` names a variable, which is no property of an object
+  // unless it is exported.
+  if (ts.isBindingElement(p) || ts.isVariableDeclaration(p)) return p.name !== n || !isExported(p);
+  // A parameter; a parameter property is a field.
   if (ts.isParameter(p)) return (p.modifiers?.length ?? 0) === 0;
-  // A variable of the same name.
-  return ts.isIdentifier(n) && (ts.isCallExpression(p) || ts.isVariableDeclaration(p) || ts.isReturnStatement(p) || ts.isTemplateSpan(p));
+  // The variable's value read, or the variable set: `ghost = 7`, `{ a: ghost }`,
+  // `f(ghost)`, `return ghost`, `${ghost}`.
+  if (ts.isPropertyAssignment(p)) return p.initializer === n;
+  return ts.isBinaryExpression(p) || ts.isCallExpression(p) || ts.isReturnStatement(p) || ts.isTemplateSpan(p);
 }
 
 const COMPILER = dirname(dirname(ambientDtsPath())).replace(/\\/g, "/") + "/";
@@ -65,7 +87,11 @@ const ownDeclarations = (sf: ts.SourceFile): boolean => {
   return !isDefaultLib(sf) && !f.includes("/@types/") && !f.startsWith(COMPILER);
 };
 
-const MEMBERS = new Set([ts.SyntaxKind.MethodSignature, ts.SyntaxKind.MethodDeclaration, ts.SyntaxKind.PropertyDeclaration, ts.SyntaxKind.GetAccessor, ts.SyntaxKind.SetAccessor]);
+const MEMBERS = new Set([ts.SyntaxKind.MethodSignature, ts.SyntaxKind.MethodDeclaration, ts.SyntaxKind.PropertyDeclaration, ts.SyntaxKind.GetAccessor, ts.SyntaxKind.SetAccessor, ts.SyntaxKind.EnumMember]);
+
+/** What a module exports by these is a property of its namespace object. The
+ * default libs export nothing. */
+const EXPORTS = new Set([ts.SyntaxKind.VariableDeclaration, ts.SyntaxKind.FunctionDeclaration, ts.SyntaxKind.ClassDeclaration, ts.SyntaxKind.EnumDeclaration, ts.SyntaxKind.ModuleDeclaration, ts.SyntaxKind.ExportSpecifier]);
 
 /** In a declaration file: does this member say that a value from outside the
  * program holds the name? No code that writes it is there to be seen. */
@@ -73,7 +99,7 @@ function declaresReal(n: ts.Node, own: boolean): boolean {
   const p = n.parent as ts.Node & { readonly name?: ts.Node };
   if (p.name !== n) return false;
   if (ts.isPropertySignature(p)) return !own || candidate(p) === null;
-  return MEMBERS.has(p.kind);
+  return MEMBERS.has(p.kind) || (EXPORTS.has(p.kind) && !isDefaultLib(n.getSourceFile()));
 }
 
 /** The candidates' names that no code spells a write of. It asks the checker
@@ -123,7 +149,9 @@ function withoutRuntimeKeys(program: ts.Program, unspelled: ReadonlySet<string>)
   return names;
 }
 
-/** A Set's or a Map's methods that hand out no element or key. */
+/** A Set's or a Map's methods that hand out no element or key: `has` and
+ * `delete` answer a boolean, a Map's `get` a VALUE (only the key's crossing is
+ * let pass), and `add` and `set` the collection (ANSWERS_ITSELF). */
 const HANDS_OUT_NOTHING: Readonly<Record<string, ReadonlySet<string>>> = { Set: new Set(["add", "has", "delete"]), Map: new Set(["get", "set", "has", "delete"]) };
 /** Those of them that answer the collection. */
 const ANSWERS_ITSELF = new Set(["add", "set"]);
@@ -131,7 +159,12 @@ const ANSWERS_ITSELF = new Set(["add", "set"]);
 /** The calls of those methods that nothing can get an element or a key back
  * from: the collection is made by `new Set(…)` or `new Map(…)` for a `const`
  * that is not exported, and EVERY mention of it is the receiver of such a call,
- * an `add` or `set` being a statement. Each as `quietKey` of the call. */
+ * an `add` or `set` being a statement. So the collection is in no other
+ * variable, field, collection, argument, result or cast: each of those would be
+ * a mention that is no such receiver. A receiver that is itself a call
+ * (`m.get("a")!.add(x)`) is no mention, so that call is not one of these. What
+ * `new Set(xs)` puts in is no argument of such a call either. Each as
+ * `quietKey` of the call. */
 function buildQuietCalls(program: ts.Program): ReadonlySet<string> {
   const quiet = new Set<string>();
   const checker = program.getTypeChecker();
@@ -164,6 +197,8 @@ function buildQuietCalls(program: ts.Program): ReadonlySet<string> {
       return;
     }
     const sym = checker.getSymbolAtLocation(n);
+    // Not known which variable it is.
+    if (sym === undefined) for (const [s, h] of holders) if (s.name === n.text) h.out = true;
     const holder = sym === undefined ? undefined : holders.get(sym);
     if (holder === undefined || (ts.isVariableDeclaration(p) && p.name === n)) return;
     const access = ts.isPropertyAccessExpression(p) && p.expression === n && p.questionDotToken === undefined ? p : undefined;
@@ -175,14 +210,15 @@ function buildQuietCalls(program: ts.Program): ReadonlySet<string> {
       holder.out = true;
       return;
     }
-    holder.calls.push(quietKey(sf.fileName, call.getStart(sf)));
+    holder.calls.push(quietKey(sf.fileName, call.getStart(sf), call.getEnd()));
   });
   for (const h of holders.values()) if (!h.out) for (const c of h.calls) quiet.add(c);
   return quiet;
 }
 
-/** A call by its place in the source. */
-export const quietKey = (file: string | undefined, start: number | undefined): string => `${file}\0${start}`;
+/** A call by its whole extent: no two calls of a file have the same. By the
+ * start alone `m.get("a")` would be `m.get("a")!.add(x)` too. */
+export const quietKey = (file: string, start: number, end: number): string => `${file}\0${start}\0${end}`;
 
 /** What is known of the program's phantom fields. Each scan runs once, when it
  * is first asked for, and holds for all lowerings of the program. */
