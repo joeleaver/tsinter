@@ -135,6 +135,13 @@ export interface WidthCx {
    * reference, every dynCheck into one, and every typed function boxed
    * into a dynamic value. */
   readonly dynSites: DynSite[];
+  /** A list spread where it is made hands on only its elements: no one can
+   * see the list itself, so its copy is judged by them, and a `push(...xs)`
+   * reads `xs` as `push(x)` reads `x` (GH #1142). Off at first: width-copies.ts
+   * judges so only a program that is refused without. */
+  readonly spreadParts: boolean;
+  /** The program spreads a list into another by a push, or a converted one. */
+  spreadsLists: boolean;
   /** GH #148 (review): island spread literals (`{ ...x }` over a dynamic
    * source) checked into a declared record shape that may lack some of
    * their keys — the record keeps only its own fields. */
@@ -256,8 +263,8 @@ export interface DynJudgeCx extends WidthCx {
 }
 
 /** A fresh state for one run of the pass over `functions` (`byName`
- * indexes them). */
-export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<string, IrFunction>): WidthCx {
+ * indexes them; `spreadParts`: WidthCx.spreadParts). */
+export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<string, IrFunction>, spreadParts = false): WidthCx {
   const pairs = tuplePairs(L.shapes.shapes);
   const typeKeys = (): Set<string> => new PairedKeys(pairs);
   const reach = typeKeys();
@@ -276,6 +283,8 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     escapedKeys: new Set<string>(),
     dynSites: [],
     spreadExits: [],
+    spreadParts,
+    spreadsLists: false,
     classRests: [],
     recordRests: [],
     dynWrites: [],

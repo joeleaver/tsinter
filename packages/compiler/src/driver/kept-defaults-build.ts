@@ -8,7 +8,11 @@
  *
  * Around both, a module that fails after the lowering may name a round of the
  * lowering to go on from (frontend/lowering/lowering-rounds.ts says which do):
- * while there is such a round, the program is built again from it on. */
+ * while there is such a round, the program is built again from it on. And after
+ * a failed module of a round before the new forms' pair, the build without what
+ * its lowering added has no such pair. That goes for a library's second build
+ * too, the one without generic values (compile-wasm-library.ts), which is made
+ * inside this one with the same AddedLowerings. */
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
@@ -45,12 +49,18 @@ interface RoundsBuild {
   /** The first round its lowerings leave to try (LowerResult.nextRound); 0
    * where no module of theirs has one. */
   next: number;
+  /** Has a lowering given a module of a round before the new forms' pair? The
+   * next one, which there is only if that module fails, leaves the pair out
+   * (LowerOptions.newForms): the one without the crossing, without the kept
+   * defaults, or without a library's generic values. */
+  older: boolean;
   /** What a failure of the last module is to say in place of its own
    * (LowerResult.refusedBefore). */
   refused: CompileResult | null;
 }
 
-export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>): Promise<CompileResult> {
+/** `last`: the number of the last round. */
+export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>, last = ROUNDS.length): Promise<CompileResult> {
   /** What a build came to: its result, or the exception it ended in. */
   type End = { readonly result: CompileResult } | { readonly error: unknown };
   const succeeded = (end: End): boolean => "result" in end && end.result.ok;
@@ -63,11 +73,11 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
     }
     return succeeded(end) || rounds.refused === null ? end : { result: rounds.refused };
   };
-  let rounds: RoundsBuild = { from: undefined, next: 0, refused: null };
+  let rounds: RoundsBuild = { from: undefined, next: 0, older: false, refused: null };
   const first = await buildFrom(rounds);
   let end = first;
-  while (!succeeded(end) && rounds.next > 0 && rounds.next <= ROUNDS.length) {
-    rounds = { from: rounds.next, next: 0, refused: null };
+  while (!succeeded(end) && rounds.next > 0 && rounds.next <= last) {
+    rounds = { from: rounds.next, next: 0, older: false, refused: null };
     end = await buildFrom(rounds);
   }
   // Failed every way: as the first build did.
@@ -77,8 +87,12 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number } =>
-  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}) });
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; newForms?: false } => ({
+  ambientUnions: a.unions.allowed,
+  keptDefaults: a.defaults.allowed,
+  ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}),
+  ...(a.rounds.older ? { newForms: false as const } : {}),
+});
 
 /** Notes which of them the lowering has. */
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
@@ -86,6 +100,7 @@ export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: 
   a.defaults.crossed = lowered.keptDefaults === true;
   const next = lowered.nextRound ?? 0;
   if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
+  if (lowered.module !== null && lowered.newForms !== true) a.rounds.older = true;
   a.rounds.refused = lowered.refusedBefore !== undefined ? { ok: false, diagnostics: lowered.refusedBefore, sourceTexts: sourceTexts() } : null;
 }
 

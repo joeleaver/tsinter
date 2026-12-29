@@ -280,7 +280,11 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
 
   const finalLoad = load;
   return {
-    preflight,
+    // The types of a module implemented by a file, asked for where the name
+    // leads nowhere, are no conflict (SC1010, dev-graph.ts). A program that ends
+    // with an error at startup has no such module (lowering-rounds.ts), so there
+    // the conflict stands.
+    preflight: (finalLoad.startupCrash ?? null) === null ? preflight : [...finalLoad.liftedConflicts, ...preflight],
     entryExports: () => entryFunctionExports(finalLoad.entry, finalLoad.program.getTypeChecker()),
     entryConstantExports: () => entryConstantExports(finalLoad.entry, finalLoad.program.getTypeChecker()),
     // The texts diagnostics are rendered against, and a backend-built

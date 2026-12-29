@@ -6,6 +6,7 @@ import { LiveTypes } from "./array-extras/live-types.js";
 import { type LoweredPass, passCheck } from "./pass-check.js";
 import { passMemoryGrown, passMemorySize } from "../types/pass-memory.js";
 import { orderedShape } from "./record-order/shape.js";
+import { notedIndexTargets } from "./index-targets.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
 import { noteLiteralExits } from "./record-order/exits.js";
 import { grownOrderShapes } from "./record-order/live.js";
@@ -17,7 +18,7 @@ import { FenceLedger } from "./fence-accounting.js";
 import { setUpNarrowing, uncheckedRead, type NarrowingSetup } from "./narrowing-setup.js";
 import { uncheckedReads } from "./narrowing-owed.js";
 import type { PutBack } from "../overlay/put-back.js";
-import { isJsSourceFile } from "../program.js";
+import { programHasJsFile } from "../program.js";
 import { lowerAgain } from "../lib-host.js";
 import { passValid } from "./pass-valid.js";
 import { appendDynamicImportModules } from "./modules/files.js";
@@ -34,13 +35,6 @@ import { usesClassUnions } from "../../ir/class-unions.js";
 import { hasSharedChecks, runsEngine } from "../../ir/shared-checks.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
 import { Lowerer } from "./lowerer.js";
-
-/** Does the program hold a JavaScript file: one it compiles (its own, or
- * an npm package's), or one only an `import()` names? */
-function programHasJsFile(program: ts.Program, moduleOrder: ts.SourceFile[]): boolean {
-  const isJs = (sf: ts.SourceFile): boolean => !sf.isDeclarationFile && isJsSourceFile(sf);
-  return moduleOrder.some(isJs) || program.getSourceFiles().some(isJs);
-}
 
 /** Does a --dynamic program carry a JavaScript source: a .js/.cjs/.mjs
  * file of the program, or any file of an npm package it loaded (package
@@ -241,7 +235,11 @@ function lowerSetUp(
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
+  // The shapes laid out as index records (index-targets.ts, GH #1135), kept
+  // for all that follows: the casts that ask for them stay in the program.
+  let indexTargets: ReadonlySet<string> = new Set();
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
+    indexTargets,
     sharedDynamic,
     generics,
     ...settings,
@@ -291,6 +289,7 @@ function lowerSetUp(
           extrasLive: live,
           matchRows,
           keyedLive,
+          indexTargets,
           orderLive,
           restKeys,
           narrowingFacts,
@@ -323,6 +322,12 @@ function lowerSetUp(
       // a run-time stop in a module that builds (stmts/dispatch.ts).
       if ([...l.emitterStaticRetry].some((k) => !emitterStatic.has(k))) {
         emitterStatic = new Set([...emitterStatic, ...l.emitterStaticRetry]);
+        continue;
+      }
+      // An index record refused in a slot with fixed fields: lower again with
+      // the slot's shape laid out as one (a body reached only now: below).
+      if (extrasGrew(indexTargets, notedIndexTargets(l))) {
+        indexTargets = new Set([...indexTargets, ...notedIndexTargets(l)]);
         continue;
       }
       // The pass referenced a body discovery never reached: discovery
@@ -445,6 +450,7 @@ function lowerSetUp(
     extrasLive: emit.extrasLive,
     matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,
+    indexTargets,
     orderLive: emit.orderLive,
     sharedDynamic,
     dynArmSites,

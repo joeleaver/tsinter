@@ -223,8 +223,8 @@ function throwNoObject(pname: string, text: IrExpr, loc: SrcLoc): IrStmt {
 }
 
 /** `%privin.guard.<n>(x: U): U` — `x`, or Node's TypeError at one of U's
- * primitive arms. */
-function unionInGuard(L: Lowerer, pname: string, type: IrType & { kind: "union" }, primitives: readonly { arm: IrType; tag: number }[], loc: SrcLoc): string {
+ * primitive arms (`#x in v`, and `"k" in v`). */
+export function unionInGuard(L: Lowerer, pname: string, type: IrType & { kind: "union" }, primitives: readonly { arm: IrType; tag: number }[], loc: SrcLoc): string {
   const key = `privin:${pname}:${type.unionId}`;
   let name = L.retagHelpers.get(key);
   if (name) return name;
@@ -236,6 +236,7 @@ function unionInGuard(L: Lowerer, pname: string, type: IrType & { kind: "union" 
     const payload: IrExpr = { kind: "unionNarrow", unionId, tag, value: x, type: arm, loc };
     const text: IrExpr = isUnitType(arm) ? { kind: "strLit", value: arm.kind === "nullT" ? "null" : "undefined", type: STRING, loc }
       : arm.kind === "string" ? payload
+      : arm.kind === "symbol" ? { kind: "libCall", fn: "sym.toString", args: [payload], type: STRING, loc }
       : { kind: "toString", operand: payload, type: STRING, loc };
     return { kind: "if", cond: { kind: "unionIsTag", unionId, tag, negated: false, value: x, type: BOOL, loc }, then: [throwNoObject(pname, text, loc)], else_: null, loc };
   });

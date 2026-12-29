@@ -37,6 +37,7 @@ import ts5 from "typescript5";
 import { NODE_IMPORT_CONDITIONS, NODE_REQUIRE_CONDITIONS, nodeConditionLeaf } from "./node-conditions.js";
 import { currentWorld } from "./world/source-world.js";
 import { WorldMap } from "./world/world-cache.js";
+import { probeNodeImportRefusal } from "./npm/node-refusals.js";
 import { isDirectory, isFile } from "./resolve/fs-probe.js";
 
 const isProject = (p: string): boolean => !p.split("\\").join("/").includes("/node_modules/");
@@ -390,6 +391,29 @@ function cjsCandidates(abs: string): boolean {
 }
 
 const BUILTINS: ReadonlySet<string> = new Set(builtinModules);
+
+/** Is there nothing that an import of the bare `spec` in `fromFile` names: no
+ * file by a rule of this module, no package for Node, no file or types for tsc
+ * under the importer's own tsconfig? False where that is not known. The caller
+ * asks the package.json-mediated imports (resolveProjectImport). */
+export function leadsNowhere(fromFile: string, spec: string): boolean {
+  if (devResolve(fromFile, spec) !== null) return false;
+  const refusal = probeNodeImportRefusal(fromFile, spec);
+  if (refusal?.code !== "ERR_MODULE_NOT_FOUND" || refusal.url !== undefined) return false;
+  const cfg = nearestDevTsconfig(dirname(presolve(fromFile)));
+  const world = currentWorld();
+  const host = { useCaseSensitiveFileNames: true, readDirectory: () => [], fileExists: isFile, directoryExists: isDirectory, readFile: (p: string) => world.readText(p) };
+  let options: ts5.CompilerOptions = {};
+  if (cfg !== null) {
+    const parsed = ts5.parseJsonConfigFileContent(readJsonc(cfg.file), host, cfg.dir, undefined, cfg.file);
+    // The host lists no files, so tsc may say that there is no input.
+    if (parsed.errors.some((e) => !NO_INPUTS.has(e.code))) return false;
+    options = parsed.options;
+  }
+  return ts5.resolveModuleName(spec, presolve(fromFile), options, host).resolvedModule === undefined;
+}
+/** "The 'files' list in config file is empty", "No inputs were found". */
+const NO_INPUTS: ReadonlySet<number> = new Set([18002, 18003]);
 
 export interface DevResolution {
   /** The file the dev runner loads (absolute; a realpath for rule 2). */

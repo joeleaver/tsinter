@@ -14,11 +14,11 @@
  * rounds and why they are in that order). A program that meets no such use is
  * lowered as if there were no lifts.
  *
- * TO LIFT ANOTHER REFUSAL: add its name to Lift and its rounds to ROUNDS
- * (lowering-rounds.ts says how), and where the refusal is about to be made,
- * compile the use only `if (L.refusalLifts.takes("name"))`. Ask before anything
- * that leaves a trace in the lowering (mapping a type numbers its unions): the
- * refusing lowering can be the one that is kept.
+ * TO LIFT ANOTHER REFUSAL: add its name to Lift and to NEW_FORMS
+ * (lowering-rounds.ts says when that will do), and where the refusal is about
+ * to be made, compile the use only `if (L.refusalLifts.takes("name"))`. Ask
+ * before anything that leaves a trace in the lowering (mapping a type numbers
+ * its unions): the refusing lowering can be the one that is kept.
  *
  * `takes` or `lifted`? `takes` belongs where the refusal is made: where the
  * answer is no, it notes that the use was met, and only a noted use has the
@@ -26,6 +26,10 @@
  * know before the use is met, or without knowing whether there is one (how a
  * type maps, any call). Whoever asks `lifted` must still ask `takes` at the
  * refusal, or the lift is never tried.
+ *
+ * "read of a tested list" lifts no refusal and asks nothing: it lowers a read
+ * another way in the rounds another lift brings, and a program that meets no
+ * other lift is lowered and refused as without it.
  *
  * Where a refusal in JavaScript stops only the statement that runs it, the
  * module builds, and so nothing is lifted there. */
@@ -36,7 +40,31 @@ export type Lift =
   | "field of the records left"
   /** `get press() { return f; }` for a declared method `press(): number` (GH
    * #1134, types/dual-members.ts declaredMethod). */
-  | "getter for a method";
+  | "getter for a method"
+  /** `out.push(...list)` with a list of another element type (GH #1142,
+   * containers/array-method.ts), and the copy of a list that is spread where
+   * it is made, judged by its elements (width-copies.ts). */
+  | "spread of a converted list"
+  /** An index record in a slot typed with fixed fields (GH #1135,
+   * index-targets.ts). */
+  | "index record as fixed fields"
+  /** `"k" in v` where v's union has a primitive arm (GH #1104,
+   * exprs/in-beside-primitive.ts). */
+  | "in beside a primitive"
+  /** A module that a `declare module` block of the program declares and a file
+   * of its own implements (GH #1107, ../implemented-modules.ts): in such a round
+   * the exports of the block lead to the file's. It is not asked for at a
+   * refusal: any refused program with such a module asks (lowering-rounds.ts). */
+  | "module implemented by a file"
+  /** A class instance passed to a parameter that names only its structure (GH
+   * #1137, calls/structural-class.ts). The refusal is that of any instance at
+   * a record, wherever it stands (lowererb/boundary.ts): no call is known
+   * there. */
+  | "class instance as its structure"
+  /** `const e: T | undefined = xs[i]` and `xs.length` on a readonly list after
+   * `Array.isArray(xs)`: read off the typed list, not off its dynamic view
+   * (isarray-static-read.ts). Never asked for (see above). */
+  | "read of a tested list";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

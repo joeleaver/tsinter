@@ -894,7 +894,10 @@ name, as on `Object.create(null)`.
 The other reads above (`u["toString"]`, `"slice" in` a dynamic array's
 Array.prototype names) keep this entry's answer, except that a byte array
 whose prototype was replaced stops by name on `u["toString"]` where the new
-chain has it only from a built-in prototype (GH #914). (GH #86 review, wasm and
+chain has it only from a built-in prototype (GH #914). A parsed JSON value
+stored in a union keeps only the fields of the first member that fits (GH
+#701, open), so `in` answers false for a field lost there as well. (GH #86
+review, wasm and
 wasm-native: a function's OWN `prototype` — which Node's ordinary functions
 have and arrows and methods lack — is recorded on the boxed function when
 the box is built from a known function; a box that lost it ends
@@ -11410,6 +11413,41 @@ own error path where Node runs on:
   pays one combined compare, the same check the bare trap made. Typed
   arrays (Float64Array and the rest) are not fenced: their out-of-range
   writes still trap bare under S003;
+- four correct programs, stopped by the re-check of a narrowed or asserted
+  value (above) although nothing in them was narrowed or asserted (known gaps).
+  Each builds, and each stop goes away with its issue. The first three end with
+  `a '<type>' value is not representable in the target union (a value narrowed
+  or asserted past it still held it) [SC1090 at a narrowed value's
+  conversion]`, with the type given here. In the examples
+  `interface J { j: number }`:
+  - an object literal with a getter, put into a union that has a record type
+    with that field (GH #1278). With `interface R { readonly v: number }`,
+    `const xs: (R | J)[] = [{ get v(): number { return 5; } }, { j: 1 }]`
+    followed by `console.log(xs.length)` prints `2` in Node and stops here at
+    the array, type `{ get v(): number }`. An argument and a variable of the
+    union's type stop too; a plain `R` and `R | null` take the literal;
+  - an object literal with an empty array, put into a union where the array's
+    field is a list of anything but numbers (GH #1279): the `[]` is taken for a
+    `number[]`. With `interface C { c: number; t: string }` and
+    `interface D { c: number; d: string[] }`,
+    `const vs: (C | D)[] = [{ c: 1, t: "r" }, { c: 9, d: [] }]` followed by
+    `console.log(vs.length)` prints `2` in Node and stops here at the array,
+    type `{ c: number; d: number[] }`. With `d: ["m"]` it runs;
+  - an array or a string, passed where the union has a type
+    `{ length: number }` (GH #1280). With `interface L { length: number }` and
+    `const f = (x: L | J | null): boolean => x === null`, `f([1])` and
+    `f("str")` answer `false` in Node and stop here at the call, type
+    `number[]` and `string`. `L | null` stops too;
+  - `xs[i] ?? null` past the end of an array whose element type has no null
+    (GH #1132). With `interface Num { v: number }`, `interface Op { op: string }`
+    and `const toks: (Num | Op)[] = [{ op: "+" }, { v: 1 }]`,
+    `const t = toks[9] ?? null; console.log(t === null)` prints `true` in Node
+    and stops here at the `??`: `null is not representable in the target union
+    (…)`, the rest as above. Over a `Num[]` or a `number[]` the text is `null is
+    not representable in a '{ v: number }' slot (a value narrowed or asserted
+    past the type still held it)`, or `a 'number' slot`. An index inside the
+    array, and a default that is an element (`toks[9] ?? { v: 7 }`), answer as
+    in Node.
 
 Where one of these coincides with a throw Node makes at that same point, it
 is Node's error instead: a keyed write on `undefined`/`null` ("Cannot set
@@ -11580,6 +11618,52 @@ does not compile over the argument's type (JSON or `Object.keys` of a
 class instance, say) keeps the copy below. The workaround spelled in the
 diagnostic — `<T extends { n: number }>(o: T)` — has always shared.
 
+A class instance whose record would need a method (amendment, GH #1137:
+`use(new Host())` against `const use = (o: { get(f: string): number }) =>
+…`) cannot be copied at all, so there the call is taken more widely: the
+function may also be a function literal held by a module-scope `const`, or
+generic, and the class's method need not have the structure's signature.
+It may be overloaded, take wider parameters, further optional ones, or
+return more. The method that runs is the instance's own, an override
+included. Its arguments convert to the implementation's parameters, and its
+result to what the structure promises, checked where the method's type is
+wider: **an implementation that returns what its overload does not say (a
+string under `get(f: Num): number`) stops the program by name** where Node
+carries on with the value, and so does an argument the method's narrower
+parameter does not hold (TypeScript compares methods bivariantly). A result
+with no such conversion refuses: so does a method that returns its own
+class where the structure promises itself (a builder chain, `add(k):
+Chain` over a class whose `add` returns `this`; linked nodes, `first():
+Node | undefined`), whose result has no record to convert to.
+
+Inside the function such a parameter may be used by its members, compared
+with `===` and `!==`, passed as an argument and captured by a closure
+(`o.hook?.(v)` on a field that holds a function or nothing is Node's: no
+call, and `v` not evaluated, where it holds nothing); any other use (an
+alias, returned, stored, destructured, spread, cast, reassigned, a method
+read as a value) refuses the call at build time (SC2002, naming the use and
+its line). So do a class whose method is generic, async, abstract, a getter
+(or replaced by one in a subclass), or takes a rest parameter or fewer
+parameters than the structure's, a class that lacks a member even an
+optional one, a value of several unrelated classes, and a function reached
+otherwise than by a direct call of its name (a callback). A program with such a
+call is also refused where a subclass is met too late: a generic subclass that
+a body first instantiates, or a class expression, after a body was compiled
+that relies on there being none (it calls a method straight, reads a getter,
+asks for a key, prints the instance; for a class expression, any call before it
+of a method it overrides, even one that finds other subclasses' overrides).
+That holds for every body of the program,
+not only the called function's, and the called function's also where every
+argument is a new instance of the class itself. Only a call directly on a `new`
+naming the class declaration, or on a `const` holding one, relies on nothing;
+one on a `new` of a class held by a variable or parameter does (GH #962 is the wrong
+answer such code gives where no such call is in the program). The amendment
+applies only to a program that is refused without it: one that builds
+without is compiled exactly as before
+(frontend/lowering/lowering-rounds.ts). It is a rule of TypeScript code: a
+function or an argument in a JavaScript file is as before, so such a call
+there still stops when it runs.
+
 (b) **Every other flow copies, and a copy the program could observe is
 refused at compile time** (SC1090, "the slot would hold a COPY where
 JavaScript shares the object"): a write to a copied field through the copy
@@ -11640,7 +11724,22 @@ away with GH #706.
 The width pass leaves spreads, `Object.assign` and `structuredClone`
 alone: they copy in JavaScript too. (A comparison across unions still
 refuses a `structuredClone`, or an `Object.assign` with a fresh target,
-as a source off the list.) **Rationale:** sharing needs one representation for both
+as a source off the list.)
+
+A list converted where it is spread (`out.push(...walls)`, a rest argument
+`f(...walls)`, `[...walls]`) is a list no one else sees, as JavaScript's
+spread reads its source on the spot: its elements are judged, each as in
+`for (const w of walls) out.push(w)`, and the list itself is not (GH #1142). A
+list of the same types inside an element (`Wall` is `{ kids: Wall[] }`) is part
+of that element, and judged. A converted list that is also stored, passed or
+returned is judged as a copy. So are the lists of a program that builds without
+this rule, whose code stays as it was (frontend/lowering/refusal-lifts.ts). A
+push that would box an object of an element into an `unknown` field stays
+refused. In a program compiled under this rule, `out.push(...list)` with a list
+of the same type only reads that list, too: it does not count as a write to
+the list's elements.
+
+**Rationale:** sharing needs one representation for both
 types; making every record field access dispatch over representations
 would slow every field read of the affected shapes, and the per-call-site
 instance covers the dominant spelling (an interface- or record-typed
@@ -12464,7 +12563,10 @@ a host import's result (never fresh: the host may keep it).
   name, as any observable copy does.
   **Tested by:** S125-P01 to S125-P17 in
   `packages/compiler/test/wasm-s125-m.test.ts` (both lanes).
-**Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
+**Tested by:** `packages/compiler/test/wasm-s125-structural-class.test.ts`
+(SC-*: a class instance as its structure), `wasm-s125-structural-mixed.test.ts`
+(with JavaScript, generic subclasses, other forms) and `structural-lowering.test.ts`
+(only where the program is refused without); `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
 both lanes); `packages/compiler/test/wasm-s125-reach.test.ts` (S125-J-*,
@@ -12856,6 +12958,15 @@ its import sites. That happens when two importers resolve it to different
 files (two packages each mapping `@/*` to their own directory) or when one
 importer resolves it through a rule and another through Node or not at all.
 The checker would otherwise type one importer against the wrong module.
+One importer is left out of this (GH #1107): a file that asks for types only
+(`import type`, `export type`, `typeof import("x")`), where the name leads
+nowhere: no `paths` of its own tsconfig that name a file, no package, no
+declaration file (an entry like `"x": ["./gone.ts"]` or `"@x/*": ["./gone/*"]`
+without its file counts as none). If a
+declaration file of the program has a `declare module "x"` block for the name,
+the checker takes that block for this importer as for the others, as tsc does,
+and Node loads nothing for it. `import { type X }` and `export { type X }` stay
+refused there, as under `verbatimModuleSyntax` they leave an import.
 
 **The project's tsconfig.** The entry's nearest `tsconfig.json`
 contributes these:
@@ -12879,7 +12990,78 @@ contributes these:
   stays hidden (projectDtsRuntimeSibling).
 
 These are types only. Every value they declare still meets the lowering's
-provenance fences.
+provenance fences, except in this case:
+
+**A module the program declares and implements** (GH #1107). A program may
+declare a module in a `declare module "@x/math" { … }` block of its own and
+name, in tsconfig `paths`, the TypeScript file of its own that is the module.
+The checker takes the block for every importer, as TypeScript does, and the
+loader runs the file: the types are the block's, the values the file's. A
+value export of the block reads the file's export of the same name. The file
+is one module, whether it is imported by that name or relatively. This holds
+where every importer of the name reaches the same file by `paths`, save those
+that ask for types only and for which it leads nowhere ("The checker" above), and only
+in a program that is refused without it in every way it can be lowered
+(`frontend/lowering/lowering-rounds.ts`); a program that builds without it
+keeps that build.
+
+TypeScript never compares a block with the file, so Node runs whatever the
+file exports. **tsinter compares, for each export the program uses, and
+refuses the build (SC1013) where the two do not go together**, naming the
+export and both types:
+- the file exports no value of that name (Node ends with a SyntaxError where
+  it is imported by name, and reads `undefined` through `import * as`);
+- the type of the file's export is not assignable to the declared one;
+- it is assignable and stored differently, `number` for a declared
+  `number | string`, or one says `x?: number` and the other
+  `x: number | undefined`. In a union, each member has to agree with every
+  member of the other side that is stored as the same type and that one value
+  can be too; a tag (`k: "a"` and `k: "b"`) rules that out. Where it is not
+  shown that no value is both, one can be: the tags `a${string}` and
+  `${string}b` have "ab" in common, and members of two enums may be one number.
+  So a union with `{ x?: number }` and `{ x: number | undefined }` and no tag does not go with
+  a copy of itself. An
+  array declared `readonly` is stored like any other and is taken. Nothing is
+  converted: a copy would be another object.
+  `export const f: typeof M.f = …`, with
+  `import type * as M from "@x/math"`, has the declared type itself, though a
+  function written there whose result leaves out an optional field stops by name
+  when it is called (GH #1055);
+- the block declares a constant and the file exports a variable that can
+  change;
+- the file exports a value no file of the program makes, a Node builtin's or
+  a package's (`export { sep } from "node:path"`), unless the block names the
+  same export of the same builtin;
+- a class, an enum or a namespace on either side, a generic function, and
+  the module object (`import * as M`) used as a value other than to read
+  `M.f`. These and the point before are not done yet.
+
+An export the program never names is not compared, as in Node. One that is
+imported or re-exported by name is, even if nobody reads it: there tsinter
+refuses a mismatch that Node never meets (the loader drops the import, S177).
+
+**A program with an error at startup** (GH #1230) gets none of this: where
+tsinter finds that Node ends the program before any of its code runs (as when a
+file or a name that an import asks for is not there), the block's module is not taken
+for the file, and such a program is built or refused as without this entry. An
+importer of types only for which the name leads nowhere (above) is then part of a
+conflict again (SC1010). The error at startup can be false. A block in a `.ts`
+file may add a value that the module's file does export, or a type, and an import
+or re-export by that name, without `type`, is taken for one of a value the file
+lacks: the program ends with that SyntaxError where Node runs it, or is refused.
+A block in a declaration file has no such effect.
+
+For the same reason a program with such an error gets no other form that is
+compiled only where the program is refused without it and that shares the last
+rounds of lowering with this one (`NEW_FORMS`,
+frontend/lowering/lowering-rounds.ts), as `"k" in v` where `v` may be a
+primitive, or a class instance passed as its structure (S125 (a)): it stays
+refused, also where Node ends with that error too.
+
+A program that builds without all this is not touched, and two kinds are wrong
+(GH #1151): reading a member of an enum the block declares ends with a
+ReferenceError, and a block that re-exports a Node builtin's value gives the
+builtin's, not the file's.
 
 **Not adopted** (they change emit semantics or scriptc's fixed world):
 `target`, `module`, `moduleResolution`, the ECMAScript `lib` levels (the
@@ -12910,6 +13092,13 @@ tsinter does not read that option.
 rows pin the rules, and its run rows run each fixture under the loader and
 on the wasm lane and require one output. The top-10 trial
 (`tests/real-apps-top10/`) measures the effect.
+`packages/compiler/test/wasm-gh1107-implemented-modules.test.ts` has the
+modules a program declares and implements, on both lanes; beside it are
+`wasm-gh1107-own-tsconfig.test.ts` (importers without an entry for the name),
+`wasm-gh1107-startup-errors.test.ts` (programs with an error at startup),
+`startup-error-new-forms.test.ts` (the other forms in such programs) and
+`wasm-gh1107-known-gaps.test.ts` (what such a program still does otherwise than
+Node, through older causes).
 
 ## S131 — A WeakMap or WeakSet holds its keys strongly: an entry lives as long as the table, where Node lets a collected key's entry go *(wasm and wasm-native)*
 
@@ -14877,6 +15066,11 @@ operand of `satisfies`) keeps the record too, and that conversion refuses
 as a copy, as before S157. A program interface declared
 in a `.d.ts` file is covered once that file is the program's own.
 
+An instance of C passed to a parameter typed by another structure (the
+members written out, an interface C does not name, a generic
+`{ get(f: F): V }`) is not this rule's: the called function gets an
+instance over C (S125 (a), GH #1137).
+
 A data-only interface is its sole class too where the program asks one of
 its values `x instanceof C`, with C that class, a subclass or an ancestor
 (amendment, Playweft's `parent instanceof Spawned`): a record copied from
@@ -16569,6 +16763,30 @@ refuses the build unless the program silences it. A circular re-export with
 its error silenced is the same gap (GH #360).
 
 **Not pinned by a test.** Tracked in GH #1145.
+
+## S177 — An import whose names the file never reads runs its module, where the dev-runner loader drops the import: a known gap *(wasm and wasm-native)*
+
+```ts
+// m.ts
+console.log("m runs");
+export const v: number = 1;
+// main.ts, with "paths": { "@x/m": ["./m.ts"] }
+import { v } from "@x/m";
+console.log("main");
+// Node under the loader: main
+// tsinter:               m runs, main
+```
+
+The same holds for a relative import, and for a module the program declares
+in a block of its own (S130). The loader (S130) transpiles each file with
+TypeScript, which drops an import only types or nothing at all use. Node by
+itself only strips types: it keeps the import and runs the module, and
+tsinter does the same for every program. So a program differs only where it
+is run by the loader, and only where the unread module does something as it
+loads. `import "@x/m"` runs the module in both.
+
+**Tested by:** `packages/compiler/test/wasm-gh1107-implemented-modules.test.ts`
+("an import nobody reads"). Tracked in GH #1149.
 
 ## S178 — A record with a getter, read through a dynamic import(), comes out empty: a silent wrong answer, a known gap *(wasm and wasm-native)*
 

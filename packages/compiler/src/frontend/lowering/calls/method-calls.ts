@@ -169,18 +169,18 @@ import { valueCallArgs } from "./call-value.js";
     // makes instantiable subclasses implement, and their declarations flip
     // overrideBelow) — reaching here means the receiver can only be a
     // non-value (`null!`); the fence is the honest answer.
-    if (found.sig.abstract === true && !L.overrideBelow(info, method)) {
+    if (found.sig.abstract === true && !L.overrideBelow(info, method, access.expression)) {
       L.unsupported(
         "SC1090",
         call,
         `calls of the abstract method '${method}' with no concrete implementation below the receiver's static class`,
       );
     }
-    if (L.overrideBelow(info, method)) L.noteVirtualEdge(info, method);
+    if (L.overrideBelow(info, method, access.expression)) L.noteVirtualEdge(info, method, access.expression);
     else L.noteEdge(`%${found.declarer.def.name}.${method}`);
     const receiver = lowerClassReceiver(L, access.expression, receiverIr);
     const args = L.completeArgs(call.arguments, found.sig.params, locOf(call), call);
-    if (L.overrideBelow(info, method)) {
+    if (L.overrideBelow(info, method, access.expression)) {
       return reconcileOverloadReturn(L, call, {
         kind: "virtualCall",
         className: info.def.name,

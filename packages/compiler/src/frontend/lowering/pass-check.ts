@@ -14,6 +14,7 @@ import type { Lowerer } from "./lowerer.js";
 import { notedExtrasCores } from "./array-extras/live.js";
 import type { Asked } from "./array-extras/live-types.js";
 import type { PassMemory } from "../types/pass-memory.js";
+import { notedIndexTargets } from "./index-targets.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
 
 /** Why a pass with new array member types is made again. */
@@ -82,6 +83,7 @@ export function describePass({ emit, result }: LoweredPass): Map<string, string>
     lambdas: emit.lambdaCounter,
     arrayMembers: notedExtrasCores(emit),
     keyedRecords: notedKeyedIndex(emit),
+    indexTargets: notedIndexTargets(emit),
     armsToTry: [emit.dynArmRetry, emit.dynArmSoft, emit.specKeys, emit.specRetry],
     restKeys: emit.restKeyWants,
     emitterFamilies: emit.emitterStaticRetry,

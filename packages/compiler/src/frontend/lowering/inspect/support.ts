@@ -5,6 +5,7 @@ import { accessorInspectBlocker, accessorInspectedFields } from "./accessor-reco
 import type { Lowerer } from "../lowerer.js";
 import { nodeClassLabel, IrType, RUNTIME_ERROR_CLASSES, shapeHasAccessorSlots, shapeHasIteratorSlot } from "../../../ir/nodes.js";
 import type { ClassInfo } from "../classes/class-info.js";
+import { askBelow } from "../classes/late-classes.js";
 
 /* ── type support ────────────────────────────────────────────────────── */
 
@@ -135,11 +136,13 @@ export function inspectSupport(L: Lowerer, t: IrType, visiting: Set<string>, out
       const info = L.classes.get(t.className);
       if (!info) return `class '${t.className}' has no inspect lowering`;
       if (isErrorClass(L, t.className)) {
-        return errorRenderable(info)
+        // (A class expression that is a CommonJS module's whole export may be
+        // met later; every other class below an Error is known before any body.)
+        return askBelow(L, info, "fields a print shows", () => errorRenderable(info))
           ? null
           : "error subclasses with declared fields have no inspect lowering yet (the extra own properties are runtime-dynamic)";
       }
-      if (info.subclasses.length > 0) {
+      if (askBelow(L, info, "any body", () => info.subclasses.length > 0)) {
         return `inspect of '${t.className}' values is not lowered (the class has subclasses — the runtime value's constructor name and fields are dynamic)`;
       }
       if (visiting.has(t.className)) {
