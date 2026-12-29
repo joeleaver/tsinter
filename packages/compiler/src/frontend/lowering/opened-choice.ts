@@ -16,6 +16,10 @@
  *   (a) the first round, in the step's order, in which a lowering noted a pair:
  *       those of its last refused lowering of the step, or of its plain one
  *       where the step has none, with all the pairs noted in that round.
+ *       The step has none where a refusal is left that closed slots cannot
+ *       lift. Here one that is of a noted pair counts as lifted, by the opening: if
+ *       closed slots lift every other, the attempt has them, at the first level
+ *       that may build the program by the step's own test.
  * KNOWN LIMIT: there is no search over rounds. A program that needs opened
  * types and the settings of another round stays refused, or keeps its stop, as
  * without them. Nor is a module opened that was made against another one (the
@@ -35,8 +39,9 @@ import type { IrModule, SrcLoc } from "../../ir/nodes.js";
 import { OpenedTypes } from "../types/opened-types.js";
 import { RecordFamilies } from "../types/record-families.js";
 import { AmbientUnions, crossedIfWhole, keptIfWhole } from "./ambient-union-rounds.js";
-import { ClosedSlots } from "./closed-slot-choice.js";
+import { type ClosedSlotChoice, ClosedSlots } from "./closed-slot-choice.js";
 import { KeptDefaults, type KeepingSettings } from "./keep-default.js";
+import type { SlotsOf } from "./last-step.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { RoundSettings } from "./lowering-rounds.js";
 import { atKey, TupleArms } from "./tuple-arms.js";
@@ -84,7 +89,12 @@ const NONE: OpenedAttempt = { built: null, hint: null };
 export class OpenedChoice {
   private readonly made: Made[] = [];
 
-  constructor(private readonly options: LowerOptions, private readonly lowerWith: Lower, private readonly lineOf: (loc: SrcLoc) => number) {}
+  constructor(
+    private readonly options: LowerOptions,
+    private readonly lowerWith: Lower,
+    private readonly slotsIn: (round: RoundSettings) => SlotsOf,
+    private readonly lineOf: (loc: SrcLoc) => number,
+  ) {}
 
   /** A lowering without opened types, noting the pairs it meets. */
   lower(settings: KeepingSettings, round: RoundSettings, inStep: boolean): LowerResult {
@@ -110,12 +120,33 @@ export class OpenedChoice {
       const noted = this.made.filter((m) => m.opened.found).sort((a, b) => placeOf(a.round) - placeOf(b.round))[0];
       if (noted === undefined) return NONE;
       const own = this.made.filter((m) => placeOf(m.round) === placeOf(noted.round));
-      from = own.filter((m) => m.inStep && m.result.module === null).at(-1) ?? own.find((m) => !m.inStep && m.result.module === null);
-      if (from === undefined) return NONE;
       for (const m of own) notes.absorb(m.opened);
+      const [plain, ...others] = own.filter((m) => !m.inStep && m.result.module === null);
+      from = own.filter((m) => m.inStep && m.result.module === null).at(-1) ?? (plain && (this.withSlots(plain, others, notes) ?? plain));
+      if (from === undefined) return NONE;
     }
     const chosen = from;
     return again(chosen.round, (round) => this.open(chosen, round, notes, before));
+  }
+
+  /** `plain`, with the closed slots that lift every refusal of it and of the
+   * round's `others` but those that opening `notes` lifts, by the test of last-step.ts; null
+   * where none do. */
+  private withSlots(plain: Made, others: readonly Made[], notes: OpenedTypes): Made | null {
+    const { ambientUnions, tupleArms, closedSlots } = plain.settings;
+    const left = (r: LowerResult): LowerResult => ({ ...r, diagnostics: r.diagnostics.filter((d) => !notes.lifts(atKey(d.loc))) });
+    const slots = this.slotsIn(plain.round)(left(plain.result), tupleArms, closedSlots.leftOut);
+    if (!slots.some((s) => s.level !== "forwarded" && s.needed && s.mayBuild(true))) {
+      for (const { result, settings } of others) for (const s of slots) s.note(left(result), settings.tupleArms, settings.ambientUnions.on);
+    }
+    const mayCross = this.options.ambientUnions !== false && ambientUnions.used;
+    const at = (judge: ClosedSlotChoice, crossing: boolean): Made =>
+      ({ ...plain, settings: { ...plain.settings, ambientUnions: new AmbientUnions(crossing), tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(judge.level), judge } });
+    for (const s of slots) {
+      if (s.mayBuild(false)) return at(s, false);
+      if (mayCross && s.mayBuild(true)) return at(s, true);
+    }
+    return null;
   }
 
   private open({ settings: s, result: refused }: Made, round: RoundSettings, notes: OpenedTypes, before: LowerResult | null): OpenedAttempt {

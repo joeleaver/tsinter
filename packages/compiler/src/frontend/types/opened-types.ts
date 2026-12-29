@@ -64,6 +64,8 @@ function holds(t: IrType, id: string, types: CompleteTypes, seen = new Set<strin
   return new RegExp(`\\brecord:${id}\\b`).test(key);
 }
 
+const placeKey = (loc: SrcLoc): string => `${loc.file}\0${loc.start}`;
+
 /** The pairs a lowering noted, and the types it has opened. */
 export class OpenedTypes {
   /** By the name of the wide type: the narrow ones, by theirs. */
@@ -71,6 +73,10 @@ export class OpenedTypes {
   private readonly shown = new Set<string>();
   /** Where a pair was noted: file and start. */
   readonly places = new Set<string>();
+  /** The nodes a refused lowering was refused at. */
+  readonly refusedAt: ts.Node[] = [];
+  /** By place: two names of types that a refusal there is about. */
+  private readonly uses = new Map<string, (readonly [string, string])[]>();
   private readonly open: ReadonlyMap<string, ReadonlyMap<string, ts.Type>>;
   /** Why the lowering cannot be kept, if it cannot. */
   unsafe: string | null = null;
@@ -94,6 +100,11 @@ export class OpenedTypes {
     return [...this.shown];
   }
 
+  /** Is `name` a type opened here, or one that an opened type holds? */
+  isPart(name: string): boolean {
+    return this.open.has(name) || [...this.open.values()].some((narrow) => narrow.has(name));
+  }
+
   /** The narrow types of the wide type `name`, in the order they were met. */
   of(name: string): readonly ts.Type[] | null {
     const narrow = this.open.get(name);
@@ -108,6 +119,22 @@ export class OpenedTypes {
     }
     for (const at of other.places) this.places.add(at);
     for (const w of other.shown) this.shown.add(w);
+    for (const [at, pairs] of other.uses) this.uses.set(at, [...(this.uses.get(at) ?? []), ...pairs]);
+  }
+
+  /** The record types `a` and `b` meet in a refusal at `loc`. */
+  noteUse(a: readonly string[], b: readonly string[], loc: SrcLoc, types: CompleteTypes): void {
+    const names = new ShapeNames(types);
+    const at = placeKey(loc);
+    const found = a.flatMap((x) => b.map((y) => [names.of(x), names.of(y)] as const));
+    const pairs = found.filter((p): p is readonly [string, string] => p[0] !== null && p[1] !== null);
+    if (pairs.length > 0) this.uses.set(at, [...(this.uses.get(at) ?? []), ...pairs]);
+  }
+
+  /** Is what is refused at the place `at` about a pair noted here? */
+  lifts(at: string): boolean {
+    const isPair = (wide: string, narrow: string): boolean => this.pairs.get(wide)?.has(narrow) === true;
+    return this.places.has(at) || this.uses.get(at)?.some(([x, y]) => isPair(x, y) || isPair(y, x)) === true;
   }
 
   /** A value goes between the record type `wide` and `narrow`, one or several
@@ -131,7 +158,7 @@ export class OpenedTypes {
     for (const [own, t] of found) if (!known.has(own)) known.set(own, t);
     this.pairs.set(name, known);
     this.shown.add(`{ ${shape.fields.map((f) => f.name).join(", ")} }`);
-    this.places.add(`${loc.file}\0${loc.start}`);
+    this.places.add(placeKey(loc));
     return true;
   }
 }
@@ -143,6 +170,14 @@ export class ShapeOpenings {
 
   constructor(private readonly table: OpenedTypes, types: CompleteTypes) {
     this.names = new ShapeNames(types);
+  }
+
+  /** Is one of `arms` an opened type, or one that an opened type holds? */
+  isIn(arms: readonly IrType[]): boolean {
+    return arms.some((a) => {
+      const name = a.kind === "record" ? this.names.of(a.shapeId) : null;
+      return name !== null && this.table.isPart(name);
+    });
   }
 
   /** The arms of the record type `shapeId` where it is opened, else null.

@@ -21,6 +21,7 @@ import { ensureConcatString } from "./to-string.js";
 import { undefPlusGuard } from "./undef-values.js";
 import { lowerUnionEquality } from "./union-equality.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
+import { noteUse } from "../opened-types.js";
 import { noteFamilyPairs } from "../record-families.js";
 
 // `==` / `!=`: the loose null compare, then same-kind loose equality
@@ -230,6 +231,7 @@ export function lowerStaticBinary(
       // dynamic code keeps that identity there too (its one island box,
       // dyn.ts regexBox).
       noteFamilyPairs(L, [{ from: idLeft.type, to: idRight.type }], loc);
+      noteUse(L, idLeft.type, idRight.type, loc);
       L.unsupported("SC1043", expr);
       break;
     }

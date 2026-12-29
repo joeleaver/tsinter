@@ -137,6 +137,7 @@ export const lwDiagnosticsPart = {
     hintOverride?: string,
   ): never {
     this.pushDiag(unsupportedDiag(code, locOf(node), featureOverride, hintOverride));
+    this.openedTypes.refusedAt.push(node);
     throw new PoisonError();
   },
 

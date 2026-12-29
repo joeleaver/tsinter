@@ -127,6 +127,7 @@ import type { ClassInfo } from "../classes/class-info.js";
           };
         }),
       records: L.shapes.shapes.filter((r) => shapeIds.has(r.id)),
-      unions: L.unions.unions.filter((u) => unionIds.has(u.id)),
+      unions: L.unions.unions.filter((u) => unionIds.has(u.id))
+        .map((u) => (L.shapes.opened?.isIn(u.arms) === true ? { ...u, exactTags: true as const } : u)),
     };
   }

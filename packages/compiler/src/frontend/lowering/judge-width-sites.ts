@@ -13,6 +13,7 @@ import type { Site, WidthCx } from "./width-cx.js";
 import type { Lowerer } from "./lowerer.js";
 import { callReach, pairsOf, partPairsOf } from "./width-reach.js";
 import { atKey } from "./tuple-arms.js";
+import { noteUse } from "./opened-types.js";
 import { noteFamilyPairs } from "./record-families.js";
 import { tupleOverArray } from "./tuple-pairs.js";
 import { boxesPart, refsOf } from "./width-uses.js";
@@ -48,6 +49,7 @@ export function reportRefusedSite(L: Lowerer, { diag, pairs }: RefusedSite): voi
     return tuple !== null && to.kind === "array" && typeEquals(tuple.elem, to.elem);
   })) L.tupleArms.places.add(atKey(diag.loc));
   if (pairs.length > 0) noteFamilyPairs(L, pairs, diag.loc);
+  for (const { from, to } of pairs) noteUse(L, from, to, diag.loc);
   L.pushDiag(diag);
 }
 

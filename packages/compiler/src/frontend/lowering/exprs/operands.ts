@@ -2,7 +2,7 @@
  * safely, binding an operand once, and evaluating arguments first. */
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, SrcLoc, isUnitType } from "../../../ir/nodes.js";
-import { checksNarrowing } from "../../../ir/class-unions.js";
+import type { Narrowing } from "../../../ir/class-unions.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
 
   /** A static expression whose evaluation is unobservable — safe to DROP
@@ -131,19 +131,19 @@ export function afterArgs(stmts: IrStmt[], result: IrExpr, loc: SrcLoc): IrExpr 
   return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
 }
 
-/** Where narrowings are checked, a union's arms by id: set for the run of
- * a Lowerer in LowererMode.classUnionChecks (by withCheckedNarrowings), a
+/** Which narrowings the emitter checks, where it checks any: set for the run
+ * of a Lowerer in LowererMode.classUnionChecks (by withCheckedNarrowings), a
  * program whose class unions the emitter checks (GH #171, SEMANTICS.md
- * S122). There a write the checker did not track can leave a narrowed
- * class-union binding holding another member, and only evaluating its
- * narrowing finds out. Null, every narrowing is the trust-the-checker read
- * main always made. */
-let checkedNarrowings: ((unionId: string) => readonly IrType[] | undefined) | null = null;
+ * S122), or with opened types (types/opened-types.ts). There a write the
+ * checker did not track, or a cast, can leave a narrowed binding holding
+ * another member, and only evaluating its narrowing finds out. Null, every
+ * narrowing is the trust-the-checker read main always made. */
+let checkedNarrowings: ((e: Narrowing) => boolean) | null = null;
 
-/** `f()` with checkedNarrowings set to `armsOf`, restored after. */
-export function withCheckedNarrowings<T>(armsOf: ((unionId: string) => readonly IrType[] | undefined) | null, f: () => T): T {
+/** `f()` with checkedNarrowings set to `checks`, restored after. */
+export function withCheckedNarrowings<T>(checks: ((e: Narrowing) => boolean) | null, f: () => T): T {
   const outer = checkedNarrowings;
-  checkedNarrowings = armsOf;
+  checkedNarrowings = checks;
   try {
     return f();
   } finally {
@@ -276,7 +276,7 @@ export function pureReemittable(e: IrExpr): boolean {
     // and downcast are reads too (the +1 on ref payloads is RC bookkeeping,
     // not an observable effect — each emission owns its own copy). Where
     // class unions are checked, a narrowing the emitter checks (the one
-    // predicate both ask, checksNarrowing) IS the check: an answer its type
+    // predicate both ask, ir/class-unions.ts checksNarrowing) IS the check: an answer its type
     // decides (`h === null` is false for an `h` narrowed to a class) is
     // right only once it has run. So no fold drops it: each keeps it in
     // front of its constant, as it keeps a call's effects, and a constant
@@ -290,7 +290,7 @@ export function pureReemittable(e: IrExpr): boolean {
     // is a check like a class union's: no fold drops it.
     if (e.kind === "unionNarrow" || e.kind === "downcast") {
       if (e.checked !== undefined) return false;
-      return !(checkedNarrowings !== null && checksNarrowing(e, checkedNarrowings)) && pureReemittable(e.value);
+      return checkedNarrowings?.(e) !== true && pureReemittable(e.value);
     }
     return false;
   }

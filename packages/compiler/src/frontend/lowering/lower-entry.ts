@@ -96,12 +96,12 @@ export function lowerToIr(
   // all the choices below.
   const js = (): boolean => hasJs(program, moduleOrder, options);
   const lines = (loc: SrcLoc): number => (program.getSourceFile(loc.file)?.getLineAndCharacterOfPosition(loc.start).line ?? 0) + 1;
+  const slotsIn = (round: RoundSettings): SlotsOf => (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules);
   const choice = new OpenedChoice(options, (settings, round, openedTypes) =>
-    lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round, openedTypes }), lines);
+    lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round, openedTypes }), slotsIn, lines);
   /** What each round leaves for the step after the last one (last-step.ts). */
   const left = new Map<RoundSettings, RefusedRound>();
   const inStep = (round: RoundSettings) => (settings: LowerSettings): LowerResult => choice.lower({ ...settings, keptDefaults: new KeptDefaults(false) }, round, true);
-  const slotsIn = (round: RoundSettings): SlotsOf => (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules);
   return lowerInRounds(program, options, () => options.dynamic !== true && !js(), (round) => {
     const refused = new RefusedRound();
     left.set(round, refused);

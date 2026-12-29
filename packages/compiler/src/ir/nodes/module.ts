@@ -229,6 +229,9 @@ export interface IrUnionDef {
    * an arm's index here is its runtime tag. Never void/func/union; the
    * unit kinds (undefinedT/nullT) are payload-less arms. */
   arms: IrType[];
+  /** An arm is of an opened type (frontend/types/opened-types.ts): every
+   * narrowing of the union compares the tag, as two arms can have one layout. */
+  exactTags?: true;
 }
 
 export interface IrFunction {
