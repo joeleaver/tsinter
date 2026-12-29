@@ -23,6 +23,8 @@ import { undefFnParamGuard } from "../exprs/undef-guards.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { ensureStringCall } from "../exprs/to-string.js";
 import { dynArrayTarget, isStdlibArrayCallee, lowerDynArrayNew } from "../dyn-array-make.js";
+import { isJsSourceFile } from "../../program.js";
+import { lowerTypedNewArray, typedTarget } from "../typed-new-array.js";
 import { lowerConsoleCall } from "../lower-console.js";
 import { adaptZeroArgTimerCallback, TIMER_MODULE_MEMBERS, lowerTimersMemberCall } from "./timers.js";
 
@@ -218,11 +220,14 @@ export function lowerGlobalFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
 export function lowerConversionCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): IrExpr | undefined {
   // `Array(...)` is `new Array(...)` (ArrayConstructor ignores
   // NewTarget's absence): into a dynamic array it lowers the same way
-  // (GH #214 H3). Typed targets keep the constructor's fence.
+  // (GH #214 H3), and into a typed one (typed-new-array.ts). Without an
+  // array type, with a spread argument, or in a JavaScript source (see
+  // tupleNumberIndices) it stays refused.
   if (isStdlibArrayCallee(L, expr.expression)) {
     const dynTarget = dynArrayTarget(L, expr);
     const made = dynTarget !== null ? lowerDynArrayNew(L, expr, dynTarget) : null;
     if (made) return made;
+    if (!isJsSourceFile(expr.getSourceFile()) && typedTarget(L, expr) !== null && !expr.arguments.some(ts.isSpreadElement)) return lowerTypedNewArray(L, expr, loc);
   }
 
   // The lib constructors-as-functions with STATIC conversion semantics:

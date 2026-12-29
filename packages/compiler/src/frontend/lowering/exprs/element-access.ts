@@ -1,5 +1,5 @@
 /* Element reads (`a[i]`, `o[k]`), island element reads and tuple indexes. */
-import { lowerTupleUnionRead, tupleUnionIndices } from "./tuple-union-index.js";
+import { lowerTupleNumberRead, lowerTupleUnionRead, tupleIndexRefusal, tupleNumberIndices, tupleUnionIndices } from "./tuple-union-index.js";
 import { isArrayNarrowed, lowerReceiver } from "../isarray-narrowing.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
@@ -264,11 +264,13 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
         const idx = tupleLiteralIndex(expr.argumentExpression);
         const union = idx === null ? tupleUnionIndices(L, expr.argumentExpression, shape) : null;
         if (union !== null) return lowerTupleUnionRead(L, expr, obj, shape, union);
+        const every = idx === null ? tupleNumberIndices(L, expr.argumentExpression, shape) : null;
+        if (every !== null) return lowerTupleNumberRead(L, expr, obj, shape, every);
         if (idx === null) {
           L.unsupported(
             "SC1090",
             expr.argumentExpression,
-            "tuple indexing with a non-literal index (tuples are fixed-shape — use t[0], t[1], ...)",
+            tupleIndexRefusal(expr.argumentExpression),
           );
         }
         const fieldType = shape.fields.find((f) => f.name === String(idx))?.type;
