@@ -112,8 +112,10 @@ function keeps(L: Lowerer, from: IrType, to: IrType, calls = false): boolean {
 }
 
 /** May a call of a `from` function through a `to` slot copy a record into
- * another record type? Of all that the adapter converts (coercibleValue) only
- * one union into another does; what it cannot convert stops the program by name. */
+ * another record type? Of all that the adapter converts (coercibleValue) one
+ * union into another does. (An `any` result read as a record does too, as in
+ * any call of such a function.) What it cannot convert stops the program by
+ * name. */
 function copiesInCalls(L: Lowerer, from: FuncT, to: FuncT): boolean {
   if (typeEquals(from, to)) return false;
   // (A rest list is packed by other code.)

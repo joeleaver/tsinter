@@ -16689,7 +16689,9 @@ Other code that the call runs is not looked at, and lists keys as it does
 anywhere, in the order of their type (S041): an object made before the call
 (`const p: P = { b: 1, a: 2 }`); in a function, a local, and what the function
 returns where it is not itself the argument of a call (`run({ make: () => ({ b:
-1, a: 2 }) })`, `call(c ? () => ... : () => ...)`).
+1, a: 2 }) })`, `call(c ? () => ... : () => ...)`); the default value of a
+parameter; a field of a class. The same goes for a literal in a call that is not
+built this way, in a program that builds only because another call is.
 
 The choice is made for each call that is compiled, so in generic code once for
 each of its types. A function literal in the call keeps the interface's types.
