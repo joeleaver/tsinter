@@ -47,6 +47,11 @@ export type Lift =
   /** `"k" in v` where v's union has a primitive arm (GH #1104,
    * exprs/in-beside-primitive.ts). */
   | "in beside a primitive"
+  /** A module that a `declare module` block of the program declares and a file
+   * of its own implements (GH #1107, ../implemented-modules.ts): in such a round
+   * the exports of the block lead to the file's. It is not asked for at a
+   * refusal: any refused program with such a module asks (lowering-rounds.ts). */
+  | "module implemented by a file"
   /** A class instance passed to a parameter that names only its structure (GH
    * #1137, calls/structural-class.ts). The refusal is that of any instance at
    * a record, wherever it stands (lowererb/boundary.ts): no call is known

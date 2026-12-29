@@ -12842,6 +12842,15 @@ its import sites. That happens when two importers resolve it to different
 files (two packages each mapping `@/*` to their own directory) or when one
 importer resolves it through a rule and another through Node or not at all.
 The checker would otherwise type one importer against the wrong module.
+One importer is left out of this (GH #1107): a file that asks for types only
+(`import type`, `export type`, `typeof import("x")`), where the name leads
+nowhere: no `paths` of its own tsconfig that name a file, no package, no
+declaration file (an entry like `"x": ["./gone.ts"]` or `"@x/*": ["./gone/*"]`
+without its file counts as none). If a
+declaration file of the program has a `declare module "x"` block for the name,
+the checker takes that block for this importer as for the others, as tsc does,
+and Node loads nothing for it. `import { type X }` and `export { type X }` stay
+refused there, as under `verbatimModuleSyntax` they leave an import.
 
 **The project's tsconfig.** The entry's nearest `tsconfig.json`
 contributes these:
@@ -12865,7 +12874,71 @@ contributes these:
   stays hidden (projectDtsRuntimeSibling).
 
 These are types only. Every value they declare still meets the lowering's
-provenance fences.
+provenance fences, except in this case:
+
+**A module the program declares and implements** (GH #1107). A program may
+declare a module in a `declare module "@x/math" { … }` block of its own and
+name, in tsconfig `paths`, the TypeScript file of its own that is the module.
+The checker takes the block for every importer, as TypeScript does, and the
+loader runs the file: the types are the block's, the values the file's. A
+value export of the block reads the file's export of the same name. The file
+is one module, whether it is imported by that name or relatively. This holds
+where every importer of the name reaches the same file by `paths`, save those
+that ask for types only and for which it leads nowhere ("The checker" above), and only
+in a program that is refused without it in every way it can be lowered
+(`frontend/lowering/lowering-rounds.ts`); a program that builds without it
+keeps that build.
+
+TypeScript never compares a block with the file, so Node runs whatever the
+file exports. **tsinter compares, for each export the program uses, and
+refuses the build (SC1013) where the two do not go together**, naming the
+export and both types:
+- the file exports no value of that name (Node ends with a SyntaxError where
+  it is imported by name, and reads `undefined` through `import * as`);
+- the type of the file's export is not assignable to the declared one;
+- it is assignable and stored differently, `number` for a declared
+  `number | string`, or one says `x?: number` and the other
+  `x: number | undefined`. In a union, each member has to agree with every
+  member of the other side that is stored as the same type and that one value
+  can be too; a tag (`k: "a"` and `k: "b"`) rules that out. Where it is not
+  shown that no value is both, one can be: the tags `a${string}` and
+  `${string}b` have "ab" in common, and members of two enums may be one number.
+  So a union with `{ x?: number }` and `{ x: number | undefined }` and no tag does not go with
+  a copy of itself. An
+  array declared `readonly` is stored like any other and is taken. Nothing is
+  converted: a copy would be another object.
+  `export const f: typeof M.f = …`, with
+  `import type * as M from "@x/math"`, has the declared type itself, though a
+  function written there whose result leaves out an optional field stops by name
+  when it is called (GH #1055);
+- the block declares a constant and the file exports a variable that can
+  change;
+- the file exports a value no file of the program makes, a Node builtin's or
+  a package's (`export { sep } from "node:path"`), unless the block names the
+  same export of the same builtin;
+- a class, an enum or a namespace on either side, a generic function, and
+  the module object (`import * as M`) used as a value other than to read
+  `M.f`. These and the point before are not done yet.
+
+An export the program never names is not compared, as in Node. One that is
+imported or re-exported by name is, even if nobody reads it: there tsinter
+refuses a mismatch that Node never meets (the loader drops the import, S177).
+
+**A program with an error at startup** (GH #1230) gets none of this: where
+tsinter finds that Node ends the program before any of its code runs (as when a
+file or a name that an import asks for is not there), the block's module is not taken
+for the file, and such a program is built or refused as without this entry. An
+importer of types only for which the name leads nowhere (above) is then part of a
+conflict again (SC1010). The error at startup can be false. A block in a `.ts`
+file may add a value that the module's file does export, or a type, and an import
+or re-export by that name, without `type`, is taken for one of a value the file
+lacks: the program ends with that SyntaxError where Node runs it, or is refused.
+A block in a declaration file has no such effect.
+
+A program that builds without all this is not touched, and two kinds are wrong
+(GH #1151): reading a member of an enum the block declares ends with a
+ReferenceError, and a block that re-exports a Node builtin's value gives the
+builtin's, not the file's.
 
 **Not adopted** (they change emit semantics or scriptc's fixed world):
 `target`, `module`, `moduleResolution`, the ECMAScript `lib` levels (the
@@ -12896,6 +12969,12 @@ tsinter does not read that option.
 rows pin the rules, and its run rows run each fixture under the loader and
 on the wasm lane and require one output. The top-10 trial
 (`tests/real-apps-top10/`) measures the effect.
+`packages/compiler/test/wasm-gh1107-implemented-modules.test.ts` has the
+modules a program declares and implements, on both lanes; beside it are
+`wasm-gh1107-own-tsconfig.test.ts` (importers without an entry for the name),
+`wasm-gh1107-startup-errors.test.ts` (programs with an error at startup) and
+`wasm-gh1107-known-gaps.test.ts` (what such a program still does otherwise than
+Node, through older causes).
 
 ## S131 — A WeakMap or WeakSet holds its keys strongly: an entry lives as long as the table, where Node lets a collected key's entry go *(wasm and wasm-native)*
 
@@ -16536,6 +16615,30 @@ refuses the build unless the program silences it. A circular re-export with
 its error silenced is the same gap (GH #360).
 
 **Not pinned by a test.** Tracked in GH #1145.
+
+## S177 — An import whose names the file never reads runs its module, where the dev-runner loader drops the import: a known gap *(wasm and wasm-native)*
+
+```ts
+// m.ts
+console.log("m runs");
+export const v: number = 1;
+// main.ts, with "paths": { "@x/m": ["./m.ts"] }
+import { v } from "@x/m";
+console.log("main");
+// Node under the loader: main
+// tsinter:               m runs, main
+```
+
+The same holds for a relative import, and for a module the program declares
+in a block of its own (S130). The loader (S130) transpiles each file with
+TypeScript, which drops an import only types or nothing at all use. Node by
+itself only strips types: it keeps the import and runs the module, and
+tsinter does the same for every program. So a program differs only where it
+is run by the loader, and only where the unread module does something as it
+loads. `import "@x/m"` runs the module in both.
+
+**Tested by:** `packages/compiler/test/wasm-gh1107-implemented-modules.test.ts`
+("an import nobody reads"). Tracked in GH #1149.
 
 ## S178 — A record with a getter, read through a dynamic import(), comes out empty: a silent wrong answer, a known gap *(wasm and wasm-native)*
 

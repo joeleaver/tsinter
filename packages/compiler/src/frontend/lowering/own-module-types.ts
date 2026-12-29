@@ -54,20 +54,36 @@
  * The test asks the checker only what this declaration's registration has
  * asked already, as the order of questions can show in a program's unions.
  *
+ * A module that a file of the program implements (GH #1107,
+ * implemented-modules.ts) never makes the first lowering stop by being so: there
+ * it is no module of the program's, and a constant typed by its block is just
+ * refused. Nor can the links to such files, in the round of the new forms
+ * without the types, build a program that did stop. They give a value another
+ * declaration, that of the file, and no type: the constant has the type the
+ * checker gives it, a type literal, which is no export a link could lead from.
+ * Its block may be one that the links make the program's as well (where the
+ * folder of the declaration file has no such path, but the importer's has):
+ * without the types a block's types are foreign either way (OwnModules.holds).
+ * And exports are compared with their block after the registration.
+ *
  * What a stopped lowering leaves behind is what a refused one does: its types,
  * unions and shapes are its own, and its host imports are dropped. The modules
  * only an `import()` reaches join the shared order with --dynamic alone. */
 import * as ts from "../ts7/adapter.js";
 import { inOwnModuleBlock } from "../types/program-dts.js";
+import { judgeImplementedExports } from "./implemented-exports.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** The first lowering, left at a refusal that stands without the types. */
 export class RefusedWithoutThem extends Error {}
 
-/** The constants of the program are registered: no lowering stops later. */
+/** The constants of the program are registered: no lowering stops later, and
+ * the exports of implemented modules can be compared with their blocks. */
 export function constantsRegistered(L: Lowerer): void {
   const modules = L.typeCtx.ownModules;
-  if (modules !== undefined) modules.mayStop = null;
+  if (modules === undefined) return;
+  modules.mayStop = null;
+  if (modules.files.size > 0 && !L.remainder) judgeImplementedExports(L);
 }
 
 /** Registering `decl` has just failed, and reported from `diagsBefore` on.
