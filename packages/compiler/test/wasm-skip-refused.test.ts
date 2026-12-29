@@ -24,7 +24,7 @@ const seen = vi.hoisted(() => ({ made: [] as string[], final: [] as string[] }))
 vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
   const real = await original<typeof import("../src/frontend/lowering/lowering-rounds.js")>();
   const on = ({ ownModules, refusalLifts }: RoundSettings): string =>
-    [refusalLifts.lifted("getter for a method") ? "G" : refusalLifts.lifted("field of the records left") ? "F" : "", ownModules.on ? "T" : ""].join("") || "-";
+    [refusalLifts.lifted("getter for a method") ? "G" : refusalLifts.lifted("field of the records left") ? "F" : "", ownModules.on ? "T" : "", ownModules.files ? "X" : ""].join("") || "-";
   const lowerInRounds: typeof real.lowerInRounds = (program, options, refusalsStand, lower, step) =>
     real.lowerInRounds(program, options, refusalsStand, (round) => {
       const at = seen.made.push(on(round)) - 1;
@@ -92,27 +92,27 @@ async function alike(name: string, files: Record<string, string>): Promise<{ off
  * that come to a constant none of their lowerings compiles. */
 const MADE: Record<ProgramName, { off: string; on: string; final: string; refused?: true }> = {
   "a slot": { off: "-, step -", on: "-, step -", final: "-" },
-  "a lift": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), step -, F, step F", final: "-, F" },
-  "a getter": { off: "-, G, step -, step G", on: "-, (G), (GT), step -, G, step G", final: "-, G" },
-  "a getter, a lift, a family": { off: "-, F, G, step -, step F, step G", on: "-, (F), (FT), (G), (GT), step -, F, step F, G, step G", final: "-, F, G" },
-  "own types": { off: "-, T, step -, step T", on: "-, (T), (FT), (GT), step -, T, step T", final: "-, T" },
-  "own types, a getter, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT" },
-  "own types, a lift, a family": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T, FT, step FT", final: "-, F, T, FT" },
-  "own types asked for that would do harm, a tuple, a family": { off: "-, T, step -", on: "-, (T), (FT), (GT), step -", final: "-, T" },
+  "a lift": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), (GX), (GTX), step -, F, step F", final: "-, F" },
+  "a getter": { off: "-, G, step -, step G", on: "-, (G), (GT), (GX), (GTX), step -, G, step G", final: "-, G" },
+  "a getter, a lift, a family": { off: "-, F, G, step -, step F, step G", on: "-, (F), (FT), (G), (GT), (GX), (GTX), step -, F, step F, G, step G", final: "-, F, G" },
+  "own types": { off: "-, T, step -, step T", on: "-, (T), (FT), (GT), (GTX), step -, T, step T", final: "-, T" },
+  "own types, a getter, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, (F), (T), (FT), (G), (GT), (GX), (GTX), step -, F, step F, T, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT" },
+  "own types, a lift, a family": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, (F), (T), (FT), (G), (GT), (GX), (GTX), step -, F, step F, T, step T, FT, step FT", final: "-, F, T, FT" },
+  "own types asked for that would do harm, a tuple, a family": { off: "-, T, step -", on: "-, (T), (FT), (GT), (GTX), step -", final: "-, T" },
   "the crossing": { off: "-, step -", on: "-, step -", final: "-" },
   "the crossing, a tuple, a family": { off: "-, step -", on: "-, step -", final: "-" },
-  "a lift asked for": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), step -", final: "-, F" },
-  "a lift asked for, a family": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), step -", final: "-, F" },
-  "a lift asked for, two families": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), step -", final: "-, F" },
-  "a lift asked for, a tuple, a hidden family": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), step -", final: "-, F" },
-  "a lift asked for, the crossing, a tuple, a family": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), step -", final: "-, F" },
-  "everything asked for": { off: "-, F, T, FT, step -, step F, step T", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T", final: "-, F, T, FT" },
-  "a lift asked for, then needed": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), step -, F, step F", final: "-, F" },
+  "a lift asked for": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), (GX), (GTX), step -", final: "-, F" },
+  "a lift asked for, a family": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), (GX), (GTX), step -", final: "-, F" },
+  "a lift asked for, two families": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), (GX), (GTX), step -", final: "-, F" },
+  "a lift asked for, a tuple, a hidden family": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), (GX), (GTX), step -", final: "-, F" },
+  "a lift asked for, the crossing, a tuple, a family": { off: "-, F, step -", on: "-, (F), (FT), (G), (GT), (GX), (GTX), step -", final: "-, F" },
+  "everything asked for": { off: "-, F, T, FT, step -, step F, step T", on: "-, (F), (T), (FT), (G), (GT), (GX), (GTX), step -, F, step F, T, step T", final: "-, F, T, FT" },
+  "a lift asked for, then needed": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), (GX), (GTX), step -, F, step F", final: "-, F" },
   "a lift, and JavaScript": { off: "-, F, step -, step F", on: "-, F, step -, step F", final: "", refused: true },
   "two literals": { off: "-, step -", on: "-, step -", final: "-", refused: true },
-  "two literals, a lift asked for": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), step -, F, step F", final: "-, F", refused: true },
-  "a Proxy, everything asked for": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T, FT, step FT", final: "-, F, T, FT", refused: true },
-  "a Proxy, a getter, own types, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, (F), (T), (FT), (G), (GT), step -, F, step F, T, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT", refused: true },
+  "two literals, a lift asked for": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), (GX), (GTX), step -, F, step F", final: "-, F", refused: true },
+  "a Proxy, everything asked for": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, (F), (T), (FT), (G), (GT), (GX), (GTX), step -, F, step F, T, step T, FT, step FT", final: "-, F, T, FT", refused: true },
+  "a Proxy, a getter, own types, a lift": { off: "-, F, T, FT, G, GT, step -, step F, step T, step FT, step G, step GT", on: "-, (F), (T), (FT), (G), (GT), (GX), (GTX), step -, F, step F, T, step T, FT, step FT, G, step G, GT, step GT", final: "-, F, T, FT, G, GT", refused: true },
   "a tuple builds it": { off: "-", on: "-", final: "" },
   "any before the method": { off: "-, step -", on: "-, step -", final: "" },
   "any after the method": { off: "-, step -", on: "-, step -", final: "-" },
