@@ -13,6 +13,7 @@ import { dirname, relative } from "node:path";
 import * as ts from "../ts7/adapter.js";
 import type { SrcLoc } from "../../ir/nodes.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { notePassMemory } from "../types/pass-memory.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** What was tried at the site: the dynamic arm (U2a, A4) or S125 (a)'s
@@ -38,6 +39,9 @@ export interface ArmFailure {
 /** Site → first failure, shared across the arm rounds of one build. */
 export type ArmFailures = Map<string, ArmFailure>;
 
+/** The sites a pass asked armFailureNote about before a failure was known. */
+const missed = new WeakMap<Lowerer, Set<string>>();
+
 const siteKey = (loc: SrcLoc): string => `${loc.file}:${loc.start}:${loc.end}`;
 
 /** The longest callee message kept whole; longer ones end in an ellipsis. */
@@ -56,15 +60,22 @@ export function describeDiag(L: Lowerer, d: ScrDiagnostic): FailureText {
 export function noteArmFailure(L: Lowerer, locs: SrcLoc[], kind: ArmTry, why: FailureText): void {
   for (const loc of locs) {
     const k = siteKey(loc);
-    if (!L.armFailures.has(k)) L.armFailures.set(k, { kind, why });
+    if (L.armFailures.has(k)) continue;
+    // A refusal's text went without this note; a further pass writes it with it.
+    if (missed.get(L)?.has(k) === true) notePassMemory("arm failure");
+    L.armFailures.set(k, { kind, why });
   }
 }
 
 /** The text a refused S125 copy at `loc` gains: empty unless an attempt to
  * share the value there failed. */
 export function armFailureNote(L: Lowerer, loc: SrcLoc): string {
-  const f = L.armFailures.get(siteKey(loc));
-  if (f === undefined) return "";
+  const k = siteKey(loc);
+  const f = L.armFailures.get(k);
+  if (f === undefined) {
+    missed.set(L, (missed.get(L) ?? new Set()).add(k));
+    return "";
+  }
   if (f.kind === "async") return ` (the async function's result arm (S125 (L)) was not taken: ${f.why.text}${where(loc, f.why)})`;
   const what = f.kind === "arm" ? "the dynamic arm" : "the instance that shares the object (S125 (a))";
   return ` (${what} was tried here and did not lower: ${f.why.text}${where(loc, f.why)})`;

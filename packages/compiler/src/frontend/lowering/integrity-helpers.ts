@@ -23,7 +23,7 @@
  * sealed, one accessor already decides the answer, so no data field is
  * asked about (nor stopped on). */
 import {
-  BOOL, F64, JSVAL, STRING, arrayOf, isUnitType, typeKey,
+  BOOL, F64, JSVAL, STRING, arrayOf, isUnitType,
   type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
 import type { ClassInfo } from "./classes/class-info.js";
@@ -189,7 +189,7 @@ export function presenceHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string
     if (shape.indexValue !== undefined) {
       const keys: IrExpr = { kind: "recordOvfKeys", obj: o, shapeId, all: true, type: arrayOf(STRING), loc };
       const n: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: keys, args: [], type: F64, loc };
-      if (shape.tuple !== true && L.sharedDynamic && L.extrasLive.has(typeKey(recT))) body.push(attrPresenceStop(o, n, loc));
+      if (shape.tuple !== true && L.sharedDynamic && L.extrasLive.has(recT)) body.push(attrPresenceStop(o, n, loc));
       body.push(ifThen({ kind: "bin", op: ">", left: n, right: num(0, loc), type: BOOL, loc }, [ret(num(2, loc), loc)], loc));
     }
     body.push(...stops);

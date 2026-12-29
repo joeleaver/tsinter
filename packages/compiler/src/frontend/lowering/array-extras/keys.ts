@@ -8,6 +8,7 @@
  * (`delete` on one is not lowered), so it needs no re-check. */
 import * as ts from "../../ts7/adapter.js";
 import { BOOL, DYN, F64, STRING, arrayOf, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { alreadyMapped } from "../../types/remembered-types.js";
 import type { Lowerer } from "../lowerer.js";
 import { tupleArity } from "../tuple-length.js";
 import { holeFencedArray } from "../exprs/holes.js";
@@ -127,8 +128,8 @@ export function extrasReceiver(L: Lowerer, node: ts.Expression, what: string): I
   if (!L.sharedDynamic) return null;
   const tsT = L.typeOf(node);
   if (arrayIfaceOfType(L, tsT) === null) {
-    const t = L.extrasLive.size === 0 ? null : L.mapTypeOf(tsT);
-    if (t === null || !L.extrasLive.has(typeKey(t))) return null;
+    const t = L.extrasLive.mapped(() => alreadyMapped(tsT, L.typeCtx), () => L.mapTypeOf(tsT));
+    if (t === null || !L.extrasLive.has(t)) return null;
   }
   const v = L.lowerExpr(node);
   return coreValue(L, v) ? holeFencedArray(L, v, what, at(node)) : null;

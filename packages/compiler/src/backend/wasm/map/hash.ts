@@ -9,6 +9,32 @@ import { HASH_MIX } from "./layout.js";
 import type { MapBuilder, MapKeyKind, MapInfo } from "../maps.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
+/** Pushes the i32 hash of the number in f64 local `F`, which the caller has
+ * made uniform (one NaN, +0 for -0). The one formula for number keys.
+ * The table takes the hash's low bits, and a product's low bits come only
+ * from its operands' low bits, which are zeros in a small whole number's
+ * pattern (#1206). So the upper half is folded into the lower before the
+ * multiplication, and a second multiplication spreads what the first left
+ * in steps. */
+export function emitF64Mix(c: Code, F: number): void {
+  c.localGet(F);
+  c.i64ReinterpretF64();
+  c.localGet(F);
+  c.i64ReinterpretF64();
+  c.i64Const(32n);
+  c.i64ShrU();
+  c.i64Xor();
+  c.i64Const(HASH_MIX);
+  c.i64Mul();
+  c.i64Const(29n);
+  c.i64ShrU();
+  c.i64Const(HASH_MIX);
+  c.i64Mul();
+  c.i64Const(32n);
+  c.i64ShrU();
+  c.i32WrapI64();
+}
+
 export const mapHashPart = {
   /** Pushes the i32 hash of the key value in local KL — NEVER mutates KL
    * (unlike an earlier draft: KL may be `set`'s about-to-be-STORED key,
@@ -17,14 +43,13 @@ export const mapHashPart = {
    * value). f64 kind: NaN collapses to a fixed sentinel and -0 to +0 in
    * TMP (hash-consistency requires this: equal keys — any two NaNs, or
    * -0/+0 — must hash identically, or a probe from the "wrong" bucket
-   * would never find an existing entry), then a multiplicative mix of the
-   * bit pattern's upper 32 bits. String kind: a polynomial rolling hash
-   * over code units, using L/SI/ACC as scratch. Symbol kind (INC-27 U1):
+   * would never find an existing entry), then `emitF64Mix`.
+   * String kind: a polynomial rolling hash over code units, using L/SI/ACC as scratch. Symbol kind (INC-27 U1):
    * no equal-but-differently-shaped-bits case exists to canonicalize
    * (unlike f64's NaN/-0) — the struct's own monotone id, once minted,
    * never changes for a given symbol — so this arm is STACK-ONLY:
-   * struct.get id, widen to i64, and reuse the SAME multiplicative mix
-   * tail the f64 arm ends with (no new formula), needing none of TMP/L/
+   * struct.get id, widen to i64, multiply by HASH_MIX and take the upper
+   * half (a small integer id spreads well as it is), needing none of TMP/L/
    * SI/ACC — every caller's own local-decl fork stays the ORIGINAL
    * two-way split (f64 gets TMP; every other kind gets L/SI/ACC), which
    * is still correct with a third kind present: TMP/L/SI/ACC are each
@@ -52,13 +77,7 @@ export const mapHashPart = {
       c.f64Const(0);
       c.localSet(TMP);
       c.end();
-      c.localGet(TMP);
-      c.i64ReinterpretF64();
-      c.i64Const(HASH_MIX);
-      c.i64Mul();
-      c.i64Const(32n);
-      c.i64ShrU();
-      c.i32WrapI64();
+      emitF64Mix(c, TMP);
       return;
     }
     if (m.keyKind === "str") {
