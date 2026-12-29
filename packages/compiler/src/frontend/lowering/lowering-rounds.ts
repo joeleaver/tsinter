@@ -318,9 +318,10 @@ export function lowerInRounds(
   let files: ReadonlyMap<string, ts.SourceFile> | null = null;
   /** The program's modules implemented in files of its own (IMPLEMENTED). With
    * the embedded engine every block's module stays the engine's. A program that
-   * ends with an error at startup has none either: preflight takes a value that
-   * only a block in a .ts file declares for one its module lacks (GH #1230), and
-   * a program refused so far would build and end with that false error. */
+   * ends with an error at startup has none either: preflight takes a value or
+   * a type that only a block in a .ts file declares for a value its module lacks
+   * (GH #1230), and a program refused so far would build and end with that false
+   * error. */
   const implemented = (): ReadonlyMap<string, ts.SourceFile> => {
     if (files !== null) return files;
     const stdlib = programStdlibFiles(program);

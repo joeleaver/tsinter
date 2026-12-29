@@ -71,6 +71,12 @@ const GAPS: Gap[] = [
   { p: program("a value that a block in a .ts file adds", `export const v: number;`, `export const v: number = 1;\nexport const extra: number = 2;`, `import { extra } from "@x/m";\nimport "./aug.ts";\nconsole.log("main");`,
       { "aug.ts": `export {};\ndeclare module "@x/m" { export const extra: number; }` }),
     issue: "GH #1230", node: "main\n", ours: "", stops: /^Uncaught SyntaxError: The requested module '@x\/m' does not provide an export named 'extra'/ },
+  // Without the `paths` in sub/ it is refused (wasm-gh1107-own-tsconfig.test.ts).
+  { p: program("the same, beside a file under another tsconfig with the entry", `export const v: number;\nexport interface X { a: number }`, `export interface X { a: number }\nexport const v: number = 1;\nexport const extra: number = 2;`,
+      `import { extra } from "@x/m";\nimport "./aug.ts";\nimport { w } from "./sub/s.ts";\nconsole.log("main", w);`, {
+        "aug.ts": `export {};\ndeclare module "@x/m" { export const extra: number; }`, "sub/s.ts": `export type { X } from "@x/m";\nexport const w: number = 2;`,
+        "sub/tsconfig.json": JSON.stringify({ compilerOptions: { strict: true, target: "es2022", module: "nodenext", allowImportingTsExtensions: true, noEmit: true, paths: { "@x/m": ["../m.ts"] } }, files: ["../api.d.ts", "s.ts"] }) }),
+    issue: "GH #1230", node: "main 2\n", ours: "", stops: /^Uncaught SyntaxError: The requested module '@x\/m' does not provide an export named 'extra'/ },
   { p: program("an untyped object stored in a global of the block's type", `export interface Pt { x: number; y: number }\nexport const v: number;`,
       `import type * as M from "@x/m";\nexport const v: typeof M.v = 1;`, `/// <reference path="./g.d.ts" />
 interface R1 { n: number; at?: import("@x/m").Pt }

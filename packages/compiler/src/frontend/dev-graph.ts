@@ -22,7 +22,9 @@
  * One importer is no part of a conflict: a use that is types only, in a file
  * for which the name leads nowhere, where a declaration file of the program
  * has a `declare module "x"` block for it. The checker takes the block for
- * every importer, that one too, as tsc does, and nothing loads for it.
+ * every importer, that one too, as tsc does, and nothing loads for it. Where
+ * the program ends with an error at startup, it is a conflict still
+ * (driver/frontend.ts).
  *
  * The scan parses with typescript5 (createSourceFile, no checker), memoized
  * per path on the compile's source world (world/world-cache.ts). */
@@ -142,6 +144,9 @@ export interface DevGraph {
   /** Exact-specifier tsconfig "paths" for the checker (absolute targets). */
   paths: Record<string, string[]>;
   conflicts: DevGraphConflict[];
+  /** The specifiers of `paths` that are no conflict only because such uses
+   * are left out. */
+  lifted: DevGraphConflict[];
   /** Every source file the walk reached (absolute; node_modules excluded). */
   files: string[];
   /** Every non-relative specifier the reached files name (type-only uses
@@ -201,16 +206,19 @@ export function scanDevGraph(roots: readonly string[]): DevGraph {
   }
   const paths: Record<string, string[]> = {};
   const conflicts: DevGraphConflict[] = [];
+  const lifted: DevGraphConflict[] = [];
   for (const spec of devSpecs) {
     const sites = bySpec.get(spec)!;
     const nowhere = new Set(sites.some((s) => typesOnly.has(s)) && hasBlockFor(spec, seen)
       ? sites.filter((s) => typesOnly.has(s) && leadsNowhere(s.file, spec)) : []);
     const answers = new Set(sites.filter((s) => !nowhere.has(s)).map((s) => s.answer));
     const [only] = answers;
-    if (answers.size === 1 && typeof only === "string" && only !== "node") paths[spec] = [only];
-    else conflicts.push({ spec, sites });
+    if (answers.size === 1 && typeof only === "string" && only !== "node") {
+      paths[spec] = [only];
+      if (nowhere.size > 0) lifted.push({ spec, sites });
+    } else conflicts.push({ spec, sites });
   }
   const bareSpecs = new Map<string, string>();
   for (const [spec, sites] of bySpec) bareSpecs.set(spec, sites[0]!.file);
-  return { paths, conflicts, files: [...seen], bareSpecs, bareSites };
+  return { paths, conflicts, lifted, files: [...seen], bareSpecs, bareSites };
 }

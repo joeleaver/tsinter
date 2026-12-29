@@ -4,8 +4,10 @@
  * that file too, and nothing loads for it.
  *
  * Every other use of the name in such a file is refused as before, whether
- * Node runs the program or not: `node` says which. */
+ * Node runs the program or not: `node` says which. And where tsinter finds an
+ * error at startup, a false one too (GH #1230), all of them are. */
 import { describe, expect, test } from "vitest";
+import { analyze } from "../src/index.js";
 import { type Backend, build, nodeRun, outputOf, program, type Program, textOf, write } from "./implemented-module-programs.js";
 
 const BLOCK = `export const v: number;\nexport interface X { a: number }`;
@@ -57,6 +59,29 @@ const three = (id: string, ...to: (string | null)[]): Program =>
     "api.d.ts": VEC_BLOCK, ...Object.assign({}, ...to.map((t, i) => importer(`d${i}`, t))),
   });
 
+/** A block in a .ts file adds a value and a type. An import of either, without
+ * `type`, is taken for one of a value that the module lacks (GH #1230). */
+const ADDS = { "aug.ts": `export {};\ndeclare module "@x/m" { export const extra: number; export interface E { e: number } }` };
+const adds = (id: string, s: string, main: string): Program => ({ ...own(id, s, ADDS), file: `${FILE}\nexport const extra: number = 2;`, main });
+const EXTRA = `import { extra } from "@x/m";\nimport "./aug.ts";\nimport { w } from "./sub/s.ts";\nconsole.log("main", w);`;
+const GONE = `// @ts-ignore\nimport "./gone.ts";\n`;
+/** With an error at startup that tsinter finds; without it each is one of RUNS. */
+const AT_STARTUP: [Program, "runs" | "fails"][] = [
+  [adds("export type", `export type { X } from "@x/m";\nexport const w: number = 2;`, EXTRA), "runs"],
+  [adds("import type", TYPE, EXTRA), "runs"],
+  [adds("typeof import()", TYPEOF, EXTRA), "runs"],
+  [adds("a type that the .ts file adds", TYPE, EXTRA.replace("extra", "E")), "runs"],
+  [program("the implementing file itself", `export const v: number;`, "", `import { extra } from "@x/m";\nimport "./aug.ts";\nconsole.log("main");`, {
+    "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true, target: "es2022", module: "nodenext", allowImportingTsExtensions: true, noEmit: true, paths: { "@x/m": ["./sub/m.ts"] } }, files: ["api.d.ts", "main.ts"] }),
+    "sub/tsconfig.json": config({}, ["m.ts"]), "sub/m.ts": `import type * as M from "@x/m";\nexport const v: typeof M.v = 1;\nexport const extra: number = 2;`, ...ADDS,
+  }), "runs"],
+  [layers("only the folder of the file has the entry", null, "./math.ts", {
+    "lib/use.ts": `import { extra } from "@x/math";\nimport "./aug.ts";`, "lib/aug.ts": `export {};\ndeclare module "@x/math" { export const extra: number; }`,
+  }, `\nimport "../lib/use.ts";`), "runs"],
+  [{ ...own("a file that is not there", TYPE), main: GONE + MAIN }, "fails"],
+  [((p) => ({ ...p, main: GONE + p.main }))(three("three importers, one entry, and a file that is not there", null, "./other.ts", null)), "fails"],
+];
+
 const RUNS: Program[] = [
   layers("both tsconfigs lead to one file", "../lib/math.ts", "./math.ts"),
   layers("only the importing folder has the entry", "../lib/math.ts", null),
@@ -80,6 +105,7 @@ const RUNS: Program[] = [
   own("export type", `export type { X } from "@x/m";\nexport const w = 2;`),
   own("import type, with verbatimModuleSyntax", TYPE, {}, { verbatimModuleSyntax: true }),
   own("paths for other names only", TYPE, {}, { paths: { "@x/other": ["./s.ts"] } }),
+  { ...own("a further block in a .ts file, and no import of what it adds", TYPE, ADDS), main: `import "./aug.ts";\n${MAIN}` },
   // The types are the block's, for this importer as for every other.
   { ...own("an interface that the file has otherwise", TYPE), file: FILE.replace("a: number", "a: string") },
 ];
@@ -119,6 +145,12 @@ const REFUSED: [Program, "runs" | "fails", RegExp][] = [
     /^SC1013 '@x\/m' declares 'v' as 'string \| number', and m\.ts exports 'number', which is stored differently/m],
 ];
 
+test("with an error at startup: a library build and analyze() refuse too", async () => {
+  const entry = write(AT_STARTUP[0]![0]);
+  expect(textOf(await build(entry, "wasm", { library: {} }))).toMatch(CONFLICT);
+  expect(analyze(entry).coverage.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n")).toMatch(CONFLICT);
+}, 120_000);
+
 for (const backend of ["wasm", "wasm-native"] as const satisfies Backend[]) {
   describe(`types of an implemented module, under another tsconfig (${backend})`, () => {
     for (const p of RUNS) {
@@ -136,6 +168,15 @@ for (const backend of ["wasm", "wasm-native"] as const satisfies Backend[]) {
         const res = await build(entry, backend);
         expect(res.ok).toBe(false);
         expect(textOf(res)).toMatch(says);
+      }, 120_000);
+    }
+    for (const [p, node] of AT_STARTUP) {
+      test(`refused, with an error at startup: ${p.id}`, async () => {
+        const entry = write(p);
+        expect(nodeRun([entry]).status === 0 ? "runs" : "fails").toBe(node);
+        const res = await build(entry, backend);
+        expect(res.ok).toBe(false);
+        expect(textOf(res)).toMatch(/^SC1010 the '@x\/m(ath)?' import \(its importers resolve it to different modules/);
       }, 120_000);
     }
   });

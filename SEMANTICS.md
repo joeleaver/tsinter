@@ -12908,7 +12908,9 @@ export and both types:
   array declared `readonly` is stored like any other and is taken. Nothing is
   converted: a copy would be another object.
   `export const f: typeof M.f = …`, with
-  `import type * as M from "@x/math"`, has the declared type itself;
+  `import type * as M from "@x/math"`, has the declared type itself, though a
+  function written there whose result leaves out an optional field stops by name
+  when it is called (GH #1055);
 - the block declares a constant and the file exports a variable that can
   change;
 - the file exports a value no file of the program makes, a Node builtin's or
@@ -12925,11 +12927,13 @@ refuses a mismatch that Node never meets (the loader drops the import, S177).
 **A program with an error at startup** (GH #1230) gets none of this: where
 tsinter finds that Node ends the program before any of its code runs (as when a
 file or a name that an import asks for is not there), the block's module is not taken
-for the file, and such a program is built or refused as without this entry.
-That error can be false. A block in a `.ts` file may add a value that the
-module's file does export, and an import or re-export by that name is taken for
-one of a name the file lacks: the program ends with that SyntaxError where Node
-runs it, or is refused. A block in a declaration file has no such effect.
+for the file, and such a program is built or refused as without this entry. An
+importer of types only for which the name leads nowhere (above) is then part of a
+conflict again (SC1010). The error at startup can be false. A block in a `.ts`
+file may add a value that the module's file does export, or a type, and an import
+or re-export by that name, without `type`, is taken for one of a value the file
+lacks: the program ends with that SyntaxError where Node runs it, or is refused.
+A block in a declaration file has no such effect.
 
 A program that builds without all this is not touched, and two kinds are wrong
 (GH #1151): reading a member of an enum the block declares ends with a
