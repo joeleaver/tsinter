@@ -11671,18 +11671,20 @@ holds only `undefined`, in a program that is refused otherwise
 (frontend/lowering/lowering-rounds.ts). All instantiations of its type are then
 one shape, and nothing is copied: values, identity, keys, JSON and printing are
 Node's. The name counts, not the type: a literal, an assignment, a class field,
-a declaration file's ordinary member of that name, or a write by a key known at
+an exported variable, any type with a member of that name that is not such a
+field (`ghost: number`, `Required<Tag<number>>`), or a write by a key known at
 run time on an object that has the field, and the program is refused as before
 (frontend/types/phantom-fields.ts). So it is, with the messages it had, where a
 dynamic value could bring the key (frontend/types/phantom-crossings.ts):
 - the program can make a dynamic object with a key that its source does not
-  spell (JSON.parse, `o[k] = v`, an index-signature record), and reads a dynamic
+  spell (JSON.parse, `o[k] = v`, `o.__proto__ = p`, an index-signature record), and reads a dynamic
   value back as a type with such a record in it;
 - it can write such a key on a dynamic object that is there, and such a record
   has gone into an `any` or `unknown`. One that is only the argument of `add`,
   `has` or `delete` of a Set (the key of a Map's `get`, `set`, `has`, `delete`)
-  has not gone in, if the collection is a `const` and every mention of it is
-  such a call.
+  has not gone in, if the collection is a `const` made by `new Set` or `new Map`
+  and every mention of it is the receiver of such a call. The receiver has to
+  be that variable: the Set in `m.get("a")!.add(t)` may be handed out elsewhere.
 
 This asks whether the program can do so anywhere, not whether the value gets
 there, so it refuses some programs that would be right. `Object.entries` and
