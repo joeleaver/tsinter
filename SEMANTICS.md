@@ -12969,7 +12969,11 @@ rows pin the rules, and its run rows run each fixture under the loader and
 on the wasm lane and require one output. The top-10 trial
 (`tests/real-apps-top10/`) measures the effect.
 `packages/compiler/test/wasm-gh1107-implemented-modules.test.ts` has the
-modules a program declares and implements, on both lanes.
+modules a program declares and implements, on both lanes; beside it are
+`wasm-gh1107-own-tsconfig.test.ts` (importers without an entry for the name),
+`wasm-gh1107-early-errors.test.ts` (modules Node does not parse) and
+`wasm-gh1107-known-gaps.test.ts` (what such a program still does otherwise than
+Node, through older causes).
 
 ## S131 — A WeakMap or WeakSet holds its keys strongly: an entry lives as long as the table, where Node lets a collected key's entry go *(wasm and wasm-native)*
 
