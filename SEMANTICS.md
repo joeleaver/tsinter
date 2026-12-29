@@ -11641,8 +11641,8 @@ run time on an object that has the field, and the program is refused as before
 (frontend/types/phantom-fields.ts). So it is, with the messages it had, where a
 dynamic value could bring the key (frontend/types/phantom-crossings.ts):
 - the program can make a dynamic object with a key that its source does not
-  spell (JSON.parse, `o[k] = v`, `o.__proto__ = p`, an index-signature record), and reads a dynamic
-  value back as a type with such a record in it;
+  spell (JSON.parse, `o[k] = v`, `o.__proto__ = p`, an index-signature
+  record), and reads a dynamic value back as a type with such a record in it;
 - it can write such a key on a dynamic object that is there, and such a record
   has gone into an `any` or `unknown`. One that is only the argument of `add`,
   `has` or `delete` of a Set (the key of a Map's `get`, `set`, `has`, `delete`)
