@@ -85,6 +85,8 @@ function given(type: IrType, text: string): IrExpr {
       return { kind: "bytesNew", source: null, bytesKind: "Uint8Array", type, loc } as IrExpr;
     case "searchParams":
       return { kind: "libCall", fn: "sp.new", args: [], type, loc };
+    case "dyn":
+      return { kind: "dynFrom", value: given(F64, text), type, loc } as IrExpr;
     default:
       throw new Error(`no value for a ${type.kind}`);
   }
@@ -201,7 +203,7 @@ function ending(rule: Rule): string | null {
   if (rule === "mixed") return "TypeError: Cannot mix BigInt and other types, use explicit conversions";
   if (typeof rule !== "object") throw new Error(`a row with the rule ${rule}`);
   if ("read" in rule) return `TypeError: Cannot read properties of undefined (reading '${rule.read}')`;
-  if ("arg" in rule) return `TypeError: ${rule.arg}`;
+  if ("arg" in rule) return `TypeError [ERR_INVALID_ARG_TYPE]: ${rule.arg}`;
   if ("after" in rule) return `TypeError: ${rule.after}`;
   if (goesOn(rule)) return null;
   if ("late" in rule) return `TypeError: ${rule.late}`;
@@ -385,5 +387,5 @@ test("the operands nobody has read: this number may only fall", () => {
   const slots = [...Object.values(EXPR_RULES), ...Object.values(STMT_RULES)].reduce((n, rules) => n + count(rules), 0);
   const methods = [MAP_RULES, SET_RULES, ARR_RULES, STR_RULES, REGEX_RULES, BYTES_RULES].reduce((n, rules) => n + count(rules), 0);
   const lib = UNREVIEWED.length + Object.values(REVIEWED).filter((r) => Array.isArray(r) && r.includes("unreviewed")).length;
-  expect({ slots, methods, lib }).toEqual({ slots: 64, methods: 50, lib: 669 });
+  expect({ slots, methods, lib }).toEqual({ slots: 61, methods: 17, lib: 613 });
 });

@@ -246,9 +246,8 @@ function viewIndexArgs(
 /** `dataViewNew` over a lowered receiver and the source's `(byteOffset?,
  * byteLength?)`: a length that may be undefined at run time passes its
  * runtime presence as a third argument (WasmGC lanes; the C lanes refuse
- * it by name). `viewed` makes the typed array of an ArrayBuffer that may be
- * missing, which Node looks at once the other arguments have run. */
-function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expression[], loc: SrcLoc, viewed: (buffer: IrExpr) => IrExpr = (x) => x): IrExpr {
+ * it by name). */
+function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expression[], loc: SrcLoc): IrExpr {
   const stmts: IrStmt[] = [];
   const bind = (e: IrExpr, tag: string): IrExpr => {
     const now = readLater(L, e, stmts, loc);
@@ -272,7 +271,7 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
     if (!L.sharedDynamic) refuse(rest[1]!, "byte length");
     args = [ix.off, ix.len, ix.hasLen];
   }
-  const result: IrExpr = { kind: "bytesIntrinsic", method: "dataViewNew", receiver: viewed(recv), args, bytesKind: "DataView", type: BYTES_U8, loc };
+  const result: IrExpr = { kind: "bytesIntrinsic", method: "dataViewNew", receiver: recv, args, bytesKind: "DataView", type: BYTES_U8, loc };
   return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BYTES_U8, loc };
 }
 
@@ -300,9 +299,9 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
     if (L.sharedDynamic && L.mapTypeOf(L.typeOf(bufNode))?.kind === "arraybuffer") {
       const ab = L.lowerExpr(bufNode);
       if (ab.type.kind === "arraybuffer") {
-        const asView = (buffer: IrExpr): IrExpr => ({ kind: "libCall", fn: "ab.asView", args: [buffer], type: BYTES_U8, loc });
-        if (!mayBeMissing(L, ab)) return dataViewNewOf(L, asView(ab), args.slice(1), loc);
-        return dataViewNewOf(L, ab, args.slice(1), loc, (buffer) => asView(present(L, buffer, { after: "First argument to DataView constructor must be an ArrayBuffer" })));
+        const tested = present(L, ab, { after: "First argument to DataView constructor must be an ArrayBuffer" });
+        const receiver: IrExpr = { kind: "libCall", fn: "ab.asView", args: [tested], type: BYTES_U8, loc };
+        return dataViewNewOf(L, receiver, args.slice(1), loc);
       }
     }
     // The FRESH-BUFFER form: `new DataView(new ArrayBuffer(n), ...)` — the

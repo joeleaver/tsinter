@@ -521,8 +521,9 @@ export const urlwSearchParamsPart = {
       $.put(SP, $.call(this.spNewFn()));
       if (tested) $.if($.isNull($.l(VV)), () => $.ret($.l(SP)));
       $.for(I, $.i(0), $.get(outer.struct, LEN, $.l(VV)), () => {
-        $.put(ROW, $.cast(inner.struct, $.aget(outer.bufType, $.get(outer.struct, BUF, $.l(VV)), $.l(I))));
-        if (tested) $.if($.isNull($.l(ROW)), notAPair);
+        const row = $.aget(outer.bufType, $.get(outer.struct, BUF, $.l(VV)), $.l(I));
+        if (tested) $.if($.isNull(row), notAPair);
+        $.put(ROW, $.cast(inner.struct, row));
         $.if($.ne($.get(inner.struct, LEN, $.l(ROW)), $.i(2)), notAPair);
         push(0);
         push(1);

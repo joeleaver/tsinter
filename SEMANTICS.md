@@ -10848,7 +10848,8 @@ In library mode a missing one given to a host function, or answered to the host
 where the interface says `list<u8>`, stops by name (S122).
 Still a trap where Node throws, past every `try`/`catch`: a missing generator or
 handle of the library (a timer, a stream), and a missing typed array given to a
-library function other than these (`zlib`, `TextDecoder.decode`, `Atomics.wait`).
+library function other than these (a file, socket or stream that is written,
+`zlib`, `TextDecoder.decode`, `Atomics.wait`).
 
 **A namespace's exported variable without an initializer** (`namespace M { export let x:
 T; }`) is `undefined` in Node from the moment the namespace's first block runs

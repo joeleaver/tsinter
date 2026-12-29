@@ -48,6 +48,25 @@ export function errorsLast(node: AnyNode, hold: Held, proven: (e: IrExpr) => boo
   return { kind: "seqExpr", stmts, result, type: result.type, loc: result.loc } satisfies IrExpr;
 }
 
+/** Does `n` read the local `id`? */
+function reads(n: unknown, id: string): boolean {
+  if (n === null || typeof n !== "object") return false;
+  return Object.entries(n).some(([key, v]) => key !== "type" && key !== "loc" && (v === id || reads(v, id)));
+}
+
+/** The same where the lowering has the operands in locals already (`new
+ * DataView(buffer, offset, length)`): the value stays in its place, its test
+ * goes behind the statements that follow. */
+export function testsLast(node: AnyNode, hold: Held): AnyNode {
+  if (node.kind !== "seqExpr") return node;
+  const stmts = node["stmts"] as IrStmt[];
+  const at = stmts.findIndex((s) => s.kind === "varDecl" && s.init !== null && s.init !== undefined && errorIn(s.init) !== null);
+  const tested = stmts[at];
+  if (tested === undefined || tested.kind !== "varDecl" || at === stmts.length - 1 || reads(stmts.slice(at + 1), tested.localId)) return node;
+  const held = hold(errorIn(tested.init!)!.value, false);
+  return { ...node, stmts: [...stmts.slice(0, at), held.stmt, ...stmts.slice(at + 1), { ...tested, init: testing(tested.init!, held.read) }] };
+}
+
 const WITHOUT_BASE = { "url.newBase": "url.new", "url.parseBase": "url.parse", "url.canParseBase": "url.canParse" } as const;
 
 /** `new URL(input, base)` and its like where the URL `base` may be missing:

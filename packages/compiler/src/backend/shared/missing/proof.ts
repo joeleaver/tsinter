@@ -35,6 +35,7 @@ export const recordKey = (shapeId: string, field: string): string => `%r:${shape
 const MAKES_BYTES = new Set<string>([
   "ab.new", "ab.view", "ab.bufferFrom", "ab.asView", "ab.slice", "buffer.fromStr", "buffer.concat", "buffer.concatLen",
   "crypto.randomBytes", "url.new", "url.newBase", "url.searchParams", "sp.new", "sp.parse", "sp.copy", "sp.fromPairs", "sp.with", "typed.newFromDyn", "url.pathToFileURL", "url.pathToFileURLHost",
+  "fs.readFileSyncBuf", "fs.readFileSyncBytes", "fs.readFdSyncBytes", "zlib.deflateSync", "zlib.inflateSync", "tls.pemDyn", "buffer.newStringFail",
 ]);
 
 /** Is `e` surely not missing, given which locals are not? `across`: what the
@@ -71,6 +72,8 @@ export function isPresent(e: IrExpr, locals: ReadonlySet<string>, across?: Acros
       // undefined fails the cast itself.
       return e.type.kind === "object";
     case "libCall":
+      // It hands on what it is given.
+      if (e.fn === "bytes.proven") return isPresent(e.args[0]!, locals, across);
       // Every bigint operation answers a value, or throws.
       return (e.fn.startsWith("big.") && e.type.kind === "bigint") || e.fn === "sym.new" || e.fn === "sym.newAnon" || e.fn === "sym.for" || MAKES_BYTES.has(e.fn) || (e.type.kind === "string" && (e.fn.startsWith("url.") || e.fn === "dyn.toStringCoerce"));
     case "varRef":
@@ -93,6 +96,7 @@ function handedOn(e: IrExpr, f: (id: string) => void): void {
   if (e.kind === "varRef") f(e.localId);
   else if (e.kind === "assignExpr") handedOn(e.value, f);
   else if (e.kind === "seqExpr") handedOn(e.result, f);
+  else if (e.kind === "libCall" && e.fn === "bytes.proven") handedOn(e.args[0]!, f);
   else if (e.kind === "ternary") {
     handedOn(e.then, f);
     handedOn(e.else_, f);

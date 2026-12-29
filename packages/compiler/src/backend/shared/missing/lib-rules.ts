@@ -47,7 +47,10 @@ export const NO_REFERENCE = [
 ] as const satisfies readonly IrLibFn[];
 
 /** Functions nobody has read for a missing operand: they do as before.
- * Read one, and move it to REVIEWED. */
+ * Read one, and move it to REVIEWED. Some thirty of them take a typed array
+ * (files, sockets, streams, zlib, crypto, `text.decode`, `atomics.wait`):
+ * each checks its other arguments and names its own in Node's error, so they
+ * are read with the handles they belong to (GH #1199). */
 export const UNREVIEWED = [
   "island.eval", "island.import", "island.importDyn", "island.castFail", "json.parse", "dyn.keySet", "dyn.iterPack", "dyn.iterLive",
   "dyn.iterLiveStop", "dyn.delegateSrc", "dyn.iterOpen", "dyn.hasKey", "dyn.argStr", "dyn.toString", "timers.setTimeout", "timers.setInterval",

@@ -7,7 +7,7 @@
 import type { IrExpr, IrFunction, IrLocal, IrModule } from "../../../ir/nodes.js";
 import { mayMissOf } from "./may-miss.js";
 import { actingOperands, isAllThere } from "./operands.js";
-import { errorsLast, withoutBase, type Held } from "./argument-order.js";
+import { errorsLast, testsLast, withoutBase, type Held } from "./argument-order.js";
 import { proveModule, type ModuleProof } from "./across.js";
 import { testOnce } from "./once.js";
 import { isLate } from "./rule.js";
@@ -76,7 +76,7 @@ function addToFunction(fn: IrFunction, proof: ModuleProof): IrFunction {
       out = { ...out, [slot]: Array.isArray(held) ? held.map((x, i) => (i === index ? present : x)) : present };
     }
     if (late.length > 0) out = { ...out, checked: late };
-    return errorsLast(withoutBase(out, hold), hold, proven);
+    return errorsLast(testsLast(withoutBase(out, hold), hold), hold, proven);
   };
 
   const body = rewrite(fn.body) as IrFunction["body"];

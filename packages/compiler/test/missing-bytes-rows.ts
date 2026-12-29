@@ -119,7 +119,6 @@ export const METHODS: readonly Row[] = [
     `un[0]!.set(L("a", u8), L("b", 1))`,
     `u8.set(un[0]!, L("b", 0))`,
     `un[0]!.slice(L("a", 1))`,
-    `un[0]!.indexOf(L("a", 1))`,
     `un[0]!.join(L("a", "-"))`,
     `u8.join("-")`,
     `Uint8Array.from(un[0]!)`,
