@@ -140,7 +140,7 @@ export const dynPropIcPart = {
    * receiver instead, from the argument locals; `found` is
    * emitMethodLookup's. Leaves the call's answer
    * (the caller owns the pending check). */
-  emitCachedCall(args: IrExpr[], name: string, what: string, recv: number, viewResult?: true, onString?: (args: readonly number[]) => void, found?: IrExpr): void {
+  emitCachedCall(args: IrExpr[], name: string, what: string, recv: number, viewResult?: true | "orNew", onString?: (args: readonly number[]) => void, found?: IrExpr): void {
     const code = this.fn.code;
     const dynRef = this.dyn.dynRef();
     const member = this.emitMethodLookup(name, recv, args.length <= DIRECT_MAX, found);

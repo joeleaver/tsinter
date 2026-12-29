@@ -2,6 +2,7 @@
  * conflicts, duplicate declarations), nested declarations, and lowering a
  * top-level function. */
 import * as ts from "../../ts7/adapter.js";
+import { noteDynamicAnswer } from "../island-views/new-results.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrFunction, IrParam, IrStmt, IrType, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, isNodeEsmFile, locOf } from "../../program.js";
@@ -442,6 +443,7 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
       if (sig.generator !== undefined) fn.generator = sig.generator;
       // (An overloaded interface member's closed slot holds it: S173.)
       if (L.typeCtx.soleLiterals?.own.isBody(soleName(decl)) === true) fn.sole = soleName(decl);
+      noteDynamicAnswer(L, decl, sig.name, bodyReturn, !sig.isAsync && sig.generator === undefined);
       return fn;
     } catch (e) {
       // A poison OUTSIDE the per-statement catches (a parameter DEFAULT

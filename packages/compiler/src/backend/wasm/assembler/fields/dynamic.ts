@@ -181,6 +181,12 @@ export class AssemblerDynamicState extends AssemblerHostState {
   readonly dynFnThunks = new Map<string, number>();
   /** GH #713: the view request, the callee closure it names (dyn/view-request.ts). */
   viewRequestG: number | null = null;
+  /** GH #1056: the value a function has just parsed and returned, and that
+   * function's closure (dyn/new-results.ts). */
+  newValueG: number | null = null;
+  newMakerG: number | null = null;
+  readonly dynMisfitFns = new Map<string, number>();
+  newResultFnsMemo: ReadonlySet<string> | null = null;
   readonly dynFnDirects = new Map<string, { type: number; thunk: number } | null>();
   readonly dynFnBoxes = new Map<string, number>();
   /** The check of a dropped dynamic void result (dyn/fn-boundary.ts). */

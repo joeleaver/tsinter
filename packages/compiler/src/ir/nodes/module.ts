@@ -87,6 +87,13 @@ export interface IrModule {
    * backend's function thunks call them. Absent when no boxed function can
    * answer such a call. */
   viewResults?: Record<string, string>;
+  /** GH #1056 (SEMANTICS.md S115): what a call marked `viewResult: "orNew"` may take
+   * by building the declared type's value from the answer (frontend
+   * island-views/new-results.ts, backend dyn/new-results.ts). `fns`: the
+   * functions that answer only values nothing else holds (parsed JSON);
+   * `types`: the record and array types built, by typeKey. Absent where no
+   * call can take one. */
+  newResults?: { fns: string[]; types: string[] };
   /** Library mode on the WasmGC lane (docs/design/wasm-library-mode.md):
    * the module's boundary. Absent on every executable build. */
   wasmLib?: IrWasmLib;
