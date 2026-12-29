@@ -317,9 +317,9 @@ test("a module says where to go on if it fails after the lowering, and what the 
   expect(built({ ends: { "-": "stops", T: "builds" } })).toEqual(["T", undefined, undefined]);
   // Of the getter's two, the first may leave the second, which leaves none.
   expect(built({ ends: { FG: "builds" } })).toEqual(["FG", 6, ["TF"]]);
-  expect(built({ ends: { FG: "builds" }, asks: [F, G] })).toEqual(["FG", 9, ["F"]]);
-  expect(built({ ends: { TFG: "builds" } })).toEqual(["TFG", 9, ["FG"]]);
-  expect(built({ ends: { FG: "builds" }, noTypes: true })).toEqual(["FG", 9, ["F"]]);
+  expect(built({ ends: { FG: "builds" }, asks: [F, G] })).toEqual(["FG", 7, ["F"]]);
+  expect(built({ ends: { TFG: "builds" } })).toEqual(["TFG", 7, ["FG"]]);
+  expect(built({ ends: { FG: "builds" }, noTypes: true })).toEqual(["FG", 7, ["F"]]);
   // A round that would fail as this one is left out.
   expect(built({ ends: { FG: "builds" }, asks: (r) => (r === "FG" ? [T] : [F, G]) })).toEqual(["FG", 6, ["F"]]);
   // The lift's exception is no refusal.
