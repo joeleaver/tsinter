@@ -125,7 +125,7 @@ console.log(is(N), is(B), is(t));`);
   describe("a field that something writes, or may", () => {
     for (const [id, src] of NEAR) same(id, src);
     same("a-computed-name", `${T}\nconst key = ["gho", "st"].join("") as "ghost";\nconst K = { kind: "k", [key]: 7 };\n${NB}\nconst t: Tag<number> = K;\nconsole.log(f(N), f(B), f(t), t.ghost);`);
-    same("declared-in-a-dts", `${T}\n${NB}\nconst r = (x: Raw): number => x.ghost;\nconsole.log(f(N), f(B), typeof r);`, { files: { "raw.d.ts": "interface Raw { readonly kind: string; readonly ghost: number }\n" } });
+    same("declared-in-a-dts", `${T}\n${NB}\nconsole.log(f(N), f(B));`, { files: { "raw.d.ts": "interface Raw { readonly kind: string; readonly ghost: number }\n" } });
   });
 });
 

@@ -188,6 +188,13 @@ ${NB}
 const o: any = { kind: "o" }; o["gho" + "st"] = 7;
 const b: Box = { tag: N }; const u: any = b; u.tag = o;
 console.log(f(N), f(B), f(b.tag), b.tag.ghost, b);`],
+  // Put in by a name the source spells, from an object it does not.
+  ["box-filled-from-json", `${T}
+interface Box { tag: Tag }
+${NB}
+const o: any = JSON.parse('{"kind":"o","gho' + 'st":7}');
+const b: Box = { tag: N }; const u: any = b; u.tag = o;
+console.log(f(N), f(B), f(b.tag), b.tag.ghost, b);`],
   ["63-nm-class-method", `${T}
 class Reg { tags: Tag[] = []; add(t: Tag): number { return this.tags.push(t); } }
 ${NB}
@@ -308,6 +315,14 @@ ${KEYED}
 const s = new Set<unknown>();
 s.add(N);
 s.forEach((x) => { console.log(x === N); });`],
+  // Nothing but the method hands it out: no comparison with N.
+  ["foreach-real-leak", `${T}
+${NB}
+${KEYED}
+const s = new Set<unknown>();
+s.add(N);
+s.forEach((x) => { const a = x as any; a["gho" + "st"] = 7; });
+console.log(N);`],
   ["w13-values", `${T}
 ${NB}
 ${KEYED}
