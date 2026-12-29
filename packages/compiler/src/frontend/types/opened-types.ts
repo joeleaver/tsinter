@@ -114,6 +114,14 @@ export class OpenedTypes {
     return this.pairs.size > 0;
   }
 
+  /** What this lowering noted, as plain data (lowering/pass-check.ts). Every
+   * pass notes a place anew: the names there count once, as `lifts` asks. */
+  get noted(): unknown {
+    const pairs = [...this.pairs].map(([wide, narrow]) => [wide, [...narrow.keys()]]);
+    const uses = [...this.uses].map(([at, names]) => [at, new Set(names.map((two) => two.join("\0")))]);
+    return [pairs, this.places, uses, this.unsafe];
+  }
+
   /** The wide types noted, for a message. */
   get wide(): readonly string[] {
     return [...this.shown];

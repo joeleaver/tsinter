@@ -67,6 +67,7 @@ import { KeptDefaults, type KeepingSettings } from "./keep-default.js";
 import type { SlotsOf } from "./last-step.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { RoundSettings } from "./lowering-rounds.js";
+import { MissingTests } from "./missing-tests.js";
 import { atKey, TupleArms } from "./tuple-arms.js";
 
 /** The stops in `m` that end the program whatever value comes, by place: each
@@ -116,11 +117,14 @@ export class OpenedChoice {
     private readonly lineOf: (loc: SrcLoc) => number,
   ) {}
 
-  /** A lowering without opened types, noting the pairs it meets. */
+  /** A lowering without opened types, noting the pairs it meets. One without the
+   * tests for missing values is only compared with another such one
+   * (ambient-union-rounds.ts judgeAsWithoutTests): the attempt knows nothing of
+   * it. */
   lower(settings: KeepingSettings, round: RoundSettings, inStep: boolean): LowerResult {
     const opened = new OpenedTypes(null);
     const result = this.lowerWith(settings, round, opened);
-    this.made.push({ settings, round, inStep, result, opened });
+    if (settings.missingTests.on) this.made.push({ settings, round, inStep, result, opened });
     return result;
   }
 
@@ -182,6 +186,7 @@ export class OpenedChoice {
       closedSlots: new ClosedSlots(s.closedSlots.level),
       recordFamilies: new RecordFamilies(s.recordFamilies.on ? s.recordFamilies : null),
       keptDefaults: new KeptDefaults(false),
+      missingTests: new MissingTests(true),
     };
     const opened = new OpenedTypes(notes);
     opened.keptIds = ids;
@@ -191,8 +196,11 @@ export class OpenedChoice {
       hint = this.dropped(notes, why, loc);
       return null;
     };
-    // (Null too where the lowering throws.)
-    const built = (settings.ambientUnions.on ? crossedIfWhole : keptIfWhole)(this.options, refused.module === null ? refused : { ...refused, module: null }, () => {
+    const nothing = refused.module === null ? refused : { ...refused, module: null };
+    // (Null too where the lowering throws. `nothing` has no module, so no
+    // comparison asks for either of the two without the tests for missing
+    // values.)
+    const built = (settings.ambientUnions.on ? crossedIfWhole : keptIfWhole)(this.options, nothing, { baseline: () => nothing, crossed: () => {
       const result = this.lowerWith(settings, round, opened);
       if (result.module === null) return drop(result.diagnostics[0]?.message ?? "refused", result.diagnostics[0]?.loc);
       const unsafe = opened.unsafe ?? (settings.recordFamilies.on ? settings.recordFamilies.unsafe : null);
@@ -204,7 +212,7 @@ export class OpenedChoice {
       }
       const whole = s.judge?.isWhole(result, settings, base) ?? settings.tupleArms.isWhole(result, base);
       return whole ? result : drop(s.judge?.loss ?? "it would change something else in the program");
-    });
+    } });
     if (built === null) return { built, hint: hint ?? drop("the lowering failed") ?? hint };
     const { nextRound, refusedBefore, newForms, refusedAs = refused.diagnostics } = before ?? {};
     return { built: { ...built, openedTypes: true, refusedAs, ...(nextRound !== undefined ? { nextRound } : {}), ...(refusedBefore !== undefined ? { refusedBefore } : {}), ...(newForms !== undefined ? { newForms } : {}) }, hint: null };

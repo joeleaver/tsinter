@@ -458,10 +458,12 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
         body = [depthGate(`[${wname}]`), ret(str(`${wname} { <items unknown> }`, loc))];
         break;
       }
+      // (the printer has tested the value)
+      const known = (): IrExpr => ({ kind: "varRef", localId: "v.0", known: true, type: t, loc });
       const mi =(method: string, args: IrExpr[], type: IrType): IrExpr =>
         isMap
-          ? ({ kind: "mapIntrinsic", method: method as "size", receiver: v(), args, type, loc } as IrExpr)
-          : ({ kind: "setIntrinsic", method: method as "size", receiver: v(), args, type, loc } as IrExpr);
+          ? ({ kind: "mapIntrinsic", method: method as "size", receiver: known(), args, type, loc } as IrExpr)
+          : ({ kind: "setIntrinsic", method: method as "size", receiver: known(), args, type, loc } as IrExpr);
       locals.push(
         { id: "n.0", name: "n", type: F64, mutable: false },
         { id: "i.0", name: "i", type: F64, mutable: true },

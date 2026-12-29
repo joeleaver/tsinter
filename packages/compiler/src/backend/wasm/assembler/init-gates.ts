@@ -21,6 +21,7 @@ export const NOT_GATES: Readonly<Record<Exclude<InitField, Gate>, string>> = {
   ropes: "a builder; what it builds follows nodesLive and strViewsLive",
   cursorGlobal: "a global's index",
   lib: "a library's boundary, which no lowering has",
+  mayMiss: "whether the bigint and symbol helpers test for a missing value: with the test they do the same for one that is there",
   integrityLive: "the types with a slot for an integrity level: one more has it unset until code of the crossing sets it",
   extrasLive: "the types with a slot for named properties: one more has it unset until code of the crossing sets it",
   copyOriginLive: "the types whose copies carry a lost `then`: one more has it unset until code of the crossing sets it",

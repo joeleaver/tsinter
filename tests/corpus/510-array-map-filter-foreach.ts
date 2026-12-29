@@ -56,3 +56,27 @@ empty.forEach((x) => console.log("never", x));
 const out = nums.filter((x) => x > 2);
 out.push(99);
 console.log(out.length, out[out.length - 1]);
+
+// A callback that only answers `[]`, into a list of lists: every list is a
+// new one, of what the slot holds.
+const found: { n: number }[][] = nums.map(() => []);
+found[0]!.push({ n: 4 });
+console.log(found.length, found[0]![0]!.n, found[1]!.length);
+const names = (xs: number[]): string[][] => xs.map(() => { return []; });
+const named = names([1, 2]);
+named[1]!.push("q");
+console.log(named, names([]));
+const spans: [[number, number], number][][] = [0].map(function () { return []; });
+spans[0]!.push([[1, 2], 3]);
+console.log(spans);
+const numeric: number[][] = nums.map(() => []);
+numeric[0]!.push(1);
+console.log(numeric[0], nums.map(() => []).length);
+const inside = (xs: number[]): { l: string[][] } => {
+  const local: string[][] = xs.map(() => []);
+  local[0]!.push("in");
+  return { l: xs.length > 1 ? xs.map(() => ["x"]) : local };
+};
+const field: { l: string[][] } = { l: nums.map(() => []) };
+field.l[0]!.push("f");
+console.log(inside([1]), field.l[0]);

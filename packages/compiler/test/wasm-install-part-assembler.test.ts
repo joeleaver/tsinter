@@ -103,6 +103,7 @@ import { streamInitDynPart } from "../src/backend/wasm/assembler/stream/init-dyn
 import { errorsSetCellPart } from "../src/backend/wasm/assembler/errors/set-cell.js";
 import { errorsFenceFatalPart } from "../src/backend/wasm/assembler/errors/fence-fatal.js";
 import { undefReceiverThrowsPart } from "../src/backend/wasm/assembler/undef/receiver-throws.js";
+import { presentPart } from "../src/backend/wasm/assembler/undef/present.js";
 import { errorsKindPart } from "../src/backend/wasm/assembler/errors/kind.js";
 import { errorsUncaughtPart } from "../src/backend/wasm/assembler/errors/uncaught.js";
 import { errorsInspectHeadsPart } from "../src/backend/wasm/assembler/errors/inspect-heads.js";
@@ -305,6 +306,7 @@ describe("the Assembler's parts", () => {
     ["errorsSetCellPart", errorsSetCellPart],
     ["errorsFenceFatalPart", errorsFenceFatalPart],
     ["undefReceiverThrowsPart", undefReceiverThrowsPart],
+    ["presentPart", presentPart],
     ["errorsKindPart", errorsKindPart],
     ["errorsUncaughtPart", errorsUncaughtPart],
     ["errorsInspectHeadsPart", errorsInspectHeadsPart],

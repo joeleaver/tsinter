@@ -33,6 +33,7 @@ import { AmbientUnions, crossedIfWhole } from "./ambient-union-rounds.js";
 import { type ClosedSlotChoice, ClosedSlots } from "./closed-slot-choice.js";
 import { RefusedRound } from "./last-step.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
+import { MissingTests } from "./missing-tests.js";
 import { RecordFamilies } from "../types/record-families.js";
 import { TupleArms } from "./tuple-arms.js";
 
@@ -42,6 +43,7 @@ export interface LowerSettings {
   readonly tupleArms: TupleArms;
   readonly closedSlots: ClosedSlots;
   readonly recordFamilies: RecordFamilies;
+  readonly missingTests: MissingTests;
   /** What judges the lowering besides its tuples, where it has closed slots. */
   readonly judge?: ClosedSlotChoice;
 }
@@ -60,15 +62,19 @@ export function chooseLowering(
   /** One of the four. Record families are only noted, each lowering's apart. */
   const one = (ambientUnions: AmbientUnions, tupleArms: TupleArms, closedSlots = new ClosedSlots("none")): LowerResult => {
     const recordFamilies = new RecordFamilies(null);
-    const result = lower({ ambientUnions, tupleArms, closedSlots, recordFamilies });
+    const result = lower({ ambientUnions, tupleArms, closedSlots, recordFamilies, missingTests: new MissingTests(true) });
     round.note(result, tupleArms, ambientUnions.on, recordFamilies);
     return result;
   };
+  /** One without the tests for missing values, only to be compared with
+   * another such one: nothing of it is noted. */
+  const untestedOne = (ambientUnions: AmbientUnions, tupleArms: TupleArms): LowerResult =>
+    lower({ ambientUnions, tupleArms, closedSlots: new ClosedSlots("none"), recordFamilies: new RecordFamilies(null), missingTests: new MissingTests(false) });
   const plain = one(off, copies, round.noSlots);
   /** 3 or 4; null where that is not whole. */
-  const shared = (ambientUnions: AmbientUnions): LowerResult | null => {
+  const shared = (ambientUnions: AmbientUnions, untested = false): LowerResult | null => {
     const tupleArms = new TupleArms(true);
-    const result = one(ambientUnions, tupleArms);
+    const result = untested ? untestedOne(ambientUnions, tupleArms) : one(ambientUnions, tupleArms);
     return tupleArms.isWhole(result, plain) ? { ...result, refusedAs: plain.diagnostics } : null;
   };
   const mayShare = plain.module === null && !hasJs();
@@ -79,8 +85,15 @@ export function chooseLowering(
   // The code only the crossing compiles can hold a tuple to share too.
   const crossedCopies = new TupleArms(false);
   const crossed = baseline !== plain ? null
-    : crossedIfWhole(options, baseline, () => one(new AmbientUnions(true), crossedCopies));
+    : crossedIfWhole(options, baseline, {
+      baseline: () => untestedOne(new AmbientUnions(false), new TupleArms(false)),
+      crossed: (untested) => untested ? untestedOne(new AmbientUnions(true), new TupleArms(false)) : one(new AmbientUnions(true), crossedCopies),
+    });
   if (crossed !== null) return crossed;
   if (!mayShare || !(copies.found || crossedCopies.found)) return baseline;
-  return crossedIfWhole(options, baseline, () => shared(new AmbientUnions(true))) ?? baseline;
+  return crossedIfWhole(options, baseline, {
+    // (Not whole without the tests: refused, and the crossing with it.)
+    baseline: (untested) => shared(new AmbientUnions(false), untested) ?? plain,
+    crossed: (untested) => shared(new AmbientUnions(true), untested),
+  }) ?? baseline;
 }

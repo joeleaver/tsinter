@@ -9,6 +9,7 @@ import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
 import type { ClosedSlots } from "./closed-slot-choice.js";
 import type { KeptDefaults } from "./keep-default.js";
+import type { MissingTests } from "./missing-tests.js";
 import type { RefusalLifts } from "./refusal-lifts.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
@@ -226,6 +227,9 @@ export interface LowerOptions {
   /** GH #1026: does the backend decide the same for the module with the kept
    * defaults as for the one without (keep-default.ts)? */
   emittedAlike?: (without: IrModule, kept: IrModule, library: boolean) => boolean;
+  /** GH #1199: does the backend add tests for a missing Map, Set, bigint or
+   * symbol to the module, or drop the lowering's (ambient-union-rounds.ts)? */
+  emitterTestsMissing?: (mod: IrModule) => boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -309,6 +313,13 @@ export interface LowererMode {
    * union construct: one main refused, whose class unions the emitter
    * checks. */
   classUnionChecks?: boolean;
+  /** SEMANTICS.md S175: no test for a missing Map, Set, bigint or symbol
+   * (exprs/present.ts testsMissing). lowerToIr sets it for a program whose
+   * lowering with the tests shows that it is built without the shared checks
+   * (ir/shared-checks.ts). */
+  uncheckedMissing?: boolean;
+  /** Did any pass of this lowering add such a test (missing-tests.ts)? */
+  missingTests?: MissingTests;
   /** SEMANTICS.md S122: every subclass downcast of a narrowing
    * (exprs/narrowing.ts) is checked. lowerToIr sets it for a program that
    * answered a class question of a record, a data interface or a mixed

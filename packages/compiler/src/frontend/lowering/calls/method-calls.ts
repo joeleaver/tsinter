@@ -5,6 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, IrExpr, IrType, JSVAL, STRING, isUnitType, keyedReadRecv } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
+import { presentRecv } from "../exprs/present.js";
 import { EMITTER_API_MEMBERS } from "../classes/builtin-bases.js";
 import { findGenericMethodOn } from "../classes/hierarchy.js";
 import { lowerClassGenericMethodCall, thisReturnNarrow } from "../classes/generics.js";
@@ -150,7 +151,7 @@ import { callFunc } from "./call-value.js";
       // The one builtin method: Error.prototype.toString, a runtime
       // implementation called directly (overriding it is fenced, so no
       // dispatch can ever be needed). Receiver BORROWED by the libCall.
-      const receiver = lowerClassReceiver(L, access.expression, receiverIr);
+      const receiver = presentRecv(L, access, lowerClassReceiver(L, access.expression, receiverIr));
       return {
         kind: "libCall",
         fn: "error.toString",

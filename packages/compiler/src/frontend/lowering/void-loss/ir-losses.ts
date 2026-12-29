@@ -149,7 +149,7 @@ export function irLosses(mod: IrModule, source: Pick<SourceLosses, "excused" | "
         case "slotUndef": case "isUndef": case "arrHasUndef": case "varRef": case "bin": case "unary": case "incDec":
         case "fieldIncDec": case "assignExpr": case "toBool": case "logical": case "strConcat": case "strEq":
         case "strCmp": case "toString": case "ternary": case "nullish": case "orDefault": case "optChain":
-        case "chainRecv": case "unionWrap": case "caughtTest": case "caughtNarrow": case "caughtCheck": case "caughtToDyn":
+        case "chainRecv": case "present": case "unionWrap": case "caughtTest": case "caughtNarrow": case "caughtCheck": case "caughtToDyn":
         case "unionNarrow": case "unionDisc": case "unionKeyGet": case "unionIsTag": case "unionEq":
           return;
       }

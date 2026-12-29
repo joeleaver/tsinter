@@ -13,6 +13,7 @@ import { type ForwardedFn, pairSignatures } from "../../types/forwarded-member.j
 import { keptSignature } from "../../types/kept-member.js";
 import { type SoleMember, soleName } from "../../types/sole-member.js";
 import type { Lowerer } from "../lowerer.js";
+import { emptyLiteralArguments } from "../exprs/empty-keys-loop.js";
 import { propNameText } from "../exprs/object-literal-keys.js";
 import { importSccs } from "../module-tdz-analysis.js";
 import { memberArgs } from "./closed-member.js";
@@ -162,7 +163,7 @@ export function forwardedCall(L: Lowerer, member: Forwarded, call: ts.CallExpres
   });
   if (differs >= 0) return refuse(`whose parameter ${differs + 1} has another compiled type in the function than in the interface`);
   if (ret === null || !typeEquals(ret, want)) return refuse(`whose result is a '${L.fmt(want)}' in the interface and a '${ret === null ? "?" : L.fmt(ret)}' in the function`);
-  const instance = internGenericInstance(L, call, info, params, ret, () => bindings, { tsBindings });
+  const instance = internGenericInstance(L, call, info, params, ret, () => bindings, { tsBindings, ...emptyLiteralArguments(L, call, info, params) });
   const args = memberArgs(L, { kind: "func", params: params.map((p) => p.type), ret }, call.arguments, loc, call);
   const out: IrExpr = { kind: "call", callee: instance.name, args, type: ret, loc };
   const read = L.mapTypeOf(L.typeOf(call));

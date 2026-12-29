@@ -15,6 +15,7 @@ import { isStreamUndefCallExpr } from "../server/http-req.js";
 import { takesGiven } from "../thenables/given-value.js";
 import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { onlyStubTouches } from "../stub-builtins.js";
+import { returnedEmptyLists } from "../containers/empty-list-map.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
 import { isGenericAnyLiteral, withDynamicTypeParams } from "./generic-any-value.js";
 import { funcTypeOfShapes, type ParamShape } from "./params.js";
@@ -410,7 +411,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
             body = delegated !== null ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }] : isUnitType(value.type) ? unitEffects(value, locOf(node.body!)) : [{ kind: "exprStmt", expr: value, gives: true, loc: locOf(node.body!) }];
           }
         } else {
-          let value = ownResult(L, bodyExpr, L.lowerExpr(bodyExpr), bodyReturn);
+          let value = ownResult(L, bodyExpr, returnedEmptyLists(L, bodyExpr, bodyReturn) ?? L.lowerExpr(bodyExpr), bodyReturn);
           const delegated = L.resolvedByThenable(bodyExpr, value);
           // An async concise body whose value is itself a promise
           // (`async () => p`): the async machinery RESOLVES the returned
