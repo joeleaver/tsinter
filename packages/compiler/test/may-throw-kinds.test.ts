@@ -54,7 +54,7 @@ const nodes = (kind: string, tests: boolean): object[] => {
     kind, ...(tests ? { checked: [0] } : {}), why: { text: "missing" }, value: dyn, operand: dyn, obj: dyn, arr: dyn, args: [dyn, dyn], source: { type: { kind: "f64" } },
     callee: { type: dyn.type }, localId: "l", fieldDyn: true, name: "module.await", receiver: weak({ kind: kind === "mapIntrinsic" ? "map" : "set" }), type: { kind: "dyn" },
   };
-  return (METHODS[kind] ?? ["m"]).map((method) => ({ ...node, method, fn: "big.add" }));
+  return (Object.hasOwn(METHODS, kind) ? METHODS[kind]! : ["m"]).map((method) => ({ ...node, method, fn: "big.add" }));
 };
 
 test("each kind stands in one list", () => {
