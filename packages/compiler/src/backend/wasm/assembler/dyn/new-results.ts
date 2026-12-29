@@ -1,9 +1,9 @@
 /* Assembler part: values parsed for a dynamic call (GH #1056, SEMANTICS.md
  * S115's ambient-global note).
  *
- * A call marked `viewResult` takes back the callee's answer as its declared
- * type. Parsed JSON is no view of that type, but when nothing else holds it
- * the typed value can be built from it, unseen. IrModule.newResults lists
+ * A call marked `viewResult: "orNew"` takes back the callee's answer as its
+ * declared type. Parsed JSON is no view of that type, but when nothing else
+ * holds it the typed value can be built from it, unseen. IrModule.newResults lists
  * the functions that answer only such values; which one answered is known
  * only as the program runs, so two module globals carry a NOTE from the
  * function's return to the call:
@@ -16,7 +16,10 @@
  *     value with a null closure; anything else clears it. So a function
  *     that keeps what another one parsed, and answers it, approves nothing:
  *     the note names the other one. After a throw the call has no answer,
- *     and the note goes too.
+ *     and the note goes too. (Two locks are doubled: a listed function notes
+ *     at every return, so no older note of the callee is left to clear
+ *     first, and the exit compares the value again.) A call marked only
+ *     `viewResult` approves nothing and clears the note.
  *   - The exit of the call's result, which comes directly after it, takes
  *     the note and clears it.
  *
@@ -90,7 +93,8 @@ export const newResultsPart = {
   },
 
   /** A marked call: `invoke` emits it into the current function's code `c`,
-   * leaving its answer; `callee` as emitAskingView's. */
+   * leaving its answer; `callee` as emitAskingView's, null also for a call
+   * that takes no new value. */
   emitTakingNewValue(c: Code, callee: number | null, invoke: () => void): void {
     if (this.mod.newResults === undefined) {
       invoke();

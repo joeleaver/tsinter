@@ -131,8 +131,9 @@ export type IrExprLibIsland =
        * hands back its typed-composite result as that value's live VIEW
        * (IrModule.viewResults), never the copy a boxed function answers
        * other dynamic callers with: the use takes the result back by
-       * reference (jsUnview). */
-      viewResult?: true;
+       * reference (jsUnview). "orNew" (GH #1056): or takes a value the
+       * function has just parsed for it (IrModule.newResults). */
+      viewResult?: true | "orNew";
       /** arrLit only (GH #214 H3, undefSlots modules only): the ascending
        * positions of the result that are HOLES (elisions); `args` fill
        * the other positions in order — dynArrLit's `holes`. */

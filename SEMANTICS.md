@@ -10306,30 +10306,39 @@ Peg[]`), gives the call a typed value built from the answer. That is no
 copy anyone can see, because the call takes it only when both of these
 hold:
 
-- **Nothing else holds the answer.** Every return of the function is
-  `JSON.parse(text)` without a reviver, `[]`, `null` or `undefined`, or a
-  `? :`, a `??` or a call by name of a plain function over these, each typed
-  `any` or `unknown`. That is judged from the source; an async function, a
-  generator, a method, a function in a JavaScript file, a cast to another
-  type or a variable on the way is a no. As the program runs, the answer
-  also has to be the very value that this function, entered by this call,
-  has just returned. A function that keeps what it or another function
-  parsed therefore stops as before.
-- **It fits the declared type exactly.** Each record has the type's keys in
-  the declared order and no other, and may lack one only where the type
-  itself declares it with `?`: an absent `b: string | undefined` stops, also
-  where S091 (c) counts that field as optional elsewhere. Each value has the
-  declared kind (a literal type's value is not compared, as in *Unions with
-  scalars*), and a union's first arm that accepts the value fits exactly (the
-  value is then of that arm, so a later write to a member of another arm that
-  would fit too can stop, as after a cast). A
-  type of an index signature alone takes any keys. The key `__proto__`
-  never fits.
+- **Nothing else holds the answer, and nothing has typed it.** Every return
+  of the function is `JSON.parse(text)` without a reviver, `[]`, `null` or
+  `undefined`, or a `? :`, a `??` or a call by name of a plain function over
+  these; parentheses, `!`, `as any` and `as unknown` around them change
+  nothing. The function, and each one it calls that way, has to type its own
+  result `any` or `unknown`: a slot that says so over a function with a typed
+  result (`const read: () => unknown = (): Peg => JSON.parse(text)`) doesn't
+  count, since that function has converted the value. All of this is judged
+  from the source, and anything else on the way is a no: a variable, a cast to
+  another type, a spread, an async function, a generator, a method, a function
+  in a JavaScript file. As the program runs, the answer also has to be the very
+  value that this function, entered by this call, has just returned. A function
+  that keeps what it or another function parsed therefore stops as before.
+- **It fits the declared type exactly.** Each record has all of the type's keys,
+  in the declared order, and no other. That includes a key declared with `?`:
+  where it is absent, the call stops. (Types that differ only in `?` share one
+  shape, S091 (b), so whether an absent key prints would depend on the order in
+  which the program's types are compiled, GH #1066.) Types with the same keys
+  share the order of the first one compiled (S041), so where two of them declare
+  different orders, an answer in the other one's order stops. Each value has
+  the declared kind (a literal type's value is not compared, as in *Unions
+  with scalars*), and a union's first arm that accepts the value fits exactly
+  (the value is then of that arm, so a later write to a member of another arm
+  that would fit too can stop, as after a cast). A type of an index signature
+  alone takes any keys. The key `__proto__` never fits.
+
+Inside a generic function or class, whose code is compiled once per type, a
+call never builds the value; nor does one whose own type tsinter can't use, so
+that the type comes from its slot.
 
 The type may hold numbers, strings, booleans, `null`, `undefined`,
 `unknown`, and arrays, tuples, records and unions of these. A record type
-that has both declared keys and an index signature, or that declares a
-number-like key where Node would not list it, is never built.
+that has both declared keys and an index signature is never built.
 
 Everything else ends at this note's fence. Where only the second point
 fails, the message names the path and the key: `Cannot store object into a
@@ -10338,7 +10347,7 @@ $[1].spot has the undeclared key 'z' (SEMANTICS.md S115) [SC1090]`. Node
 never makes that check and goes on. A declared union with scalars, and a
 use that is no call (`declare const cfg: Cfg` over a parsed object), keep
 what they did. **Tested by:** `packages/compiler/test/ambient-new-results.test.ts`
-(ANR-01..41).
+(ANR-01..72).
 
 *Call results as receivers (2026-12-15, Playweft's mesh.ts).* A call's
 result used directly as a receiver (`f().map(…)`, `f().x`, `pw.ray(…).hit`)

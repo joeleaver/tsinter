@@ -60,12 +60,12 @@ export const viewRequestPart = {
    * (it runs no other program code); `asks` is the call's `viewResult`,
    * `callee` the local holding the callee box the call runs (null: the
    * call reads its callee itself, and asks nothing). */
-  emitAskingView(c: Code, asks: true | undefined, callee: number | null, invoke: () => void): void {
-    if (asks !== true) {
+  emitAskingView(c: Code, asks: true | "orNew" | undefined, callee: number | null, invoke: () => void): void {
+    if (asks === undefined) {
       invoke();
       return;
     }
-    this.emitTakingNewValue(c, callee, () => {
+    this.emitTakingNewValue(c, asks === "orNew" ? callee : null, () => {
       if (callee === null || this.mod.viewResults === undefined) {
         invoke();
         return;

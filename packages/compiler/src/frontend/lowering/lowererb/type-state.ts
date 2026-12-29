@@ -231,8 +231,8 @@ export class LowererTypeState extends LowererClassFnState {
    * by reference, by typeKey (island-views/view-results.ts). */
   readonly viewResultTypes = new Set<string>();
   /** GH #1056: the lowered plain functions that answer a dynamic value, by
-   * name, and the declared types calls through ambient globals land in
+   * name, and the types calls through ambient globals declare themselves
    * (island-views/new-results.ts). */
   readonly dynamicAnswers = new Map<string, ts.Node>();
-  readonly buildableUses: { type: ts.Type; mapped: IrType }[] = [];
+  readonly buildableUses: IrType[] = [];
 }

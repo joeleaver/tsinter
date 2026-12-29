@@ -3,8 +3,9 @@
  * ambient-global note): the call builds the typed value when the answer is
  * proven new and fits the type exactly, so every reader sees Node's answer.
  * Everything else ends at S115's named stop: a value something else may hold
- * (ANR-1x), and one that does not fit, whose stop names the path and the key
- * (ANR-2x). Each row runs on both lanes. */
+ * (ANR-1x), one that something on the way has typed (ANR-5x, 6x), a call in
+ * a generic function (ANR-7x), and one that does not fit, whose stop names
+ * the path and the key (ANR-2x to 40). Each row runs on both lanes. */
 import { describe, expect, test } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -52,7 +53,7 @@ console.log(one, one?.at.x, pegOr("none"), pegOr("gone"));
 `,
   ),
   row(
-    "ANR-02 own optional keys absent and present, dictionaries, tuples, unions and unknown members: keys and prints are Node's",
+    "ANR-02 optional keys that are present, dictionaries, tuples, unions and unknown members: keys and prints are Node's",
     `interface Opt { a: number; b?: string; c?: { d?: number } }
 declare function opts(i: number): Opt[];
 declare function dict(i: number): Record<string, number>;
@@ -63,7 +64,7 @@ declare function open(i: number): { raw: unknown; more: unknown[] };
 declare function numbered(i: number): { 1: string; 2: string; z: number };
 `,
     `const parse = (t: string): unknown => JSON.parse(t);
-G.opts = (): unknown => JSON.parse('[{"a":1},{"a":2,"b":"x"},{"a":3,"c":{}},{"a":4,"b":"y","c":{"d":5}}]');
+G.opts = (): unknown => JSON.parse('[{"a":2,"b":"x","c":{"d":1}},{"a":4,"b":"y","c":{"d":5}}]');
 G.dict = (i: number): unknown => (i === 0 ? JSON.parse('{"b":1,"2":2,"a":3,"1":4,"b":5}') : JSON.parse("{}"));
 G.dicts = (): unknown => JSON.parse('{"by":{"q":{"n":1},"7":{"n":2}}}');
 G.pair = (): unknown => JSON.parse('[[1,"a"],[2,null]]') ?? [];
@@ -72,7 +73,7 @@ G.open = (): unknown => JSON.parse('{"raw":{"z":1,"a":[1,{"q":null}]},"more":[1,
 G.numbered = (): unknown => JSON.parse('{"1":"zero","2":"two","1":"one","z":3}');
 const o = opts(0);
 console.log(o, JSON.stringify(o), o.map((x) => Object.keys(x).join("+")).join(" "), "b" in o[0]!, "b" in o[1]!, o[0]!.b);
-for (const k in o[2]!) console.log(k);
+for (const k in o[1]!) console.log(k);
 o[0]!.b = "late";
 const first = o[0]!;
 console.log({ ...first }, first);
@@ -159,6 +160,50 @@ make(0).n = 6;
 console.log(mine, make(0) === mine);
 `,
   ),
+  row(
+    "ANR-05 a helper from another module, inferred `any` results, parentheses, `!` and casts to unknown",
+    `interface Peg { id: string }
+declare function a(): Peg[];
+declare function b(): Peg[];
+declare function c(): Peg | null;
+declare function d(): Peg[];
+`,
+    `import { read, readAny } from "./read.ts";
+G.a = (): unknown => read((): string => '[{"id":"a"}]');
+G.b = () => (readAny('[{"id":"b"}]')! as unknown);
+G.c = (): any => ((read((): string | undefined => undefined) as any) ?? JSON.parse('{"id":"c"}')) as unknown;
+let empty = true;
+G.d = (): unknown => (empty ? [] : null) as unknown;
+console.log(a(), b(), d());
+const l = d();
+l.push({ id: "z" });
+console.log(l, d(), c());
+empty = false;
+`,
+  ),
+  row(
+    "ANR-06 a present optional key beside types of the same shape without the `?`: before and after a cast, in a list, in a generic function, and what the program does with it later",
+    `type O = { a: number; b?: string };
+declare function f(): O;
+declare function l(): O[];
+`,
+    `type N = { a: number; b: string | undefined };
+const n = JSON.parse('{"a":3,"b":"x"}') as N;
+console.log(n);
+G.f = (): unknown => JSON.parse('{"a":1,"b":"y"}');
+G.l = (): unknown => JSON.parse('[{"a":1,"b":"y"},{"a":2,"b":""}]');
+function parse<T>(t: string): T {
+  return JSON.parse(t) as T;
+}
+const r = f();
+console.log(r, l(), parse<N>('{"a":4,"b":"z"}'), JSON.parse('{"a":5,"b":"w"}') as N);
+console.log(r.b, r.b?.length, "b" in r, Object.keys(r).join(), JSON.stringify(r), { ...r }, { ...r, b: "s" });
+r.b = "new";
+const { a, ...rest } = r;
+console.log(r, a, rest, Object.values(r).length);
+for (const x of l()) console.log(x.b ?? "none", x);
+`,
+  ),
 ];
 
 const LIST = "declare function f(): { a: number }[];\ndeclare function g(): unknown;\n";
@@ -180,6 +225,34 @@ const HELD: [Row, string][] = [
   [row("ANR-19 a frozen answer", BOX, `G.f = (): unknown => Object.freeze(JSON.parse('{"a":1}'));\n${USE}`), INTO_BOX],
 ];
 
+/** Answers that something gave a type, or may have, before they reach the
+ * call: today's stop. `U` is what the call declares, `T` what is parsed. */
+const PEG = `interface T { id: string }
+interface U { id: string; note: string }
+declare function f(): U;
+declare function l(): U[];
+`;
+const INTO_U = "Cannot store object into a '{ id: string; note: string }' slot (it takes only a value shared from a typed";
+const INTO_US = "Cannot store object into a '{ id: string; note: string }[]' slot (it takes only a value shared from a typed";
+const JSON_U = `'{"id":"a","note":"hi"}'`;
+const JSON_US = `'[{"id":"a","note":"hi"}]'`;
+const typed = (id: string, before: string, body: string, list = false): [Row, string] => [
+  row(id, PEG, `${before}\nconsole.log("before");\nG.${list ? "l" : "f"} = ${body};\nconsole.log(${list ? "l" : "f"}());\n`),
+  list ? INTO_US : INTO_U,
+];
+const TYPED: [Row, string][] = [
+  typed("ANR-51 a helper with a typed result behind a slot that says unknown", `type Host = () => unknown;\nconst read: Host = (): T[] => JSON.parse(${JSON_US});`, "(): unknown => read()", true),
+  typed("ANR-56 a generic helper called with unknown", `function read<X>(s: string): X {\n  return JSON.parse(s);\n}`, `(): unknown => read<unknown>(${JSON_U})`),
+  typed("ANR-67 a kept value in a later return", `const kept: unknown = JSON.parse(${JSON_U});\nconst early = Number("0") > 0;`, `(): unknown => {\n  if (early) return JSON.parse(${JSON_U});\n  return kept;\n}`),
+];
+
+/** Calls in a generic function: today's stop. The answer fits, and the
+ * same call outside gets it. */
+const GENERIC: [Row, string][] = [
+  [row("ANR-71 a call with the generic function's own type", "interface R { a: number }\ndeclare function g<X>(): X;\n", `G.g = (): unknown => JSON.parse('{"a":1}');\nfunction get<X extends object>(): X {\n  return g<X>();\n}\nif (g<R>().a === 1) console.log("before");\nconsole.log(get<R>());\n`), INTO_BOX],
+  [row("ANR-72 a call with a fixed type in a generic function", BOX, `G.f = (): unknown => JSON.parse('{"a":1}');\nfunction pair<X>(x: X): [X, number] {\n  return [x, f().a];\n}\nif (f().a === 1) console.log("before");\nconsole.log(pair("x"));\n`), INTO_BOX],
+];
+
 const T = (type: string): string => `interface R ${type}\ndeclare function f(): R;\ndeclare function l(): R[];\n`;
 const misfit = (id: string, type: string, json: string, where: string, list = false): [Row, string] => [
   row(id, T(type), `G.${list ? "l" : "f"} = (): unknown => JSON.parse('${json}');\nconsole.log("before");\nconst r = ${list ? "l" : "f"}();\nconsole.log(r);\n`),
@@ -192,13 +265,13 @@ const MISFITS: [Row, string][] = [
   misfit("ANR-22 the same in a list", "{ a: number; b: string | undefined }", '[{"a":1,"b":"x"},{"a":1}]', "$[1] lacks the key 'b'", true),
   misfit("ANR-23 the same in a nested record", "{ in: { a: number; b: string | undefined } }", '{"in":{"a":1}}', "$.in lacks the key 'b'"),
   misfit("ANR-24 an undeclared key", "{ a: number; spot: { x: number } }", '[{"a":1,"spot":{"x":1}},{"a":2,"spot":{"x":2,"z":3}}]', "$[1].spot has the undeclared key 'z'", true),
-  misfit("ANR-25 another key order", "{ a: number; b: number }", '{"b":1,"a":2}', "$ has the key 'a' out of the declared order"),
-  misfit("ANR-26 an optional key out of order", "{ a?: number; b: number }", '{"b":1,"a":2}', "$ has the key 'a' out of the declared order"),
+  misfit("ANR-25 another key order", "{ a: number; b: number }", '{"b":1,"a":2}', "$ has the key 'a' out of order: all types with these keys share the order a, b"),
+  misfit("ANR-26 an optional key out of order", "{ a?: number; b: number }", '{"b":1,"a":2}', "$ has the key 'a' out of order: all types with these keys share the order a, b"),
   misfit("ANR-27 a missing key", "{ a: number; b: number }", '{"a":1}', "$ lacks the key 'b'"),
   misfit("ANR-28 a member of another kind", "{ a: number; b: { c: string }[] }", '{"a":1,"b":[{"c":"x"},{"c":5}]}', "$.b[1].c is number, not string"),
   misfit("ANR-29 null not declared", "{ a: number; b: string }", '{"a":1,"b":null}', "$.b is null, not string"),
   misfit("ANR-30 null in an optional member", "{ a: number; b?: { c: number } }", '{"a":1,"b":null}', "$.b is null, not "),
-  misfit("ANR-31 number-like keys, the larger one written first", "{ 1: number; 2: number }", '{"2":1,"1":2}', "$ has the key '1' out of the declared order"),
+  misfit("ANR-31 number-like keys, the larger one written first", "{ 1: number; 2: number }", '{"2":1,"1":2}', "$ has the key '1' out of order: all types with these keys share the order 1, 2"),
   misfit("ANR-32 a key named __proto__", "{ a: number }", '{"a":1,"__proto__":{"b":1}}', "$ has the undeclared key '__proto__'"),
   misfit("ANR-33 a key named __proto__ in a dictionary", "{ d: Record<string, number> }", '{"d":{"a":1,"__proto__":2}}', "$.d has the key '__proto__'"),
   misfit("ANR-34 a tuple of another length", "{ p: [number, number] }", '{"p":[1]}', "$.p does not have length 2"),
@@ -207,10 +280,22 @@ const MISFITS: [Row, string][] = [
     row("ANR-37 an absent `T | undefined` key of a type a checked cast builds too (GH #1247)", T("{ a: number; b: string | undefined }"), `const text = '{"a":5,"b":"x"}';\nconst cast = JSON.parse(text) as R;\nG.f = (): unknown => JSON.parse('{"a":1}');\nif (cast.a !== 5) throw new Error("cast");\nconsole.log("before");\nconst r = f();\nconsole.log(r);\n`),
     "it was parsed for this call, but does not fit the type exactly: $ lacks the key 'b'",
   ],
+  misfit("ANR-38 an absent optional key", "{ a: number; b?: string }", '{"a":1}', "$ lacks the key 'b' (needed even where the type has 'b?') (SEMANTICS.md S115)"),
+  [
+    row("ANR-40 an absent optional key after a cast to a type of the same shape without the `?`", T("{ a: number; b?: string }"), `const n = JSON.parse('{"a":3,"b":"x"}') as { a: number; b: string | undefined };\nif (JSON.stringify(n) === '{"a":3,"b":"x"}') console.log("before");\nG.f = (): unknown => JSON.parse('{"a":1}');\nconsole.log(f());\n`),
+    "$ lacks the key 'b' (needed even where the type has 'b?')",
+  ],
   misfit("ANR-36 a list where a record is declared", "{ a: number }", "[1]", "$ is array, not object"),
 ];
 
 const NO_NOTES = row("ANR-41 a program with no such function carries nothing of this", LIST, `const l: { a: number }[] = [];\nG.g = (): unknown => {\n  throw new Error("none");\n};\nG.f = (): { a: number }[] => l;\nconsole.log(f() === l);\n`);
+
+SAME.find((r) => r.id.startsWith("ANR-05"))!.files["read.ts"] = `export function read(text: () => string | undefined): unknown {
+  const t = text();
+  return t === undefined ? null : JSON.parse(t);
+}
+export const readAny = (t: string) => JSON.parse(t);
+`;
 
 describe("host functions that answer parsed JSON", () => {
   for (const r of SAME) {
@@ -218,7 +303,7 @@ describe("host functions that answer parsed JSON", () => {
       for (const lane of LANES) await checkRow(scratch, r, lane);
     }, 240_000);
   }
-  for (const [r, fence] of [...HELD, ...MISFITS]) {
+  for (const [r, fence] of [...HELD, ...TYPED, ...GENERIC, ...MISFITS]) {
     test(r.id, async () => {
       for (const lane of LANES) {
         const { node, got } = await runCrash(scratch, r, lane);

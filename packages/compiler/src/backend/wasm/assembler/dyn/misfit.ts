@@ -2,12 +2,17 @@
  * #1056; dyn/new-results.ts builds a typed value only from one that does).
  *
  * "Exactly" is what makes the typed value and the parsed one the same to
- * every reader: each record has the type's keys in the order the typed
- * record lists them, no other key, and lacks one only where the type itself
- * declares it with `?` (IrModule.newResults.absent; a shape's `optional`
- * flag says less, GH #1247); every leaf has the declared kind; a union
- * takes the arm the checked copy picks (dynCheckHelper: the first that
- * matches), which then has to fit exactly.
+ * every reader: each record has all the type's keys, those with `?` too, in
+ * the order the typed record lists them, and no other; every leaf has the
+ * declared kind; a union takes the arm the checked copy picks
+ * (dynCheckHelper: the first that matches), which then has to fit exactly.
+ *
+ * Why a key with `?` has to be there: a typed record tells an absent one
+ * from one that holds `undefined` by its shape's `optional` flag, and types
+ * that differ only in `?` share a shape. Code lowered before the first type
+ * with the `?` is mapped, `console.log`'s printer for the shape included,
+ * takes the key for a required one (GH #1066), and a checked conversion
+ * marks fields that have no `?` (GH #1247).
  *
  * The walk covers the types the front end lists as buildable
  * (island-views/new-results.ts): number, string, boolean, null, undefined,
@@ -125,7 +130,7 @@ export const dynMisfitPart = {
       if (shape === undefined) return false;
       const whole = shape.tuple === true ? this.emitTupleMisfit(w, shape, loc)
         : shape.indexValue !== undefined ? this.emitDictionaryMisfit(w, shape.indexValue, loc)
-        : this.emitRecordMisfit(w, t.shapeId, shape, loc);
+        : this.emitRecordMisfit(w, shape, loc);
       if (!whole) return false;
     } else if (t.kind === "array") {
       const a = this.wlocal(w, dyn.arrRef());
@@ -225,16 +230,17 @@ export const dynMisfitPart = {
   },
 
   /** The object's entries against the declared fields, both in order. */
-  emitRecordMisfit(w: WalkerCtx, shapeId: string, shape: IrRecordShape, loc: SrcLoc | undefined): boolean {
+  emitRecordMisfit(w: WalkerCtx, shape: IrRecordShape, loc: SrcLoc | undefined): boolean {
     const c = w.c;
     const dyn = this.dyn;
-    const mayLack = new Set(this.mod.newResults?.absent[shapeId] ?? []);
     const fields = this.dynFieldOrder(shape);
     const o = this.wlocal(w, dyn.objRef());
     const k = this.wlocal(w, I32);
     const n = this.wlocal(w, I32);
     /** The declared key the walk stopped at, null after the last. */
     const at = this.wlocal(w, this.strRef);
+    /** What the stop adds where that key is missing. */
+    const lacking = this.wlocal(w, this.strRef);
     dyn.objPayload(c, (x) => x.localGet(0));
     c.localTee(o);
     c.structGet(dyn.objT(), OBJ_LEN);
@@ -270,12 +276,12 @@ export const dynMisfitPart = {
       c.i32Const(1);
       c.i32Add();
       c.localSet(k);
-      if (!(mayLack.has(f.name) && this.optionalUndefArmed(f))) {
-        c.else_();
-        this.pushStrLitInto(c, f.name);
-        c.localSet(at);
-        c.br(1);
-      }
+      c.else_();
+      this.pushStrLitInto(c, f.name);
+      c.localSet(at);
+      this.pushStrLitInto(c, this.optionalUndefArmed(f) ? ` (needed even where the type has '${f.name}?')` : "");
+      c.localSet(lacking);
+      c.br(1);
       c.end();
     }
     c.localGet(k);
@@ -296,21 +302,18 @@ export const dynMisfitPart = {
     c.ifVoid();
     this.emitMisfit(c, [" has the undeclared key '", key, "'"]);
     c.end();
-    c.localGet(at);
-    c.refIsNull();
-    c.ifVoid();
-    this.emitMisfit(c, [" has the key '", key, "' out of the declared order"]);
-    c.end();
     c.localGet(o);
     c.localGet(at);
     c.call(dyn.objGet());
     c.refIsNull();
     c.i32Eqz();
     c.ifVoid();
-    this.emitMisfit(c, [" has the key '", (x) => x.localGet(at), "' out of the declared order"]);
+    // Types with the same keys share one order, the first one's (S041).
+    const order = fields.map((f) => f.name).join(", ");
+    this.emitMisfit(c, [" has the key '", (x) => x.localGet(at), `' out of order: all types with these keys share the order ${order}`]);
     c.end();
     c.end();
-    this.emitMisfit(c, [" lacks the key '", (x) => x.localGet(at), "'"]);
+    this.emitMisfit(c, [" lacks the key '", (x) => x.localGet(at), "'", (x) => x.localGet(lacking)]);
     return true;
   },
 
