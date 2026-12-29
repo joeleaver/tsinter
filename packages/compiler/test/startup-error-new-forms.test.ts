@@ -10,7 +10,7 @@ import { lowerInRounds, roundsWith, ROUNDS, type Switch } from "../src/frontend/
 import type { Lift } from "../src/frontend/lowering/refusal-lifts.js";
 import type { StartupCrash } from "../src/frontend/program/load-result.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
-import { build, nodeRun, outputOf, program, textOf, TSCONFIG, write } from "./implemented-module-programs.js";
+import { build, failed, nodeRun, outputOf, program, textOf, TSCONFIG, write } from "./implemented-module-programs.js";
 
 /** Each form's use, and what the refusal says. */
 const USES: [Lift, string, RegExp][] = [
@@ -85,7 +85,7 @@ for (const [id, block, use, more] of KEEPS) {
     const node = nodeRun([entry]);
     expect([node.stdout, node.status]).toEqual(["", 1]);
     expect(node.stderr).toMatch(/Cannot find module/);
-    const built = await outputOf(await build(entry, "wasm"), id, "wasm");
+    const built = await failed(await build(entry, "wasm"), id, "wasm");
     expect([built.stdout, built.exitCode]).toEqual(["", 1]);
     expect(built.stderr).toMatch(/Cannot find module/);
   }, 120_000);
