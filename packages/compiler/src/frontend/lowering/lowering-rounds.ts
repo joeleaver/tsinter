@@ -158,7 +158,7 @@
  * (driver/kept-defaults-build.ts). If every round refuses that one, the step is
  * next, but only after the rounds the failed module left
  * (LowerOptions.lastStep). So 11 and 12 don't help a program for which a round
- * from 7 to 10 gives a module that then fails.
+ * from 5 to 10 gives a module that then fails.
  * KNOWN LIMIT: a program that closed slots or record families would build, but
  * for which one of the rounds after the first gives a module that then fails,
  * is refused where the other round of its pair does not build. (Unless only the
