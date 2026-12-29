@@ -32,8 +32,8 @@ export interface ClosedSlotSites {
   readonly forwards: boolean;
 }
 
-export function closedSlotSites(checker: ts.TypeChecker, owns: OwnershipCtx, files: readonly ts.SourceFile[], level: ClosedLevel): ClosedSlotSites {
-  const index = buildSoleLiteralIndex(checker, owns, files, level);
+export function closedSlotSites(checker: ts.TypeChecker, owns: OwnershipCtx, files: readonly ts.SourceFile[], level: ClosedLevel, literals = false): ClosedSlotSites {
+  const index = buildSoleLiteralIndex(checker, owns, files, level, literals);
   const covered = [...index.members.values(), ...[...index.own.members.values()].map((m) => (m.form === "forwarded" ? m.prop : m.fn))];
   const functions: ts.Node[] = covered.map((fn) => (ts.isMethodDeclaration(fn) || ts.isFunctionDeclaration(fn) || ts.isObjectLiteralElementLike(fn) ? fn : fn.parent));
   const accesses: ts.Node[] = [];

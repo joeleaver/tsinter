@@ -16856,7 +16856,9 @@ lost to a void type is named also where the program needs record families
 (S179) besides, whichever of the compilations with families loses it; of
 several, the first one's. A
 program refused all the same shows the first compilation's diagnostics, also
-where only the backend or a library's checks refuse it.
+where only the backend or a library's checks refuse it. Where no value is lost,
+the hint of the first one also says what the last compilation with closed slots
+(and no families) was refused for, and where.
 
 **What a call reads.** The slot has one result for every call, and each call
 reads it at its own type. A value that sat in a type without a field would
@@ -17002,6 +17004,10 @@ generic, and their function may not be async or a generator, use its own `this` 
   `blueprint: f` or `{ blueprint }`, where `f` is an overloaded function declared at the top of a
   file. A getter must be that one `return`. The slot has the type of `f`'s
   body, the only function there is, and so has `f` read as a value.
+  An object literal built for no declared type (`const lib = { f }`, a returned
+  or nested one, one in a list) has such a slot too. There the property is the
+  member, so several literals may hold `f`. This is tried last of all, once the
+  program is refused with every other slot and with record families (S179) too.
 - **A member whose function has parameters of its own**: the interface says
   `readonly [string, string]` where the function takes a `readonly string[]`,
   and one does not convert into the other. Without a slot such a call stops by
@@ -17029,7 +17035,8 @@ of another arm ends the program by name at the call (S122, SC1090), and no
 every field of `P`.
 
 Read as a value, such a member is that function (`api.blueprint === f`). Read
-as a function of another type it is refused. So are, as before: a second
+as a function of another type it is refused, and so is another function in its
+slot, also an overloaded one of the same signatures. So are, as before: a second
 literal or a class that implements the interface, and an optional member.
 
 **A function that keeps the interface's type parameters**

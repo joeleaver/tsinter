@@ -42,6 +42,41 @@ export function memberFunctionSlot(L: Lowerer, name: ts.Identifier, compiled: Ir
   return L.unsupported("SC1090", name, "an overloaded function in an interface member, whose compiled form is not the one its slot has");
 }
 
+/** What to say where a value of type `from` does not enter a `to` because it
+ * is, or holds, another function than the overloaded one that a slot in `to`
+ * holds, both of one signature; else null. */
+export function notItsFunction(L: Lowerer, from: IrType, to: IrType, depth = 0): string | null {
+  if (depth > 4 || typeEquals(from, to)) return null;
+  const inner = (a: IrType, b: IrType): string | null => notItsFunction(L, a, b, depth + 1);
+  if (from.kind === "func" && to.kind === "func") {
+    const own = L.typeCtx.soleLiterals?.own;
+    const [is, only] = [from.sole, to.sole].map((s) => (s === undefined ? null : (own?.bodyNamed(s) ?? null)));
+    if (only == null || !typeEquals({ ...from, sole: to.sole! }, to)) return null;
+    return `${is == null ? "a function not known to be it" : `the function '${is}'`} in a slot that holds only the overloaded function '${only}' (SEMANTICS.md S173)`;
+  }
+  if (from.kind === "array" && to.kind === "array") return inner(from.elem, to.elem);
+  if (from.kind === "union" || to.kind === "union") {
+    const arms = (t: IrType): readonly IrType[] => (t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []) : [t]);
+    const into = arms(to);
+    for (const a of arms(from)) {
+      if (into.some((b) => typeEquals(a, b))) continue;
+      for (const b of into) {
+        const said = inner(a, b);
+        if (said !== null) return said;
+      }
+    }
+    return null;
+  }
+  if (from.kind !== "record" || to.kind !== "record") return null;
+  const fields = L.shapes.get(from.shapeId)?.fields ?? [];
+  for (const b of L.shapes.get(to.shapeId)?.fields ?? []) {
+    const a = fields.find((f) => f.name === b.name);
+    const said = a === undefined ? null : inner(a.type, b.type);
+    if (said !== null) return said;
+  }
+  return null;
+}
+
 /** The arguments `nodes` of the call `blame` through the slot `t`. */
 export function memberArgs(L: Lowerer, t: FuncT, nodes: readonly ts.Expression[], loc: SrcLoc, blame: ts.Node): IrExpr[] {
   if (nodes.length > t.params.length || nodes.some((a) => ts.isSpreadElement(a))) {

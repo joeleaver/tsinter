@@ -15,6 +15,12 @@
  *   forwarded   a generic one, given as an overloaded one is, by the name of
  *               a top-level generic function (forwarded-member.ts).
  *
+ * An overloaded member needs no interface: the literal of `const lib = { f }`
+ * is built for no declared type, and the property itself declares the member
+ * (`literalMember`). There each literal has a member of its own, so any number
+ * of them can hold `f`. Such members are covered only in the last lowerings of
+ * all (lowering/lowering-rounds.ts).
+ *
  * Which members are given is known only once the types are compiled:
  * `SoleMembers.slotOf` decides, once for each member. */
 import * as ts from "../ts7/adapter.js";
@@ -85,15 +91,21 @@ function overloadedFunction(checker: ts.TypeChecker, e: ts.Expression | ts.Short
   return readsItsCall(fn) ? null : fn;
 }
 
+/** The overloaded member that `prop` makes of a literal that is built for no
+ * declared type: the property is the member's own declaration. */
+export function literalMember(checker: ts.TypeChecker, prop: ts.ObjectLiteralElementLike): SoleMember | null {
+  const named = namedValue(prop);
+  const fn = named === null ? null : overloadedFunction(checker, named.name);
+  return fn === null ? null : { form: "overloaded", fn, getter: named!.getter };
+}
+
 /** The implementation `prop` gives the member declared at `d`. `plain`: the
  * function it writes, where a closed slot can hold that. */
 export function memberOf(checker: ts.TypeChecker, d: ts.Node, prop: ts.ObjectLiteralElementLike, plain: SoleFn | null): SoleMember | null {
   const member = checker.getSymbolAtLocation((d as ts.MethodSignature).name);
   if (member === undefined) return null;
   if (checker.declarationsOf(member).length > 1) {
-    const named = namedValue(prop);
-    const fn = named === null ? null : overloadedFunction(checker, named.name);
-    return fn === null ? null : { form: "overloaded", fn, getter: named!.getter };
+    return literalMember(checker, prop);
   }
   if (plain === null || readsItsCall(plain)) return null;
   // (Parameters typed by the interface are the interface's.)
@@ -146,6 +158,12 @@ export class SoleMembers {
   /** Does `name` name the body of a function an overloaded member holds? */
   isBody(name: string): boolean {
     return this.bodies.has(name);
+  }
+
+  /** The name of the overloaded function whose body is `sole`, or null. */
+  bodyNamed(sole: string): string | null {
+    for (const m of this.members.values()) if (m.form === "overloaded" && soleName(m.fn) === sole) return m.fn.name!.text;
+    return null;
   }
 
   /** The function whose overloads `signatures` are, all of them. */
