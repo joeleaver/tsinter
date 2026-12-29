@@ -20,6 +20,8 @@ import { GenericFnInfo, GenericInstance, instanceBoundExceeded, instanceParent }
 import { arrayParamUsesBindable, castsParam, implicitDeclaredReturn, paramWrittenInBody } from "./calls/implicit-instances.js";
 import { bodyReadsArguments } from "./calls/lambdas.js";
 import { carriesFields } from "./calls/filter-narrow.js";
+import { bindStructuralParam, noteStructuralFailure, structuralInfo } from "./calls/structural-class.js";
+import { isMisfit, structuralBinding } from "./calls/structural-fit.js";
 
 /** M0: why a failed instance failed, for the later sites that reuse it. */
 const failures = new WeakMap<GenericInstance, FailureText>();
@@ -77,6 +79,7 @@ export function widthSpecializedCall(L: Lowerer, expr: ts.CallExpression, sig: F
   // M0: the arguments bound, by what was tried (the arm or S125 (a)'s share)
   const tried: { arg: ts.Expression; kind: ArmTry }[] = [];
   const shapes: ParamShape[] = sig.params.slice();
+  const structuralSyms: ts.Symbol[] = [];
   decl.parameters.forEach((param, i) => {
     const arg = expr.arguments[i];
     const shape = sig.params[i]!;
@@ -103,7 +106,22 @@ export function widthSpecializedCall(L: Lowerer, expr: ts.CallExpression, sig: F
     if (!ts.isIdentifier(param.name) || param.dotDotDotToken || param.questionToken || param.initializer) return;
     if (isThisParameter(param)) return;
     const psym = L.checker.getSymbolAtLocation(param.name);
-    if (!psym || paramWrittenInBody(L, decl.body!, psym, param.name.text) || castsParam(L, decl.body!, psym, param.name.text)) return;
+    if (!psym) return;
+    // GH #1137: a class with the methods the slot asks for, where S125 (a)'s
+    // own rule below does not take it.
+    const structural = (): void => {
+      const b = structuralBinding(L, decl, param, arg, shape);
+      if (b === null) return;
+      if (isMisfit(b)) {
+        noteStructuralFailure(L, arg, b);
+        return;
+      }
+      bindings.set(b.sym, b.type);
+      shapes[i] = { type: b.ir, mode: "required" };
+      tried.push({ arg, kind: "share" });
+      structuralSyms.push(b.sym);
+    };
+    if (paramWrittenInBody(L, decl.body!, psym, param.name.text) || castsParam(L, decl.body!, psym, param.name.text)) return structural();
     let a: ts.Expression = arg;
     while (ts.isParenthesizedExpression(a)) a = a.expression;
     // Literals lower against the slot's own shape: no copy to avoid.
@@ -121,13 +139,17 @@ export function widthSpecializedCall(L: Lowerer, expr: ts.CallExpression, sig: F
       const pe = shape.type.elem;
       if (ir.kind !== "array" || pe.kind !== "record" || !carriesFields(L, ir.elem, pe.shapeId)) return;
       if (!arrayParamUsesBindable(L, decl.body!, psym, param.name.text)) return;
-    } else if (shape.type.kind !== "record" || !carriesFields(L, ir, shape.type.shapeId)) return;
+    } else if (shape.type.kind !== "record" || !carriesFields(L, ir, shape.type.shapeId)) return structural();
     bindings.set(psym, at);
     shapes[i] = { type: ir, mode: "required" };
     tried.push({ arg, kind: "share" });
   });
   if (bindings.size === 0) return null;
-  let info = L.widthSpecInfos.get(decl);
+  let info: GenericFnInfo | undefined;
+  if (structuralSyms.length > 0) {
+    info = structuralInfo(L, decl, expr.expression.text, sig.name, []);
+    for (const s of structuralSyms) bindStructuralParam(L, s);
+  } else info = L.widthSpecInfos.get(decl);
   if (!info) {
     info = {
       decl,

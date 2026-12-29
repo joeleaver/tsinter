@@ -25,6 +25,7 @@ import { collectJsonImports } from "../modules/json-imports.js";
 import { moduleArtifacts } from "../modules/artifacts.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { ClassInfo } from "../classes/class-info.js";
+import { bodiesBelow, noteBelow } from "../classes/late-classes.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
 import { lowerStaticMethod } from "../classes/members.js";
 import { protoMethodUnits } from "../proto-literal/methods.js";
@@ -429,8 +430,9 @@ export const lwProgramPart = {
    * class reaches the nearest declaration at/above it plus every override
    * on a STRICT descendant (receivers of sibling branches can't flow into
    * this call site; a virtualCall through their own static classes marks
-   * them). */
-  noteVirtualEdge(info: ClassInfo, method: string): void {
+   * them). `receiver`: the call's, where it has one. */
+  noteVirtualEdge(info: ClassInfo, method: string, receiver?: ts.Expression): void {
+    noteBelow(this, info, `a body of its own for '${method}'`, () => bodiesBelow(info, method), receiver);
     if (!this.onEdge && !this.recordsMissedEdges()) return;
     const above = this.findMethodOn(info, method);
     if (above) this.noteEdge(`%${above.declarer.def.name}.${method}`);

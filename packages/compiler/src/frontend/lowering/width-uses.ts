@@ -3,7 +3,8 @@
  * reference-holding types of a value, and what each parent node makes of
  * its child — the binding uses, exposed parts, dynamic and ownership uses
  * the judgements read. */
-import type { IrExpr, IrType } from "../../ir/nodes.js";
+import { typeEquals, type IrExpr, type IrType } from "../../ir/nodes.js";
+import { holdsDynamicSlot } from "./inspect/render-expr.js";
 import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER, spreadSources } from "./width-copy-tables.js";
 import type { Binding, Use, WidthCx } from "./width-cx.js";
 import type { Lowerer } from "./lowerer.js";
@@ -94,6 +95,24 @@ export function refsOf(cx: WidthCx, t: IrType): { refs: IrType[]; fns: (IrType &
   const out = refsIn(cx.L, t);
   cx.refsMemo.set(tkey(t), out);
   return out;
+}
+
+/** Does the width copy of a `from` as a `to` box an object of it into an
+ * `unknown` slot? That is a deep copy (S014) made inside the helper, where
+ * neither (b) nor (c) of S125 judges it. */
+export function boxesPart(L: Lowerer, from: IrType, to: IrType, seen: Set<string> = new Set()): boolean {
+  const k = `${tkey(from)}=>${tkey(to)}`;
+  if (typeEquals(from, to) || seen.has(k)) return false;
+  seen.add(k);
+  if (to.kind === "dyn") return !isScalar(from);
+  if (to.kind === "array" && from.kind === "array") return boxesPart(L, from.elem, to.elem, seen);
+  if (to.kind === "record" && from.kind === "record") {
+    const has = new Map(L.shapes.get(from.shapeId)?.fields.map((f) => [f.name, f.type]));
+    const shape = L.shapes.get(to.shapeId);
+    return shape?.indexValue?.kind === "dyn" ||
+      (shape?.fields ?? []).some((f) => has.has(f.name) && boxesPart(L, has.get(f.name)!, f.type, seen));
+  }
+  return to.kind !== "jsval" && holdsDynamicSlot(L, to);
 }
 
 /** refsOf's answer, unmemoized: also for code that runs before the pass

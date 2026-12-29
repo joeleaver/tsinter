@@ -33,6 +33,7 @@ import { lowerBindingPattern } from "../stmts/binding-pattern.js";
 import { lowerAnyPatternElements } from "../stmts/any-patterns.js";
 import { lowerJsvalBindingPattern, bindPatternTarget } from "../stmts/jsval-patterns.js";
 import { lowerVarDecl } from "../stmts/var-decl.js";
+import { testedInitializer } from "../isarray-static-read.js";
 import { isProtoLiteralDecl } from "../proto-literal/methods.js";
 import { lowerSwitch } from "../stmts/switch.js";
 import { lowerExprStatement } from "../stmts/expr-statement.js";
@@ -450,6 +451,12 @@ export const lwStatementsPart = {
           ));
       const symbol = this.checker.getSymbolAtLocation(decl.name);
       if (handleOnly && (!symbol || !this.globalsBySymbol.has(symbol))) {
+        // An element of a tested list that is read typed was never dynamic, so
+        // there is no handle to rescue. Asked first: the dynamic read below
+        // keeps the binding dynamic, or is refused where the list cannot be
+        // shown to dynamic code.
+        const tested = testedInitializer(this, decl);
+        if (tested !== null) return lowerVarDecl(this, decl, isLet, tested);
         const init = this.lowerExpr(decl.initializer);
         if (init.type.kind === "jsval") {
           const local = this.declareLocal(decl.name, decl.name.text, JSVAL, isLet);

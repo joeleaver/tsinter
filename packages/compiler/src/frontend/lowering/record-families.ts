@@ -274,13 +274,18 @@ function callsOptional(L: Lowerer, receiver: ts.Expression, field: string): bool
   return (prop.flags & ts.SymbolFlags.Optional) !== 0 || (t.isUnionType() ? t.getTypes() : [t]).some((a) => (a.flags & ts.TypeFlags.Undefined) !== 0);
 }
 
+/** Is there a record of a family in `t`? Never without families. */
+export function reachesFamily(L: Lowerer, t: IrType): boolean {
+  return L.shapes.families !== null && reaches(L, t, (x) => isFamily(L, x));
+}
+
 /** What tells apart, with families, two instances of a generic function that
  * have the same parameters: one body reads a field as required, the other not.
  * Empty without families. */
 export function familyInstanceKey(L: Lowerer, bound: Iterable<readonly [IrType | null, ts.Type | undefined]>): string {
   const families = L.shapes.families;
   if (families === null) return "";
-  return [...bound].map(([t, type]) => `|${t === null ? "" : typeKey(t)}${type !== undefined && (t === null || reaches(L, t, (x) => isFamily(L, x))) ? `#${families.numberOf(type)}` : ""}`).join("");
+  return [...bound].map(([t, type]) => `|${t === null ? "" : typeKey(t)}${type !== undefined && (t === null || reachesFamily(L, t)) ? `#${families.numberOf(type)}` : ""}`).join("");
 }
 
 /** The nodes that take a record of a family and make or change none, beside

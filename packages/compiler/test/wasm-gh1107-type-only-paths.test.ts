@@ -208,16 +208,18 @@ const PLAIN = { "lib/math.ts": `export const vec3 = { add: (a: readonly [number,
 const LAYERS_BUILT: Row[] = [
   layers("TP-80 two tsconfigs that lead to one file", "../lib/math.ts", "./math.ts"),
   layers("TP-81 one of the two has the entry, and only its folder imports the name", "../lib/math.ts", null, PLAIN),
-];
-/** Importers whose tsconfigs differ on the name: refused before any lowering,
- * as before, type-only imports too (dev-graph.ts, S130). So a block's types are
- * never taken where one importer means another module. */
-const LAYERS_REFUSED: Row[] = [
+  // The importer without the entry asks for types only, and the name leads
+  // nowhere from it: it takes no part (dev-graph.ts, S130).
   layers("TP-82 only the importing folder has the entry", "../lib/math.ts", null),
   layers("TP-83 the same, and values of the type go both ways", "../lib/math.ts", null, {
     "lib/shift.ts": `/// <reference path="../app/api.d.ts" />\nimport type { Pt } from "@x/math";\nexport const origin: Pt = { x: 10, y: 20 };\nexport const shift = (p: Pt): Pt => ({ x: p.x + origin.x, y: p.y });\n`,
   }, `import { shift, origin } from "../lib/shift.ts";\norigin.x = p.x;\nconsole.log(len(shift(p)));\n`),
   layers("TP-84 only the folder of the file has the entry", null, "./math.ts"),
+];
+/** Importers whose tsconfigs lead the name to two files: refused before any
+ * lowering, type-only imports too (dev-graph.ts, S130). So a block's types are
+ * never taken where one importer means another module. */
+const LAYERS_REFUSED: Row[] = [
   layers("TP-85 the entries lead to two files", "./own.ts", "./math.ts", { "app/own.ts": VALUE }),
 ];
 

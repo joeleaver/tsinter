@@ -81,7 +81,7 @@ import { LowererTypeState } from "./lowererb/type-state.js";
 import { adoptRestKeys } from "./rest-keys.js";
 import { RecordFamilies, ShapeFamilies } from "../types/record-families.js";
 import { completeTypes, KnownOptional } from "../types/known-optional.js";
-import { stdlibFilesOf } from "./stdlib-files.js";
+import { programStdlibFiles } from "./stdlib-files.js";
 import { buildVoidPlaces } from "./thenables/void-places.js";
 import type { VoidPlaces } from "../types/thenable-slot.js";
 
@@ -118,6 +118,8 @@ export class Lowerer extends LowererTypeState {
   keepsDefault = false;
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
+  /** A spread of a converted list was lifted (width-copies.ts). */
+  listsConverted = false;
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
@@ -240,6 +242,7 @@ export class Lowerer extends LowererTypeState {
     mode: LowererMode = {},
   ) {
     super();
+    this.isStdlibFile = programStdlibFiles(program);
     this.sharedDynamic = mode.sharedDynamic ?? false;
     this.dynamic = engine || this.sharedDynamic;
     this.reachable = mode.reachable ?? null;
@@ -297,6 +300,7 @@ export class Lowerer extends LowererTypeState {
       engine: this.engine,
       sharedDynamic: this.sharedDynamic,
       ...(mode.keyedLive !== undefined ? { keyedLive: mode.keyedLive } : {}),
+      ...(mode.indexTargets !== undefined ? { indexTargets: mode.indexTargets } : {}),
       // fileTag is filled just below; the hook is only ever CALLED during
       // lowering, long after the constructor completes.
       isProgramFile: (sf) => this.fileTag.has(sf),
@@ -424,10 +428,7 @@ export class Lowerer extends LowererTypeState {
    * declare hits the SC2020-family fence). The file half of every
    * supported-surface provenance check. Remembered per file
    * (stdlib-files.ts, which names what the answer depends on). */
-  readonly isStdlibFile = stdlibFilesOf(
-    (name) => name === this.ambient || name === this.overridesAmbient || name === this.fallbackAmbient || name === this.fetchInitAmbient,
-    (sf) => this.program.isSourceFileDefaultLibrary(sf),
-  );
+  readonly isStdlibFile: (sf: ts.SourceFile) => boolean;
 
   /** True for an npm package's shipped declaration files — under
    * node_modules but NOT the standard library (typescript's own lib files

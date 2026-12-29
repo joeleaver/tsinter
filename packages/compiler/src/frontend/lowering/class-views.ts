@@ -43,6 +43,7 @@ import { lowerClassReceiver } from "./lower-class-unions.js";
 import { noteSoleClassConflict } from "./sole-class-diags.js";
 export { classFuncBox } from "./class-func-box.js";
 import { BOOL, DYN, ITER_PROBE, JSVAL, STRING, VOID, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { askBelow } from "./classes/late-classes.js";
 
 export const str = (value: string, loc: SrcLoc): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
 export const undef = (loc: SrcLoc): IrExpr => ({ kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc });
@@ -284,6 +285,11 @@ export function finishConstructorNames(L: Lowerer): void {
 
 /** Every registered class strictly below `className`, deepest first. */
 function subclassesOf(L: Lowerer, className: string): ClassInfo[] {
+  const info = L.classes.get(className);
+  return info === undefined ? [] : askBelow(L, info, "a view of its own", () => registeredBelow(L, className));
+}
+
+function registeredBelow(L: Lowerer, className: string): ClassInfo[] {
   const out: { info: ClassInfo; depth: number }[] = [];
   for (const info of L.classes.values()) {
     if (info.def.name === className) continue;
