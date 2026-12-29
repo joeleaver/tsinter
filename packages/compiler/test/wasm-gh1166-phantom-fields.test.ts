@@ -78,8 +78,8 @@ const ROWS: Row[] = [
   together("into-dynamic-values-and-back", DYNAMIC),
   together("quiet-collections", QUIET),
   { id: "events-global", src: EV_MAIN + EV_SAVE, files: { "types.d.ts": EV_TYPES, "events.ts": EV_LIB }, tsconfig: TSCONFIG },
-  { id: "events-module", src: EV_MAIN + EV_FROM_UNKNOWN, files: { "types.d.ts": EV_TYPES_EXPORTED, "events.ts": EV_IMPORT("./types.d.ts") + EV_LIB + EV_GUARD }, tsconfig: TSCONFIG },
-  { id: "events-declare-module", src: EV_MAIN, files: { "types.d.ts": `declare module "evtypes" {\n${EV_TYPES_EXPORTED}\n}`, "events.ts": EV_IMPORT("evtypes") + EV_LIB }, tsconfig: TSCONFIG },
+  { id: "events-module", src: EV_IMPORT("./types.d.ts") + EV_MAIN + EV_FROM_UNKNOWN, files: { "types.d.ts": EV_TYPES_EXPORTED, "events.ts": EV_IMPORT("./types.d.ts") + EV_LIB + EV_GUARD }, tsconfig: TSCONFIG },
+  { id: "events-declare-module", src: EV_IMPORT("evtypes") + EV_MAIN, files: { "types.d.ts": `declare module "evtypes" {\n${EV_TYPES_EXPORTED}\n}`, "events.ts": EV_IMPORT("evtypes") + EV_LIB }, tsconfig: TSCONFIG },
   {
     id: "a-keyed-record-that-stays-any",
     src: `${T}\n${NB}
