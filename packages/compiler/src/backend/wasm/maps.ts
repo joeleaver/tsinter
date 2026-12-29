@@ -168,6 +168,9 @@ export interface MapDeps {
    * as one closure so this file never needs symbols.ts's own struct or
    * field index. */
   readSymId: (c: Code) => void;
+  /** May the program hold a missing symbol (S119)? A symbol key's hash
+   * tests for one only then. */
+  symMayMiss: boolean;
 }
 
 function memoKeyFns(f: () => MapKeyFns): () => MapKeyFns {

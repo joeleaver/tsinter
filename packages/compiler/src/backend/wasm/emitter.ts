@@ -61,6 +61,8 @@ import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "
 import { ModuleBuilder } from "./module.js";
 import { lowerResumableFunctions, type Refuse } from "./statemachine.js";
 import { resolveGivenPromises } from "./given-promises.js";
+import { addPresence } from "../shared/missing/add-presence.js";
+import { checkNoPresence, checkPresence } from "../shared/missing/check.js";
 import type { WModule } from "./smb/wir.js";
 import { WasmUnsupportedError } from "./unsupported.js";
 import type { I32Plan, Range } from "./i32.js";
@@ -160,12 +162,15 @@ import { dynFitsPart } from "./assembler/dyn/fits.js";
 import { dynCheckPart } from "./assembler/dyn/check.js";
 import { dynEnvRecordPart } from "./assembler/dyn/env-record.js";
 import { dynFnBoundaryPart } from "./assembler/dyn/fn-boundary.js";
+import { newResultsPart } from "./assembler/dyn/new-results.js";
+import { dynMisfitPart } from "./assembler/dyn/misfit.js";
 import { viewRequestPart } from "./assembler/dyn/view-request.js";
 import { dynCoercePart } from "./assembler/dyn/coerce.js";
 import { dynPropIcPart } from "./assembler/dyn/prop-ic.js";
 import { streamInitDynPart } from "./assembler/stream/init-dyn.js";
 import { errorsSetCellPart } from "./assembler/errors/set-cell.js";
 import { errorsFenceFatalPart } from "./assembler/errors/fence-fatal.js";
+import { presentPart } from "./assembler/undef/present.js";
 import { undefReceiverThrowsPart } from "./assembler/undef/receiver-throws.js";
 import { errorsKindPart } from "./assembler/errors/kind.js";
 import { errorsUncaughtPart } from "./assembler/errors/uncaught.js";
@@ -313,7 +318,12 @@ function newAssembler(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Asse
   // taken apart, any other once inlining has settled which locals are boxed.
   // An inlined callback's copies come with theirs, so that every function they
   // land in has it.
-  const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(mod), isResumable), refuse);
+  // The missing-value checks come first: everything after sees them as
+  // operands like any other. A module lowered without them gets none.
+  const checked = mod.uncheckedMissing === true ? mod : addPresence(mod);
+  if (mod.uncheckedMissing === true) checkNoPresence(mod);
+  else checkPresence(checked);
+  const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(checked), isResumable), refuse);
   const plain = new Set(mod.functions.filter((fn) => !isResumable(fn)).map((fn) => fn.name));
   const fillPlain = (m: WModule): WModule => fillUnassignedUnions(m, (fn) => plain.has(fn.name));
   return new Assembler(fillPlain(inlineArrayCallbacks(resumed, fillPlain(resumed))), refuse, guess);
@@ -535,12 +545,15 @@ installPart(Assembler, dynCheckPart);
 installPart(Assembler, dynEnvRecordPart);
 installPart(Assembler, dynFnBoundaryPart);
 installPart(Assembler, viewRequestPart);
+installPart(Assembler, newResultsPart);
+installPart(Assembler, dynMisfitPart);
 installPart(Assembler, dynCoercePart);
 installPart(Assembler, dynPropIcPart);
 installPart(Assembler, streamInitDynPart);
 installPart(Assembler, errorsSetCellPart);
 installPart(Assembler, errorsFenceFatalPart);
 installPart(Assembler, undefReceiverThrowsPart);
+installPart(Assembler, presentPart);
 installPart(Assembler, errorsKindPart);
 installPart(Assembler, errorsUncaughtPart);
 installPart(Assembler, errorsInspectHeadsPart);

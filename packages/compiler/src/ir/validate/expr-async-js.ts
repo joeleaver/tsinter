@@ -446,6 +446,7 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         checkExpr(e.value);
         expectType(e.value, JSVAL, "jsUnview operand");
         if (e.classTest === true ? e.type.kind !== "object" : e.type.kind !== "array" && e.type.kind !== "record" && !(e.type.kind === "promise" && e.type.inner.kind === "void")) err(`jsUnview to a ${e.type.kind}`, e.loc);
+        if (e.takesNew !== undefined && ((e.type.kind !== "record" && e.type.kind !== "array") || e.orNull === true)) err("jsUnview takesNew requires a record or array slot that stops", e.loc);
         break;
       }
       case "jsHoldsPromise": {

@@ -355,7 +355,7 @@ export const exprCaughtBoundaryPart = {
           this.dyn.boxSureNum(code, () => this.walkExpr(e.value));
           return;
         }
-        if (this.undefSlots && (vt.kind === "f64" || vt.kind === "bool" || vt.kind === "string") && mayBeSlotUndef(e.value as WExpr)) {
+        if (this.undefSlots && (vt.kind === "f64" || vt.kind === "bool" || vt.kind === "string" || (vt.kind === "symbol" && this.mayMiss.symbol === true)) && mayBeSlotUndef(e.value as WExpr)) {
           // Unit U (SEMANTICS.md S119): the slot's undefined crosses as the
           // dynamic undefined — through the helper, which tests for it.
           const h = this.dynFromHelper(vt, e.loc);

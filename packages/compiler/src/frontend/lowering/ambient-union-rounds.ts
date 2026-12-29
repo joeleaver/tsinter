@@ -16,7 +16,9 @@
  * and agree with the baseline on everything the whole program decides about
  * code both hold: the lowering's choices (WholeProgram), the shapes' layout
  * (shape-agreement.ts) and the emitter's (LowerOptions.emitterGrowth). Anything
- * else, and the baseline is the answer, its diagnostics included.
+ * else, and the baseline is the answer, its diagnostics included. Where one of
+ * them tests for missing values, two without the tests are compared in their
+ * place (judgeAsWithoutTests).
  * lowering-choice.ts has the order, with the program's other settings.
  *
  * What comes after the lowering can fail too: the drivers' checks, the
@@ -28,6 +30,7 @@ import type * as ts from "../ts7/adapter.js";
 import type { ArmOutcome } from "./arm-rounds.js";
 import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
+import type { MissingTests } from "./missing-tests.js";
 import { shapesAgree } from "./shape-agreement.js";
 
 /** The crossing, in the lowerings of one program with or without it
@@ -67,19 +70,22 @@ export interface WholeProgram {
   /** Choices that change how code already compiled runs, or add a check that
    * can stop it: these must be the baseline's. */
   readonly choices: ReadonlySet<string>;
+  /** Did the lowering add a test for a missing Map, Set, bigint or symbol
+   * (MissingTests.added)? Nothing to compare: it says how to. */
+  readonly testsMissing: boolean;
 }
 
 /** The passes' other settings only grow, and only add to a value something
  * its readers find missing where nothing put it (a record's own key order, an
  * array's named members, a match's `index`, the keys of an index signature
  * given attributes), so they are not among the choices. */
-export function wholeProgramOf(o: ArmOutcome, generics: GenericLowering, unions: AmbientUnions): WholeProgram {
+export function wholeProgramOf(o: ArmOutcome, generics: GenericLowering, settings: { readonly ambientUnions: AmbientUnions; readonly missingTests: MissingTests }): WholeProgram {
   const { emit, result } = o;
   const missing = emit.runtimeFences.stops();
   for (const n of generics.sites) missing.add(`${GENERIC} ${locOf(n).file} ${locOf(n).start}`);
   const choices = new Set<string>();
   const slots = (kind: string, keys: Iterable<string>): void => {
-    for (const k of keys) if (!unions.holdsSlot(k)) choices.add(`${kind} ${k}`);
+    for (const k of keys) if (!settings.ambientUnions.holdsSlot(k)) choices.add(`${kind} ${k}`);
   };
   slots("arm", o.dynArmSites);
   slots("copy", o.noSpec);
@@ -88,13 +94,16 @@ export function wholeProgramOf(o: ArmOutcome, generics: GenericLowering, unions:
   for (const i of emit.typeCtx.soleClass?.storedByTest ?? []) choices.add(`class for ${i.name}`);
   for (const n of generics.twins) choices.add(`twin ${locOf(n).file} ${locOf(n).start}`);
   if (emit.classUnionChecks) choices.add("class union checks");
+  // (Never what tells two apart: judgeAsWithoutTests compares only lowerings
+  // alike in it.)
+  if (emit.uncheckedMissing) choices.add("missing values unchecked");
   if (emit.subclassChecks) choices.add("subclass checks");
   if (emit.restKeysOn) choices.add("rest keys");
   const m = result.module;
   for (const part of ["objModel", "errViews", "dynamicGiven", "dynamicResolve", "settleChecks"] as const) {
     if (m?.[part] !== undefined) choices.add(part);
   }
-  return { missing, choices };
+  return { missing, choices, testsMissing: settings.missingTests.added };
 }
 
 const GENERIC = "generic";
@@ -131,29 +140,73 @@ function hostNames(): string {
   return JSON.stringify((libHost()?.imports() ?? []).map((i) => `${i.module}.${i.name}`).sort());
 }
 
-/** `lower`'s lowering, one with the crossing, if it is as whole as `baseline`;
- * else null, and it leaves nothing. `lower` answers null where its lowering
- * is no answer for another reason. */
-export function crossedIfWhole(options: LowerOptions, baseline: LowerResult, lower: () => LowerResult | null): LowerResult | null {
-  const crossed = keptIfWhole(options, baseline, lower);
+/** Two lowerings of one program to compare, each made afresh. `untested`:
+ * without a test for a missing value (missing-tests.ts). */
+export interface Compared {
+  /** The one that is there already. */
+  readonly baseline: (untested: boolean) => LowerResult;
+  /** The one that compiles more; null where it is no answer for another
+   * reason, `baseline` beside it. */
+  readonly crossed: (untested: boolean, baseline: LowerResult) => LowerResult | null;
+}
+
+/** The lowering with the crossing, if it is as whole as `baseline`; else
+ * null, and it leaves nothing. */
+export function crossedIfWhole(options: LowerOptions, baseline: LowerResult, compared: Compared): LowerResult | null {
+  const crossed = keptIfWhole(options, baseline, compared);
   return crossed === null ? null : { ...crossed, ambientUnions: true };
+}
+
+/** Is `crossed` as whole as `baseline`, the emitter's part included? Then the
+ * gates only it has on, or none known; else null. */
+function judge(options: LowerOptions, baseline: LowerResult, crossed: LowerResult): { readonly crossingOnly?: readonly string[] } | null {
+  if (!asWhole(crossed, baseline)) return null;
+  // Without a baseline there is nothing to keep: no crossingOnly.
+  if (crossed.module === null || baseline.module === null || options.emitterGrowth === undefined) return {};
+  const crossingOnly = options.emitterGrowth(baseline.module, crossed.module);
+  return crossingOnly === null ? null : { crossingOnly };
+}
+
+const isUntested = (r: LowerResult): boolean => r.module?.uncheckedMissing === true;
+
+/** Has the module of `r` a test for a missing Map, Set, bigint or symbol, or
+ * will the emitter give it one? */
+const hasTests = (options: LowerOptions, r: LowerResult): boolean =>
+  r.module !== null && !isUntested(r) && (r.wholeProgram?.testsMissing === true || options.emitterTestsMissing?.(r.module) === true);
+
+/** judge, on the two lowerings as they are without a test for a missing Map,
+ * Set, bigint or symbol (GH #1199). Such tests change what is compared here,
+ * and nothing the choice is about: a crossing can have others than the
+ * baseline (a variable one more closure captures is no longer known to be
+ * set), or be built without any (SEMANTICS.md S175) for code no use of the
+ * globals runs. So where either has some, or only one is built without them,
+ * two more lowerings are made, without any, and only for this. */
+function judgeAsWithoutTests(options: LowerOptions, baseline: LowerResult, crossed: LowerResult, compared: Compared): ReturnType<typeof judge> {
+  const asTheyAre = isUntested(baseline) === isUntested(crossed) && !hasTests(options, baseline) && !hasTests(options, crossed);
+  if (baseline.module === null || asTheyAre) return judge(options, baseline, crossed);
+  let verdict: ReturnType<typeof judge> = null;
+  // Null: the host imports stay those of `crossed`.
+  lowerAgain(() => {
+    const b = isUntested(baseline) ? baseline : compared.baseline(true);
+    const c = isUntested(crossed) ? crossed : compared.crossed(true, b);
+    if (b.module !== null && c !== null) verdict = judge(options, b, c);
+    return null;
+  });
+  return verdict;
 }
 
 /** The same for any lowering that compiles more than `baseline`: GH #1026's
  * too (keep-default.ts). */
-export function keptIfWhole(options: LowerOptions, baseline: LowerResult, lower: () => LowerResult | null): LowerResult | null {
+export function keptIfWhole(options: LowerOptions, baseline: LowerResult, compared: Compared): LowerResult | null {
   const names = hostNames();
   return lowerAgain(() => {
     let crossed: LowerResult | null;
     try {
-      crossed = lower();
-      if (crossed === null || !asWhole(crossed, baseline)) return null;
-      // Without a baseline there is nothing to keep: no crossingOnly.
-      if (crossed.module !== null && baseline.module !== null && options.emitterGrowth !== undefined) {
-        const crossingOnly = options.emitterGrowth(baseline.module, crossed.module);
-        if (crossingOnly === null) return null;
-        crossed = { ...crossed, module: { ...crossed.module, crossingOnly } };
-      }
+      crossed = compared.crossed(false, baseline);
+      if (crossed === null || crossed.module === null) return null;
+      const verdict = judgeAsWithoutTests(options, baseline, crossed, compared);
+      if (verdict === null) return null;
+      crossed = { ...crossed, module: { ...crossed.module, ...verdict } };
     } catch {
       // Whatever this lowering died of, the program has its baseline. An
       // exception of the baseline itself was thrown before.

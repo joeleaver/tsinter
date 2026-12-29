@@ -40,7 +40,11 @@
  * noteMixedShape in sole-class.ts does) and its own row in
  * test/remembered-types.test.ts. The checking mode compares the answer and
  * how many shapes and unions there are; a registered shape changed in place
- * (ShapeRegistry.mergeOptional) it does not see either. */
+ * (ShapeRegistry.mergeOptional) it does not see either.
+ *
+ * KEEPING SOMETHING LONGER THAN A PASS, by checker type or otherwise? A pass
+ * can be left out because the next one could not differ (lower-entry.ts), and
+ * a table that both read can make it differ: see types/pass-memory.ts. */
 import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
@@ -150,6 +154,13 @@ export function rememberedType(type: ts.Type, ctx: TypeMapperCtx, again: () => I
   const known = table.answers.get(type);
   if (known !== undefined && table.texts !== null) checkRemembered(type, ctx, known, table.texts.get(type)!, again);
   return known;
+}
+
+/** The remembered answer to a top-level question, or undefined. Never maps:
+ * mapType would give the same answer and do nothing else. */
+export function alreadyMapped(type: ts.Type, ctx: TypeMapperCtx): IrType | undefined {
+  const table = tables.get(ctx);
+  return table === undefined || table.era !== era ? undefined : table.answers.get(type);
 }
 
 export function rememberType(type: ts.Type, ctx: TypeMapperCtx, answer: IrType): void {

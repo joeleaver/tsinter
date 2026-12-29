@@ -2,6 +2,9 @@
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
+import { LiveTypes } from "./array-extras/live-types.js";
+import { type LoweredPass, passCheck } from "./pass-check.js";
+import { passMemoryGrown, passMemorySize } from "../types/pass-memory.js";
 import { orderedShape } from "./record-order/shape.js";
 import { notedIndexTargets } from "./index-targets.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
@@ -29,6 +32,7 @@ import { TestedInterfaces } from "../types/sole-class.js";
 import { lowerInRounds, type RoundSettings } from "./lowering-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
+import { hasSharedChecks, runsEngine } from "../../ir/shared-checks.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
 import { Lowerer } from "./lowerer.js";
 
@@ -263,7 +267,12 @@ function lowerSetUp(
     // A program that answered a class question develop refused checks its
     // subclass downcasts too (S122), from a lowering that marks them.
     let subclassChecks = false;
-    let extrasLive: ReadonlySet<string> = new Set();
+    // THE ONE PLACE that decides whether the program tests for a missing Map,
+    // Set, bigint or symbol (GH #1199, SEMANTICS.md S119): not where it is
+    // built without the shared checks (S175), which only a lowered program
+    // shows. exprs/present.ts and the emitter follow it.
+    let uncheckedMissing = !settings.missingTests.on;
+    let extrasLive = new LiveTypes();
     let matchRows = false;
     let keyedLive: ReadonlySet<string> = new Set();
     // GH #307 (rest-keys.ts): the slots the last pass's object rests asked
@@ -272,33 +281,40 @@ function lowerSetUp(
     let restBase: ArmPass | null = null;
     let restRounds = 0;
     for (;;) {
-      const l = new Lowerer(program, entry, moduleOrder, dynamic, {
-        reachable,
-        classUnionChecks,
-        extrasLive,
-        matchRows,
-        keyedLive,
-        indexTargets,
-        orderLive,
-        restKeys,
-        narrowingFacts,
-        narrowingMarks: narrowing.marks,
-        narrowingOwed: narrowing.owed,
-        sharedDynamic,
-        startupCrash,
-        dynArmSites,
-        noSpec,
-        exactSites,
-        armFailures,
-        emitterStatic,
-        generics,
-        ...settings,
-        externalFns: options.libRoots ?? [],
-        subclassChecks,
-        testedInterfaces,
-      });
-      for (const d of dynamicCycleDiags) l.pushDiag(d);
-      const r = l.run();
+      const lowerPass = (live: LiveTypes): LoweredPass => {
+        const emit = new Lowerer(program, entry, moduleOrder, dynamic, {
+          reachable,
+          classUnionChecks,
+          uncheckedMissing,
+          extrasLive: live,
+          matchRows,
+          keyedLive,
+          indexTargets,
+          orderLive,
+          restKeys,
+          narrowingFacts,
+          narrowingMarks: narrowing.marks,
+          narrowingOwed: narrowing.owed,
+          sharedDynamic,
+          startupCrash,
+          dynArmSites,
+          noSpec,
+          exactSites,
+          armFailures,
+          emitterStatic,
+          generics,
+          ...settings,
+          externalFns: options.libRoots ?? [],
+          subclassChecks,
+          testedInterfaces,
+        });
+        for (const d of dynamicCycleDiags) emit.pushDiag(d);
+        return { emit, result: emit.run() };
+      };
+      const memoryBefore = passMemorySize();
+      const { emit: l, result: r } = lowerPass(extrasLive);
+      const check = passCheck();
+      if (check !== null) check.passes++;
       // A family dynamic only through unproven event names whose dynamic
       // mode refused a use the family rule could not judge before lowering
       // (events/dyn-family.ts): lower again with it static. Whether the
@@ -342,8 +358,13 @@ function lowerSetUp(
         classUnionChecks = true;
         continue;
       }
+      if (!uncheckedMissing && lowered !== null && !hasSharedChecks(lowered, () => runsEngine(lowered))) {
+        uncheckedMissing = true;
+        continue;
+      }
       // A core given named members that this pass's printers and key
-      // lists did not know (array-extras/live.ts): lower again with it.
+      // lists did not know (array-extras/live.ts): lower again with it, where
+      // it was asked for.
       if (sharedDynamic) {
         // A match shared with dynamic code (regex/match-extras.ts): every
         // match row then carries its named members.
@@ -352,9 +373,22 @@ function lowerSetUp(
           continue;
         }
         const found = new Set([...(lowered !== null ? extrasCoreKeys(lowered) : []), ...notedExtrasCores(l)]);
-        if (extrasGrew(extrasLive, found)) {
-          extrasLive = new Set([...extrasLive, ...found]);
-          continue;
+        if (!extrasLive.holdsAll(found)) {
+          // Not where that pass would be this one again. It would be if this
+          // one was never told "no" about a type of `found` (LiveTypes.grow),
+          // and left nothing for the next in the memory that all passes share
+          // and read (types/pass-memory.ts). WHOEVER KEEPS SOMETHING NEW
+          // BETWEEN PASSES, in a module-level table or in one of the objects
+          // handed to lowerPass above, breaks the second half unseen, unless it
+          // reports there.
+          const again = extrasLive.with(found);
+          const kept = { emit: l, result: r };
+          const why = passMemoryGrown(memoryBefore) ?? l.extrasLive.grow(found);
+          const leftOut = check === null ? why === null : check.leavesOut(why, kept, () => lowerPass(again));
+          extrasLive = again;
+          if (!leftOut) continue;
+          // `l` stands for the pass left out from here on. Its own set has
+          // grown, for the coverage lowering below.
         }
         // An index value Object.defineProperty met that this pass's
         // shapes did not key (record-attrs/live.ts): lower again with it.
@@ -402,7 +436,7 @@ function lowerSetUp(
   // Only a program with such a use is compared with another lowering of it.
   const compared = settings.ambientUnions.used || settings.keptDefaults.found;
   const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
-  const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : lowered;
+  const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings) } : lowered;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
@@ -412,6 +446,7 @@ function lowerSetUp(
     remainder: true,
     alreadyFlushed: emit.flushedSymbols,
     classUnionChecks: emit.classUnionChecks,
+    uncheckedMissing: emit.uncheckedMissing,
     extrasLive: emit.extrasLive,
     matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,

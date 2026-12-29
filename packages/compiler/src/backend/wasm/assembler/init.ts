@@ -6,7 +6,6 @@
  * written `asm`. */
 import { ITER_PROBE, type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
 import { computeMayThrow } from "../../shared/may-throw.js";
-import { SHARED_CHECKS } from "../../shared/runtime-throws.js";
 import {
   IMPORT_CHDIR,
   IMPORT_CP_CALL,
@@ -42,7 +41,7 @@ import { usesClassUnions } from "../../../ir/class-unions.js";
 import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "../codeb/state.js";
 import { F64, I32, I64, type ValType } from "../module.js";
 import { asIrModule, type WModule } from "../smb/wir.js";
-import { throwsStrays } from "../stray-throws.js";
+import { hasSharedChecks } from "../../../ir/shared-checks.js";
 import { planI32 } from "../i32.js";
 import { NO_I32 } from "./consts/env-flags.js";
 import { LIB_STAGE_BASE, wasmLibValTypes } from "./consts/library.js";
@@ -102,7 +101,7 @@ import type { Assembler } from "../emitter.js";
 
 /** The fields initAssembler sets, in the order it first sets them. */
 export const ASSEMBLER_INIT_FIELDS = [
-  "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "classUnions", "idKeys",
+  "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "mayMiss", "classUnions", "idKeys",
   "integrityLive", "extrasLive", "copyOriginLive", "undefMarksLive", "engineLive", "lib", "libRandomFunc",
   "libWriteFunc", "writeFunc", "hevSignals", "hevWatch", "fhLive", "hevStdin", "hevModule",
   "nowFunc", "seedFunc", "wallClockFunc", "hostStrFunc", "hostNumFunc", "exitFunc", "killFunc",
@@ -166,6 +165,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.ropes = new Ropes(asm.mb, asm.strType, () => asm.concatHelper(), () => asm.strTooLongHelper(), asm.strViewsLive);
   asm.nodesLive = asm.strViewsLive || hasStrConcat(mod);
   asm.undefSlots = (mod as { undefSlots?: true }).undefSlots === true;
+  asm.mayMiss = asIrModule(mod).mayMiss ?? {};
   asm.classUnions = asm.undefSlots && usesClassUnions(asIrModule(mod), () => reachableFunctionNames(mod));
   // A check of a class union is sound only where no fold dropped a
   // narrowing it stands behind (lowerToIr, LowererMode.classUnionChecks).
@@ -338,7 +338,10 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.bigModule = moduleUsesBigint(asIrModule(mod));
   asm.symModule = moduleUsesSymbol(asIrModule(mod));
   asm.reservedKeysLive = asm.symModule || irHasReservedKeyLit(mod);
-  asm.checksCalls = SHARED_CHECKS.on && !throwsStrays(asIrModule(mod), asm.engineLive);
+  asm.checksCalls = hasSharedChecks(asIrModule(mod), () => asm.engineLive);
+  if (!asm.checksCalls && asIrModule(mod).uncheckedMissing !== true) {
+    throw new Error("internal: a module without the shared checks was lowered for them (lowerToIr, LowererMode.uncheckedMissing)");
+  }
   asm.closeOverride = closeOverrideReachable(mod);
   asm.httpModule = httpModuleReachable(mod);
   // INC-29 U1: a net module is an event module too; units G1-G3: so is a

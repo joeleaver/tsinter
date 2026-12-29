@@ -8,6 +8,7 @@
  * failure of the crossing's reaches it. Every build mode asks here. The
  * lowering asks here too, for the emitter's part of its comparison. */
 import { emissionGates } from "../backend/wasm/emitter.js";
+import { addPresence } from "../backend/shared/missing/add-presence.js";
 import type { IrModule } from "../ir/nodes.js";
 import type { CompileResult } from "./options.js";
 
@@ -105,6 +106,10 @@ export function emitterGrowth(baseline: IrModule, crossed: IrModule): readonly s
   const grown = [...c].filter((g) => !b.has(g));
   return [...b].every((g) => c.has(g)) && grown.every((g) => MAY_GROW.has(g)) ? grown : null;
 }
+
+/** Does the emitter change the module for a Map, Set, bigint or symbol that may
+ * be missing (LowerOptions.emitterTestsMissing)? */
+export const emitterTestsMissing = (mod: IrModule): boolean => addPresence(mod) !== mod;
 
 /** Node's own, which the project's libraries (no DOM) do not declare. */
 const engine = globalThis as unknown as { WebAssembly: { validate(bytes: Uint8Array): boolean } };

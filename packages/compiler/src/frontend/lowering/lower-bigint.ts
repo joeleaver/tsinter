@@ -10,6 +10,8 @@ import { BIGINT_T, BOOL, F64, STRING, type IrExpr, type IrLibFn, type IrStmt, ty
 import { locOf } from "../program.js";
 import { nodeThrowExpr } from "./lower-errors.js";
 import type { CompoundOp } from "./surfaces/syntax.js";
+import { bigLooseEq, bigText } from "./exprs/undef-bigint.js";
+import { present, presentForNumber, presentRecv } from "./exprs/present.js";
 
 export function bigCall(fn: IrLibFn, args: IrExpr[], loc: SrcLoc): IrExpr {
   const type = fn === "big.eq" || fn === "big.cmp" || fn === "big.cmpNum" || fn === "big.numCmp" || fn === "big.eqNum" || fn === "big.truthy"
@@ -87,6 +89,11 @@ export function bigArith(op: CompoundOp | string, left: IrExpr, right: IrExpr, l
   return fn === undefined ? null : bigCall(fn, [left, right], loc);
 }
 
+/** `x ± 1n`, the new value of `x++` and `--x`. */
+export function bigStep(L: Lowerer, op: "+" | "-", x: IrExpr, loc: SrcLoc): IrExpr {
+  return bigCall(op === "+" ? "big.add" : "big.sub", [presentForNumber(L, x), bigLitOf(1n, loc)], loc);
+}
+
 /** A binary operator with a bigint operand, already lowered (left first).
  * Null when the pair has no lowering here (the caller's fence names it). */
 export function lowerBigBinary(L: Lowerer, expr: ts.BinaryExpression, left: IrExpr, right: IrExpr, opKind: ts.SyntaxKind = expr.operatorToken.kind): IrExpr | null {
@@ -105,10 +112,10 @@ export function lowerBigBinary(L: Lowerer, expr: ts.BinaryExpression, left: IrEx
     if (op === "!==" || op === "!=") return not(bigCall("big.eq", [left, right], loc), loc);
     return null;
   }
-  // string + bigint: the bigint's decimal text (pure, so converting after
-  // both operands evaluate is exact)
+  // string + bigint: the bigint's text (pure, so converting after both
+  // operands evaluate is exact)
   if (op === "+" && (left.type.kind === "string" || right.type.kind === "string")) {
-    const s = (e: IrExpr): IrExpr => (e.type.kind === "bigint" ? bigCall("big.toStr", [e], e.loc) : e);
+    const s = (e: IrExpr): IrExpr => (e.type.kind === "bigint" ? bigText(L, e) : e);
     return { kind: "strConcat", left: s(left), right: s(right), type: STRING, loc };
   }
   const nl = left.type.kind === "f64";
@@ -118,19 +125,7 @@ export function lowerBigBinary(L: Lowerer, expr: ts.BinaryExpression, left: IrEx
       return bigCall(lb ? "big.cmpNum" : "big.numCmp", [left, right, { kind: "strLit", value: op, type: STRING, loc }], loc);
     }
     if (op === "==" || op === "!=") {
-      // symmetric: a (number, bigint) pair evaluates the number first
-      let eq: IrExpr;
-      if (lb) eq = bigCall("big.eqNum", [left, right], loc);
-      else {
-        const tmp = L.declareHiddenLocal("%bigEqN", F64);
-        eq = {
-          kind: "seqExpr",
-          stmts: [{ kind: "varDecl", localId: tmp.id, init: left, loc }],
-          result: bigCall("big.eqNum", [right, { kind: "varRef", localId: tmp.id, type: F64, loc }], loc),
-          type: BOOL,
-          loc,
-        };
-      }
+      const eq = bigLooseEq(L, left, right, loc, (big, num) => bigCall("big.eqNum", [big, num], loc));
       return op === "==" ? eq : not(eq, loc);
     }
   }
@@ -183,9 +178,8 @@ export function lowerBigUnary(op: "-" | "~", operand: IrExpr, loc: SrcLoc): IrEx
  * (prefix) or the old one (postfix). */
 export function lowerBigIncDec(L: Lowerer, target: { id: string }, op: "+" | "-", prefix: boolean, loc: SrcLoc): IrExpr {
   const read = (): IrExpr => ({ kind: "varRef", localId: target.id, type: BIGINT_T, loc });
-  const one = bigLitOf(1n, loc);
   if (prefix) {
-    return { kind: "assignExpr", localId: target.id, value: bigCall(op === "+" ? "big.add" : "big.sub", [read(), one], loc), type: BIGINT_T, loc };
+    return { kind: "assignExpr", localId: target.id, value: bigStep(L, op, read(), loc), type: BIGINT_T, loc };
   }
   const tmp = L.declareHiddenLocal("%bigOld", BIGINT_T);
   const old = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: BIGINT_T, loc });
@@ -193,7 +187,7 @@ export function lowerBigIncDec(L: Lowerer, target: { id: string }, op: "+" | "-"
     kind: "seqExpr",
     stmts: [
       { kind: "varDecl", localId: tmp.id, init: read(), loc },
-      { kind: "assign", localId: target.id, value: bigCall(op === "+" ? "big.add" : "big.sub", [old(), one], loc), loc },
+      { kind: "assign", localId: target.id, value: bigStep(L, op, old(), loc), loc },
     ],
     result: old(),
     type: BIGINT_T,
@@ -204,10 +198,10 @@ export function lowerBigIncDec(L: Lowerer, target: { id: string }, op: "+" | "-"
 /** `BigInt(x)`: from a bigint (itself), a number (RangeError unless an
  * integer), a string (SyntaxError unless StringToBigInt accepts it), or a
  * boolean. Null for other argument types. */
-export function lowerBigIntCall(arg: IrExpr, loc: SrcLoc): IrExpr | null {
+export function lowerBigIntCall(L: Lowerer, arg: IrExpr, loc: SrcLoc): IrExpr | null {
   switch (arg.type.kind) {
     case "bigint":
-      return arg;
+      return present(L, arg, { text: "Cannot convert undefined to a BigInt" });
     case "f64":
       if (arg.kind === "numLit" && Number.isInteger(arg.value)) return bigLitOf(BigInt(arg.value), loc);
       return bigCall("big.fromNum", [arg], loc); // (a tuple's length: tuple-length-settle.ts folds it)
@@ -244,7 +238,7 @@ export function lowerBigIntGlobalCall(L: Lowerer, call: ts.CallExpression): IrEx
     if (v !== null) return bigLitOf(v, loc);
   }
   const arg = L.lowerExpr(argNode);
-  const out = lowerBigIntCall(arg, loc);
+  const out = lowerBigIntCall(L, arg, loc);
   if (out !== null) return out;
   // A union of convertible arms (`BigInt(x ?? "1")`, number | string):
   // per arm at run time; an undefined/null arm is V8's TypeError.
@@ -261,7 +255,7 @@ export function lowerBigIntGlobalCall(L: Lowerer, call: ts.CallExpression): IrEx
         const branch: IrExpr =
           a.kind === "undefinedT" || a.kind === "nullT"
             ? nodeThrowExpr(1, "", `Cannot convert ${a.kind === "nullT" ? "null" : "undefined"} to a BigInt`, BIGINT_T, loc)
-            : lowerBigIntCall({ kind: "unionNarrow", unionId, tag: i, value: read(), type: a, loc }, loc)!;
+            : lowerBigIntCall(L, { kind: "unionNarrow", unionId, tag: i, value: read(), type: a, loc }, loc)!;
         result = result === null
           ? branch
           : {
@@ -324,7 +318,7 @@ export function lowerBigIntMethodCall(L: Lowerer, call: ts.CallExpression, acces
   }
   if (name === "valueOf" && call.arguments.length === 0) {
     const receiver = L.lowerExprExpecting(access.expression, BIGINT_T);
-    return receiver.type.kind === "bigint" ? receiver : null;
+    return receiver.type.kind === "bigint" ? presentRecv(L, access, receiver) : null;
   }
   if (name === "toLocaleString") {
     // Number.prototype.toLocaleString's stance: en-US (Node's default-build
