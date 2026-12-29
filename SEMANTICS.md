@@ -15321,8 +15321,10 @@ or a `readonly` one. The read has the type of an element, as an array's has,
 and an index that is no position (too large, negative, a fraction, `NaN`)
 reads `undefined`, as in Node. A write there stops by name ("a write to a
 tuple at an index that is none of its positions"): Node makes the tuple
-longer than its type, or gives it a named property. A tuple whose length an
-array alias changed also stops at such a read (S164).
+longer than its type, or gives it a named property. Two kinds of tuple stop
+by name at such a read as well: one whose length an array alias changed
+(S164), and one that another place holds as an array or as a clone of it,
+where the `undefined` would need a copy of the tuple (S125).
 A JavaScript source keeps the refusal, a stop at run time.
 
 Each answer is converted to the read's result type by a conversion that
