@@ -38,6 +38,10 @@
  *    or another one: it is asked at a call, for a parameter whose type has a
  *    form already, and this constant's value is no call. A call in a member's
  *    body, or in the value of one, is again of the literal's lowering.
+ *    Nor does "read of a tested list" give a type a form: it lowers a read in
+ *    a body, or in the literal's own members, off the list a name already
+ *    holds (isarray-static-read.ts), and maps no type but the index's and the
+ *    slot's.
  *  - No setting gives the constant another type or a dynamic value. That
  *    takes a cast, a spread, a call or a value that is dynamic itself
  *    (dyn-arm.ts dynArmGlobalDecl), and here the value is an object literal

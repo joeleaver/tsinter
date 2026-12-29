@@ -24,7 +24,8 @@ const I = "index record as fixed fields";
 const B = "in beside a primitive";
 const L = "module implemented by a file";
 const C = "class instance as its structure";
-const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [I]: "I", [B]: "B", [L]: "L", [C]: "C", [N]: "N", [M]: "M" };
+const R = "read of a tested list";
+const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [I]: "I", [B]: "B", [L]: "L", [C]: "C", [R]: "R", [N]: "N", [M]: "M" };
 const nameOf = (on: Round): string => on.map((s) => LETTER[s]).join("") || "-";
 
 /** A program without a file, so none that implements a module. */
@@ -38,7 +39,7 @@ const TWO = roundsWith([N, M]);
 
 test("the rounds: six, and one more pair that all new forms share", () => {
   const six = [[], [F], [T], [T, F], [F, G], [T, F, G]];
-  expect(ROUNDS).toEqual([...six, [F, G, S, I, B, L, C], [T, F, G, S, I, B, L, C]]);
+  expect(ROUNDS).toEqual([...six, [F, G, S, I, B, L, C, R], [T, F, G, S, I, B, L, C, R]]);
   expect(DEVELOPS).toEqual(six);
   expect(ONE).toEqual([...six, [F, G, N], [T, F, G, N]]);
   expect(TWO).toEqual([...six, [F, G, N, M], [T, F, G, N, M]]);
@@ -141,18 +142,18 @@ describe("which rounds run", () => {
   test("the spread, the index record, the `in`, the implemented module and the class at a structure have the last two", () => {
     const rounds = ROUNDS;
     expect(ranFor({ rounds })).toEqual(["-", "F", "T", "TF", "FG", "TFG"]);
-    expect(ranFor({ rounds, asks: [S] })).toEqual(["-", "FGSIBLC"]);
-    expect(said({ rounds, asks: [S] })).toEqual(["FGSIBLC"]);
-    expect(ranFor({ rounds, asks: [T, S] })).toEqual(["-", "T", "FGSIBLC", "TFGSIBLC"]);
-    expect(said({ rounds, asks: [T, S] })).toEqual(["TFGSIBLC"]);
-    expect(ranFor({ rounds, asks: [T, S], noTypes: true })).toEqual(["-", "FGSIBLC"]);
+    expect(ranFor({ rounds, asks: [S] })).toEqual(["-", "FGSIBLCR"]);
+    expect(said({ rounds, asks: [S] })).toEqual(["FGSIBLCR"]);
+    expect(ranFor({ rounds, asks: [T, S] })).toEqual(["-", "T", "FGSIBLCR", "TFGSIBLCR"]);
+    expect(said({ rounds, asks: [T, S] })).toEqual(["TFGSIBLCR"]);
+    expect(ranFor({ rounds, asks: [T, S], noTypes: true })).toEqual(["-", "FGSIBLCR"]);
     for (const form of [I, B, L, C]) {
-      expect(ranFor({ rounds, asks: [form] })).toEqual(["-", "FGSIBLC"]);
-      expect(ranFor({ rounds, asks: [T, form] })).toEqual(["-", "T", "FGSIBLC", "TFGSIBLC"]);
+      expect(ranFor({ rounds, asks: [form] })).toEqual(["-", "FGSIBLCR"]);
+      expect(ranFor({ rounds, asks: [T, form] })).toEqual(["-", "T", "FGSIBLCR", "TFGSIBLCR"]);
     }
     // What an older round builds never meets it.
     const all = ["-", "F", "T", "TF", "FG", "TFG"];
-    for (const name of all) expect(ranFor({ rounds, asks: [T, F, G, S, I, B, L, C], ends: { [name]: "builds" } }).at(-1)).toBe(name);
+    for (const name of all) expect(ranFor({ rounds, asks: [T, F, G, S, I, B, L, C, R], ends: { [name]: "builds" } }).at(-1)).toBe(name);
   });
 
   test("the new forms' pair comes last, for a program that asks for one of them", () => {
