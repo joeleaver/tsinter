@@ -17,9 +17,9 @@
  *       those of its last refused lowering of the step, or of its plain one
  *       where the step has none, with all the pairs noted in that round.
  *       The step has none where a refusal is left that closed slots cannot
- *       lift. Here one that is of a noted pair counts as lifted, by the opening: if
- *       closed slots lift every other, the attempt has them, at the first level
- *       that may build the program by the step's own test.
+ *       lift. Here one that is of a noted pair counts as lifted, by the
+ *       opening: if closed slots lift every other, the attempt has them, at the
+ *       first level that may build the program by the step's own test.
  * KNOWN LIMIT: there is no search over rounds. A program that needs opened
  * types and the settings of another round stays refused, or keeps its stop, as
  * without them. Nor is a module opened that was made against another one (the
@@ -30,8 +30,9 @@
  * place where the module before it had none. Places are compared, not counts:
  * one helper serves several lines, with the position of the first. Else the
  * module, or the refusal, before it stands. A refusal says which line dropped
- * the attempt; a built module has no place to say it. A checked way back from the opened type (S122) is no such stop: it
- * ends only a program whose value is none of the narrower types.
+ * the attempt; a built module has no place to say it. A checked way back from
+ * the opened type (S122) is no such stop: it ends only a program whose value is
+ * none of the narrower types.
  *
  * An opened module takes the place of the one before it for the driver too:
  * its nextRound, refusedBefore and refusedAs are that one's. */
@@ -130,8 +131,8 @@ export class OpenedChoice {
   }
 
   /** `plain`, with the closed slots that lift every refusal of it and of the
-   * round's `others` but those that opening `notes` lifts, by the test of last-step.ts; null
-   * where none do. */
+   * round's `others` but those that opening `notes` lifts, by the test of
+   * last-step.ts; null where none do. */
   private withSlots(plain: Made, others: readonly Made[], notes: OpenedTypes): Made | null {
     const { ambientUnions, tupleArms, closedSlots } = plain.settings;
     const left = (r: LowerResult): LowerResult => ({ ...r, diagnostics: r.diagnostics.filter((d) => !notes.lifts(atKey(d.loc))) });
