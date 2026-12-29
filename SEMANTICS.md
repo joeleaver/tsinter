@@ -11670,7 +11670,9 @@ writes (`interface Tag<V> { readonly kind: string; readonly ghost?: V }`),
 holds only `undefined`, in a program that is refused otherwise
 (frontend/lowering/lowering-rounds.ts). All instantiations of its type are then
 one shape, and nothing is copied: values, identity, keys, JSON and printing are
-Node's. The name counts, not the type: a literal, an assignment, a class field,
+Node's, unless the program puts a property of that name on `Object.prototype`:
+the field then reads `undefined` and not the inherited value, as an optional
+field does in every program (GH #277). The name counts, not the type: a literal, an assignment, a class field,
 an exported variable, any type with a member of that name that is not such a
 field (`ghost: number`, `Record<keyof Tag, number>`), or a write by a key known at
 run time on an object that has the field, and the program is refused as before
