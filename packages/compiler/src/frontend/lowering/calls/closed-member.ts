@@ -41,6 +41,7 @@ export function memberArgs(L: Lowerer, t: FuncT, nodes: readonly ts.Expression[]
     L.unsupported("SC1090", blame, "a spread argument, or more arguments than the function takes, in the call of an interface member with a closed slot");
   }
   const args = nodes.map((a, i) => {
+    L.closedSlotKeys.argument(a);
     const to = t.params[i]!;
     const value = L.lowerExpr(a);
     const lit = literalOf(a);
