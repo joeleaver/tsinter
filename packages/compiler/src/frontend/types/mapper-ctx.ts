@@ -140,6 +140,9 @@ export interface TypeMapperCtx {
    * (dual-members.ts): they keep their field and gain nullable closure
    * slots. WasmGC lanes only. */
   dualMembers?: DualMemberIndex;
+  /** The names of the program's phantom fields (phantom-fields.ts), in a
+   * lowering that gives them one slot in every instantiation. */
+  phantoms?: ReadonlySet<string>;
   /** Unit U2 (dyn-arm.ts): the dynamic type a function literal's result
    * takes on the dynamic arm (its signature's declaration), or null. Every
    * mapping of the literal's function type agrees with its lowered ABI. */

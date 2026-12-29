@@ -54,6 +54,10 @@ interface RoundsBuild {
    * (LowerOptions.newForms): the one without the crossing, without the kept
    * defaults, or without a library's generic values. */
   older: boolean;
+  /** Has the module that goes on (`next`) the phantom fields' lift
+   * (LowerResult.phantomFields)? And had the one before (`from`)? */
+  phantoms: boolean;
+  readonly hadPhantoms: boolean;
   /** What a failure of the last module is to say in place of its own
    * (LowerResult.refusedBefore). */
   refused: CompileResult | null;
@@ -73,11 +77,11 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
     }
     return succeeded(end) || rounds.refused === null ? end : { result: rounds.refused };
   };
-  let rounds: RoundsBuild = { from: undefined, next: 0, older: false, refused: null };
+  let rounds: RoundsBuild = { from: undefined, next: 0, older: false, phantoms: false, hadPhantoms: false, refused: null };
   const first = await buildFrom(rounds);
   let end = first;
   while (!succeeded(end) && rounds.next > 0 && rounds.next <= last) {
-    rounds = { from: rounds.next, next: 0, older: false, refused: null };
+    rounds = { from: rounds.next, next: 0, older: false, phantoms: false, hadPhantoms: rounds.phantoms, refused: null };
     end = await buildFrom(rounds);
   }
   // Failed every way: as the first build did.
@@ -87,11 +91,12 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; newForms?: false } => ({
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; newForms?: false; phantomFields?: true } => ({
   ambientUnions: a.unions.allowed,
   keptDefaults: a.defaults.allowed,
   ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}),
   ...(a.rounds.older ? { newForms: false as const } : {}),
+  ...(a.rounds.hadPhantoms ? { phantomFields: true as const } : {}),
 });
 
 /** Notes which of them the lowering has. */
@@ -100,6 +105,7 @@ export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: 
   a.defaults.crossed = lowered.keptDefaults === true;
   const next = lowered.nextRound ?? 0;
   if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
+  if (lowered.phantomFields === true) a.rounds.phantoms = true;
   if (lowered.module !== null && lowered.newForms !== true) a.rounds.older = true;
   a.rounds.refused = lowered.refusedBefore !== undefined ? { ok: false, diagnostics: lowered.refusedBefore, sourceTexts: sourceTexts() } : null;
 }

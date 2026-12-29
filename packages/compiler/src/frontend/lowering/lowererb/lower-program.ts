@@ -31,6 +31,7 @@ import { recordAttrsPass } from "../record-attrs/writes.js";
 import { hybridWritePass } from "../record-order/hybrid-writes.js";
 import { ENTRY_NAME, type LowerResult } from "../lower-api.js";
 import { PoisonError } from "../lower-errors.js";
+import { settlePhantoms } from "../phantom-lift.js";
 import { completeAddedKeys } from "../rest-keys.js";
 import { lowerProtoMethods, stampProtoMethods } from "../proto-literal/methods.js";
 import type { Lowerer } from "../lowerer.js";
@@ -364,6 +365,7 @@ export const lwLowerProgramPart = {
             ...(settleChecks !== null ? { settleChecks } : {}),
             ...(viewResults !== null ? { viewResults } : {}),
           };
+    settlePhantoms(this, module);
     return {
       module,
       diagnostics: this.diags,
