@@ -20,7 +20,8 @@ import {
 import { optionalNumber } from "../stdlib-members/shared.js";
 import { argGuard } from "../exprs/literal-arg.js";
 import { readLater } from "../exprs/operand-hold.js";
-import { isGlobalUndefined, isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { mayBeMissing } from "../exprs/present.js";
+import { isGlobalUndefined, isUndefExpr, mayHoldSlotUndef, undefElse } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
 import { typedNewCrossKind } from "../typed-ctor-value.js";
 
@@ -139,7 +140,9 @@ export function bytesCtorElem(L: Lowerer, name: string): IrBytesElem | undefined
         typeEquals(src.type, type) ||
         (src.type.kind === "array" && src.type.elem.kind === "f64")
       ) {
-        return { kind: "bytesNew", source: src, bytesKind: "Uint8Array", type, loc };
+        const copy = (source: IrExpr): IrExpr => ({ kind: "bytesNew", source, bytesKind: "Uint8Array", type, loc });
+        // GH #1199 (SEMANTICS.md S119): `new T(undefined)` is an empty one.
+        return src.type.kind === "array" && mayBeMissing(L, src) ? undefElse(L, src, loc, () => copy({ kind: "numLit", value: 0, type: F64, loc }), copy) : copy(src);
       }
       if (src.type.kind === "bytes") {
         // Item 10: a 32-bit source converts on the one-world lanes.

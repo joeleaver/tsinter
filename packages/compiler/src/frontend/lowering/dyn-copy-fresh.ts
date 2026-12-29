@@ -12,7 +12,7 @@ import { bkey, hasRef, programFn, refsOf } from "./width-uses.js";
 export function unwrap(cx: DynJudgeCx, e: IrExpr | undefined): IrExpr | undefined {
   // (jsMarshal of a dynamic value is the same value retyped — one world.)
   // (An order note answers the record it notes: GH #132, GH #633.)
-  while (e && ((e.kind === "call" && (PASS_THROUGH.test(e.callee) || orderNotedValue(e) !== null)) || e.kind === "upcast" || e.kind === "downcast" || e.kind === "dynDestrCheck" || e.kind === "dynFromJsval" ||
+  while (e && ((e.kind === "call" && (PASS_THROUGH.test(e.callee) || orderNotedValue(e) !== null)) || e.kind === "upcast" || e.kind === "downcast" || e.kind === "present" || e.kind === "dynDestrCheck" || e.kind === "dynFromJsval" ||
     (e.kind === "jsMarshal" && isDynType(e.value.type)))) {
     e = e.kind === "call" ? e.args[0] : e.value;
   }
@@ -55,6 +55,7 @@ export function dynDeepFresh(cx: DynJudgeCx, e: IrExpr | undefined, fn: string, 
       return e.elems.every((x) => x !== null && typeof x === "object" && "kind" in x && dynDeepFresh(cx, x as IrExpr, fn, depth + 1));
     case "unionWrap":
     case "upcast":
+    case "present":
       return dynDeepFresh(cx, e.value, fn, depth + 1);
     case "dynCheck":
       // The checked copy of a dynamic value nothing else holds (a

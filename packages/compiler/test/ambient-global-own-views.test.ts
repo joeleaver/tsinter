@@ -140,11 +140,12 @@ console.log(s.name, s.count);
 // A call's result used directly as a receiver lands in its declared type
 // exactly as a local binding of it does (corpus 3170 runs the shared case).
 const CALL_PARSED: Row = {
-  id: "AGV-07 a record-array result dynamic code built, used directly as a receiver, stops by name as a binding of it does",
+  id: "AGV-07 a record-array result dynamic code built and keeps, used directly as a receiver, stops by name as a binding of it does",
   files: {
     "g.d.ts": "interface Slot { name: string; count: number }\ndeclare function slotsF(): Slot[];\n",
     "main.ts": `/// <reference path="./g.d.ts" />
-(globalThis as unknown as Record<string, unknown>).slotsF = () => JSON.parse('[{"name":"x","count":1}]') as unknown;
+const kept: unknown = JSON.parse('[{"name":"x","count":1}]');
+(globalThis as unknown as Record<string, unknown>).slotsF = () => kept;
 console.log("before");
 console.log(slotsF().length);
 `,

@@ -19,7 +19,7 @@
  * The table is live only on record types some define reaches
  * (LowererMode.extrasLive, the array-extras machinery's set): a program
  * with no such define has no table, and its records are what they were. */
-import { BOOL, F64, JSVAL, typeKey, type IrExpr, type IrRecordShape, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, F64, JSVAL, type IrExpr, type IrRecordShape, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 import { isPropField } from "../integrity-helpers.js";
 import { str } from "../integrity-messages.js";
@@ -50,7 +50,7 @@ export function attrShapeOf(L: Lowerer, t: IrType | null | undefined): IrRecordS
 /** Does a value of `t` carry an attribute table in this pass (some define
  * reaches its record type)? */
 export function attrLive(L: Lowerer, t: IrType): boolean {
-  return L.sharedDynamic && attrShapeOf(L, t) !== null && L.extrasLive.has(typeKey(t));
+  return L.sharedDynamic && attrShapeOf(L, t) !== null && L.extrasLive.has(t);
 }
 
 /** The names of `shape`'s declared members (its struct slots that are
