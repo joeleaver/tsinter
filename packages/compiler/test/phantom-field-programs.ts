@@ -389,6 +389,12 @@ console.log(N);`],
 
 /** Refused for another reason, also with the lift. */
 export const OTHERS: [id: string, src: string][] = [
+  // Node's TypeError: the field's array is missing (GH #1199). The slot of
+  // undefined alone has no lowering for the read.
+  ["a-member-of-the-missing-value", `interface Tag<V = unknown> { readonly kind: string; readonly ghost?: V }
+const N: Tag<string[]> = { kind: "n" }, B: Tag<RegExp> = { kind: "b" };
+const f = (g: Tag): boolean => g === N || g === B;
+try { console.log(f(N), f(B), N.ghost!.length); } catch (e) { console.log((e as Error).message); }`],
   ["w02-spread", `${T}
 ${NB}
 ${KEYED}
@@ -507,6 +513,35 @@ const X = make<number>("x"), Y = make<boolean>("y");
 const names = (l: readonly (Tag | string)[] | Tag): string => { if (!Array.isArray(l)) return "one"; let r = ""; for (let i = 0; i < l.length; i++) { const t: Tag | string | undefined = l[i]; if (typeof t === "string") r += t; else if (t !== undefined) r += t.kind; } return r; };
 console.log(names([X, "lit", Y]), names(X));`],
 ];
+
+/** Events defined by a generic: with no fields, and with fields of two kinds. */
+export const EV_DEFINED = {
+  "events-defined-without-fields": `interface Kind { readonly kind: string }
+type Fields = { readonly [name: string]: Kind };
+interface Ev<N extends string = string, F extends Fields = Fields> { readonly event: N; readonly f?: F }
+const defined = new Set<Ev>();
+const define = <N extends string, F extends Fields>(name: N, fields: F): Ev<N, F> => {
+  if (fields === null || typeof fields !== "object") throw new TypeError("fields");
+  const e: Ev<N, F> = Object.freeze({ event: name }); defined.add(e); return e;
+};
+const again = define("again", {});
+const list: readonly Ev[] = [again];
+console.log(defined.has(list[0]!), list[0]!.event, list[0] === again, Object.isFrozen(again));`,
+  "events-defined-with-fields": `interface Kind<V = unknown> { readonly kind: string; readonly v?: V }
+type Fields = { readonly [name: string]: Kind };
+interface Ev<N extends string = string, F extends Fields = Fields> { readonly event: N; readonly f?: F }
+const NUM: Kind<number> = Object.freeze({ kind: "num" }); const ON: Kind<boolean> = Object.freeze({ kind: "on" });
+const isKind = (k: Kind | null | undefined): k is Kind => k === NUM || k === ON;
+const defined = new Set<Ev>();
+const define = <N extends string, F extends Fields>(name: N, fields: F): Ev<N, F> => {
+  if (fields === null || typeof fields !== "object") throw new TypeError("fields");
+  for (const k of Object.keys(fields)) if (!isKind(fields[k])) throw new TypeError(k);
+  const e: Ev<N, F> = Object.freeze({ event: name }); defined.add(e); return e;
+};
+const scored = define("scored", { by: NUM }); const lit = define("lit", { on: ON });
+const list: readonly Ev[] = [scored, lit];
+for (let i = 0; i < list.length; i++) console.log(defined.has(list[i]!), list[i]!.event);`,
+};
 
 /** A library of events: its types, as a script's declarations. */
 export const EV_TYPES = `type EvValue = number | boolean | string;

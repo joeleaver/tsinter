@@ -12,7 +12,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Lift } from "../src/frontend/lowering/refusal-lifts.js";
 import { compile } from "../src/index.js";
 import { build, nodeRun, outputOf, program, write } from "./implemented-module-programs.js";
-import { AS_BEFORE, BY_RULE, DYNAMIC, EV_FROM_UNKNOWN, EV_GUARD, EV_IMPORT, EV_LIB, EV_MAIN, EV_SAVE, EV_TYPES, EV_TYPES_EXPORTED, NB, NEAR, OTHERS, QUIET, STATIC, T, WAYS } from "./phantom-field-programs.js";
+import { AS_BEFORE, BY_RULE, DYNAMIC, EV_DEFINED, EV_FROM_UNKNOWN, EV_GUARD, EV_IMPORT, EV_LIB, EV_MAIN, EV_SAVE, EV_TYPES, EV_TYPES_EXPORTED, NB, NEAR, OTHERS, QUIET, STATIC, T, WAYS } from "./phantom-field-programs.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 const state = vi.hoisted(() => ({
@@ -77,6 +77,7 @@ const ROWS: Row[] = [
   together("nothing-dynamic", STATIC),
   together("into-dynamic-values-and-back", DYNAMIC),
   together("quiet-collections", QUIET),
+  ...Object.entries(EV_DEFINED).map(([id, src]) => ({ id, src })),
   { id: "events-global", src: EV_MAIN + EV_SAVE, files: { "types.d.ts": EV_TYPES, "events.ts": EV_LIB }, tsconfig: TSCONFIG },
   { id: "events-module", src: EV_IMPORT("./types.d.ts") + EV_MAIN + EV_FROM_UNKNOWN, files: { "types.d.ts": EV_TYPES_EXPORTED, "events.ts": EV_IMPORT("./types.d.ts") + EV_LIB + EV_GUARD }, tsconfig: TSCONFIG },
   { id: "events-declare-module", src: EV_IMPORT("evtypes") + EV_MAIN, files: { "types.d.ts": `declare module "evtypes" {\n${EV_TYPES_EXPORTED}\n}`, "events.ts": EV_IMPORT("evtypes") + EV_LIB }, tsconfig: TSCONFIG },

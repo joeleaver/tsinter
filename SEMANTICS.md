@@ -11686,8 +11686,10 @@ dynamic value could bring the key (frontend/types/phantom-crossings.ts):
 
 This asks whether the program can do so anywhere, not whether the value gets
 there, so it refuses some programs that would be right. `Object.entries` and
-`Object.values` of such a record, and `??` with a default on the field of one
-instantiation, are refused too.
+`Object.values` of such a record, `??` with a default on the field of one
+instantiation, and a member read off the field's value (`t.ghost!.length`,
+`t.ghost?.length`), where Node throws S119's TypeError or answers `undefined`,
+are refused too.
 
 (b) **Every other flow copies, and a copy the program could observe is
 refused at compile time** (SC1090, "the slot would hold a COPY where
