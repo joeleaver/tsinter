@@ -182,8 +182,7 @@ export class OpenedChoice {
       if (result.module === null) return drop(result.diagnostics[0]?.message ?? "refused", result.diagnostics[0]?.loc);
       const unsafe = opened.unsafe ?? (settings.recordFamilies.on ? settings.recordFamilies.unsafe : null);
       if (unsafe !== null) return drop(unsafe);
-      const checked = opened.checked.get(result.module);
-      if (checked !== undefined) return drop("a dynamic value checked into it there could lose fields", checked);
+      if (!opened.ordered.has(result.module)) return drop("a union there could take a dynamic value as another of its members");
       const had = before?.module ? alwaysStops(before.module) : null;
       for (const [at, loc] of alwaysStops(result.module)) {
         if (notes.places.has(at) || opened.places.has(at) || had?.has(at) !== true) return drop("the value still has no place there", loc);

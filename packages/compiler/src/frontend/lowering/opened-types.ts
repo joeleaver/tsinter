@@ -8,7 +8,6 @@ import * as ts from "../ts7/adapter.js";
 import { placeKey } from "../types/opened-types.js";
 import { completeTypes } from "../types/known-optional.js";
 import type { Lowerer } from "./lowerer.js";
-import { checkedIntoOpened } from "./opened-checks.js";
 
 const recordsOf = (L: Lowerer, t: IrType): string[] =>
   (t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []) : [t]).flatMap((x) => (x.kind === "record" ? [x.shapeId] : []));
@@ -42,12 +41,10 @@ export function noteUse(L: Lowerer, a: IrType, b: IrType, loc: SrcLoc): void {
 export function notePassOver(L: Lowerer, m: IrModule | null): void {
   if (m === null) noteRefusedUses(L);
   const { opened } = L.shapes;
-  if (opened === null) {
-    if (L.openedTypes.found) L.openedTypes.noteIds(m, { shapes: L.shapes.givenIds(), unions: L.unions.givenIds() });
-  } else if (m !== null) {
-    const at = checkedIntoOpened(m, { shape: (id) => L.shapes.get(id), arms: (id) => L.unions.get(id)?.arms, isOpened: (arms) => opened.holdPair(arms) });
-    if (at !== null) L.openedTypes.checked.set(m, at);
-  }
+  if (opened === null && !L.openedTypes.found) return;
+  const ids = { shapes: L.shapes.givenIds(), unions: L.unions.givenIds() };
+  if (opened === null) L.openedTypes.noteIds(m, ids);
+  else if (m !== null) L.openedTypes.noteOrder(m, ids, opened);
 }
 
 /** The same for the members that a refused program read, wrote or called on a

@@ -15,7 +15,8 @@
 import { accessorSlotProp, type IrModule, type IrRecordShape, type IrType, type SrcLoc, typeKey } from "../../ir/nodes.js";
 import * as ts from "../ts7/adapter.js";
 import { type CompleteTypes, ShapeNames } from "./known-optional.js";
-import type { GivenIds } from "./registries.js";
+import { ordersShown, type UnionTables } from "./opened-order.js";
+import type { GivenIds, GivenUnionIds } from "./registries.js";
 
 /** What a lowering's registries say of its record types. */
 export interface NotedShapes {
@@ -70,8 +71,10 @@ export const placeKey = (loc: SrcLoc): string => `${loc.file}\0${loc.start}`;
 /** The ids of a pass's record types and unions. */
 export interface PassIds {
   readonly shapes: GivenIds;
-  readonly unions: Omit<GivenIds, "isLike">;
+  readonly unions: GivenUnionIds;
 }
+
+const tablesOf = ({ shapes, unions }: PassIds): UnionTables => ({ types: { shape: shapes.shape, arms: unions.arms }, unions: unions.unions });
 
 /** The pairs a lowering noted, and the types it has opened. */
 export class OpenedTypes {
@@ -87,9 +90,9 @@ export class OpenedTypes {
   private readonly open: ReadonlyMap<string, ReadonlyMap<string, ts.Type>>;
   /** Why the lowering cannot be kept, if it cannot. */
   unsafe: string | null = null;
-  /** By module, where a pass that has opened types checks a dynamic value into
-   * one (lowering/opened-checks.ts). */
-  readonly checked = new WeakMap<IrModule, SrcLoc>();
+  /** The modules of passes with opened types whose unions were all shown to
+   * have the order they have without (opened-order.ts). */
+  readonly ordered = new WeakSet<IrModule>();
   /** The ids of each pass that noted a pair: by its module, and the last's. */
   private readonly ids = new WeakMap<IrModule, PassIds>();
   private lastIds: PassIds | null = null;
@@ -125,6 +128,19 @@ export class OpenedTypes {
   /** The ids in the module `m` of this lowering, or in its last pass. */
   idsIn(m: IrModule | null): PassIds | null {
     return (m === null ? undefined : this.ids.get(m)) ?? this.lastIds;
+  }
+
+  /** A pass with opened types gave `m`: are its unions in the order of the
+   * lowering whose ids it was given? */
+  noteOrder(m: IrModule, ids: PassIds, openings: ShapeOpenings): void {
+    if (this.keptIds === null) return;
+    const base = tablesOf(this.keptIds);
+    const names = new ShapeNames(base.types);
+    const wasNarrower = (wide: string, narrow: string): boolean => {
+      const [w, n] = [names.of(wide), names.of(narrow)];
+      return w !== null && n !== null && this.isPair(w, n);
+    };
+    if (ordersShown(tablesOf(ids), (wide, narrow) => openings.isNarrower(wide, narrow), base, wasNarrower)) this.ordered.add(m);
   }
 
   /** Is `narrow` one of the types that `wide` holds where it is opened? */
@@ -200,8 +216,20 @@ export class ShapeOpenings {
   private readonly names: ShapeNames;
   private readonly mapping = new Set<string>();
 
-  constructor(private readonly table: OpenedTypes, types: CompleteTypes) {
+  /** The shapes of each type opened here, by the id of its plain record. */
+  private readonly narrower = new Map<string, ReadonlySet<string>>();
+
+  constructor(private readonly table: OpenedTypes, private readonly types: CompleteTypes) {
     this.names = new ShapeNames(types);
+  }
+
+  /** The openings of the pass before, whose shape ids hold here. */
+  adopt(from: ShapeOpenings): void {
+    for (const [wide, narrow] of from.narrower) this.narrower.set(wide, narrow);
+  }
+
+  isNarrower(wide: string, narrow: string): boolean {
+    return this.narrower.get(wide)?.has(narrow) === true;
   }
 
   /** Is one of `arms` an opened type, or one that an opened type holds? */
@@ -237,6 +265,12 @@ export class ShapeOpenings {
           return null;
         }
         arms.set(typeKey(t), t);
+      }
+      const others = [...arms.values()].flatMap((a) => (a.kind === "record" && a.shapeId !== shapeId ? [a.shapeId] : []));
+      const plain = this.types.shape(shapeId);
+      if (others.length > 0 && plain !== null) {
+        this.narrower.set(shapeId, new Set(others));
+        plain.openedPlain = true;
       }
       return [...arms.values()].sort((a, b) => (typeKey(a) < typeKey(b) ? -1 : 1));
     } finally {

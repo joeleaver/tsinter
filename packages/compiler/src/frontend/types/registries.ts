@@ -13,8 +13,18 @@ export interface GivenIds {
   readonly count: number;
   readonly byKey: ReadonlyMap<string, string>;
   readonly byType: readonly ReadonlyMap<ts.Type, string>[];
-  /** Has the shape `id` these fields, by name, and this form? */
+  /** Has the shape `id` these fields, by name, and this form? Slots that a
+   * later pass added (rest-keys.ts) do not count: the first pass, which gives
+   * the ids, has none. */
   readonly isLike: (id: string, form: Pick<IrRecordShape, "fields" | "tuple" | "indexValue">) => boolean;
+  /** The shape `id`, once it is complete. */
+  readonly shape: (id: string) => IrRecordShape | null;
+}
+
+/** The same of a union registry. */
+export interface GivenUnionIds extends Pick<GivenIds, "count" | "byKey" | "byType"> {
+  readonly unions: readonly IrUnionDef[];
+  readonly arms: (id: string) => readonly IrType[] | null;
 }
 
 /** The frontend's record-shape interner. Records are monomorphic structural
@@ -111,13 +121,14 @@ export class ShapeRegistry {
   }
 
   givenIds(): GivenIds {
-    const { shapes, byKey, byId } = this;
+    const { shapes, byKey, byId, pendingRec } = this;
     const isLike: GivenIds["isLike"] = (id, { fields, tuple, indexValue }) => {
       const s = byId.get(id);
+      const own = (all: IrRecordShape["fields"]): string[] => all.flatMap((f) => (f.added === true ? [] : [f.name]));
       return s !== undefined && (s.tuple === true) === (tuple === true) && (s.indexValue === undefined) === (indexValue === undefined) &&
-        s.fields.length === fields.length && s.fields.every((f, i) => f.name === fields[i]!.name);
+        own(s.fields).join("\0") === own(fields).join("\0");
     };
-    return { count: shapes.length + (this.numbered?.count ?? 0), byKey, byType: [this.idOf, this.recIds], isLike };
+    return { count: shapes.length + (this.numbered?.count ?? 0), byKey, byType: [this.idOf, this.recIds], isLike, shape: (id) => (pendingRec.has(id) ? null : byId.get(id) ?? null) };
   }
 
   /** Runs `map`, which maps the record type `t`. */
@@ -292,6 +303,7 @@ export class ShapeRegistry {
     for (const id of from.pendingRec) this.pendingRec.add(id);
     for (const id of from.spreadOrdered) this.spreadOrdered.add(id);
     if (from.families !== null) this.families?.adopt(from.families);
+    if (from.opened !== null) this.opened?.adopt(from.opened);
     if (unmet) this.forgetOptional(from);
   }
 
@@ -376,15 +388,16 @@ export class UnionRegistry {
   knownOptional: KnownOptional | null = null;
   /** ShapeRegistry.keepIds's twin: the registry whose ids this one gives
    * again, and how many it gave that are not that one's. */
-  private numbered: Omit<GivenIds, "isLike"> | null = null;
+  private numbered: GivenUnionIds | null = null;
   private added = 0;
 
-  keepIds(from: Omit<GivenIds, "isLike">): void {
+  keepIds(from: GivenUnionIds): void {
     this.numbered = from;
   }
 
-  givenIds(): Omit<GivenIds, "isLike"> {
-    return { count: this.unions.length + (this.numbered?.count ?? 0), byKey: this.byKey, byType: [this.recIds] };
+  givenIds(): GivenUnionIds {
+    const { unions, byId, pendingRec } = this;
+    return { unions, arms: (id) => (pendingRec.has(id) ? null : byId.get(id)?.arms ?? null), count: this.unions.length + (this.numbered?.count ?? 0), byKey: this.byKey, byType: [this.recIds] };
   }
 
   private freshId(key: string | null, t: ts.Type | null): string {
