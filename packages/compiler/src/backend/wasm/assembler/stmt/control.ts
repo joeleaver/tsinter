@@ -96,7 +96,10 @@ export const stmtControlPart = {
           this.brTo(fin.pos, false);
           return;
         }
-        if (s.value !== null) this.walkValue(s.value);
+        if (s.value !== null) {
+          this.walkValue(s.value);
+          this.emitNoteNewValue();
+        }
         code.return_();
         return;
       }

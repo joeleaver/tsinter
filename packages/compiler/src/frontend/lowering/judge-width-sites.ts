@@ -2,6 +2,7 @@
  * island spread into a declared record shape, that the program could
  * observe refuses by name (SC1090). */
 import { type IrType, typeEquals } from "../../ir/nodes.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { armFailureNote } from "./arm-failures.js";
 import { freshLiteralKeysDiffer } from "./fresh-literal-keys.js";
@@ -9,11 +10,12 @@ import { readonlyCopyUnobserved } from "./readonly-copies.js";
 import { copiedFields, deepFresh, destBinding, fresh, isWritten, judgeValue, keysDiffer, printDiffer, retagArgsFresh, soleCopyUse, sourceIsSole } from "./width-copy-fresh.js";
 import { IDENTITY, isComposite, KEYS, tkey, UNKNOWN, WRITE_FROM, WRITE_TO } from "./width-copy-tables.js";
 import type { Site, WidthCx } from "./width-cx.js";
-import { callReach, pairsOf } from "./width-reach.js";
+import type { Lowerer } from "./lowerer.js";
+import { callReach, pairsOf, partPairsOf } from "./width-reach.js";
 import { atKey } from "./tuple-arms.js";
 import { noteFamilyPairs } from "./record-families.js";
 import { tupleOverArray } from "./tuple-pairs.js";
-import { refsOf } from "./width-uses.js";
+import { boxesPart, refsOf } from "./width-uses.js";
 
 /** A copy that is compared by identity stands for what it was made of: the
  * source's type is compared too, back through every copy of a copy. Asked
@@ -30,10 +32,30 @@ function identityOfCopied(cx: WidthCx, pairs: readonly { from: IrType; to: IrTyp
   }
 }
 
+/** A refused copy: what to report, and the pairs of types it copies between
+ * (none for the spread of a dynamic value). */
+export interface RefusedSite {
+  readonly diag: ScrDiagnostic;
+  readonly pairs: readonly { readonly from: IrType; readonly to: IrType }[];
+}
+
+/** Reports a refused copy, and notes it for the lowerings that could do
+ * without it: tuples in their arrays' slots, record families. Not where it is
+ * judged: a first judgement can be put aside for another (width-copies.ts). */
+export function reportRefusedSite(L: Lowerer, { diag, pairs }: RefusedSite): void {
+  if (pairs.some(({ from, to }) => {
+    const tuple = tupleOverArray(L, from);
+    return tuple !== null && to.kind === "array" && typeEquals(tuple.elem, to.elem);
+  })) L.tupleArms.places.add(atKey(diag.loc));
+  if (pairs.length > 0) noteFamilyPairs(L, pairs, diag.loc);
+  L.pushDiag(diag);
+}
+
 /** S125 (b): every width copy the program could observe refuses by name
  * (SC1090), and so does GH #148's island spread into a declared record
- * shape that may lack some of its keys. */
-export function judgeWidthSites(cx: WidthCx): void {
+ * shape that may lack some of its keys. Answers the refusals. */
+export function judgeWidthSites(cx: WidthCx): RefusedSite[] {
+  const refused: RefusedSite[] = [];
   const reported = new Set<string>();
   // (fb73ae21 review) A typed value that crosses into a dynamic slot (an
   // `object`-typed binding, a Set<object> element, a WeakMap<object, …>
@@ -57,7 +79,13 @@ export function judgeWidthSites(cx: WidthCx): void {
   const pairsAt = (s: Site): { from: IrType; to: IrType }[] => {
     const acc = new Map<string, { from: IrType; to: IrType }>();
     pairsOf(cx, s.callee, acc);
-    return [...acc.values()];
+    const pairs = [...acc.values()];
+    if (s.spread !== true || !cx.spreadParts || pairs.length === 0) return pairs;
+    // Only the spread list itself is no one else's (below). A list of the same
+    // types inside an element is a pair of its own, judged as a nested one.
+    const parts = new Map<string, { from: IrType; to: IrType }>();
+    partPairsOf(cx, s.callee, parts);
+    return [pairs[0]!, ...parts.values()];
   };
   if (cx.L.tupleArms.share) identityOfCopied(cx, cx.sites.flatMap(pairsAt));
   for (const s of cx.sites) {
@@ -107,6 +135,7 @@ export function judgeWidthSites(cx: WidthCx): void {
     let blame = top;
     for (const p of pairs) {
       const isTop = p === top;
+      if (isTop && s.spread === true && cx.spreadParts && !boxesPart(cx.L, p.from, p.to)) continue;
       let why: string | null = null;
       // By type, flow-insensitively: the fallback wherever the binding
       // does not account for every use.
@@ -152,20 +181,16 @@ export function judgeWidthSites(cx: WidthCx): void {
     const at = `${s.loc.file}:${s.loc.start}`;
     if (reported.has(at)) continue;
     reported.add(at);
-    if (pairs.some(({ from, to }) => {
-      const tuple = tupleOverArray(cx.L, from);
-      return tuple !== null && to.kind === "array" && typeEquals(tuple.elem, to.elem);
-    })) cx.L.tupleArms.places.add(atKey(s.loc));
-    noteFamilyPairs(cx.L, pairs, s.loc);
     const nested = blame !== top ? ` (inside it, '${cx.L.fmt(blame.from)}' into '${cx.L.fmt(blame.to)}')` : "";
-    cx.L.pushDiag(
-      unsupportedDiag(
+    refused.push({
+      pairs,
+      diag: unsupportedDiag(
         "SC1090",
         s.loc,
         `a '${cx.L.fmt(top.from)}' value where '${cx.L.fmt(top.to)}' is expected${nested}: the slot would hold a COPY where JavaScript shares the object, and ${reason} (SEMANTICS.md S125)${armFailureNote(cx.L, s.loc)}`,
         `give the slot the value's own type ('${cx.L.fmt(top.from)}'), or make the function generic over it (<T extends ${cx.L.fmt(top.to)}>(x: T) keeps the object)`,
       ),
-    );
+    });
   }
   // GH #148 (review): `{ ...x }` over a dynamic source into a declared
   // record shape keeps only the shape's fields, where Node's object keeps
@@ -184,13 +209,15 @@ export function judgeWidthSites(cx: WidthCx): void {
     const at = `${s.loc.file}:${s.loc.start}`;
     if (reported.has(at)) continue;
     reported.add(at);
-    cx.L.pushDiag(
-      unsupportedDiag(
+    refused.push({
+      pairs: [],
+      diag: unsupportedDiag(
         "SC1090",
         s.loc,
         `an object spread of a dynamic value into '${cx.L.fmt(s.t)}': the record keeps only the type's own fields where JavaScript's object keeps every key the source has, and ${KEYS} (SEMANTICS.md S125)`,
         `give the slot a dynamic type ('any' or 'unknown') to keep every key, or copy the fields you need explicitly ({ b: x.b })`,
       ),
-    );
+    });
   }
+  return refused;
 }

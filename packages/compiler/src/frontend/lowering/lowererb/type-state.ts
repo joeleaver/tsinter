@@ -11,6 +11,8 @@ import * as ts from "../../ts7/adapter.js";
 import type { IrExpr, IrType, SrcLoc } from "../../../ir/nodes.js";
 import { ShapeRegistry, UnionRegistry } from "../../types/registries.js";
 import { GenericFnInfo } from "../calls/generic-instances.js";
+import type { StructuralArg } from "../calls/structural-fit.js";
+import type { LateAnswers } from "../classes/late-classes.js";
 import type { ExecCompanionEntry } from "../regex/exec-companion.js";
 import type { FnCtx } from "../fn-ctx.js";
 import type { KeyedWrite } from "../pass-valid.js";
@@ -50,6 +52,16 @@ export class LowererTypeState extends LowererClassFnState {
    * them whatever the checker declared. */
   readonly widthSpecInfos = new Map<ts.Node, GenericFnInfo>();
   readonly widthBoundParams = new Set<ts.Symbol>();
+  /** GH #1137 (calls/structural-class.ts): the infos of the functions
+   * instantiated over a class instance where they ask for a structure with
+   * methods, and those of widthBoundParams bound so, whose methods' results
+   * are converted to what the structure promises. */
+  readonly structuralInfos = new Map<ts.Node, GenericFnInfo>();
+  readonly structuralParams = new Set<ts.Symbol>();
+  /** The first argument bound so, for refuseLateSubclass. */
+  firstStructuralArg: StructuralArg | null = null;
+  /** What was asked about the classes below a class (classes/late-classes.ts). */
+  readonly lateAnswers: LateAnswers = new Map();
   /** stmts/evolving-array.ts: each TypeScript `const xs = []` binding's
    * evolved static array type (null: the rule does not apply). */
   readonly evolvedArrayTypes = new Map<ts.VariableDeclaration, { ts: ts.Type; ir: IrType } | null>();
@@ -230,4 +242,9 @@ export class LowererTypeState extends LowererClassFnState {
   /** GH #713: the typed composites calls through ambient globals take back
    * by reference, by typeKey (island-views/view-results.ts). */
   readonly viewResultTypes = new Set<string>();
+  /** GH #1056: the lowered plain functions that answer a dynamic value, by
+   * name, and the types calls through ambient globals declare themselves
+   * (island-views/new-results.ts). */
+  readonly dynamicAnswers = new Map<string, ts.Node>();
+  readonly buildableUses: IrType[] = [];
 }

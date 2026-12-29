@@ -33,7 +33,7 @@ export function dynamicShapeRefusal(L: Lowerer, call: ts.CallExpression, member:
   if (nameIndependentMember(member)) return null;
   const args = call.arguments;
   if (args.some(ts.isSpreadElement)) return { node: call, surface: `${member} with a spread argument` };
-  const ov = emitOverrideComparable(info);
+  const ov = emitOverrideComparable(L, info);
   if (ov) {
     return {
       node: call,

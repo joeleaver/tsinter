@@ -274,13 +274,26 @@ function callsOptional(L: Lowerer, receiver: ts.Expression, field: string): bool
   return (prop.flags & ts.SymbolFlags.Optional) !== 0 || (t.isUnionType() ? t.getTypes() : [t]).some((a) => (a.flags & ts.TypeFlags.Undefined) !== 0);
 }
 
+/** Is there a record of a family in `t`? Never without families. */
+export function reachesFamily(L: Lowerer, t: IrType): boolean {
+  return L.shapes.families !== null && reaches(L, t, (x) => isFamily(L, x));
+}
+
 /** What tells apart, with families, two instances of a generic function that
  * have the same parameters: one body reads a field as required, the other not.
  * Empty without families. */
 export function familyInstanceKey(L: Lowerer, bound: Iterable<readonly [IrType | null, ts.Type | undefined]>): string {
   const families = L.shapes.families;
   if (families === null) return "";
-  return [...bound].map(([t, type]) => `|${t === null ? "" : typeKey(t)}${type !== undefined && (t === null || reaches(L, t, (x) => isFamily(L, x))) ? `#${families.numberOf(type)}` : ""}`).join("");
+  return [...bound].map(([t, type]) => `|${t === null ? "" : typeKey(t)}${type !== undefined && (t === null || reachesFamily(L, t)) ? `#${families.numberOf(type)}` : ""}`).join("");
+}
+
+/** Is `t` a union of a family's record and another record type? A dynamic
+ * record that belongs to another arm may fit the family's there. */
+export function mixesFamily(L: Lowerer, t: IrType): boolean {
+  if (t.kind !== "union" || L.shapes.families === null) return false;
+  const records = (L.unions.get(t.unionId)?.arms ?? []).filter((a) => a.kind === "record");
+  return records.length > 1 && records.some((a) => isFamily(L, a));
 }
 
 /** The nodes that take a record of a family and make or change none, beside
@@ -299,18 +312,13 @@ export function unsafeFamilies(L: Lowerer, mod: IrModule, late = false): string 
   if (families.lost) return "a copy without a field of the record";
   const optional = new Map([...families.shapes].map((id) => [id, new Set(L.shapes.get(id)!.fields.filter((f) => f.optional === true).map((f) => f.name))]));
   if (unnotedShapes(L, mod, optional, HARMLESS).size > 0) return "a record made without a note of its keys";
-  // A union where a record that belongs to another arm may now fit the family's.
-  const mixed = (t: IrType): boolean => {
-    const records = t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []).filter((a) => a.kind === "record") : [];
-    return records.length > 1 && records.some((a) => isFamily(L, a));
-  };
   let found: string | null = null;
   const left: unknown[] = [mod.functions];
   for (let v = left.pop(); left.length > 0 || v !== undefined; v = left.pop()) {
     if (v === null || typeof v !== "object") continue;
     const e = v as IrExpr;
     if (e.kind === "unionNarrow" && readsLoose(L, e.value) && !families.tested.has(e.value)) found = "a field read without a check";
-    if ((e.kind === "dynCheck" || e.kind === "jsExit" || e.kind === "jsFits") && reaches(L, e.kind === "jsFits" ? e.target : e.type, mixed)) found = "a dynamic value checked into a union";
+    if ((e.kind === "dynCheck" || e.kind === "jsExit" || e.kind === "jsFits") && reaches(L, e.kind === "jsFits" ? e.target : e.type, (t) => mixesFamily(L, t))) found = "a dynamic value checked into a union";
     for (const [k, x] of Object.entries(v)) if (k !== "type" && k !== "loc") left.push(x);
   }
   return found;

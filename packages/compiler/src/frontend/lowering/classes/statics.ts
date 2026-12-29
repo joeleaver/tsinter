@@ -17,6 +17,7 @@ import type { ClassInfo } from "./class-info.js";
 import { lowerClassDecoration, fenceDecorationThrows } from "./decorators.js";
 import { withInstanceBindings } from "./generics.js";
 import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarchy.js";
+import { askBelow } from "./late-classes.js";
 
 /** The class's members whose computed name may not hold the name its type
    * spelled (exprs/literal-key.ts), after those of a class expression it
@@ -336,7 +337,7 @@ import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarch
    * the value always carries the declaring class's brand — Node's
    * TypeError cannot arise. */
   function classValueIsExactlyOwn(L: Lowerer, recv: ts.Expression, info: ClassInfo): boolean {
-    return exactClassOfReceiver(L, recv) === info || info.subclasses.length === 0;
+    return exactClassOfReceiver(L, recv) === info || !askBelow(L, info, "any body", () => info.subclasses.length > 0);
   }
 
   function staticCallOn(

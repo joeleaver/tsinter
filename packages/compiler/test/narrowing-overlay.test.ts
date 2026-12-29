@@ -290,7 +290,7 @@ describe("node translation", () => {
  * run on the inner facade, inside its own methods). */
 const PRIVATE = [
   "requireProject", "redirected", "anyType", "prefetchTypes", "typesWithPanicFence", "prefetchSymbols", "autoPrefetch",
-  "intrinsic", "computeAwaitedType", "promiseArgumentOf",
+  "intrinsic", "computeAwaitedType", "promiseArgumentOf", "checkersSymbolAt",
 ];
 
 describe("the overlay's checker", () => {

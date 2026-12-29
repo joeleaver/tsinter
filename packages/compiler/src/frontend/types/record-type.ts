@@ -29,6 +29,7 @@ import { contextResolutions, mapRecordStack, mapType } from "./map-type.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isNodeOptionRecordType, isNodeOptionMember, nodeOptionMemberSlot, slotOfMember } from "./node-options.js";
 import { isCjsExportLiteral } from "./provenance.js";
+import { indexTargetShape } from "./index-target-shape.js";
 import { keyedIndexShape } from "./keyed-index.js";
 import { inSpreadOrder, spreadLiteralOf } from "./spread-key-order.js";
 import { hookDepth, frameHookDepth } from "./record-groups.js";
@@ -128,6 +129,10 @@ export function mapRecordTypeWalk(widened: ts.Type, ctx: TypeMapperCtx, sensitiv
       // than leave references to a shape that is not this type's mapping.
       if (shapes.recursivePending(widened) && inner.kind !== "jsval" && inner.kind !== "dyn") return null;
       return inner;
+    }
+    if (inner.indexValue === undefined && !shapes.recursivePending(widened) && !isNodeOptionRecordType(widened, ctx)) {
+      const target = indexTargetShape(widened, inner.fields, ctx);
+      if (target !== null) return target;
     }
     if (shapes.recursivePending(widened)) {
       // The knot closed through this shape. Context-sensitive frames

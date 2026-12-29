@@ -4,6 +4,7 @@ import { guardPatternKey, patternKeyText, patternRead } from "./pattern-key.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { classInstanceRestValue, noteRecordRest } from "../class-rest.js";
+import { isIndexTargetRecord } from "../index-targets.js";
 import { copyAddedKeys } from "../rest-keys.js";
 import { absentFamilyFields } from "../record-families.js";
 import { orderNoteCopy } from "../record-order/copies.js";
@@ -396,6 +397,15 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
     const shape = L.shapes.get(srcType.shapeId);
     if (!shape) throw new Error(`lowerer bug: destructuring unknown shape ${srcType.shapeId}`);
     const hasRest = target.properties.some((p) => ts.isSpreadAssignment(p));
+    // A field of a type laid out as an index record is a key (GH #1135).
+    const keyed = isIndexTargetRecord(L, shape);
+    const typeOfField = (name: string): IrType | undefined => shape.fields.find((f) => f.name === name)?.type ?? (keyed ? shape.indexValue : undefined);
+    const readField = (name: string, type: IrType, loc: SrcLoc): IrExpr => {
+      const obj: IrExpr = { kind: "varRef", localId: tmp.id, type: srcType, loc };
+      return keyed
+        ? { kind: "recordKeyGet", obj, shapeId: srcType.shapeId, key: { kind: "strLit", value: name, type: STRING, loc }, overflowOnly: true, type, loc }
+        : { kind: "recordGet", obj, shapeId: srcType.shapeId, field: name, type, loc };
+    };
     for (const prop of target.properties) {
       // Shorthand `{ a }` assigns local a from field a; `{ a: x }` assigns
       // x from field a (a PropertyAssignment whose initializer is the
@@ -470,7 +480,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
         if (folded === null) {
           L.unsupported("SC1031", prop, "destructuring assignment with computed keys that do not fold to one property name");
         }
-        if (!shape.fields.some((f) => f.name === folded)) guardPatternKey(L, prop.name, folded, out);
+        if (typeOfField(folded) === undefined) guardPatternKey(L, prop.name, folded, out);
         fieldName = folded;
         bindTo = prop.initializer;
         // `{ a: x = 1 }`: the renamed target with a default parses as the
@@ -487,7 +497,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
         // Nested patterns and property/element targets: the element's
         // value (default applied at the target's own type) lands through
         // the shared non-variable machinery.
-        const fieldT = shape.fields.find((f) => f.name === fieldName)?.type;
+        const fieldT = typeOfField(fieldName);
         const dflt = dfltInit;
         lowerAssignTargetInto(L, out, bindTo, prop, dflt, (targetT) => {
           if (!fieldT) {
@@ -497,14 +507,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
             if (dflt && targetT) return L.lowerExprExpecting(dflt, targetT);
             L.unsupported("SC1031", prop, `destructuring the field '${fieldName}' the source shape does not carry`);
           }
-          let v: IrExpr = {
-            kind: "recordGet",
-            obj: { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) },
-            shapeId: srcType.shapeId,
-            field: fieldName,
-            type: fieldT,
-            loc: locOf(prop),
-          };
+          let v = readField(fieldName, fieldT, locOf(prop));
           v = patternRead(L, prop.name, fieldName, v, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, shape, hasRest, out);
           if (dflt && targetT) v = undefArmDefault(L, prop, dflt, v, targetT, out);
           return v;
@@ -527,7 +530,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
       if (!targetBinding) {
         L.rejectUnresolved(bindTo, `assignment to '${bindTo.text}' (not a writable local or module global)`);
       }
-      const fieldType = shape.fields.find((f) => f.name === fieldName)?.type;
+      const fieldType = typeOfField(fieldName);
       if (!fieldType) {
         // A defaulted target over a field the shape does not carry: the
         // read is always undefined, so the default IS the assignment (the
@@ -543,14 +546,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
         }
         L.unsupported("SC1031", prop, `destructuring the field '${fieldName}' the source shape does not carry`);
       }
-      let value: IrExpr = {
-        kind: "recordGet",
-        obj: { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) },
-        shapeId: srcType.shapeId,
-        field: fieldName,
-        type: fieldType,
-        loc: locOf(prop),
-      };
+      let value = readField(fieldName, fieldType, locOf(prop));
       value = patternRead(L, prop.name, fieldName, value, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, shape, hasRest, out);
       // `{ x = 1 }`: the default fires exactly when the field holds the
       // undefined arm (JS's rule), against the TARGET binding's own type.

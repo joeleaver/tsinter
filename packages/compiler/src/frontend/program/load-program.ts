@@ -285,6 +285,7 @@ export function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & 
     entry,
     moduleOrder: [],
     configDiags,
+    liftedConflicts: devConflictDiags(dev.lifted),
     projectWorld: projectWorldOf(options),
     ...(mixed ? { packageChecks: { loweringSet, setOf, configOf, worlds: () => (worlds ??= buildWorlds()), typedByWrites } } : {}),
     disposeAll: () => {

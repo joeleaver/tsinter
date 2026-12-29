@@ -25,6 +25,7 @@ import { lowerErrorCaptureStackTrace } from "./builtin-statics.js";
 import { chainedCallStep } from "../exprs/optional-chain.js";
 import { lowerCall } from "./call.js";
 import { nullishValueUnitOf } from "./nullish-bindings.js";
+import { structuralOptionalCall } from "./structural-class.js";
 
 /** Calls whose dynamic-arm callback scope is open (lowerCall). */
 const armCallScoped = new WeakSet<ts.CallExpression>();
@@ -190,6 +191,9 @@ export function lowerEarlyCallForms(L: Lowerer, expr: ts.CallExpression, loc: Sr
     const timeoutOptional = L.lowerTimeoutMethodCall(expr, expr.expression);
     if (timeoutOptional) return timeoutOptional;
   }
+  // `o.get?.(f)` on a parameter bound to its argument's class (GH #1137).
+  const structuralOptional = structuralOptionalCall(L, expr);
+  if (structuralOptional) return structuralOptional;
   // `req.stream?.on(...)` — the http2 compatibility request's h2-only
   // stream member, guarded. The allowHTTP1 lowering serves every
   // connection as HTTP/1.1, where Node answers undefined for req.stream:

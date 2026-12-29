@@ -9,6 +9,7 @@ import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
 import { finishDroppedReturns } from "../gen-dropped-returns.js";
+import { buildNewResults } from "../island-views/new-results.js";
 import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
 import { liveProcessEnv } from "../builtins/env-live.js";
@@ -19,7 +20,8 @@ import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { tupleOpenPass } from "../tuple-open-pass.js";
-import { widthCopyPass } from "../width-copies.js";
+import { refuseLateSubclass } from "../calls/structural-class.js";
+import { copiesOfMissing, widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
 import { lowerEmitOverrideSpec } from "../events/emit-overrides.js";
@@ -223,6 +225,7 @@ export const lwLowerProgramPart = {
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
     linkCopies(this, functions);
+    if (this.listsConverted) copiesOfMissing(functions);
     // GH #30: process.env is one live record. After every pass that adds a
     // write or a copy, and after S125, which judges the copies as they are
     // made.
@@ -230,6 +233,9 @@ export const lwLowerProgramPart = {
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
     normalizeUnitSeqs(functions);
+    // GH #1137: every body is lowered, so every class the program names is
+    // there now.
+    refuseLateSubclass(this);
 
     if (this.remainder) {
       // Deferred collection diagnostics nothing flushed — declarations no
@@ -317,6 +323,7 @@ export const lwLowerProgramPart = {
     this.locateRuntimeFences(functions);
     this.markSloppyWrites(functions);
     this.stampCloneFunctionSources(functions);
+    const newResults = buildNewResults(this);
 
     // Computed before the module gate: retention resolves every class name
     // the emitted program references, flushing deferred class diagnostics
@@ -358,6 +365,7 @@ export const lwLowerProgramPart = {
             ...(dynamicResolve !== null ? { dynamicResolve } : {}),
             ...(settleChecks !== null ? { settleChecks } : {}),
             ...(viewResults !== null ? { viewResults } : {}),
+            ...(newResults !== null ? { newResults } : {}),
           };
     return {
       module,

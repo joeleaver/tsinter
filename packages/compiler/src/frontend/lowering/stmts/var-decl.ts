@@ -21,6 +21,7 @@ import { genericIfaceBindingKeepsClass } from "../classes/generics.js";
 import { streamClassAliasDecl } from "../stream/module-calls.js";
 import { builtinMemberRequireDecl } from "../builtins/imports.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl } from "../builtins/create-require.js";
+import { testedInitializer } from "../isarray-static-read.js";
 import { isVarDeclared, hoistVarBinding } from "./hoisting.js";
 import { jsvalFlavoredType } from "./jsval-patterns.js";
 import { provenanceElidedConstDecl } from "./var-statement.js";
@@ -56,7 +57,12 @@ function jsLetAssignedUnion(L: Lowerer, decl: ts.VariableDeclaration, sym: ts.Sy
   return found;
 }
 
-export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: boolean): IrStmt | null {
+/** `tested`: the initializer, where the caller has already had it lowered as
+ * the typed read of a tested list's element (testedInitializer). (The TDZ box
+ * below leaves it unused and lowers the initializer itself, so the index is
+ * still evaluated once. The read turns away a constant that a function
+ * captures.) */
+export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: boolean, tested: IrExpr | null = null): IrStmt | null {
     // --provenance-sources: an elided pure-annotated dead const emits
     // nothing (collectGlobals registered no global by the same test —
     // see provenanceElidedConstDecl). Checked FIRST: the mixin/alias
@@ -345,7 +351,9 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     // the type tsc evolves it to (stmts/evolving-array.ts).
     const evolved = evolvedArrayType(L, decl);
     try {
-      init = evolved !== null ? L.lowerExprExpecting(decl.initializer, evolved) : L.lowerExpr(decl.initializer);
+      init = evolved !== null
+        ? L.lowerExprExpecting(decl.initializer, evolved)
+        : (tested ?? testedInitializer(L, decl) ?? L.lowerExpr(decl.initializer));
     } catch (e) {
       // R2 (S129): no salvage after a stub touch — the binding's uses are
       // the SC2004 cascade, which defers with the touch's fence.

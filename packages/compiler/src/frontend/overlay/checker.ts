@@ -110,8 +110,8 @@ export class OverlayChecker extends CheckerFacade {
 
   /* ── no node either way: the overlay's answer as it is ── */
 
-  override setSymbolRedirect(fn: ((symbol: Ts7Symbol, use: "decl" | "alias") => Ts7Symbol | null) | null): void {
-    this.inner.setSymbolRedirect(fn);
+  override setSymbolRedirect(fn: ((symbol: Ts7Symbol, use: "decl" | "alias") => Ts7Symbol | null) | null, exportFor: ((symbol: Ts7Symbol) => Ts7Symbol | null) | null = null): void {
+    this.inner.setSymbolRedirect(fn, exportFor);
   }
 
   override symbolDeclaredIn(symbol: Ts7Symbol, pred: (path: string) => boolean): boolean {

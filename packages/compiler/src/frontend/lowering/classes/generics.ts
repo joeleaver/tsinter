@@ -206,7 +206,7 @@ import { genericOverrideBelow, exactInstanceClassOf, findGenericMethodOn, isSubc
     recvIr?: IrExpr,): IrExpr {
     const name = access.name.text;
     let { declarer, info } = found;
-    if (genericOverrideBelow(L, recvInfo, name)) {
+    if (genericOverrideBelow(L, recvInfo, name, access.expression)) {
       const exact = exactInstanceClassOf(L, access.expression);
       const refound = exact ? findGenericMethodOn(L, exact, name) : null;
       if (!refound) {
