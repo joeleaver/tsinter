@@ -11,8 +11,6 @@ import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { CompileOptions } from "../src/index.js";
 import { type Backend, build, nodeRun, outputOf, program, type Program, textOf, TSCONFIG, write } from "./implemented-module-programs.js";
-import { nativeRun } from "./top10-paperclip-rows.js";
-import { runWasmToTrap } from "./wasm-host.js";
 
 /* What each lowering of a program came to: "plain", or with the "links" to the
  * implementing files, and with the "types" of the blocks or not. Other lifts
@@ -224,30 +222,19 @@ console.log(q.a);`),
   program("JavaScript reads it too", `export const v: number;`, `export const v: number = 1;`, `import { v } from "@x/m";\nimport { j } from "./j.js";\nconsole.log(v, j);`, { "j.js": `import { v } from "@x/m";\nexport const j = v + 1;` }),
 ];
 
-/* A value that a block in a .ts file adds to the module. */
-const EXTRA = `export {};\ndeclare module "@x/m" { export const extra: number; }`;
-const HAS_EXTRA = `export const v: number = 1;\nexport const extra: number = 2;`;
-const added = (id: string, main: string, more: Record<string, string> = {}, file = HAS_EXTRA): Program =>
-  program(id, `export const v: number;`, file, main, { "aug.ts": EXTRA, ...more });
-/** Every kind of member, and values that differ from the file's. */
-const ENUM_AUG = { "aug.ts": `export {};\ndeclare module "@x/m" { export enum E { A = 1, B = "b", C = 3 } }` };
-const ENUM_FILE = `export const v: number = 1;\nexport enum E { A = 2, B = "c" }`;
-/** Nothing else in such a program refuses it. Read through the block these would be 1, "b", 3 and so on, silently. */
-const readsAdded = (id: string, use: string, aug: string, file: string, says: RegExp): [Program, RegExp] =>
-  [added(id, `import "./aug.ts";\n${use}`, { "aug.ts": `export {};\ndeclare module "@x/m" { ${aug} }` }, `export const v: number = 1;\n${file}`), says];
 RUNS.push(
   program("the same, imported by several files", MATH, MATH_FILE, SHARED_MAIN, SHARED),
   // TypeScript lets a block name no file, so another name in `paths` does.
   program("an object that the block types by the file, imported by several files", `import type * as M from "@x/n";\nexport type V = M.V;\nexport const vec: typeof M.vec;`,
     MATH_FILE.replace('import type * as M from "@x/m";', "export interface V { x: number; y: number }").replace(": typeof M.vec", "").replace("add(a, b)", "add(a: V, b: V): V").replace("(a) =>", "(a: V): number =>"),
     SHARED_MAIN, { ...SHARED, "tsconfig.json": TSCONFIG.replace("./n.ts", "./m.ts") }),
-  added("a value that a block in a .ts file adds", `import { v, extra } from "@x/m";\nimport "./aug.ts";\nconsole.log(v, extra);`),
-  added("a value that a block in the implementing file adds", `import { v, extra } from "@x/m";\nconsole.log(v, extra);`, {}, `${HAS_EXTRA}\ndeclare module "@x/m" { export const extra: number; }`),
-  added("an added function", `import { f } from "@x/m";\nimport "./aug.ts";\nconsole.log(f());`, { "aug.ts": `export {};\ndeclare module "@x/m" { export function f(): number; }` }, `export const v: number = 1;\nexport function f(): number { return 3; }`),
-  added("an added value, re-exported by name and by star", `import { a } from "./r.ts";\nimport { extra } from "./s.ts";\nimport "./aug.ts";\nconsole.log(a, extra);`, {
-    "r.ts": `import { extra } from "@x/m";\nexport { extra as a };`,
-    "s.ts": `export * from "@x/m";`,
-  }),
+  // Only an import of an added value makes an error at startup
+  // (wasm-gh1107-startup-errors.test.ts).
+  program("a block in a .ts file that adds a type, and a value no one asks for", `export const v: number;`, `export const v: number = 1;\nexport const extra: number = 2;`, `import { v } from "@x/m";
+import type { P } from "@x/m";
+import "./aug.ts";
+const p: P = { a: v };
+console.log(p.a);`, { "aug.ts": `export {};\ndeclare module "@x/m" { export const extra: number; export interface P { a: number } }` }),
   program("names of a pattern", `export const a: number;\nexport const b: string;\nexport const c: number;\nexport let d: number;`, `const mk = (): { a: number; o: { b: string } } => ({ a: 1, o: { b: "b" } });
 export const { a, o: { b } } = mk();
 export const [c] = [3];
@@ -353,17 +340,6 @@ export function v(a: number | string): number | string { return a; }`, apart("{ 
     says("'@x/m' declares 'b', but m.ts does not export a value of that name")],
 ];
 
-const ADDED_ENUM = /'@x\/m' declares 'E' as an enum, and m\.ts exports an? (enum|value): whether/;
-const E_FILE = `export enum E { A = 2, B = "c" }`;
-REFUSED.push(
-  readsAdded("a member of an added enum", `import { E } from "@x/m";\nconsole.log(E.A);`, `export enum E { A = 1, B = "b" }`, E_FILE, ADDED_ENUM),
-  readsAdded("a text of an added enum", `import { E } from "@x/m";\nconsole.log(E.B);`, `export enum E { A = 1, B = "b" }`, E_FILE, ADDED_ENUM),
-  readsAdded("a member of an added const enum", `import { E } from "@x/m";\nconsole.log(E["A"]);`, `export const enum E { A = 1 }`, E_FILE, ADDED_ENUM),
-  readsAdded("a member of an added enum that the file lacks", `import { E } from "@x/m";\nconsole.log(E.C);`, `export enum E { A = 2, C = 3 }`, E_FILE, ADDED_ENUM),
-  readsAdded("a member of an added enum that is an object in the file", `import { E } from "@x/m";\nconsole.log(E.A);`, `export enum E { A = 1 }`, `export const E = { A: 2 } as const;`, ADDED_ENUM),
-  readsAdded("an added namespace", `import { N } from "@x/m";\nconsole.log(N.a);`, `export namespace N { const a: number; }`, `export const N = { a: 2 };`, /'@x\/m' declares 'N' as a namespace/),
-);
-
 /** Preflight cannot see it: the blocks end its walk. */
 const STAR_CONFLICT = program("two implemented modules that export one name through `export *`", `export const v: number;\n}\ndeclare module "@x/n" {\n  export const v: number;`, `export const v: number = 1;`, `import { v } from "./r.ts";\nconsole.log(v);`, {
   "n.ts": `export const v: number = 2;`,
@@ -377,8 +353,6 @@ const NOT_LINKED: Program[] = [
     "sub/tsconfig.json": `{"compilerOptions":{"strict":true}}`,
     "sub/s.ts": `import { v } from "@x/m";\nexport const w = v;`,
   }),
-  // Folded to the block's 1, it would build.
-  added("one asked for by import() too, with an enum that a block in a .ts file adds", `import { E } from "@x/m";\nimport "./aug.ts";\nconsole.log(E.A);\nexport async function later() { return import("@x/m"); }`, ENUM_AUG, ENUM_FILE),
   program("a block that takes its exports from elsewhere", `export * from "@x/n";\n}\ndeclare module "@x/n" {\n  export const v: number;`, `export const v: number = 1;`, `import { v } from "@x/m";\nconsole.log(v);`, { "n.ts": `export const v: number = 2;` }),
 ];
 
@@ -395,74 +369,6 @@ console.log(dev.press());`), lowerings: ["plain: refused", "plain: built"] },
   program("read only in a function that is never called", API, API_FILE, `import { v } from "@x/m";\nexport function f(): number { return v; }\nconsole.log("main");`),
   program("a side-effect import", API, API_FILE, `import "@x/m";\nconsole.log("main");`),
 ];
-
-/* GH #1230: the import check takes no declaration in a block for the file's
- * lack of the name. */
-KEPT.push(
-  added("an added value, never read", `import { extra } from "@x/m";\nimport "./aug.ts";\nconsole.log("main");`),
-  added("an added value, read in a function that is never called", `import { extra } from "@x/m";\nimport "./aug.ts";\nexport function f() { return extra; }\nconsole.log("main");`),
-  added("an added value that the file gets from elsewhere", `import "./r.ts";\nimport "./aug.ts";\nconsole.log("main");`, {
-    "r.ts": `export { extra } from "@x/m";`,
-    "n.ts": `import d, { q as w } from "./o.ts";\nexport { w as extra, d as other };\nexport * from "./m.ts";`,
-    "o.ts": `export default 5;\nexport const { q } = { q: 1 };`,
-  }, `export const v: number = 1;\nexport * from "./n.ts";`),
-  added("an added value that is a builtin's in the file", `import "./r.ts";\nimport "./aug.ts";\nconsole.log("main");`, { "r.ts": `export { extra } from "@x/m";` }, `import { sep } from "node:path";\nexport const v: number = 1;\nexport { sep as extra };`),
-);
-const PASSES_ON = { "r.ts": `export { extra } from "@x/m";` };
-const UNREAD = `import "./r.ts";\nimport "./aug.ts";\nconsole.log("main");`;
-const WITH_JS = { "tsconfig.json": TSCONFIG.replace('"strict"', '"allowJs":true,"strict"') };
-const STARS = `export const v: number = 1;\nexport * from "./n.ts";\n// @ts-ignore\nexport * from "./o.js";`;
-KEPT.push(
-  added("an added value that two `export *` find in one place", UNREAD, { ...PASSES_ON, "n.ts": `export * from "./o.ts";`, "o.ts": `export { extra } from "./p.ts";`, "p.ts": `export const extra = 5;` },
-    `export const v: number = 1;\nexport * from "./n.ts";\nexport * from "./o.ts";\nexport * from "./p.ts";`),
-  added("an added value that two `export *` take from one builtin", UNREAD, { ...PASSES_ON, "n.ts": `export { sep as extra } from "node:path";`, "o.ts": `export { sep as extra } from "node:path";` },
-    `export const v: number = 1;\nexport * from "./n.ts";\nexport * from "./o.ts";`),
-  added("an added value that the file has beside a conflict it hides", UNREAD, { ...PASSES_ON, ...WITH_JS, "n.ts": `export const extra = 5;`, "o.js": `export const extra = 6;` }, `${STARS}\nexport const extra = 7;`),
-  added("an added value of a JavaScript module", UNREAD, { ...PASSES_ON, ...WITH_JS, "n.ts": `export const w = 5;`, "o.js": `export const extra = 6;` }, STARS),
-  added("an added value of a CommonJS module", UNREAD, { ...PASSES_ON, ...WITH_JS, "n.ts": `export const w = 5;`, "o.cjs": `exports.extra = 6;` }, STARS.replace("o.js", "o.cjs")),
-  // The checker folds an enum's members, and looks a namespace up as a global:
-  // read, they are refused (REFUSED).
-  added("an added enum, never read", `import { E } from "@x/m";\nimport "./aug.ts";\nconsole.log("main");`, ENUM_AUG, ENUM_FILE),
-  added("an added enum, read in a function that is never called", `import { E } from "@x/m";\nimport "./aug.ts";\nexport function f() { return E.A; }\nconsole.log("main");`, ENUM_AUG, ENUM_FILE),
-);
-/** Two `export *` of the file find two values: no module of another kind
- * hides that from the import check. */
-const CONFLICTS: Program[] = ([
-  ["a JavaScript module", "o.js", `export const extra = 6;`],
-  ["an .mjs module", "o.mjs", `export const extra = 6;`],
-  ["a CommonJS module", "o.cjs", `exports.extra = 6;`],
-  // `N.y` may be a type: whether the name is there is not known.
-  ["a name of an `import =`", "o.ts", `namespace N { export const y = 6; }\nexport import extra = N.y;`],
-  ["JavaScript with a declaration file", "o.js", `export const extra = 6;`, { "o.d.ts": `export declare const extra: number;` }],
-] as [string, string, string, Record<string, string>?][]).map(([id, name, text, more]) =>
-  added(id, UNREAD, { ...PASSES_ON, ...WITH_JS, "n.ts": `export const extra = 5;`, [name]: text, ...more }, STARS.replace("o.js", name)));
-// The error taken back would uncover one that the check does not look for.
-CONFLICTS.push(
-  added("the name, and JavaScript without another name", `import "./q.ts";\n${UNREAD}`,
-    { ...PASSES_ON, ...WITH_JS, "q.ts": `// @ts-ignore\nexport { gone } from "./o.js";`, "o.js": `export const other = 6;` }, `export const v: number = 1;\nexport const extra: number = 2;`),
-  added("a default that names a type", UNREAD, { ...PASSES_ON, "n.ts": `interface I { a: number }\nexport default I;` },
-    `// @ts-ignore\nimport d from "./n.ts";\nexport const v: number = 1;\nexport { d as extra };`),
-);
-/** The file has no `extra` when it runs: Node's error, before any output. */
-const LACKS_EXTRA: Program[] = ([
-  ["nothing of that name", ""],
-  ["a type", `export type extra = number;`],
-  ["an interface through `export *`", `export * from "./n.ts";`, `export interface extra { a: number }`],
-  ["only a declaration", `export declare const extra: number;`],
-  ["a name exported as a type", `const extra = 1;\nexport { type extra };`],
-  ["a local name", `const extra = 1;\nconsole.log(extra);`],
-  ["a default", `const extra = 1;\nexport default extra;`],
-  ["a default through `export *`", `export * from "./n.ts";`, `export default function extra(): void {}`],
-  ["modules that lead to each other", `export * from "./n.ts";`, `export * from "./m.ts";`],
-] as [string, string, string?][]).map(([id, file, n]) =>
-  added(id, UNREAD, { ...PASSES_ON, ...(n === undefined ? {} : { "n.ts": n }) }, `export const v: number = 1;\n${file}`));
-
-/** A script's block can add a default, and `export *` passes none on. */
-const NO_DEFAULT = added("the default of a module behind `export *`", `import "./r.ts";\nimport "./glob.ts";\nconsole.log("main");`, {
-  "r.ts": `export { default as d } from "@x/m";`,
-  "glob.ts": `declare module "@x/m" { export default function d(): number; }`,
-  "n.ts": `export default 5;`,
-}, `export const v: number = 1;\nexport * from "./n.ts";`);
 
 /* Refused at first, and built with the types of another block of the program:
  * by then the links are not there yet, and what does not go with the block is
@@ -511,34 +417,6 @@ for (const backend of ["wasm", "wasm-native"] as const) {
         const node = nodeRun([write(p)]);
         expect(node.stderr).toBe("");
         expect(await checkKept(p, backend)).toEqual({ stdout: node.stdout, stderr: "", exitCode: 0 });
-      }, 120_000);
-    }
-    for (const [p, name] of [...LACKS_EXTRA.map((q) => [q, "extra"] as const), [NO_DEFAULT, "default"] as const]) {
-      test(`a block adds a value, and the file has ${p.id}: Node's SyntaxError`, async () => {
-        const error = "SyntaxError: The requested module '@x/m' does not provide an export named '" + name + "'";
-        const entry = write(p);
-        const node = nodeRun([entry]);
-        expect([node.stdout, node.status]).toEqual(["", 1]);
-        expect(node.stderr).toContain(error);
-        const res = await build(entry, backend);
-        if (!res.ok) throw new Error(textOf(res));
-        const got = backend === "wasm" ? { ...(await runWasmToTrap(res.binaryPath)), exitCode: 1 } : await nativeRun(res.binaryPath, []);
-        expect([String(got.stdout), got.exitCode]).toEqual(["", 1]);
-        expect(String(got.stderr)).toContain(`Uncaught ${error}`);
-      }, 120_000);
-    }
-    for (const p of CONFLICTS) {
-      test(`an error that stays, ${p.id}: a SyntaxError as in Node`, async () => {
-        const entry = write(p);
-        const node = nodeRun([entry]);
-        expect([node.stdout, node.status]).toEqual(["", 1]);
-        expect(node.stderr).toMatch(/SyntaxError: The requested module '@x\/m' contains conflicting star exports|'\.\/o\.js' does not provide an export named 'gone'|'\.\/n\.ts' does not provide an export named 'default'/);
-        const res = await build(entry, backend);
-        if (!res.ok) throw new Error(textOf(res));
-        const got = backend === "wasm" ? { ...(await runWasmToTrap(res.binaryPath)), exitCode: 1 } : await nativeRun(res.binaryPath, []);
-        expect([String(got.stdout), got.exitCode]).toEqual(["", 1]);
-        // The words are those for a name that is not there, as before.
-        expect(String(got.stderr)).toContain("Uncaught SyntaxError: The requested module '@x/m' does not provide an export named");
       }, 120_000);
     }
     test("with --dynamic no file is taken for the module", async () => {

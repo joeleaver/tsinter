@@ -14,9 +14,7 @@
  *     exported interface or type alias, merged or not) is the link-time
  *     SyntaxError "The requested module '<spec>' does not provide an export
  *     named '<name>'" (namesErasedExport; cjs-link-check.ts walks V8's
- *     order). Where a `declare module` block types the import, the erased
- *     declaration is the block's, and the module's own source decides
- *     (module-record.ts).
+ *     order).
  *   - NAMESPACE: `ns.ek` through `import * as ns`, or through `export * as
  *     ns` (imported or re-exported, read as `ns.ek` or `m.ns.ek`), of such
  *     a value reads undefined in Node, which the declared type cannot

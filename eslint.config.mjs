@@ -157,9 +157,6 @@ const TS5_ISLANDS = [
   // checker's exact "paths" come out of it).
   "packages/compiler/src/frontend/dev-resolve.ts",
   "packages/compiler/src/frontend/dev-graph.ts",
-  // Text in, yes or no out: what Node parses is the loader's own transpile
-  // of a file, which only 5.9.3 makes.
-  "packages/compiler/src/frontend/program/early-errors.ts",
 ];
 
 const ts5Fence = {

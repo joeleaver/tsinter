@@ -1,6 +1,7 @@
 /* Programs with a module they declare and implement (GH #1107) that build and
  * do not do what Node does, each through something older: the same code without
- * the block does the same. Whoever closes the issue makes the row equal Node. */
+ * the block does the same. Whoever closes the issue makes the row equal Node.
+ * That of GH #1230 needs a block, one in a .ts file; it is as old. */
 import { describe, expect, test } from "vitest";
 import { build, failed, nodeRun, outputOf, program, type Program, textOf, write } from "./implemented-module-programs.js";
 
@@ -25,6 +26,16 @@ export const d = new Date(5);
 export const r = /a+/;
 export const t: [number, string] = [1, "t"];
 export const big: bigint = 4n;`;
+
+/* A name exported or imported as a type only, used as a value under a
+ * `@ts-ignore`: Node has no such value, ours reads it. */
+const TYPE_ONLY: [Program, string, RegExp][] = ([
+  ["a value of a block, exported as a type", "s.ts", `export type { v as q } from "@x/m";`, `import { v } from "@x/m";\n// @ts-ignore\nimport { q } from "./s.ts";\nconsole.log(v);\n// @ts-ignore\nconsole.log(q);`, "1\n1\n", /^SyntaxError: The requested module '\.\/s\.ts' does not provide an export named 'q'/m],
+  ["the same without the block", "s.ts", `export type { v as q } from "./m.ts";`, `import { v } from "./m.ts";\n// @ts-ignore\nimport { q } from "./s.ts";\nconsole.log(v);\n// @ts-ignore\nconsole.log(q);`, "1\n1\n", /^SyntaxError: The requested module '\.\/s\.ts' does not provide an export named 'q'/m],
+  ["a value of a block, imported as a type", "s.ts", `import type { v as q } from "@x/m";\n// @ts-ignore\nexport const r = (): number => q;`, `import { v } from "@x/m";\nimport { r } from "./s.ts";\nconsole.log(v + r());`, "2\n", /^ReferenceError: q is not defined/m],
+  ["the same without the block", "s.ts", `import type { v as q } from "./m.ts";\n// @ts-ignore\nexport const r = (): number => q;`, `import { v } from "./m.ts";\nimport { r } from "./s.ts";\nconsole.log(v + r());`, "2\n", /^ReferenceError: q is not defined/m],
+] as [string, string, string, string, string, RegExp][]).map(([id, name, text, main, ours, node]) =>
+  [program(id, `export const v: number;`, `export const v: number = 1;`, main, { [name]: text }), ours, node]);
 
 const GAPS: Gap[] = [
   { p: program("`in` on a call, a union with an optional field", `export function v(a: boolean): ${TAGGED(`"a"`, `"b"`)};`,
@@ -57,6 +68,9 @@ const GAPS: Gap[] = [
   { p: program("a Date among other objects", `export const m: Map<string, { x: number }>;\nexport const s: Set<number>;\nexport const d: Date;\nexport const r: RegExp;\nexport const t: [number, string];\nexport const big: bigint;`, CONTAINERS,
       `import { m, s, d, r, t, big } from "@x/m";\nm.set("b", { x: 2 });\ns.add(3);\nconsole.log(m.size, s, d.getTime(), r.test("aa"), t, big * 2n, [...m.keys()]);`),
     issue: "GH #960, SEMANTICS.md S149", node: "2 Set(2) { 1, 3 } 5 true [ 1, 't' ] 8n [ 'a', 'b' ]\n", ours: "", stops: NO_DATE },
+  { p: program("a value that a block in a .ts file adds", `export const v: number;`, `export const v: number = 1;\nexport const extra: number = 2;`, `import { extra } from "@x/m";\nimport "./aug.ts";\nconsole.log("main");`,
+      { "aug.ts": `export {};\ndeclare module "@x/m" { export const extra: number; }` }),
+    issue: "GH #1230", node: "main\n", ours: "", stops: /^Uncaught SyntaxError: The requested module '@x\/m' does not provide an export named 'extra'/ },
   { p: program("an untyped object stored in a global of the block's type", `export interface Pt { x: number; y: number }\nexport const v: number;`,
       `import type * as M from "@x/m";\nexport const v: typeof M.v = 1;`, `/// <reference path="./g.d.ts" />
 interface R1 { n: number; at?: import("@x/m").Pt }
@@ -85,6 +99,15 @@ for (const backend of ["wasm", "wasm-native"] as const) {
         expect(got.stderr).toMatch(stops);
       }, 120_000);
     }
+    for (const [p, ours, says] of TYPE_ONLY) {
+      test(`${p.id}, and used as a value (GH #1258)`, async () => {
+        const entry = write(p);
+        const node = nodeRun([entry]);
+        expect([node.stdout, node.status]).toEqual(["", 1]);
+        expect(node.stderr).toMatch(says);
+        expect(await outputOf(await build(entry, backend), p.id, backend)).toEqual({ stdout: ours, stderr: "", exitCode: 0 });
+      }, 120_000);
+    }
     test("text patterns that one value can match are no tag: refused", async () => {
       const union = TAGGED("`a${string}`", "`${string}b`");
       const res = await build(write(program("patterns", `export function v(): ${union};`, `export function v(): { k: \`\${string}b\`; x: number | undefined } { return { k: "ab", x: undefined }; }`, `import { v } from "@x/m";\n${IN_CALL}`)), backend);
@@ -92,5 +115,4 @@ for (const backend of ["wasm", "wasm-native"] as const) {
       expect(textOf(res)).toMatch(/^SC1013 '@x\/m' declares 'v' as .*, which is stored differently/m);
     }, 120_000);
   });
-
 }

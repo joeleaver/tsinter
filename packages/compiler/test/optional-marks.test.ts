@@ -82,6 +82,8 @@ type Made = { u: (A | A3)[]; w: B }; type Declared = { u: (A1 | A2)[]; w: B1 };`
   ...([
     ["patterns that overlap", "`a${string}`", "`${string}b`"],
     ["a pattern within a pattern", "`a${string}`", "`ab${string}`"],
+    // The checker gives half of a pair as U+FFFD.
+    ["a pattern of half a character and one of the whole", "`\\uD83D${string}`", "`\\uD83D\\uDE00${string}`"],
     ["a pattern and letters of one case", "`a${string}`", "Lowercase<string>"],
     ["a pattern and a branded text", "`a${string}`", "string & { brand: 1 }"],
     ["two brands of one text", "string & { brand: 1 }", "string & { brand: 2 }"],

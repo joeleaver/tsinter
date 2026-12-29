@@ -33,7 +33,6 @@
   },
   "dependencies": {
     "@tsinter/runtime": "workspace:*",
-    "acorn": "8.17.0",
     "typescript": "7.0.2",
     "typescript5": "npm:typescript@5.9.3"
   }

@@ -35,10 +35,6 @@ export interface LoadResult {
    * runs first. Null when the graph resolves and links clean. Set by
    * checkPreflight. */
   startupCrash?: StartupCrash | null;
-  /** Does the program run although it imports a name that the checker takes
-   * for a `declare module` block's (LinkCheck.namesPastBlocks)? Set by
-   * checkPreflight. */
-  namesPastBlocks?: boolean;
   configDiags: ScrDiagnostic[];
   projectWorld: () => ts.Program;
   /** SEMANTICS.md S136, set only when the project's files carry more than

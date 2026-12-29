@@ -317,11 +317,15 @@ export function lowerInRounds(
   const modules = new OwnModules(program, false);
   let files: ReadonlyMap<string, ts.SourceFile> | null = null;
   /** The program's modules implemented in files of its own (IMPLEMENTED). With
-   * the embedded engine every block's module stays the engine's. */
+   * the embedded engine every block's module stays the engine's. A program that
+   * ends with an error at startup has none either: preflight takes a value that
+   * only a block in a .ts file declares for one its module lacks (GH #1230), and
+   * a program refused so far would build and end with that false error. */
   const implemented = (): ReadonlyMap<string, ts.SourceFile> => {
     if (files !== null) return files;
     const stdlib = programStdlibFiles(program);
-    return (files = options.dynamic === true ? new Map() : modules.implementingFiles((sf) => isProgramOwnedDtsFile(sf, stdlib)));
+    const none = options.dynamic === true || (options.startupCrash ?? null) !== null;
+    return (files = none ? new Map() : modules.implementingFiles((sf) => isProgramOwnedDtsFile(sf, stdlib)));
   };
   const settingsOf = (on: Round): RoundSettings => ({
     ownModules: modules.again(on.includes(OWN_TYPES), on.includes(IMPLEMENTED) ? implemented() : undefined),

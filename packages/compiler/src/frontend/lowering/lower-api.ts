@@ -169,9 +169,6 @@ export interface LowerOptions {
    * resolution walk and CJS named-import link check): the program
    * compiles to that startup crash. */
   startupCrash?: StartupCrash | null;
-  /** LoadResult.namesPastBlocks: such a name is not read as the block has it
-   * (block-reads.ts). */
-  namesPastBlocks?: boolean;
   /** LIBRARY mode's reachability roots: the profile-mapped exports of the
    * entry module. Executable builds root at the entry's top level alone
    * (an unreferenced export dead-strips); a library's exports are called from
@@ -236,8 +233,6 @@ export interface LowererMode {
    * module init — Node refuses the whole graph before anything evaluates,
    * so nothing runs. */
   startupCrash?: StartupCrash | null;
-  /** LowerOptions.namesPastBlocks. */
-  namesPastBlocks?: boolean;
   /** Unit U2a: the crossings lowered on the dynamic arm (dyn-arm.ts). */
   dynArmSites?: ReadonlySet<string>;
   /** Unit U2b: the speculative bindings this pass binds eagerly instead. */

@@ -12844,7 +12844,9 @@ importer resolves it through a rule and another through Node or not at all.
 The checker would otherwise type one importer against the wrong module.
 One importer is left out of this (GH #1107): a file that asks for types only
 (`import type`, `export type`, `typeof import("x")`), where the name leads
-nowhere: no `paths` of its own tsconfig, no package, no declaration file. If a
+nowhere: no `paths` of its own tsconfig that name a file, no package, no
+declaration file (an entry like `"x": ["./gone.ts"]` or `"@x/*": ["./gone/*"]`
+without its file counts as none). If a
 declaration file of the program has a `declare module "x"` block for the name,
 the checker takes that block for this importer as for the others, as tsc does,
 and Node loads nothing for it. `import { type X }` and `export { type X }` stay
@@ -12882,7 +12884,7 @@ loader runs the file: the types are the block's, the values the file's. A
 value export of the block reads the file's export of the same name. The file
 is one module, whether it is imported by that name or relatively. This holds
 where every importer of the name reaches the same file by `paths`, save those
-that ask for types only and have no entry for it ("The checker" above), and only
+that ask for types only and for which it leads nowhere ("The checker" above), and only
 in a program that is refused without it in every way it can be lowered
 (`frontend/lowering/lowering-rounds.ts`); a program that builds without it
 keeps that build.
@@ -12920,19 +12922,14 @@ An export the program never names is not compared, as in Node. One that is
 imported or re-exported by name is, even if nobody reads it: there tsinter
 refuses a mismatch that Node never meets (the loader drops the import, S177).
 
-**What a block in a `.ts` file adds** (GH #1230). Such a block may add a value
-that the file exports, and the checker then takes the import for one of a name
-with no value. The program is a SyntaxError as in Node, unless the module's own
-source, followed through `export *` as the engine does, has the name for
-certain, every other name the program's modules import is there for certain
-too, and Node parses every module: two `export default`, or a `let` declared
-twice, are a SyntaxError in Node also under a `@ts-ignore`. Where the source
-does not say, the error stays, which is wrong if the name is there: behind a declaration file, a package, a `.cts` file, `import x = N.y`,
-or an `export default x` where the file only imports `x`. In a program that links that way, a value that only a
-`declare module` block declares is read from the file, compared as above, or
-the read is refused (SC1013), whatever the value is: an enum, a namespace, or
-one that a block for a relative path (`declare module "./m.ts"`) adds. A name
-nobody reads, or only a function that is never called, is no such read.
+**A program with an error at startup** (GH #1230) gets none of this: where
+tsinter finds that Node ends the program before any of its code runs (as when a
+file or a name that an import asks for is not there), the block's module is not taken
+for the file, and such a program is built or refused as without this entry.
+That error can be false. A block in a `.ts` file may add a value that the
+module's file does export, and an import or re-export by that name is taken for
+one of a name the file lacks: the program ends with that SyntaxError where Node
+runs it, or is refused. A block in a declaration file has no such effect.
 
 A program that builds without all this is not touched, and two kinds are wrong
 (GH #1151): reading a member of an enum the block declares ends with a
@@ -12971,7 +12968,7 @@ on the wasm lane and require one output. The top-10 trial
 `packages/compiler/test/wasm-gh1107-implemented-modules.test.ts` has the
 modules a program declares and implements, on both lanes; beside it are
 `wasm-gh1107-own-tsconfig.test.ts` (importers without an entry for the name),
-`wasm-gh1107-early-errors.test.ts` (modules Node does not parse) and
+`wasm-gh1107-startup-errors.test.ts` (programs with an error at startup) and
 `wasm-gh1107-known-gaps.test.ts` (what such a program still does otherwise than
 Node, through older causes).
 

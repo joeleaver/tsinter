@@ -4,7 +4,6 @@
  *
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
 import { settleOtherKeys } from "../exprs/other-key.js";
-import { refuseBlockReads } from "../block-reads.js";
 import { buildErrorViews } from "../class-error-views.js";
 import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
@@ -49,7 +48,6 @@ export const lwLowerProgramPart = {
     for (const info of this.classes.values()) analyzeClassDecoration(this, info);
     this.prepareModuleInits(parts);
     this.moduleTdz = analyzeModuleTdz(this, parts);
-    refuseBlockReads(this);
 
     const functions: IrFunction[] = [];
     for (const fp of parts) {

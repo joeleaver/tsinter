@@ -89,34 +89,30 @@ function bindingNames(name: ts.BindingName, out: Set<string>): void {
   }
 }
 
-/** Adds the names the top-level statement `stmt` binds after type
- * stripping. */
-export function statementBindings(stmt: ts.Statement, out: Set<string>): void {
-  if (ts.isImportDeclaration(stmt)) {
-    const clause = stmt.importClause;
-    if (clause === undefined || !declLeavesBinding(clause)) return;
-    if (clause.name !== undefined) out.add(clause.name.text);
-    const nb = clause.namedBindings;
-    if (nb !== undefined && ts.isNamespaceImport(nb)) out.add(nb.name.text);
-    else if (nb !== undefined) for (const e of nb.elements) if (declLeavesBinding(e)) out.add(e.name.text);
-  } else if (ts.isVariableStatement(stmt)) {
-    for (const d of stmt.declarationList.declarations) if (declLeavesBinding(d)) bindingNames(d.name, out);
-  } else if (
-    ts.isFunctionDeclaration(stmt) ||
-    ts.isClassDeclaration(stmt) ||
-    ts.isEnumDeclaration(stmt) ||
-    ts.isModuleDeclaration(stmt) ||
-    ts.isImportEqualsDeclaration(stmt)
-  ) {
-    if (stmt.name !== undefined && ts.isIdentifier(stmt.name) && declLeavesBinding(stmt)) out.add(stmt.name.text);
-  }
-}
-
 /** The names a module's top-level scope binds after type stripping (model
  * item 2): the declarations that leave a binding, merged by name. */
 export function moduleScopeBindings(sf: ts.SourceFile): Set<string> {
   const out = new Set<string>();
-  for (const stmt of sf.statements) statementBindings(stmt, out);
+  for (const stmt of sf.statements) {
+    if (ts.isImportDeclaration(stmt)) {
+      const clause = stmt.importClause;
+      if (clause === undefined || !declLeavesBinding(clause)) continue;
+      if (clause.name !== undefined) out.add(clause.name.text);
+      const nb = clause.namedBindings;
+      if (nb !== undefined && ts.isNamespaceImport(nb)) out.add(nb.name.text);
+      else if (nb !== undefined) for (const e of nb.elements) if (declLeavesBinding(e)) out.add(e.name.text);
+    } else if (ts.isVariableStatement(stmt)) {
+      for (const d of stmt.declarationList.declarations) if (declLeavesBinding(d)) bindingNames(d.name, out);
+    } else if (
+      ts.isFunctionDeclaration(stmt) ||
+      ts.isClassDeclaration(stmt) ||
+      ts.isEnumDeclaration(stmt) ||
+      ts.isModuleDeclaration(stmt) ||
+      ts.isImportEqualsDeclaration(stmt)
+    ) {
+      if (stmt.name !== undefined && ts.isIdentifier(stmt.name) && declLeavesBinding(stmt)) out.add(stmt.name.text);
+    }
+  }
   return out;
 }
 

@@ -100,6 +100,9 @@ const REFUSED: [Program, "runs" | "fails", RegExp][] = [
   [own("import type of a declaration file", TYPE, { "sub/other.d.ts": BLOCK }, { paths: { "@x/m": ["./other"] } }), "runs", CONFLICT],
   [own("import type of a package", TYPE, { "sub/node_modules/@x/m/package.json": `{"name":"@x/m","types":"index.d.ts"}`, "sub/node_modules/@x/m/index.d.ts": BLOCK }), "runs", CONFLICT],
   [own("import type of a package that exports nothing", TYPE, { "sub/node_modules/@x/m/package.json": `{"name":"@x/m","exports":{}}` }), "runs", CONFLICT],
+  [own("import type of a package whose export leads to no file", TYPE, { "sub/node_modules/@x/m/package.json": `{"name":"@x/m","exports":"./gone.js"}` }), "runs", CONFLICT],
+  // tsc reads no more of a tsconfig that names one that is not there.
+  [own("import type, under a tsconfig whose `extends` is not there", TYPE, { "sub/tsconfig.json": `{"extends":"./gone.json","compilerOptions":{"strict":true},"files":["s.ts"]}` }), "runs", CONFLICT],
   [own("import type of a package's types", TYPE, { "sub/node_modules/@types/x__m/index.d.ts": BLOCK }), "runs", CONFLICT],
   // Two entries lead to two files, whoever else has none.
   [layers("the entries lead to two files", "./own.ts", "./math.ts", { "app/own.ts": `export const q = 1;` }), "runs", MATH_CONFLICT],
