@@ -16455,9 +16455,21 @@ console.log("end");
 
 Such a program doesn't test for a missing Map, Set, WeakMap, WeakSet, `bigint`
 or `symbol` either (S119, GH #1199): a caller wouldn't know of the TypeError.
-What reads one behaves as it did before those tests existed. It ends with
-`dereferencing a null pointer`, past every `try`/`catch`, or, as `BigInt(x)`
-does, hands the missing value on.
+What reads one behaves as it did before those tests existed (GH #1259): the
+program ends at a null trap, past every `try`/`catch`. `BigInt(x)` hands the
+missing value on, and a program that only prints it runs to its end with a wrong
+answer:
+
+```ts
+let u: bigint; // never assigned; in a program with the stream above
+try { const b = BigInt(u); console.log(b); } catch (e) { console.log(String(e)); }
+console.log("end");
+// Node:     TypeError: Cannot convert undefined to a BigInt, end; exit 0
+// tsinter:  undefined, end; exit 0
+```
+
+`console.log(BigInt(u))`, `BigInt(u) + 1n` and `BigInt(u).toString()` end at the
+null trap; `String(BigInt(u))` is `"undefined"`.
 
 The whole program counts, whichever stream and whoever catches the value. It is
 such a program if it makes a stream, or gives one a function of its own, and
@@ -16475,8 +16487,8 @@ A program avoids all this by throwing only Errors, each made in its `throw`.
 
 **Tested by:** `packages/compiler/test/stray-throws.test.ts`,
 `packages/compiler/test/stray-throws-missing.test.ts`,
-`packages/compiler/test/wasm-missing-values-forms.test.ts`. Tracked in GH
-#1094.
+`packages/compiler/test/unchecked-lowering.test.ts`. Tracked in GH #1094 and,
+for the missing values, GH #1259.
 
 ## S176 — An import of a name the module does not export runs, if the checker's error is silenced and the name is never used: a silent wrong answer, a known gap *(wasm and wasm-native)*
 

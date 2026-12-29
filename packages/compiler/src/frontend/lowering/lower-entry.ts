@@ -273,7 +273,7 @@ function lowerSetUp(
     // Set, bigint or symbol (GH #1199, SEMANTICS.md S119): not where it is
     // built without the shared checks (S175), which only a lowered program
     // shows. exprs/present.ts and the emitter follow it.
-    let uncheckedMissing = false;
+    let uncheckedMissing = settings.untested ?? false;
     let extrasLive = new LiveTypes();
     let matchRows = false;
     let keyedLive: ReadonlySet<string> = new Set();

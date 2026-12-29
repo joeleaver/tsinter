@@ -6,9 +6,8 @@
  *
  * Two kinds of row store records of the collection's own type instead: Set and
  * WeakSet, where a wider record is refused (the copy would be another element),
- * and the forms in `own`, refused over wider ones. Destructuring a collection,
- * `new Map(map)` and `[...map]` over records have no lowering, whatever is in
- * the map. */
+ * and the forms in `own`, refused over wider ones. What is refused has rows of
+ * its own (REFUSED): refused before the test existed too. */
 import type { Row } from "./two-lane-rows.js";
 
 const WIDER = `const ab = { x: 1, y: 2 }; const cd = { x: 3, y: 4 };`, OWN = `const ab: A = { x: 1 }; const cd: A = { x: 3 };`;
@@ -72,3 +71,23 @@ const KINDS: Record<string, { decl: string; fill: string; forms: Record<string, 
 
 export const ROWS: Row[] = Object.entries(KINDS).flatMap(([kind, { decl, fill, forms, own }]) =>
   Object.entries(forms).map(([form, read]) => ({ id: `${kind}-${form}`, src: `export {}; interface A { x: number } ${own?.includes(form) ?? !kind.endsWith("map") ? OWN : WIDER} const key = {};\n${decl}\nfunction g(): void { ${fill} ${read} }\ng();` })));
+
+const COPY = /would hold a COPY where JavaScript shares the object/, NO_ITERATOR = /must have a '\[Symbol\.iterator\]\(\)' method/;
+const NOT_AN_ARRAY = /array destructuring of non-array values/;
+const refused = (id: string, records: string, kind: string, read: string, refuses: RegExp, refusesText: RegExp): Row => {
+  const { decl, fill } = KINDS[kind]!;
+  return { id: `refused-${kind}-${id}`, refuses, refusesText, src: `export {}; interface A { x: number } ${records} const key = {};\n${decl}\nfunction g(): void { ${fill} ${read} }\ng();` };
+};
+/** The forms develop refuses: one that comes to build is a row above. */
+export const REFUSED: Row[] = [
+  refused("destructuring", WIDER, "map", `const [[k]] = m; console.log(k);`, /SC1031/, NOT_AN_ARRAY),
+  refused("destructured-values", WIDER, "map", `const [v] = m.values(); console.log(v!.x);`, /SC2020/, /outside an immediate array spread/),
+  refused("copy", WIDER, "map", `console.log(new Map(m).size);`, /SC2020/, /new Map\(entries\)/),
+  refused("spread", WIDER, "map", `console.log([...m].length);`, /SC1090/, /only a same-element-type array spreads/),
+  refused("forEach", WIDER, "map", KINDS["map"]!.forms["forEach"]!, /SC1090/, COPY),
+  refused("destructuring", OWN, "set", `const [v] = m; console.log(v!.x);`, /SC1031/, NOT_AN_ARRAY),
+  ...["for-of", "chained", "spread", "argument"].map((form) => refused(form, WIDER, "set", KINDS["set"]!.forms[form]!, /SC1090/, COPY)),
+  refused("chained", WIDER, "weak-set", KINDS["weak-set"]!.forms["chained"]!, /SC1090/, COPY),
+  refused("for-of", OWN, "weak-map", `for (const v of m) console.log(v);`, /SC0001/, NO_ITERATOR),
+  refused("spread", OWN, "weak-set", `console.log([...m].length);`, /SC0001/, NO_ITERATOR),
+];

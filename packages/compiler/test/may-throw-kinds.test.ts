@@ -41,10 +41,12 @@ const METHODS: Record<string, string[]> = {
   regexIntrinsic: Object.keys(REGEX_RULES), setIntrinsic: Object.keys(SET_RULES),
 };
 
-/** Do the callers of a function that holds `node` alone learn that it throws? */
+/** Do the callers of a function that holds `node` alone learn that it throws?
+ * Beside it stand a function that does and a record without a signature. */
 const known = (node: object, checked: boolean): boolean => {
   const fn = { name: "f", params: [], locals: [{ id: "l", tdz: true }], body: [node], returnType: { kind: "void" } };
-  return computeMayThrow({ functions: [fn], classes: [], records: [], unions: [], undefSlots: true } as unknown as IrModule, { copied: false, checked }).fns.has("f");
+  const thrower = { name: "thrower", params: [], locals: [], body: [{ kind: "rethrow" }], returnType: { kind: "void" } };
+  return computeMayThrow({ functions: [fn, thrower], classes: [], records: [{ id: "s", fields: [] }], unions: [], undefSlots: true } as unknown as IrModule, { copied: false, checked }).fns.has("f");
 };
 /** Nodes of the kind with everything that makes one throw. */
 const nodes = (kind: string, tests: boolean): object[] => {
@@ -52,9 +54,9 @@ const nodes = (kind: string, tests: boolean): object[] => {
   const weak = (t: object): object => ({ kind: "varRef", localId: "x", type: { weak: true, key: { kind: "dyn" }, elem: { kind: "dyn" }, ...t } });
   const node = {
     kind, ...(tests ? { checked: [0] } : {}), why: { text: "missing" }, value: dyn, operand: dyn, obj: dyn, arr: dyn, args: [dyn, dyn], source: { type: { kind: "f64" } },
-    callee: { type: dyn.type }, localId: "l", fieldDyn: true, name: "module.await", receiver: weak({ kind: kind === "mapIntrinsic" ? "map" : "set" }), type: { kind: "dyn" },
+    callee: kind === "call" ? "thrower" : { type: dyn.type }, shapeId: "s", localId: "l", fieldDyn: true, name: "module.await", receiver: weak({ kind: kind === "mapIntrinsic" ? "map" : "set" }), type: { kind: "dyn" },
   };
-  return (Object.hasOwn(METHODS, kind) ? METHODS[kind]! : ["m"]).map((method) => ({ ...node, method, fn: "big.add" }));
+  return (Object.hasOwn(METHODS, kind) ? METHODS[kind]! : ["m"]).map((method) => ({ ...node, method, fn: "fs.unlinkSync" }));
 };
 
 test("each kind stands in one list", () => {

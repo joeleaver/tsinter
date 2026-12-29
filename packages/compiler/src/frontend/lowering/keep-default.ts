@@ -156,9 +156,15 @@ export function chooseKeepingDefaults(
   // makes of it. (`[]`: no gate is the kept defaults' own.)
   const emitted = options.emittedAlike ?? ((): boolean => true);
   const alike: LowerOptions = { ...options, emitterGrowth: (a, b) => (sameBesideDefaults(a, b) && emitted(a, b, options.libRoots !== undefined) ? [] : null) };
-  const kept = keptIfWhole(alike, chosen, () => {
-    const again = lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), keptDefaults: new KeptDefaults(true) });
-    return again.keptDefaults === true && onlyModule(again) && passValidBeside(again, chosen) ? again : null;
+  const lowerWith = (keep: boolean, untested: boolean): LowerResult =>
+    lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), keptDefaults: new KeptDefaults(keep), untested });
+  const kept = keptIfWhole(alike, chosen, {
+    // (onlyModule: `chosen` was lowered with neither of the two others on.)
+    baseline: (untested) => lowerWith(false, untested),
+    crossed: (untested, baseline) => {
+      const again = lowerWith(true, untested);
+      return again.keptDefaults === true && onlyModule(again) && passValidBeside(again, baseline) ? again : null;
+    },
   });
   if (kept === null || kept.module === null) return chosen;
   // (No crossing: nothing for the emitter to hold to a baseline.)

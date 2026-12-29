@@ -33,6 +33,10 @@ import { TupleArms } from "./tuple-arms.js";
 export interface LowerSettings {
   readonly ambientUnions: AmbientUnions;
   readonly tupleArms: TupleArms;
+  /** Is the program lowered without a test for a missing Map, Set, bigint or
+   * symbol, whatever it is built with (LowererMode.uncheckedMissing)? Only to
+   * be compared with another such (ambient-union-rounds.ts judgeAlike). */
+  readonly untested?: boolean;
 }
 
 /** `lower` lowers the program afresh with the settings given; `hasJs`: does
@@ -43,9 +47,9 @@ export function chooseLowering(options: LowerOptions, hasJs: () => boolean, lowe
   const copies = new TupleArms(false);
   const plain = lower({ ambientUnions: off, tupleArms: copies });
   /** 3 or 4; null where that is not whole. */
-  const shared = (ambientUnions: AmbientUnions): LowerResult | null => {
+  const shared = (ambientUnions: AmbientUnions, untested = false): LowerResult | null => {
     const tupleArms = new TupleArms(true);
-    const result = lower({ ambientUnions, tupleArms });
+    const result = lower({ ambientUnions, tupleArms, untested });
     return tupleArms.isWhole(result, plain) ? { ...result, refusedAs: plain.diagnostics } : null;
   };
   const mayShare = plain.module === null && !hasJs();
@@ -55,8 +59,15 @@ export function chooseLowering(options: LowerOptions, hasJs: () => boolean, lowe
   // The code only the crossing compiles can hold a tuple to share too.
   const crossedCopies = new TupleArms(false);
   const crossed = baseline !== plain ? null
-    : crossedIfWhole(options, baseline, () => lower({ ambientUnions: new AmbientUnions(true), tupleArms: crossedCopies }));
+    : crossedIfWhole(options, baseline, {
+      baseline: (untested) => lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), untested }),
+      crossed: (untested) => lower({ ambientUnions: new AmbientUnions(true), tupleArms: crossedCopies, untested }),
+    });
   if (crossed !== null) return crossed;
   if (!mayShare || !(copies.found || crossedCopies.found)) return baseline;
-  return crossedIfWhole(options, baseline, () => shared(new AmbientUnions(true))) ?? baseline;
+  return crossedIfWhole(options, baseline, {
+    // (Not whole without the tests: refused, and the crossing with it.)
+    baseline: (untested) => shared(new AmbientUnions(false), untested) ?? plain,
+    crossed: (untested) => shared(new AmbientUnions(true), untested),
+  }) ?? baseline;
 }

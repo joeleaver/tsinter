@@ -48,11 +48,11 @@ function g(): void { m.set("k", ab).set("j", ab); w.set(key, ab); for (const [k,
 g();`),
   row("async-functions", `const wait = (n: number): Promise<number> => new Promise((done) => { setTimeout(() => { done(n); }, 1); });
 async function sum(of: Map<string, number>): Promise<number> { let t = 0; for (const v of of.values()) t += await wait(v); return t; }
-async function* count(): AsyncGenerator<bigint> { yield big; await wait(1); yield big * 2n; }
-async function main(): Promise<void> { console.log(await sum(table)); const it = count(); console.log((await it.next()).value, (await it.next()).value); try { await Promise.reject(new Error("no")); } catch (e) { console.log(String(e)); } finally { console.log("finally"); } }
+function* count(): Generator<bigint> { yield big; yield big * 2n; }
+async function main(): Promise<void> { console.log(await sum(table)); for (const n of count()) { await wait(1); console.log(n); } try { await Promise.reject(new Error("no")); } catch (e) { console.log(String(e)); } finally { console.log("finally"); } }
 void main();`),
-  row("modules", `import { Store, shared } from "./store.ts"; import { show } from "./show.ts";
-const s = new Store(); const wide = { n: 1, extra: true }; s.put("a", wide); shared.set("z", 3n); show(s); console.log(shared.get("z"));`, { files: {
+  row("modules", `import { Store, shared, type Item } from "./store.ts"; import { show } from "./show.ts";
+const s = new Store(); const item: Item = { n: 1 }; s.put("a", item); item.n++; shared.set("z", 3n); show(s); console.log(shared.get("z"));`, { files: {
     "store.ts": `export interface Item { n: number }
 export const shared = new Map<string, bigint>();
 export class Store { readonly items = new Map<string, Item>(); put(k: string, v: Item): void { this.items.set(k, v); } }`,
@@ -65,7 +65,9 @@ console.log(f(plain), f(tagged()));`),
   row("a-record-with-attributes", `function def(o: Record<string, number>): void { Object.defineProperty(o, "a", { value: 1, enumerable: true }); }
 const r: Record<string, number> = {}; def(r); console.log(Object.isFrozen(r), r["a"]);`),
   // Each fills one of the tables that outlive a pass.
-  row("an-iterator-function", `const it = { [Symbol.iterator]() { return [1, 2].values(); } }; for (const n of it) console.log(n);`),
+  row("an-iterator-function", `interface Bag { count: number; [Symbol.iterator](): Iterator<number> }
+function mk(n: number): Bag { return { count: n, [Symbol.iterator]() { let i = 0; return { next: () => (i < n ? { value: i++, done: false } : { value: undefined, done: true }) }; } }; }
+const bag = mk(3); for (const n of bag) console.log(n, bag.count);`),
   row("a-then-method", `const lazy = (): PromiseLike<void> => ({
   then<A = void, B = never>(done?: ((value: void) => A | PromiseLike<A>) | null, failed?: ((reason: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> {
     return new Promise<void>((resolve) => { setTimeout(resolve, 1); }).then(done, failed);
@@ -73,9 +75,12 @@ const r: Record<string, number> = {}; def(r); console.log(Object.isFrozen(r), r[
 });
 void (async () => { await lazy(); console.log("done"); })();`),
   row("a-walk-over-matches", `const it = "a1b2".matchAll(/\\d/g); const held: any = [..."c3".matchAll(/\\d/g)]; for (const m of it) console.log(m[0]); console.log(held.length, held[0].index);`),
-  row("a-recursive-record", `interface Tree<V> { v: V; kids: Tree<V>[]; up: Tree<V> | null }
-function leaf<V>(v: V): Tree<V> { return { v, kids: [], up: null }; }
-const t = leaf(1); t.kids.push(leaf(2)); console.log(t.kids[0]!.v, leaf("s").v);`),
+  // (A generic recursive record is refused, SC2002 or SC2009.)
+  row("a-recursive-record", `interface Tree { label: string; kids: Tree[] } const t: Tree = { label: "r", kids: [{ label: "k", kids: [] }] };
+function all<T>(n: Tree, f: (label: string) => T): T[] { const out: T[] = [f(n.label)]; for (const k of n.kids) for (const v of all(k, f)) out.push(v); return out; }
+console.log(t.kids[0]!.label, all(t, (l) => l.length).length, all(t, (l) => l + "!").join());`),
+  row("a-recursive-generic-class", `class Chain<T> { constructor(readonly value: T, readonly next: Chain<T> | null) {} }
+const c = new Chain(3, new Chain(1, null)); console.log(c.value, c.next?.value, new Chain("a", null).value);`),
   row("a-spread-and-a-rest", `const o = { b: 1, a: 2, c: 3 }; const { b, ...rest } = o; const s = { ...rest, b: 9 }; console.log(b, Object.keys(s).join(), JSON.stringify(rest));`),
   row("a-dynamic-arm", `const kept: any[] = [JSON.parse('{"n":1,"a":[1,2]}')]; const take = (o: { n: number; a: number[] }): number => { o.n++; return o.n; }; console.log(take(kept[0]), kept[0].n, take({ n: 5, a: [] }));`),
 ];
@@ -94,7 +99,7 @@ async function build(r: Row, backend: Backend, dir: string): Promise<string> {
   return readFileSync(res.binaryPath!).toString("base64");
 }
 
-type Run = { unchecked: boolean; built: boolean };
+type Run = { unchecked: boolean; built: boolean; classes: string };
 /** Notes each pass. With `nothingFirst`, one that would test for missing
  * values lowers nothing, and answers with a module that says to go on without:
  * what it leaves behind is then nothing. */
@@ -107,7 +112,7 @@ function watchPasses(nothingFirst: boolean): Run[] {
       return { module: { functions: [{ name: "f", params: [], locals: [], body }], records: [], unions: [], classes: [] }, diagnostics: [], runtimeFences: [] } as unknown as ReturnType<typeof run>;
     }
     const r = run.call(this);
-    seen.push({ unchecked: this.uncheckedMissing, built: r.module !== null });
+    seen.push({ unchecked: this.uncheckedMissing, built: r.module !== null, classes: `${this.classUnionChecks} ${this.subclassChecks}` });
     return r;
   });
   return seen;
@@ -118,10 +123,11 @@ describe.each(["wasm", "wasm-native"] as const)("a program without the shared ch
     const dir = join(scratch, `p${nth++}`);
     const seen = watchPasses(false);
     const twice = await build(r, lane, dir);
-    // A module with the tests is never the last word: the next pass has none.
+    // A module with the tests is never the last word: the next pass has none,
+    // or is the one the class unions of the module asked for (S122).
     expect(seen.some((p) => p.built && !p.unchecked)).toBe(true);
-    seen.forEach((p, i) => { if (p.built && !p.unchecked) expect(seen[i + 1]?.unchecked).toBe(true); });
-    expect(seen.at(-1)).toEqual({ unchecked: true, built: true });
+    seen.forEach((p, i) => { if (p.built && !p.unchecked && seen[i + 1]?.classes === p.classes) expect(seen[i + 1]!.unchecked).toBe(true); });
+    expect(seen.at(-1)).toMatchObject({ unchecked: true, built: true });
     vi.restoreAllMocks();
     const alone = watchPasses(true);
     expect((await build(r, lane, dir)) === twice).toBe(true);
@@ -170,9 +176,9 @@ console.log(mk());` },
     const dir = join(scratch, `p${nth++}`);
     const seen = watchPasses(false);
     const twice = await build(r, "wasm", dir);
-    expect(seen[0]).toEqual({ unchecked: false, built: false });
+    expect(seen[0]).toMatchObject({ unchecked: false, built: false });
     // Each round starts with the tests, and the one that builds ends without.
-    expect(seen.slice(-2)).toEqual([{ unchecked: false, built: true }, { unchecked: true, built: true }]);
+    expect(seen.slice(-2)).toMatchObject([{ unchecked: false, built: true }, { unchecked: true, built: true }]);
     vi.restoreAllMocks();
     expect(twice.length).toBeGreaterThan(0);
     for (const lane of ["wasm", "wasm-native"] as const) await check(r, lane);
