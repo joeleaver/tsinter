@@ -16869,8 +16869,53 @@ as a field of a literal; an existing object of a smaller type
 (`{ load(): Base { return item; } } as Store`); `? :`, a cast, a variable, `null`
 or a call of the function itself in a `return`, unless the types are the same.
 
-An argument is copied into the function's own parameter type only where the
-program cannot tell (S125); else it is refused.
+**What a call passes.** The function's parameters may have wider types than the
+interface's: a list of `Name` where the interface has a list of `string`. An
+object or array literal written as an argument is then built as the function's
+parameter from the start. No one else holds such a literal, so nothing is
+copied, and the function may write to it:
+
+```ts
+type Name = string | { readonly kind: string };
+interface Lib { put<T extends string>(d: { names: T[] }): void; readonly v: number }
+const lib: Lib = { put(d: { names: Name[] }) { d.names.push({ kind: "k" }); }, v: 1 };
+lib.put({ names: ["a", "b"] });     // built as a { names: Name[] }
+const names = ["a"];
+lib.put({ names });                 // `names` would be copied: see below
+```
+
+This is done only in a call where both of these hold for **every** argument.
+Otherwise all of them are passed like any other argument (below):
+
+- **No record or list is copied into another type.** The argument, and each
+  object in a literal, has the function's type already or is a literal built as
+  it. So a variable, call, cast or `? :` with an object of another type, a
+  spread, a hole, or a key that the function's type lacks rules the call out. A
+  function may be converted, but not where a call of it would copy a record.
+- **Every literal has the keys that it has in Node, in their order**, also one
+  behind `as`, in a list, in another call, or that a function given to another
+  call returns. It spells every key that the type it is built as requires
+  (TypeScript lets the function require more than the interface: `{ l: string[];
+  o: string | undefined }` against `{ l: string[] }`; what such a key does in any
+  other call is told below). Where that type has no
+  optional field, it spells them in the type's order (S041). Behind `satisfies`
+  that type is the literal's own, which must be the one that `satisfies` names.
+  And it has as many elements as its tuple. A cast of anything but a literal
+  must not change its compiled type, unless it gives a string, number or boolean.
+
+Other code that the call runs is not looked at, and lists keys as it does
+anywhere, in the order of their type (S041): an object made before the call
+(`const p: P = { b: 1, a: 2 }`); in a function, a local, and what the function
+returns where it is not itself the argument of a call (`run({ make: () => ({ b:
+1, a: 2 }) })`, `call(c ? () => ... : () => ...)`); the default value of a
+parameter; a field of a class. The same goes for a literal in a call that is not
+built this way, in a program that builds only because another call is.
+
+The choice is made for each call that is compiled, so in generic code once for
+each of its types. A function literal in the call keeps the interface's types.
+
+Any other argument is copied into the function's own parameter type only where
+the program cannot tell (S125); else it is refused.
 
 **A key the function requires.** TypeScript lets the function ask for a key that
 the interface does not name (`p: { a: number; o: string | undefined }` for an
@@ -16896,10 +16941,10 @@ not count, whatever the type of what is spread: `{ ...k }` is refused,
 `{ ...k, o: "x" }` builds.
 That such a key stay absent, as in Node, instead of a refusal, is GH #1229.
 
-An argument the program first
-named by a type that leaves a field out, where the function's parameter has
-that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
-without a word, as with a plain method: a known gap (GH #1030).
+An argument the program first named by a type that leaves a field out, where the
+function's parameter has that field as optional (`const n: Base = item;
+s.show(n)`), reads `undefined` without a word, as with a plain method: a known
+gap (GH #1030).
 
 **Four more kinds of member** (`frontend/types/sole-member.ts`) have a closed
 slot where the program is refused with the slots above too. Like a generic
