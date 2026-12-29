@@ -49,7 +49,7 @@ type Answer = boolean | readonly ClassInfo[];
  * answer is not noted about a `receiver` that is a new instance of `cls`
  * itself. */
 export function askBelow<T extends Answer>(L: Lowerer, cls: ClassInfo, what: string, read: () => T, receiver?: ts.Expression): T {
-  if (!L.refusalLifts.lifted("class instance as its structure")) return read();
+  if (!L.refusalLifts.offers("class instance as its structure")) return read();
   const answer = read();
   if (receiver !== undefined && isNewOf(L, receiver, cls)) return answer;
   const key = `${cls.def.name} ${what}`;
@@ -63,7 +63,7 @@ export function askBelow<T extends Answer>(L: Lowerer, cls: ClassInfo, what: str
 /** The same for a question whose answer only matters where it changes: it is
  * not asked at all where nothing is noted. */
 export function noteBelow(L: Lowerer, cls: ClassInfo, what: string, read: () => Answer, receiver?: ts.Expression): void {
-  if (L.refusalLifts.lifted("class instance as its structure")) askBelow(L, cls, what, read, receiver);
+  if (L.refusalLifts.offers("class instance as its structure")) askBelow(L, cls, what, read, receiver);
 }
 
 /** Has a class below `cls` a member of the name of `m` (`get`, or `get:size`

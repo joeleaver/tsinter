@@ -50,7 +50,7 @@ type FuncType = IrType & { kind: "func" };
  * a reason where such an argument does not fit; null for any argument that
  * is not a program class's instance at a record it cannot be copied into. */
 export function structuralBinding(L: Lowerer, fn: GenericFnInfo["decl"], param: ts.ParameterDeclaration, arg: ts.Expression | undefined, shape: ParamShape): StructuralBinding | FailureText | null {
-  if (!L.refusalLifts.lifted("class instance as its structure") || arg === undefined || shape.type.kind !== "record") return null;
+  if (!L.refusalLifts.offers("class instance as its structure") || arg === undefined || shape.type.kind !== "record") return null;
   if (isJsSourceFile(fn.getSourceFile()) || isJsSourceFile(arg.getSourceFile())) return null;
   const a = stripParens(arg);
   if (ts.isObjectLiteralExpression(a) || ts.isSpreadElement(a)) return null;
@@ -60,6 +60,8 @@ export function structuralBinding(L: Lowerer, fn: GenericFnInfo["decl"], param: 
   if (ir?.kind !== "object") return null;
   const cls = L.classes.get(ir.className);
   if (cls === undefined || cls.def.runtime || L.objToRecordPlan(ir.className, shapeId) !== null) return null;
+  // (Noted as used from here on. What was asked before only read.)
+  if (!L.refusalLifts.lifted("class instance as its structure")) return null;
   if (shape.mode !== "required" || !ts.isIdentifier(param.name) || param.dotDotDotToken || param.questionToken || param.initializer || isThisParameter(param)) {
     return { text: "only a required parameter with a name can hold the instance itself" };
   }

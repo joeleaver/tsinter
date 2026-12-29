@@ -27,6 +27,12 @@
  * type maps, any call). Whoever asks `lifted` must still ask `takes` at the
  * refusal, or the lift is never tried.
  *
+ * Both note that a lift that is on was used. A round in which the new forms were
+ * not used is not repeated without them (lowering-rounds.ts), so no code may
+ * lower anything another way for a lift and not note it. `offers` does not: it
+ * is for code that asks at any call, say, and must ask `lifted` too as soon as
+ * it finds something the lift is for.
+ *
  * "read of a tested list" lifts no refusal and asks nothing: it lowers a read
  * another way in the rounds another lift brings, and a program that meets no
  * other lift is lowered and refused as without it.
@@ -70,6 +76,7 @@ export type Lift =
  * (LowererMode.refusalLifts), and which others it met. */
 export class RefusalLifts {
   private readonly met = new Set<Lift>();
+  private readonly had = new Set<Lift>();
 
   /** `on`: the refusals lifted. */
   constructor(private readonly on: readonly Lift[] = []) {}
@@ -84,7 +91,20 @@ export class RefusalLifts {
   /** Does this lowering lift the refusal? It does not note that the use was
    * met: ask `takes` too, at the refusal (see above). */
   lifted(lift: Lift): boolean {
+    const on = this.offers(lift);
+    if (on) this.had.add(lift);
+    return on;
+  }
+
+  /** The same, without a note that the lift was used: ask `lifted` too before
+   * anything is lowered another way (see above). */
+  offers(lift: Lift): boolean {
     return this.on.includes(lift);
+  }
+
+  /** The lifts that are on and may have changed this lowering. */
+  get used(): ReadonlySet<Lift> {
+    return this.had;
   }
 
   /** The lifts whose use was met and refused. */

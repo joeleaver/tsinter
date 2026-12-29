@@ -137,17 +137,18 @@ console.log(list[0] === a, list[0]);
 `;
 const SLOT = `interface Reg { pick<T>(xs: T[], i: number): T }\nconst reg: Reg = { pick: (xs, i) => xs[i]! };\nconsole.log(reg.pick([1, 2], 1), reg.pick(["a", "b"], 0));\n`;
 /** The lowerings each takes: none of the older ones is given up. A module that
- * can be linked to its file has its types with those of the own modules, so the
- * rounds with "file" are left out (lowering-rounds.ts). */
+ * can be linked to its file has its types with those of the own modules, so of
+ * the rounds with "file" only those without the links are there
+ * (lowering-rounds.ts). */
 const KEPT: [Row, string[]][] = [
   [globals("TP-30 a program the first round builds", ""), ["none: built"]],
   [globals("TP-31 one that needs the types of another module", USES_OTHER, OTHER), ["none: refused", "own: built"]],
   [globals("TP-32 the same, and a call through an interface", `${USES_OTHER}interface Op { run(n: number): number }\nconst op: Op = { run: (n) => n + 1 };\nconst use = (o: Op): number => o.run(2);\nconsole.log(use(op));\n`, OTHER), ["none: refused", "own: built"]],
   [globals("TP-33 one that needs the getter lift", `interface Api { at(): number }\nlet n = 0;\nconst api: Api = { get at() { n++; return () => n; } };\nconsole.log(api.at(), n);\n`), ["none: refused", "field+getter: built"]],
   [globals("TP-34 one that needs the field lift", `interface P2 { x: number; y: number }\ninterface P3 { x: number; z: string }\nconst at = (p: number | P2 | P3): number => (typeof p === "number" ? p : p.x);\nconsole.log(at({ x: 1, y: 2 }), at({ x: 3, z: "z" }), at(5));\n`), ["none: refused", "field: built"]],
-  [globals("TP-35 one that a closed slot builds", SLOT), ["none: refused", "field+getter: refused", "own+field+getter: refused", "step, none: built"]],
-  [globals("TP-36 one that a record family builds", FAMILY), ["none: refused", "field+getter: refused", "own+field+getter: refused", "step, none: built"]],
-  [globals("TP-37 another module's types and a closed slot", USES_OTHER + SLOT, OTHER), ["none: refused", "own: refused", "field+getter: refused", "own+field+getter: refused", "step, none: refused", "step, own: built"]],
+  [globals("TP-35 one that a closed slot builds", SLOT), ["none: refused", "field+getter: refused", "own+field+getter: refused", "field+getter+file: refused", "step, none: built"]],
+  [globals("TP-36 one that a record family builds", FAMILY), ["none: refused", "field+getter: refused", "own+field+getter: refused", "field+getter+file: refused", "step, none: built"]],
+  [globals("TP-37 another module's types and a closed slot", USES_OTHER + SLOT, OTHER), ["none: refused", "own: refused", "field+getter: refused", "own+field+getter: refused", "field+getter+file: refused", "own+field+getter+file: refused", "step, none: refused", "step, own: built"]],
 ];
 
 const BUILT = { "packages/m/package.json": `{"name":"m","type":"module","exports":{"types":"./i.d.ts","default":"./i.js"}}`, "packages/m/i.js": VALUE, "packages/m/i.d.ts": `export interface One { a: number }\n`, "packages/m/math.ts": VALUE };

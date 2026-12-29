@@ -13,15 +13,16 @@ import type { CompileOptions } from "../src/index.js";
 import { type Backend, build, nodeRun, outputOf, program, type Program, textOf, TSCONFIG, write } from "./implemented-module-programs.js";
 
 /* What each lowering of a program came to: "plain", or with the "links" to the
- * implementing files, and with the "types" of the blocks or not. Other lifts
- * (lowering-rounds.ts) are not named. The step after the last round
- * (last-step.ts) is named where it built. */
+ * implementing files, with the "types" of the blocks or not, and with those of
+ * a "file" that no link leads to. Other lifts (lowering-rounds.ts) are not
+ * named. The step after the last round (last-step.ts), and what it left for
+ * "later", are named where they built. */
 const lowered = vi.hoisted(() => ({ seen: [] as string[] }));
 
 vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
   const real = await original<typeof import("../src/frontend/lowering/lowering-rounds.js")>();
   const which = ({ ownModules, refusalLifts }: import("../src/frontend/lowering/lowering-rounds.js").RoundSettings): string =>
-    (refusalLifts.lifted("module implemented by a file") ? "links" : "plain") + (ownModules.on ? "+types" : "");
+    (refusalLifts.lifted("module implemented by a file") ? "links" : "plain") + (ownModules.on ? "+types" : "") + (ownModules.files ? "+file" : "");
   const lowerInRounds: typeof real.lowerInRounds = (program, options, refusalsStand, lower, step) =>
     real.lowerInRounds(program, options, refusalsStand, (round) => {
       let end = "threw";
@@ -38,7 +39,11 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
         if (s.built !== null) lowered.seen.push(`step, ${which(round)}: built`);
         return s;
       },
-      later: step.later,
+      later: (left, round, as) => {
+        const built = step.later(left, round, as);
+        if (built !== null) lowered.seen.push(`later, ${which(round)}: built`);
+        return built;
+      },
     });
   return { ...real, lowerInRounds };
 });
@@ -424,6 +429,42 @@ const KEPT_WITH_TYPES: Program[] = [
   besideLib("a builtin's value on both sides, read", `import { sep } from "node:path";\nexport { sep as v };`, `export { sep as v } from "node:path";`, `import { v }`, `console.log(v);`),
 ];
 
+/* "@x/n" is asked for its types only, and "@x/m" has a file that differs from
+ * its block, in an export whose value nothing reads. The links refuse that; the
+ * last pair of rounds has the types without them, and so has the step. */
+const besideTypes = (id: string, main: string, lowerings: string[], more: Record<string, string> = {}): Program => ({
+  ...program(id, `export function f(x: number): number;\n}\ndeclare module "@x/n" {\n  export interface Pt { x: number; y: number }`, `export function f(x: number, y?: number): number { return x + (y ?? 1); }`,
+    `import { f } from "@x/m";\nimport type { Pt } from "@x/n";\nconst p: Pt = { x: 1, y: 2 };\nconsole.log(p.x + p.y, p);\n${main}`, { "n.ts": `export const n = 1;`, ...more }), lowerings });
+const UNREAD = ["plain: refused", "links: refused", "links+types: refused"];
+const FAMILY = `interface W { w: number }
+interface S { w: number; s?: string }
+const a: W = { w: 1 };
+const list: S[] = [];
+const keep = (x: S): void => { list.push(x); };
+keep(a);
+a.w = 5;
+function get(name: string): string;
+function get(n: number, m: number): number;
+function get(a: string | number, m?: number): string | number { return typeof a === "string" ? a + "!" : a + (m ?? 0); }
+const pick = <T,>(x: T): T => x;
+interface Api { get(name: string): string; get(n: number, m: number): number; pick<T>(x: T): T }
+const api: Api = { get, pick };
+const r = api.pick<S>(a);
+r.s = "x";
+r.w++;
+console.log(api.get("a"), api.get(1, 2), a, list, r === a, api.pick(list) === list);`;
+const UNREAD_MISMATCH: Program[] = [
+  besideTypes("an import that nothing uses", "", [...UNREAD, "plain+file: built"]),
+  besideTypes("one used in a `typeof` type", `const g: typeof f = (x) => x * 8;\nconsole.log(g(1));`, [...UNREAD, "plain+file: built"]),
+  besideTypes("one used in dead code, the types those of a .cts file", `export function never(): number { return f(1); }`, ["plain: refused", "links: refused", "links+file: refused", "plain+file: built"], {
+    "n.ts": "", "n.cts": `const n = 1;`, "tsconfig.json": TSCONFIG.replace("./n.ts", "./n.cts"),
+  }),
+  besideTypes("one in a program that needs a closed slot", `interface Api { get<T extends string>(k: T): { n: number } }
+const api: Api = { get(k: string) { return { n: k.length }; } };
+console.log(api.get("ab").n);`, [...UNREAD, "plain+file: refused", "step, plain+file: built"]),
+  besideTypes("one in a program that needs the later lowerings of the step", FAMILY, [...UNREAD, "plain+file: refused", "later, plain+file: built"]),
+];
+
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`a module the program declares and implements (${backend})`, () => {
     for (const p of [...RUNS, ...WITH_FORMS, ...IN_THE_STEP]) test(`as Node: ${p.id}`, () => checkRuns(p, backend), 120_000);
@@ -437,7 +478,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
         expect(lowered.seen.filter((x) => x.startsWith("links"))).toEqual([]);
       }, 120_000);
     }
-    for (const p of [...KEPT, ...KEPT_WITH_TYPES]) {
+    for (const p of [...KEPT, ...KEPT_WITH_TYPES, ...UNREAD_MISMATCH]) {
       test(`kept: ${p.id}`, async () => {
         const node = nodeRun([write(p)]);
         expect(node.stderr).toBe("");

@@ -135,7 +135,7 @@ function instanceCall(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo, 
 /** A direct call of a function literal a module-scope `const` holds, passing
  * a class instance as its structure; null for the ordinary call. */
 export function structuralBindingCall(L: Lowerer, expr: ts.CallExpression): IrExpr | null {
-  if (!L.refusalLifts.lifted("class instance as its structure") || !ts.isIdentifier(expr.expression)) return null;
+  if (!L.refusalLifts.offers("class instance as its structure") || !ts.isIdentifier(expr.expression)) return null;
   const found = constLiteralOf(L, expr.expression);
   if (found === null || !moduleScope(found.decl)) return null;
   const { decl, fn } = found;
@@ -154,7 +154,7 @@ export function structuralBindingCall(L: Lowerer, expr: ts.CallExpression): IrEx
 /** A call of the generic module function `info` passing a class instance as
  * its structure; null for the ordinary instance. */
 export function structuralGenericCall(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo): IrExpr | null {
-  if (!L.refusalLifts.lifted("class instance as its structure") || info.member !== undefined || info.implicitParams !== undefined || info.objectLiteral === true) return null;
+  if (!L.refusalLifts.offers("class instance as its structure") || info.member !== undefined || info.implicitParams !== undefined || info.objectLiteral === true) return null;
   const decl = info.decl;
   if (ts.isMethodDeclaration(decl) || decl.body === undefined || decl.asteriskToken !== undefined || bodyReadsArguments(decl)) return null;
   if (keyofConstrainedTypeParams(info).size > 0) return null;

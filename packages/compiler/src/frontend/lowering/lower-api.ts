@@ -205,8 +205,8 @@ export interface LowerOptions {
   /** False where the step after the last round (last-step.ts) has to wait: an
    * earlier module failed after the lowering and left rounds to go on from. */
   lastStep?: false;
-  /** False for a program without the new forms' pair of rounds and the later
-   * ones: a module of an earlier round has failed, and this is the build without what its lowering
+  /** False for a program without the rounds that have a new form: a module of an
+   * earlier round has failed, and this is the build without what its lowering
    * added: the crossing, the kept defaults or a library's generic values
    * (lowering-rounds.ts). */
   newForms?: boolean;

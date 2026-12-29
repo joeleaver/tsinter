@@ -36,9 +36,9 @@ describe("a build that fails after the lowering", () => {
     expect(all.tried).toEqual([undefined, 3, 4, 5]);
     expect(await building(2, 5, { throws: true }).result).toEqual(says(true, "5"));
     // The first round that either of a build's lowerings leaves comes next.
-    const crossing = building(2, 11, { crossed: true });
+    const crossing = building(2, ROUNDS.length + 1, { crossed: true });
     expect((await crossing.result).ok).toBe(false);
-    expect(crossing.tried).toEqual([undefined, undefined, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10]);
+    expect(crossing.tried).toEqual([undefined, undefined, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12]);
   });
 
   /** The same through the lowering's rounds, with new forms, for a program
@@ -170,10 +170,10 @@ describe("a build that fails after the lowering", () => {
   });
 
   test("none builds: the first failure, or for a newer round's the refusal without it", async () => {
-    expect(await building(2, 11).result).toEqual(says(false, "2"));
-    await expect(building(3, 11, { throws: true }).result).rejects.toThrow("failed 3");
+    expect(await building(2, ROUNDS.length + 1).result).toEqual(says(false, "2"));
+    await expect(building(3, ROUNDS.length + 1, { throws: true }).result).rejects.toThrow("failed 3");
     const refused = { ok: false, diagnostics: REFUSED, sourceTexts: new Map() };
-    expect(await building(5, 11).result).toEqual(refused);
-    expect(await building(5, 11, { throws: true }).result).toEqual(refused);
+    expect(await building(5, ROUNDS.length + 1).result).toEqual(refused);
+    expect(await building(5, ROUNDS.length + 1, { throws: true }).result).toEqual(refused);
   });
 });

@@ -36,13 +36,14 @@ type ListExpr = IrExpr & { type: IrType & { kind: "array" } };
 const isList = (e: IrExpr): e is ListExpr => e.type.kind === "array";
 const inChain = (n: ts.Node): boolean => (n.flags & ts.NodeFlags.OptionalChain) !== 0;
 
-const testsLists = (L: Lowerer): boolean => L.sharedDynamic && L.refusalLifts.lifted("read of a tested list");
+const testsLists = (L: Lowerer): boolean => L.sharedDynamic && L.refusalLifts.offers("read of a tested list");
 
 /** The typed list that the narrowed name `node` holds. Null where it holds
  * none, or a union that no test proves to hold its list here: the value may
  * then be another arm's, which the dynamic read answers as Node does. */
 function testedList(L: Lowerer, node: ts.Expression): ListExpr | null {
-  if (!isArrayNarrowed(L, node)) return null;
+  // (Only here is the lift noted as used.)
+  if (!isArrayNarrowed(L, node) || !L.refusalLifts.lifted("read of a tested list")) return null;
   const e = L.lowerExpr(node);
   if (isList(e)) return e;
   if (e.type.kind !== "union") return null;
