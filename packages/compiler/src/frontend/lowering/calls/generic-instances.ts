@@ -11,6 +11,7 @@ import { keyofConstrainedTypeParams } from "./generic-bindings.js";
 import { implicitCallInstance } from "./implicit-instances.js";
 import { armGenericCall } from "./arm-generic-calls.js";
 import type { ParamShape } from "./params.js";
+import { emptyLiteralArguments } from "../exprs/empty-keys-loop.js";
 import { fenceGenericSignatureResult } from "./signatures.js";
 
 /** Instantiation cap per generic CLASS (generic functions use MAX_GENERIC_DEPTH
@@ -48,6 +49,9 @@ export function withInstanceDepth<T>(info: GenericFnInfo, inst: GenericInstance,
     loweringInstance = prev;
   }
 }
+
+/** The instance whose body is lowering now, or null. */
+export const currentInstance = (): typeof loweringInstance => loweringInstance;
 
 /** The parent link a new instance records (spread into the instance). */
 export function instanceParent(): Pick<GenericInstance, "parent"> {
@@ -125,6 +129,8 @@ export interface GenericFnInfo {
 
 export interface GenericInstance {
   name: string;
+  /** The parameters every call of it writes a literal `{}` for (exprs/empty-keys-loop.ts). */
+  emptyLiterals?: readonly number[];
   /** 0 for the first instance of a base function — the only one whose
    * statements count toward coverage stats (re-instantiations re-visit the
    * same source lines). */
@@ -194,7 +200,7 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
     const loc = locOf(expr);
     const instance = info.implicitParams
       ? implicitCallInstance(L, expr, info)
-      : genericCallInstance(L, expr, info);
+      : genericCallInstance(L, expr, info, true);
     const args = L.completeArgs(expr.arguments, instance.params, loc, expr);
     return { kind: "call", callee: instance.name, args, type: instance.returnType, loc };
   }
@@ -202,8 +208,10 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
 /** The instance a CALL of a generic function-like names: resolved
    * signature → mapped param shapes/return → interned instance. Shared by
    * top-level generic calls, class generic-method calls (the caller
-   * prepends the receiver), and object-literal generic-method calls. */
-  export function genericCallInstance(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo): GenericInstance {
+   * prepends the receiver), and object-literal generic-method calls.
+   * `direct`: the caller emits the call of the answered instance with the
+   * arguments `expr` writes, so a literal `{}` among them may choose it. */
+  export function genericCallInstance(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo, direct = false): GenericInstance {
     const rsig = L.checker.getResolvedSignature(expr);
     // A GENERIC function with overload signatures: the call resolved to a
     // signature that is not the implementation's, so the per-instantiation
@@ -256,6 +264,7 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
     }
     return internGenericInstance(L, expr, info, params, returnType, (tsBindings) =>
       L.inferTypeParamBindings(expr, info, rsig, tsBindings),
+      direct ? emptyLiteralArguments(L, expr, info, params) : {},
     );
   }
 
@@ -310,7 +319,7 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
     params: ParamShape[],
     returnType: IrType,
     makeBindings: (tsBindings: Map<ts.Symbol, ts.Type>) => Map<ts.Symbol, IrType>,
-    opts?: { extraKey?: string; tsBindings?: Map<ts.Symbol, ts.Type> },): GenericInstance {
+    opts?: { extraKey?: string; tsBindings?: Map<ts.Symbol, ts.Type>; emptyLiterals?: readonly number[] },): GenericInstance {
     // keyof-constrained instantiations append their literal keys
     // (extraKey): the IR signature alone under-discriminates there — two
     // literals can map to one IR signature while their bodies read
@@ -345,6 +354,7 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
         bindings,
         tsBindings,
         typeArgsText,
+        ...(opts?.emptyLiterals ? { emptyLiterals: opts.emptyLiterals } : {}),
       };
       info.instances.set(key, inst);
       L.instantiationQueue.push({ info, inst });

@@ -19,7 +19,8 @@ import {
 import { locOf } from "../../program.js";
 import { isJsSourceFileName } from "../../shared.js";
 import { keyIs, keyText, lowerKeyValue, provenKey, readableAfter, receiverThenKey } from "./literal-key.js";
-import { otherKeyRead } from "./other-key.js";
+import { otherKeyRead, undefinedIn } from "./other-key.js";
+import { neverRead } from "./empty-keys-loop.js";
 import { keyedReadSurface } from "../../../ir/keyed-read-surface.js";
 import { undefinedAsText } from "./undef-values.js";
 import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
@@ -143,6 +144,9 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
       declared = shape.fields[0]!.type;
     }
     if (!declared) {
+      // A read in a loop over the keys of a literal `{}` never runs.
+      const never = shape.fields.length === 0 && neverRead(L, expr) ? L.mapTypeOf(L.typeOf(expr)) : null;
+      if (never !== null && never.kind !== "void") return undefinedIn(L, never, loc);
       L.unsupported(
         "SC1090",
         expr,
