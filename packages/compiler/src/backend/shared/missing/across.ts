@@ -9,7 +9,7 @@
  * that may be missing is taken out until none is left to take. A module
  * variable or a field is one only where it is written before anything can
  * read it. */
-import type { IrClassDef, IrExpr, IrFunction, IrModule, IrType } from "../../../ir/nodes.js";
+import type { IrClassDef, IrExpr, IrFunction, IrLibFn, IrModule, IrType } from "../../../ir/nodes.js";
 import { isPresent, presentLocals, recordKey, type Across } from "./proof.js";
 import { ownRecords } from "./records.js";
 
@@ -36,6 +36,12 @@ export interface ModuleProof {
 /** More rounds than any program was seen to need; what is not settled then
  * is taken to be missing. */
 const ROUNDS = 40;
+
+/** The library functions whose listener gets the chunks the runtime reads
+ * from outside, and nothing else: each is a Buffer it just made, and the
+ * program can't get the listener back. (Not a stream's of the program's own,
+ * nor `emit("data", x)`: those hand on what the program gave them.) */
+const HANDS_CHUNKS: ReadonlySet<unknown> = new Set<IrLibFn>(["stdin.onData", "stream.onData", "net.sockOnData", "http.reqOnData"]);
 
 const eachNode = (n: unknown, f: (node: Node) => void): void => {
   if (n === null || typeof n !== "object") return;
@@ -233,10 +239,12 @@ function start(mod: IrModule, byName: ReadonlyMap<string, IrFunction>, classes: 
   };
   for (const [key, v] of Object.entries(mod)) if (key !== "functions" && key !== "classes") strings(v);
   values.delete(mod.entry);
+  const listeners = new Set<Node>();
   for (const fn of functions) {
     eachNode(fn.body, (n) => {
+      if (n.kind === "libCall" && HANDS_CHUNKS.has(n["fn"])) for (const arg of n["args"] as Node[]) if (arg.kind === "closure") listeners.add(arg);
       // A node that names a function may run it, with what it doesn't show.
-      if (n.kind !== "call") for (const v of Object.values(n)) if (typeof v === "string" && byName.has(v)) values.add(v);
+      if (n.kind !== "call" && !listeners.has(n)) for (const v of Object.values(n)) if (typeof v === "string" && byName.has(v)) values.add(v);
       if (n.kind === "classRef") classValues.add(n["className"] as string);
       else if (n.kind === "dynFrom" || n.kind?.startsWith("js") === true) {
         const of = (n["value"] as { type?: IrType } | undefined)?.type?.kind;

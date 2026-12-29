@@ -31,11 +31,12 @@ export interface Across {
 export const recordKey = (shapeId: string, field: string): string => `%r:${shapeId}\0${field}`;
 
 /** The library functions that make a typed array, an ArrayBuffer, a URL or a
- * URLSearchParams, or throw. */
+ * URLSearchParams, or throw. (`error.nodeThrow` always throws.) */
 const MAKES_BYTES = new Set<string>([
   "ab.new", "ab.view", "ab.bufferFrom", "ab.asView", "ab.slice", "buffer.fromStr", "buffer.concat", "buffer.concatLen",
   "crypto.randomBytes", "url.new", "url.newBase", "url.searchParams", "sp.new", "sp.parse", "sp.copy", "sp.fromPairs", "sp.with", "typed.newFromDyn", "url.pathToFileURL", "url.pathToFileURLHost",
   "fs.readFileSyncBuf", "fs.readFileSyncBytes", "fs.readFdSyncBytes", "zlib.deflateSync", "zlib.inflateSync", "tls.pemDyn", "buffer.newStringFail",
+  "error.nodeThrow",
 ]);
 
 /** Is `e` surely not missing, given which locals are not? `across`: what the
