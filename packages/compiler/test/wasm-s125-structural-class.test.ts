@@ -314,4 +314,12 @@ f(new A());`, { refused: /'o' is used there other than by its members/ }),
 class H { get(): number { return 1; } }
 const f = (o: { get(): number }): void => { let x: string | string[]; const g = (): void => { console.log(typeof x); }; if (o.get() > 5) x = "a"; g(); };
 f(new H());`),
+  row("SC-80 the method returns a field of a bigint that is not set (GH #1199)", `
+class H { big?: bigint; m = new Map<string, Map<string, number>>(); find(k: string): bigint { return this.big!; } }
+const f = (o: { find(k: string): bigint }): void => { try { console.log(o.find("y") + 1n); } catch (e) { console.log("caught", e instanceof TypeError); } };
+f(new H());`),
+  row("SC-81 the function reads a Map that the instance's record does not have (GH #1199)", `
+class H { ms: Record<string, Map<string, number>> = {}; go(): number { return 1; } }
+const f = (o: { ms: Record<string, Map<string, number>>; go(): number }): void => { console.log(o.go()); try { console.log(o.ms.y!.size); } catch (e) { console.log("caught", e instanceof TypeError); } };
+f(new H());`),
 ]);

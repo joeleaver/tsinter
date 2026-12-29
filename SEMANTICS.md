@@ -11413,6 +11413,41 @@ own error path where Node runs on:
   pays one combined compare, the same check the bare trap made. Typed
   arrays (Float64Array and the rest) are not fenced: their out-of-range
   writes still trap bare under S003;
+- four correct programs, stopped by the re-check of a narrowed or asserted
+  value (above) although nothing in them was narrowed or asserted (known gaps).
+  Each builds, and each stop goes away with its issue. The first three end with
+  `a '<type>' value is not representable in the target union (a value narrowed
+  or asserted past it still held it) [SC1090 at a narrowed value's
+  conversion]`, with the type given here. In the examples
+  `interface J { j: number }`:
+  - an object literal with a getter, put into a union that has a record type
+    with that field (GH #1278). With `interface R { readonly v: number }`,
+    `const xs: (R | J)[] = [{ get v(): number { return 5; } }, { j: 1 }]`
+    followed by `console.log(xs.length)` prints `2` in Node and stops here at
+    the array, type `{ get v(): number }`. An argument and a variable of the
+    union's type stop too; a plain `R` and `R | null` take the literal;
+  - an object literal with an empty array, put into a union where the array's
+    field is a list of anything but numbers (GH #1279): the `[]` is taken for a
+    `number[]`. With `interface C { c: number; t: string }` and
+    `interface D { c: number; d: string[] }`,
+    `const vs: (C | D)[] = [{ c: 1, t: "r" }, { c: 9, d: [] }]` followed by
+    `console.log(vs.length)` prints `2` in Node and stops here at the array,
+    type `{ c: number; d: number[] }`. With `d: ["m"]` it runs;
+  - an array or a string, passed where the union has a type
+    `{ length: number }` (GH #1280). With `interface L { length: number }` and
+    `const f = (x: L | J | null): boolean => x === null`, `f([1])` and
+    `f("str")` answer `false` in Node and stop here at the call, type
+    `number[]` and `string`. `L | null` stops too;
+  - `xs[i] ?? null` past the end of an array whose element type has no null
+    (GH #1132). With `interface Num { v: number }`, `interface Op { op: string }`
+    and `const toks: (Num | Op)[] = [{ op: "+" }, { v: 1 }]`,
+    `const t = toks[9] ?? null; console.log(t === null)` prints `true` in Node
+    and stops here at the `??`: `null is not representable in the target union
+    (…)`, the rest as above. Over a `Num[]` or a `number[]` the text is `null is
+    not representable in a '{ v: number }' slot (a value narrowed or asserted
+    past the type still held it)`, or `a 'number' slot`. An index inside the
+    array, and a default that is an element (`toks[9] ?? { v: 7 }`), answer as
+    in Node.
 
 Where one of these coincides with a throw Node makes at that same point, it
 is Node's error instead: a keyed write on `undefined`/`null` ("Cannot set
