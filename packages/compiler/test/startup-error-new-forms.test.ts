@@ -7,6 +7,7 @@ import { describe, expect, test } from "vitest";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import { lowerInRounds, roundsWith, ROUNDS, type Switch } from "../src/frontend/lowering/lowering-rounds.js";
 import type { Lift } from "../src/frontend/lowering/refusal-lifts.js";
+import type { StartupCrash } from "../src/frontend/program/load-result.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
 import { build, nodeRun, outputOf, program, textOf, write } from "./implemented-module-programs.js";
 
@@ -21,13 +22,23 @@ interface Piece { kind: string; at: number[] }
 const walls: Wall[] = [{ kind: "a", at: [1], along: [3] }];
 const out: Piece[] = [];
 out.push(...walls);
-console.log(out.length, out[0]!.kind);`, /^SC1090 .*spread/m],
+console.log(out.length, out[0]!.kind);`, /^SC1090 pushing a spread of /m],
   ["index record as fixed fields", `const r: Record<string, number> = { a: 8, b: 1 };
 const g = (): { a: number; b: number } => r as { a: number; b: number };
-console.log(g().a);`, /^SC\d+ /m],
+console.log(g().a);`, /^SC2002 .*'a' is not a declared field of the source/m],
   ["class instance as its structure", `class Host { get(f: string): number { return f.length; } }
 const use = (o: { get(f: string): number }): number => o.get("abc");
-console.log(use(new Host()));`, /^SC\d+ /m],
+console.log(use(new Host()));`, /^SC2002 .*got 'Host'/m],
+  // Never asked for: it is on only where another form is.
+  ["read of a tested list", `interface A { n: number }
+interface B { s: string }
+const has = (r: number | A | B): boolean => typeof r === "object" && "s" in r;
+const f = (xs: readonly (A | "none")[]): void => {
+  if (!Array.isArray(xs)) return;
+  for (let i = 0; i < xs.length; i++) { const e: A | "none" | undefined = xs[i]; if (e !== undefined && typeof e !== "string") console.log(e.n); }
+};
+f([{ n: 1 }, "none"]);
+console.log(has({ s: "x" }), has(4));`, /^SC1090 .*'in' on '.*' receivers/m],
 ];
 const FILE = `export const v: number = 1;\nexport const extra: number = 2;`;
 const BLOCK = `export const v: number;`;
@@ -62,9 +73,9 @@ test("no lowering has a new form, whichever there are", () => {
   const before = new Set<Switch>(roundsWith([]).flat());
   const forms = ROUNDS.flat().filter((s): s is Lift => !before.has(s));
   expect(forms).not.toEqual([]);
-  const lowered = (startupCrash: { className: string; message: string } | null): boolean[] => {
+  const lowered = (startupCrash: StartupCrash | null): boolean[] => {
     const seen: boolean[] = [];
-    lowerInRounds({ getSourceFiles: () => [] } as unknown as ts.Program, { startupCrash } as never, () => false, ({ refusalLifts }) => {
+    lowerInRounds({ getSourceFiles: () => [] } as unknown as ts.Program, { startupCrash }, () => false, ({ refusalLifts }) => {
       seen.push(forms.some((f) => refusalLifts.lifted(f)));
       // Asks for all there is.
       for (const s of ROUNDS.flat()) refusalLifts.takes(s as Lift);
@@ -73,5 +84,5 @@ test("no lowering has a new form, whichever there are", () => {
     return seen;
   };
   expect(lowered(null)).toContain(true);
-  expect(lowered({ className: "SyntaxError", message: "m" })).not.toContain(true);
+  expect(lowered({ className: "%SyntaxError", message: "m", loc: { file: "main.ts", start: 0, end: 0 } })).not.toContain(true);
 });
