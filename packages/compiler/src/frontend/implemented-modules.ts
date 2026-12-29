@@ -17,7 +17,8 @@
  * changes nothing at run time. */
 import { isBuiltin } from "node:module";
 import * as ts from "./ts7/adapter.js";
-import { devResolve } from "./dev-resolve.js";
+import { devResolve, leadsNowhere } from "./dev-resolve.js";
+import { resolveProjectImport } from "./resolve.js";
 import { libHost } from "./lib-host.js";
 import { isCjsJsFile, isJsSourceFile } from "./program/module-forms.js";
 
@@ -45,10 +46,16 @@ function namesItsOwnExports(block: ts.ModuleDeclaration): boolean {
     ts.isImportEqualsDeclaration(s));
 }
 
+/** Is `s` gone when the program runs, `import type` or `export type`? */
+const isTypesOnly = (s: ts.ImportDeclaration | ts.ExportDeclaration): boolean =>
+  ts.isExportDeclaration(s) ? s.isTypeOnly : s.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword;
+
 /** The TypeScript file of the program that implements module `name`, declared
  * by `blocks` of the program's own scripts: the one the tsconfig `paths` of
- * every importer lead to. Null where there is none, or where the program asks
- * for the module by `import()`, `require` or `import x = require`. */
+ * every importer lead to. A file that asks for types only, and for which the
+ * name leads nowhere, is no such importer (dev-graph.ts). Null where there is
+ * none, or where the program asks for the module by `import()`, `require` or
+ * `import x = require`. */
 export function implementingFile(program: ts.Program, name: string, blocks: readonly ts.ModuleDeclaration[]): ts.SourceFile | null {
   // Without a profile, a library's blocks are the host's modules.
   if (libHost()?.isHostModule(name, program) === true) return null;
@@ -57,10 +64,14 @@ export function implementingFile(program: ts.Program, name: string, blocks: read
   for (const sf of program.getSourceFiles()) {
     if (sf.isDeclarationFile) continue;
     let asks = false;
+    let typesOnly = true;
     let other = false;
     ts.walkPreorder(sf, (n) => {
       if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) {
-        asks ||= specifierOf(n) === name;
+        if (specifierOf(n) === name) {
+          asks = true;
+          typesOnly &&= isTypesOnly(n);
+        }
         return "skip";
       }
       if (ts.isCallExpression(n) || ts.isExternalModuleReference(n)) {
@@ -72,6 +83,7 @@ export function implementingFile(program: ts.Program, name: string, blocks: read
     if (other) return null;
     if (!asks) continue;
     const found = devResolve(sf.fileName, name);
+    if (found === null && typesOnly && resolveProjectImport(sf.fileName, name) === null && leadsNowhere(sf.fileName, name)) continue;
     if (found === null || found.rule !== "paths" || (file !== null && file !== found.file)) return null;
     file = found.file;
   }

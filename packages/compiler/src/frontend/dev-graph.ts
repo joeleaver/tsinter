@@ -19,11 +19,17 @@
  * every import site involved: the checker would type one of them against
  * the wrong module, which is never a silent outcome here.
  *
+ * One importer is no part of a conflict: a use that is types only, in a file
+ * for which the name leads nowhere, where a declaration file of the program
+ * has a `declare module "x"` block for it. The checker takes the block for
+ * every importer, that one too, as tsc does, and nothing loads for it.
+ *
  * The scan parses with typescript5 (createSourceFile, no checker), memoized
  * per path on the compile's source world (world/world-cache.ts). */
 
+import { dirname, resolve } from "node:path";
 import ts5 from "typescript5";
-import { devResolve } from "./dev-resolve.js";
+import { devResolve, leadsNowhere } from "./dev-resolve.js";
 import { isNodeModulesPath, resolveProjectImport, resolveRelativeModule } from "./resolve.js";
 import { currentWorld } from "./world/source-world.js";
 import { WorldMap } from "./world/world-cache.js";
@@ -104,12 +110,33 @@ function specifierUsesOf(file: string): SpecUse[] {
   return uses;
 }
 
+/** Is there a `declare module "spec"` block in a declaration file, no module,
+ * that is one of `files` or that a `/// <reference path>` leads to from one? */
+function hasBlockFor(spec: string, files: Iterable<string>): boolean {
+  // The set grows while it is walked.
+  const all = new Set(files);
+  for (const file of all) {
+    let text: string;
+    try {
+      text = currentWorld().readText(file);
+    } catch {
+      continue;
+    }
+    const sf = ts5.createSourceFile(file, text, ts5.ScriptTarget.Latest, false, scriptKindOf(file));
+    if (sf.isDeclarationFile && !ts5.isExternalModule(sf) &&
+      sf.statements.some((s) => ts5.isModuleDeclaration(s) && ts5.isStringLiteral(s.name) && s.name.text === spec)) return true;
+    for (const r of sf.referencedFiles) all.add(resolve(dirname(file), r.fileName));
+  }
+  return false;
+}
+
 export interface DevGraphConflict {
   spec: string;
   /** Every import site of the specifier in the scanned graph, with its
    * answer: a file, "node" (plain Node resolves it) or null (nothing). */
-  sites: { file: string; start: number; end: number; answer: string | null | "node" }[];
+  sites: DevGraphSite[];
 }
+interface DevGraphSite { file: string; start: number; end: number; answer: string | null | "node" }
 
 export interface DevGraph {
   /** Exact-specifier tsconfig "paths" for the checker (absolute targets). */
@@ -142,6 +169,8 @@ export function scanDevGraph(roots: readonly string[]): DevGraph {
   const bySpec = new Map<string, DevGraphConflict["sites"]>();
   const bareSites = new Map<string, { file: string; kind: "import" | "require"; typeOnly: boolean }[]>();
   const devSpecs = new Set<string>();
+  /** The sites that ask for types only, and that no file or alias answers. */
+  const typesOnly = new Set<DevGraphSite>();
   while (queue.length > 0) {
     const file = queue.shift()!;
     for (const u of specifierUsesOf(file)) {
@@ -165,15 +194,19 @@ export function scanDevGraph(roots: readonly string[]): DevGraph {
       }
       const proj = resolveProjectImport(file, spec, u.kind);
       if (proj !== null) enqueue(proj);
-      sites.push({ file, start: u.start, end: u.end, answer: proj ?? "node" });
+      const site = { file, start: u.start, end: u.end, answer: proj ?? "node" };
+      sites.push(site);
+      if (proj === null && u.typeOnly) typesOnly.add(site);
     }
   }
   const paths: Record<string, string[]> = {};
   const conflicts: DevGraphConflict[] = [];
   for (const spec of devSpecs) {
     const sites = bySpec.get(spec)!;
-    const answers = new Set(sites.map((s) => s.answer));
-    const only = sites[0]!.answer;
+    const nowhere = new Set(sites.some((s) => typesOnly.has(s)) && hasBlockFor(spec, seen)
+      ? sites.filter((s) => typesOnly.has(s) && leadsNowhere(s.file, spec)) : []);
+    const answers = new Set(sites.filter((s) => !nowhere.has(s)).map((s) => s.answer));
+    const [only] = answers;
     if (answers.size === 1 && typeof only === "string" && only !== "node") paths[spec] = [only];
     else conflicts.push({ spec, sites });
   }

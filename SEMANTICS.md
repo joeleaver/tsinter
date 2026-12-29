@@ -12842,6 +12842,13 @@ its import sites. That happens when two importers resolve it to different
 files (two packages each mapping `@/*` to their own directory) or when one
 importer resolves it through a rule and another through Node or not at all.
 The checker would otherwise type one importer against the wrong module.
+One importer is left out of this (GH #1107): a file that asks for types only
+(`import type`, `export type`, `typeof import("x")`), where the name leads
+nowhere: no `paths` of its own tsconfig, no package, no declaration file. If a
+declaration file of the program has a `declare module "x"` block for the name,
+the checker takes that block for this importer as for the others, as tsc does,
+and Node loads nothing for it. `import { type X }` and `export { type X }` stay
+refused there, as under `verbatimModuleSyntax` they leave an import.
 
 **The project's tsconfig.** The entry's nearest `tsconfig.json`
 contributes these:
@@ -12874,7 +12881,8 @@ The checker takes the block for every importer, as TypeScript does, and the
 loader runs the file: the types are the block's, the values the file's. A
 value export of the block reads the file's export of the same name. The file
 is one module, whether it is imported by that name or relatively. This holds
-where every importer of the name reaches the same file by `paths`, and only
+where every importer of the name reaches the same file by `paths`, save those
+that ask for types only and have no entry for it ("The checker" above), and only
 in a program that is refused without it in every way it can be lowered
 (`frontend/lowering/lowering-rounds.ts`); a program that builds without it
 keeps that build.
