@@ -11636,7 +11636,7 @@ holds only `undefined`, in a program that is refused otherwise
 one shape, and nothing is copied: values, identity, keys, JSON and printing are
 Node's. The name counts, not the type: a literal, an assignment, a class field,
 an exported variable, any type with a member of that name that is not such a
-field (`ghost: number`, `Required<Tag<number>>`), or a write by a key known at
+field (`ghost: number`, `Record<keyof Tag, number>`), or a write by a key known at
 run time on an object that has the field, and the program is refused as before
 (frontend/types/phantom-fields.ts). So it is, with the messages it had, where a
 dynamic value could bring the key (frontend/types/phantom-crossings.ts):

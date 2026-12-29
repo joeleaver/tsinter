@@ -9,8 +9,8 @@
  *   - a phantom record gone IN to a dynamic value, and a WRITE by such a key
  *     through one.
  * A record that only goes in is never refused: nothing can give it the key.
- * A type that has a REAL property of the name (Required<Tag<number>>,
- * Record<"ghost", number>) refuses the module at once, whatever flows where:
+ * A type that has a REAL property of the name (Record<keyof Tag, number>)
+ * refuses the module at once, whatever flows where:
  * the scan of the names sees only those that are declared.
  * Nor has one gone in that is only the argument of a quiet call
  * (phantom-fields.ts buildQuietCalls): nobody gets it back.
