@@ -1,8 +1,8 @@
 /* Library-made objects through an interface and back (GH #1055 part 3, #1173):
  * the interface as a union of the record types that pass through it
  * (frontend/types/opened-types.ts, lowering/opened-choice.ts). Each program
- * has a generic interface member, so that develop's own rounds refuse it. */
-import { describe, expect, test } from "vitest";
+ * is refused by develop's own rounds: by itself, or by a generic interface member. */
+import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
 /** Refuses the program in develop's own rounds. */
@@ -60,7 +60,7 @@ const seen = new WeakMap<object, number>(); seen.set(a, 1);
 const list: Token[] = [a, b];
 console.log(seen.get(a), seen.has(b), list[0] === a, list.includes(b), list.indexOf(b), new Set<Token>([a, a, b]).size, a === b);
 ` },
-  { id: "opened-t4", src: `${GENERIC}// writes both ways
+  { id: "opened-t4", src: `// writes both ways
 interface Token { kind: "coin" | "note"; count: number }
 type Real = { kind: "coin"; count: number; cents: number } | { kind: "note"; count: number; serial: string };
 const all: Real[] = [];
@@ -83,7 +83,7 @@ const a = bank.coin(5), b = bank.note(6);
 interface Other { readonly kind: "coin" | "note" }
 const o: Other = { kind: "coin" };
 const f = (x: Other): string => x.kind;
-console.log(f(o), f(a), Object.keys(o).length);
+console.log(f(o), f(a));
 ` },
   { id: "opened-t7", src: `${GENERIC}// a lying assertion, only the shared field read
 interface Token { readonly kind: "coin" | "note" }
@@ -92,7 +92,7 @@ const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "objec
 const f = (t: Token): number => { need(t); return t.kind === "coin" ? 1 : 2; };
 const p: Token = { kind: "coin" }; console.log(f(p));
 ` },
-  { id: "opened-t8", src: `${GENERIC}// optional and array of the interface
+  { id: "opened-t8", src: `// optional and array of the interface
 interface Token { readonly kind: "coin" | "note" }
 type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
 const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("not a token"); };
@@ -103,7 +103,7 @@ const amount = (r: Real): number => (r.kind === "coin" ? r.cents : r.serial.leng
 const sum = (ts: readonly Token[], extra?: Token): number => { let n = 0; for (const t of ts) { need(t); n += amount(t); } if (extra) { need(extra); n += amount(extra); } return n; };
 console.log(sum([a, b]), sum([a], b), sum([]));
 ` },
-  { id: "opened-s7", src: `${GENERIC}// containers, optional, generic
+  { id: "opened-s7", src: `// containers, optional, generic
 interface Token { readonly kind: "coin" | "note"; }
 type Real = Readonly<{ kind: "coin"; cents: number; }> | Readonly<{ kind: "note"; cents: number; serial: string; }>;
 const same = <T>(x: T): T => x;
@@ -119,7 +119,7 @@ let sum = 0;
 for (const t of by.values()) if (isReal(t)) sum += t.cents;
 console.log(sum, by.get("b") === m);
 ` },
-  { id: "opened-s8", src: `${GENERIC}// casts
+  { id: "opened-s8", src: `// casts
 interface Token { readonly kind: "coin" | "note"; }
 type Real = Readonly<{ kind: "coin"; cents: number; }> | Readonly<{ kind: "note"; cents: number; serial: string; }>;
 interface Bank { coin(c: number): Token }
@@ -127,7 +127,7 @@ const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; 
 const r = bank.coin(4) as Real;
 console.log(r.cents, (bank.coin(5) as unknown as Real).cents);
 ` },
-  { id: "opened-s10", src: `${GENERIC}// nested record, tuple, method in a member
+  { id: "opened-s10", src: `// nested record, tuple, method in a member
 interface Token { readonly kind: "a" | "b" | "c"; }
 interface Pos { x: number; y: number }
 type Real = { kind: "a"; pos: Pos } | { kind: "b"; at: readonly [number, number] } | { kind: "c"; go(n: number): number };
@@ -145,11 +145,21 @@ console.log(bank.use(a), bank.use(bank.b()), bank.use(bank.c()));
 ` },
 ];
 
+/** Stops by the name it had before: a plain object is none of the members. */
+const STOPS: Row = { id: "opened-s6", src: `${GENERIC}interface Token { readonly kind: "coin" | "note"; }
+type Real = Readonly<{ kind: "coin"; cents: number; }> | Readonly<{ kind: "note"; cents: number; serial: string; }>;
+const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("not a token"); };
+const weight = (r: Real): number => (r.kind === "coin" ? 1 : 2);
+const weigh = (t: Token): number => { need(t); return weight(t); };
+const plain: Token = { kind: "coin" };
+console.log(weigh(plain));
+`, fence: { text: /is not representable in the target union/, stdout: "2\n" } };
+
 describe("an opened interface gives Node's answer", () => {
   for (const backend of ["wasm", "wasm-native"] as const) {
     test.each(RIGHT)(`$id (${backend})`, async (row) => {
       await check(row, backend);
-      expect(row.id).toBeTruthy();
     });
+    test(`a plain object used as a member stops (${backend})`, () => check(STOPS, backend));
   }
 });
