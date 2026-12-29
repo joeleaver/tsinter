@@ -384,6 +384,8 @@ export const stmtStoresThrowPart = {
               code.return_();
             } else {
               code.localGet(this.fn.pretLocal!);
+              // Only here: a call in the finally clears an earlier note.
+              this.emitNoteNewValue();
               code.return_();
             }
           } else {

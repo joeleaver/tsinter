@@ -131,8 +131,9 @@ export type IrExprLibIsland =
        * hands back its typed-composite result as that value's live VIEW
        * (IrModule.viewResults), never the copy a boxed function answers
        * other dynamic callers with: the use takes the result back by
-       * reference (jsUnview). */
-      viewResult?: true;
+       * reference (jsUnview). "orNew" (GH #1056): or takes a value the
+       * function has just parsed for it (IrModule.newResults). */
+      viewResult?: true | "orNew";
       /** arrLit only (GH #214 H3, undefSlots modules only): the ascending
        * positions of the result that are HOLES (elisions); `args` fill
        * the other positions in order — dynArrLit's `holes`. */
@@ -181,7 +182,11 @@ export type IrExprLibIsland =
       /** Any other value answers the slot's null instead of throwing: a
        * test that never throws (GH #656's matchAll iterator, kept as an
        * extras table, regex/match-iterator.ts). */
-      orNull?: true }
+      orNull?: true;
+      /** GH #1056: the slot of an ambient global's use that also takes a
+       * value a function has just parsed for it (IrModule.newResults), by
+       * building the typed value from it: the slot, as its stop names it. */
+      takesNew?: string }
   /** Is the dynamic value a class-instance VIEW whose instance is a
    * `className` (subclasses included)? `type` is bool; never throws. The
    * dynamic side of `v instanceof C` for a program class C (class-views.ts):
