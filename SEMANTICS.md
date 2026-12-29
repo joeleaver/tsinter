@@ -15582,6 +15582,8 @@ so it would never reach the read. That is so where
 - any value may have lost a key on the way into the type, by the rules of
   3, or a record of the type is made by anything but an object literal
   that is `{}` or spreads variables of the same type only;
+- a rest (`{ a, ...r }`) that leaves no field over is taken of a record
+  that may have lost a key, which `r` then does not show;
 - the program's own TypeScript uses `Object` or `Object.prototype` as a
   value, through which it might give every object a key. `Object.keys`
   and the like, `Object(x)`, comparisons, `instanceof Object` and a call
@@ -15672,7 +15674,10 @@ site that runs; a receiver, an operand, a stream option or the encoding
 itself that a later operand reassigns, directly or in a function it
 calls, on Buffer methods, `new` streams and stream subclasses (`held,
 …`); and proven encodings keeping the literal's bytes while
-a `let` does not), and
+a `let` does not),
+`packages/compiler/test/wasm-s162-no-fields.test.ts` with corpus `3280`
+to `3282` (GH #1168: a literal `{}` in a generic function, its stops, what
+keeps it refused, and a library export), and
 `packages/compiler/test/wasm-s162-crypto-misc.test.ts` (part 7:
 createHash's algorithm and its aliases, digest's and randomBytes'
 encodings, dgram's socket type bare and in options, a header's computed

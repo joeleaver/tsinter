@@ -38,6 +38,7 @@ const LOST: Record<string, string> = {
   "getter": `console.log(make({ get a(): string { return "x"; } }));`,
   "record-cast": `function via<F extends { [k: string]: string }>(r: Record<string, string>, f: F): number { return make(r as F); }\nconsole.log(via({ a: "x" }, {}));`,
   "rest": `let r = e; let x: string;\nfunction h(v: { x: string }): number { ({ x, ...r } = v); return make(r); }\nconsole.log(h(JSON.parse('{"x":"1","a":"x"}') as { x: string }));`,
+  "rest-declared": `function h({ x, ...r }: { x: string }): number { return make(r) + x.length; }\nconsole.log(make({}), h(JSON.parse('{"x":"1","a":"x"}') as { x: string }));`,
   "patched": `(Object.prototype as any).b = "y";\nconsole.log(make({}));`,
   "patched-alias": `const O: any = Object; O.prototype.b = "y";\nconsole.log(make({}));`,
 };
