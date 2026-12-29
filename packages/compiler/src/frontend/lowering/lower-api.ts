@@ -2,6 +2,7 @@
  * switches (LowerOptions), one pass's configuration (LowererMode), and
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
+import type { OpenedTypes } from "../types/opened-types.js";
 import type { RecordFamilies } from "../types/record-families.js";
 import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
@@ -267,6 +268,9 @@ export interface LowererMode {
   /** The record families this lowering has, and the pairs it finds
    * (types/record-families.ts); left out, none. */
   recordFamilies?: RecordFamilies;
+  /** The interfaces this lowering has as unions, and the pairs it finds
+   * (types/opened-types.ts); left out, none. */
+  openedTypes?: OpenedTypes;
   /** Which interface members that one literal implements have a closed slot
    * (closed-slot-choice.ts); left out, none. */
   closedSlots?: ClosedSlots;

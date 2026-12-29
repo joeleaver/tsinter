@@ -3,6 +3,7 @@
 import * as ts from "../ts7/adapter.js";
 import { type IrRecordShape, type IrType, type IrUnionDef, typeKey } from "../../ir/nodes.js";
 import type { KnownOptional } from "./known-optional.js";
+import type { ShapeOpenings } from "./opened-types.js";
 import type { ShapeFamilies } from "./record-families.js";
 import { canKeepOrder, orderShapeKey } from "../lowering/record-order/live.js";
 
@@ -24,6 +25,12 @@ export class ShapeRegistry {
   /** The record families of this lowering (types/record-families.ts), null
    * without them. Set before the first type maps. */
   families: ShapeFamilies | null = null;
+  /** The opened types of this lowering (types/opened-types.ts), null without
+   * them. Set before the first type maps. */
+  opened: ShapeOpenings | null = null;
+  /** The checker type each shape was first mapped from, where that alone gives
+   * the shape. */
+  readonly typeOf = new Map<string, ts.Type>();
   /** The shapes whose one order (declaredOrder) is the order a spread
    * literal creates its keys in (GH #633): first construction wins, so a
    * record of the shape built in another order cannot answer by it
@@ -221,6 +228,7 @@ export class ShapeRegistry {
     }
     for (const [k, id] of from.byKey) this.byKey.set(k, id);
     for (const [t, id] of from.recIds) this.recIds.set(t, id);
+    for (const [id, t] of from.typeOf) this.typeOf.set(id, t);
     for (const id of from.pendingRec) this.pendingRec.add(id);
     for (const id of from.spreadOrdered) this.spreadOrdered.add(id);
     if (from.families !== null) this.families?.adopt(from.families);

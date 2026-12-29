@@ -79,6 +79,7 @@ import { lwBuiltinNamespacesPart } from "./lowererb/builtin-namespaces.js";
 import { lwStdlibPart } from "./lowererb/stdlib.js";
 import { LowererTypeState } from "./lowererb/type-state.js";
 import { adoptRestKeys } from "./rest-keys.js";
+import { OpenedTypes, ShapeOpenings } from "../types/opened-types.js";
 import { RecordFamilies, ShapeFamilies } from "../types/record-families.js";
 import { completeTypes, KnownOptional } from "../types/known-optional.js";
 import { programStdlibFiles } from "./stdlib-files.js";
@@ -210,6 +211,8 @@ export class Lowerer extends LowererTypeState {
   readonly closedSlotKeys = new ClosedSlotKeys();
   /** LowererMode.recordFamilies. */
   readonly recordFamilies: RecordFamilies;
+  /** LowererMode.openedTypes. */
+  readonly openedTypes: OpenedTypes;
   /** LowererMode.optionalLive: the fields known as optional from the start. */
   readonly optionalLive: ReadonlySet<string>;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
@@ -259,6 +262,8 @@ export class Lowerer extends LowererTypeState {
     this.optionalLive = mode.optionalLive ?? new Set();
     this.recordFamilies = mode.recordFamilies ?? new RecordFamilies(null);
     if (this.recordFamilies.on) this.shapes.families = new ShapeFamilies(this.recordFamilies, completeTypes(this), (arms) => this.unions.intern(arms));
+    this.openedTypes = mode.openedTypes ?? new OpenedTypes(null);
+    if (this.openedTypes.on) this.shapes.opened = new ShapeOpenings(this.openedTypes, completeTypes(this));
     if (this.optionalLive.size > 0) {
       this.shapes.knownOptional = this.unions.knownOptional = new KnownOptional(this.optionalLive, completeTypes(this));
     }

@@ -1,0 +1,169 @@
+/* Opened types: an interface whose values are also of narrower record types
+ * that code casts or narrows back to is the union of its own plain record and
+ * those types (GH #1055 part 3, #1173).
+ *
+ * As a record of its own the interface has no room for the narrower object, so
+ * a value that goes out through it and comes back is a stop. As the union the
+ * slot holds the object itself, and both ways are the step from one union to
+ * another, which keeps it.
+ *
+ * A lowering notes the pairs where such a stop is made; the next one is given
+ * the types they open (lowering/opened-choice.ts says when). Shape ids are
+ * numbered per lowering, so the wide type goes by its structure (ShapeNames):
+ * every type with that structure is opened. The narrow ones are kept as checker
+ * types, the same in every lowering, and mapped afresh in each. */
+import { accessorSlotProp, type IrRecordShape, type IrType, type SrcLoc, typeKey } from "../../ir/nodes.js";
+import * as ts from "../ts7/adapter.js";
+import { type CompleteTypes, ShapeNames } from "./known-optional.js";
+
+/** What a lowering's registries say of its record types. */
+export interface NotedShapes {
+  readonly types: CompleteTypes;
+  /** The checker type a shape was first mapped from. */
+  readonly typeOf: ReadonlyMap<string, ts.Type>;
+}
+
+/** A plain record: no tuple, no index signature, no accessor. */
+const isPlain = (s: IrRecordShape): boolean =>
+  s.tuple !== true && s.indexValue === undefined && s.fields.length > 0 && s.fields.every((f) => f.internal !== true && accessorSlotProp(f.name) === null);
+
+/** Does `t` hold only data that is no object of the program: scalars, alone or
+ * in a union? */
+function isScalar(t: IrType, types: CompleteTypes): boolean {
+  if (t.kind === "union") return types.arms(t.unionId)?.every((a) => isScalar(a, types)) === true;
+  return ["f64", "string", "bool", "bigint", "nullT", "undefinedT"].includes(t.kind);
+}
+
+/** The types that hold `field`, by name, whatever the ids of a lowering. */
+const fieldName = (names: ShapeNames, f: IrRecordShape["fields"][number]): string | null => names.ofFields([f]);
+
+/** May the record type `narrow` be a member of `wide` opened? It has all of its
+ * fields, with the same types and the same `?`, and one more that is required:
+ * where only `?` differs, the two are a record family (S179). */
+function fits(wide: IrRecordShape, narrow: IrRecordShape, types: CompleteTypes, names: ShapeNames): boolean {
+  if (!isPlain(wide) || !isPlain(narrow) || !wide.fields.every((f) => isScalar(f.type, types))) return false;
+  const own = new Map(narrow.fields.map((f) => [f.name, f]));
+  const shared = wide.fields.every((f) => {
+    const n = own.get(f.name);
+    const name = fieldName(names, f);
+    return n !== undefined && name !== null && (n.optional === true) === (f.optional === true) && fieldName(names, n) === name;
+  });
+  const holdsUndefined = (t: IrType): boolean => t.kind === "union" && types.arms(t.unionId)?.some((a) => a.kind === "undefinedT") === true;
+  return shared && narrow.fields.some((f) => !wide.fields.some((w) => w.name === f.name) && f.optional !== true && !holdsUndefined(f.type));
+}
+
+/** Can a value of type `t` hold the shape `id`? */
+function holds(t: IrType, id: string, types: CompleteTypes, seen = new Set<string>()): boolean {
+  const key = typeKey(t);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  if (t.kind === "record" && t.shapeId === id) return true;
+  const inner = t.kind === "union" ? types.arms(t.unionId) : t.kind === "record" ? types.shape(t.shapeId)?.fields.map((f) => f.type) : null;
+  if (inner) return inner.some((x) => holds(x, id, types, seen));
+  // (Any other type that names the shape: an array, a function, a map.)
+  return new RegExp(`\\brecord:${id}\\b`).test(key);
+}
+
+/** The pairs a lowering noted, and the types it has opened. */
+export class OpenedTypes {
+  /** By the name of the wide type: the narrow ones, by theirs. */
+  private readonly pairs = new Map<string, Map<string, ts.Type>>();
+  /** Where a pair was noted: file and start. */
+  readonly places = new Set<string>();
+  private readonly open: ReadonlyMap<string, ReadonlyMap<string, ts.Type>>;
+  /** Why the lowering cannot be kept, if it cannot. */
+  unsafe: string | null = null;
+
+  /** `from`: the notes whose types are opened; null: none are. */
+  constructor(from: OpenedTypes | null) {
+    this.open = from?.pairs ?? new Map();
+    if (from !== null) this.absorb(from);
+  }
+
+  get on(): boolean {
+    return this.open.size > 0;
+  }
+
+  get found(): boolean {
+    return this.pairs.size > 0;
+  }
+
+  /** The narrow types of the wide type `name`, in the order they were met. */
+  of(name: string): readonly ts.Type[] | null {
+    const narrow = this.open.get(name);
+    return narrow === undefined ? null : [...narrow.values()];
+  }
+
+  absorb(other: OpenedTypes): void {
+    for (const [wide, narrow] of other.pairs) {
+      const known = this.pairs.get(wide) ?? new Map<string, ts.Type>();
+      for (const [name, t] of narrow) if (!known.has(name)) known.set(name, t);
+      this.pairs.set(wide, known);
+    }
+    for (const at of other.places) this.places.add(at);
+  }
+
+  /** A value goes between the record type `wide` and `narrow`, one or several
+   * record types, at `loc`, and stops there. All of them have to fit. */
+  note(wide: string, narrow: readonly string[], loc: SrcLoc, { types, typeOf }: NotedShapes): boolean {
+    const names = new ShapeNames(types);
+    const shape = types.shape(wide);
+    const name = names.of(wide);
+    if (shape === null || name === null) return false;
+    const found: [string, ts.Type][] = [];
+    for (const id of narrow) {
+      if (id === wide) continue;
+      const n = types.shape(id);
+      const own = names.of(id);
+      const t = typeOf.get(id);
+      if (n === null || own === null || t === undefined || !fits(shape, n, types, names) || holds({ kind: "record", shapeId: id }, wide, types)) return false;
+      found.push([own, t]);
+    }
+    if (found.length === 0) return false;
+    const known = this.pairs.get(name) ?? new Map<string, ts.Type>();
+    for (const [own, t] of found) if (!known.has(own)) known.set(own, t);
+    this.pairs.set(name, known);
+    this.places.add(`${loc.file}\0${loc.start}`);
+    return true;
+  }
+}
+
+/** The opened types of one pass (ShapeRegistry.opened). */
+export class ShapeOpenings {
+  private readonly names: ShapeNames;
+  private readonly mapping = new Set<string>();
+
+  constructor(private readonly table: OpenedTypes, types: CompleteTypes) {
+    this.names = new ShapeNames(types);
+  }
+
+  /** The arms of the record type `shapeId` where it is opened, else null.
+   * `map` maps a checker type. */
+  arms(shapeId: string, map: (t: ts.Type) => IrType | null): IrType[] | null {
+    const name = this.names.of(shapeId);
+    const narrow = name === null ? null : this.table.of(name);
+    if (name === null || narrow === null) return null;
+    if (this.mapping.has(name)) {
+      this.table.unsafe ??= "an opened type holds itself";
+      return null;
+    }
+    this.mapping.add(name);
+    try {
+      const arms = new Map<string, IrType>();
+      for (const t of [{ kind: "record" as const, shapeId }, ...narrow.map(map)]) {
+        if (t === null || t.kind !== "record") {
+          this.table.unsafe ??= "a narrower type has another form here";
+          return null;
+        }
+        arms.set(typeKey(t), t);
+      }
+      return [...arms.values()].sort((a, b) => (typeKey(a) < typeKey(b) ? -1 : 1));
+    } finally {
+      this.mapping.delete(name);
+    }
+  }
+}
+
+/** The type of an object literal: its value is the plain record, whatever type
+ * it goes to. */
+export const isLiteralType = (t: ts.Type): boolean => (((t as ts.ObjectType).objectFlags ?? 0) & ts.ObjectFlags.ObjectLiteral) !== 0;

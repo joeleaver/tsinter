@@ -20,6 +20,7 @@ import { tupleOverArray } from "../tuple-pairs.js";
 import type { WidthLift } from "../width-lift.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
+import { noteOpening } from "../opened-types.js";
 
 /** Can a value be one of `a` and one of `b`: a class and one below it, or
  * tuples and arrays of one element type? Whether it is so in this program is
@@ -198,6 +199,7 @@ export const lwUnionRetagPart = {
       );
       if (candidates.length !== 0 || holdsIndexTarget(this, src) || holdsIndexTarget(this, expected)) return null;
       what = `a '${this.fmt(src)}' value`;
+      if (src.kind === "record") noteOpening(this, src, expected, loc);
     } else {
       return null;
     }
