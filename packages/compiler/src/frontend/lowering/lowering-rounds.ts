@@ -51,6 +51,10 @@
  * WITH --dynamic no round has the types: they are the engine's there. The
  * rounds that have them are left out, whatever another came to.
  *
+ * WITH AN ERROR AT STARTUP (LowerOptions.startupCrash) the new forms' pair is
+ * left out, whatever forms it has. The error can be false (GH #1230): a program
+ * refused so far would build and end with it.
+ *
  * WHAT IS LEFT OUT. A round that would lower the program just as one already
  * refused: an earlier round that ran to its end, had on nothing this one has
  * not, and was asked for nothing this one adds. Each round is asked anew, for
@@ -317,17 +321,14 @@ export function lowerInRounds(
   const modules = new OwnModules(program, false);
   let files: ReadonlyMap<string, ts.SourceFile> | null = null;
   /** The program's modules implemented in files of its own (IMPLEMENTED). With
-   * the embedded engine every block's module stays the engine's. A program that
-   * ends with an error at startup has none either: preflight takes a value or
-   * a type that only a block in a .ts file declares for a value its module lacks
-   * (GH #1230), and a program refused so far would build and end with that false
-   * error. */
+   * the embedded engine every block's module stays the engine's. */
   const implemented = (): ReadonlyMap<string, ts.SourceFile> => {
     if (files !== null) return files;
     const stdlib = programStdlibFiles(program);
-    const none = options.dynamic === true || (options.startupCrash ?? null) !== null;
-    return (files = none ? new Map() : modules.implementingFiles((sf) => isProgramOwnedDtsFile(sf, stdlib)));
+    return (files = options.dynamic === true ? new Map() : modules.implementingFiles((sf) => isProgramOwnedDtsFile(sf, stdlib)));
   };
+  // All new forms at once: the header says why.
+  const noForms = options.newForms === false || (options.startupCrash ?? null) !== null;
   const settingsOf = (on: Round): RoundSettings => ({
     ownModules: modules.again(on.includes(OWN_TYPES), on.includes(IMPLEMENTED) ? implemented() : undefined),
     refusalLifts: new RefusalLifts(on.filter((s) => s !== OWN_TYPES)),
@@ -340,7 +341,7 @@ export function lowerInRounds(
     // lowering without the links takes no notice of them.
     if (result.module === null && !on.includes(IMPLEMENTED) && implemented().size > 0) settings.refusalLifts.takes(IMPLEMENTED);
     return { result, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
-  }, options.dynamic === true, options.newForms === false);
+  }, options.dynamic === true, noForms);
   // Here every round is refused, and none has run again for what to say.
   return tried.built ?? tried.refusal();
 }

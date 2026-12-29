@@ -167,7 +167,8 @@ export interface LowerOptions {
   coverage?: boolean;
   /** Node's startup refusal (LoadResult.startupCrash — preflight's
    * resolution walk and CJS named-import link check): the program
-   * compiles to that startup crash. */
+   * compiles to that startup crash, and has no new forms
+   * (lowering-rounds.ts). */
   startupCrash?: StartupCrash | null;
   /** LIBRARY mode's reachability roots: the profile-mapped exports of the
    * entry module. Executable builds root at the entry's top level alone
