@@ -17335,8 +17335,14 @@ A value parsed for a call of an ambient function (S115, *Parsed results*) is
 compared with the family's shape: a key that only another type of the family
 declares may be there and is kept, but as with any `?` the call stops by name
 where it is absent, also if the declared type has no such key. Where the declared
-type holds a union of a family and another record type, the call never builds the
-value and ends at S115's fence.
+type holds a union with a family's record and another record type (or a tuple)
+as arms of its own, the call never builds the value and ends at S115's fence. A
+union whose arms only contain the two, such as `{ k: "a"; v: A } | { k: "o"; v: O }`
+or `A[] | O[]`, is built, as the first arm that fits, which can be the family's
+where the program means the other: printing it and reading the fields both have
+give Node's answer, and narrowing or casting it to the other arm ends the program
+by name (S122's `a value narrowed to one member of a union holds another member`,
+or S051's `not representable in the target union`).
 
 A field read after a `typeof` test that leaves only records of a union (GH #1133)
 is one of these other compilations, so it comes before the families. For
