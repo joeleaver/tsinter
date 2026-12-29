@@ -6,7 +6,8 @@
  * the table (a value's printer, its key list) is shared per TYPE and may
  * be built before the first such site is lowered, so it asks the set a
  * previous pass found (LowererMode.extrasLive): lower-entry.ts lowers
- * again with the larger set when a pass finds a core it did not know.
+ * again with the larger set when a pass finds a core it did not know, unless
+ * the pass never asked for that core (live-types.ts).
  * A program with no named member never emits the node and lowers once,
  * as it did before. A pass that refused builds no module to scan, yet a
  * refusal may be one the larger set lifts (`Object.keys` of a plain

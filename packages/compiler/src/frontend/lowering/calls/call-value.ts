@@ -178,6 +178,7 @@ function valueCallArgs(
   blame: ts.Node,
 ): IrExpr[] {
   if (isMemberSlot(L, t)) return memberArgs(L, t, argNodes, loc, blame);
+  if (t.sole !== undefined) for (const a of argNodes) L.closedSlotKeys.argument(a);
   if (spellsRest(t)) return L.completeArgs(argNodes, valueCallShapes(L, t), loc, blame);
   const params = t.params;
   const args = argNodes.map((a, i) => L.lowerExprExpecting(a, params[i]));

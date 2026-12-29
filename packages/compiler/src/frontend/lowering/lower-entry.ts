@@ -2,6 +2,9 @@
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
+import { LiveTypes } from "./array-extras/live-types.js";
+import { type LoweredPass, passCheck } from "./pass-check.js";
+import { passMemoryGrown, passMemorySize } from "../types/pass-memory.js";
 import { orderedShape } from "./record-order/shape.js";
 import { lateFields } from "./record-order/undecided.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
@@ -295,7 +298,7 @@ function lowerSetUp(
     // A program that answered a class question develop refused checks its
     // subclass downcasts too (S122), from a lowering that marks them.
     let subclassChecks = false;
-    let extrasLive: ReadonlySet<string> = new Set();
+    let extrasLive = new LiveTypes();
     let matchRows = false;
     let keyedLive: ReadonlySet<string> = new Set();
     // GH #307 (rest-keys.ts): the slots the last pass's object rests asked
@@ -312,34 +315,41 @@ function lowerSetUp(
     let late = new LateRounds(checksLate);
     let beforeLate: LatePass | null = null;
     for (;;) {
-      let l = new Lowerer(program, entry, moduleOrder, dynamic, {
-        reachable,
-        classUnionChecks,
-        extrasLive,
-        matchRows,
-        keyedLive,
-        orderLive,
-        optionalLive: late.live,
-        restKeys,
-        narrowingFacts,
-        narrowingMarks: narrowing.marks,
-        narrowingOwed: narrowing.owed,
-        sharedDynamic,
-        startupCrash,
-        dynArmSites,
-        noSpec,
-        exactSites,
-        armFailures,
-        emitterStatic,
-        generics,
-        ...settings,
-        externalFns: options.libRoots ?? [],
-        subclassChecks,
-        testedInterfaces,
-      });
-      for (const d of dynamicCycleDiags) l.pushDiag(d);
-      let r = l.run();
-      l.shapes.recallOptional();
+      const lowerPass = (live: LiveTypes): LoweredPass => {
+        const emit = new Lowerer(program, entry, moduleOrder, dynamic, {
+          reachable,
+          classUnionChecks,
+          extrasLive: live,
+          matchRows,
+          keyedLive,
+          orderLive,
+          optionalLive: late.live,
+          restKeys,
+          narrowingFacts,
+          narrowingMarks: narrowing.marks,
+          narrowingOwed: narrowing.owed,
+          sharedDynamic,
+          startupCrash,
+          dynArmSites,
+          noSpec,
+          exactSites,
+          armFailures,
+          emitterStatic,
+          generics,
+          ...settings,
+          externalFns: options.libRoots ?? [],
+          subclassChecks,
+          testedInterfaces,
+        });
+        for (const d of dynamicCycleDiags) emit.pushDiag(d);
+        const result = emit.run();
+        emit.shapes.recallOptional();
+        return { emit, result };
+      };
+      const memoryBefore = passMemorySize();
+      let { emit: l, result: r } = lowerPass(extrasLive);
+      const check = passCheck();
+      if (check !== null) check.passes++;
       // A family dynamic only through unproven event names whose dynamic
       // mode refused a use the family rule could not judge before lowering
       // (events/dyn-family.ts): lower again with it static. Whether the
@@ -378,7 +388,8 @@ function lowerSetUp(
         continue;
       }
       // A core given named members that this pass's printers and key
-      // lists did not know (array-extras/live.ts): lower again with it.
+      // lists did not know (array-extras/live.ts): lower again with it, where
+      // it was asked for.
       if (sharedDynamic) {
         // A match shared with dynamic code (regex/match-extras.ts): every
         // match row then carries its named members.
@@ -387,9 +398,22 @@ function lowerSetUp(
           continue;
         }
         const found = new Set([...(lowered !== null ? extrasCoreKeys(lowered) : []), ...notedExtrasCores(l)]);
-        if (extrasGrew(extrasLive, found)) {
-          extrasLive = new Set([...extrasLive, ...found]);
-          continue;
+        if (!extrasLive.holdsAll(found)) {
+          // Not where that pass would be this one again. It would be if this
+          // one was never told "no" about a type of `found` (LiveTypes.grow),
+          // and left nothing for the next in the memory that all passes share
+          // and read (types/pass-memory.ts). WHOEVER KEEPS SOMETHING NEW
+          // BETWEEN PASSES, in a module-level table or in one of the objects
+          // handed to lowerPass above, breaks the second half unseen, unless it
+          // reports there.
+          const again = extrasLive.with(found);
+          const kept = { emit: l, result: r };
+          const why = passMemoryGrown(memoryBefore) ?? l.extrasLive.grow(found);
+          const leftOut = check === null ? why === null : check.leavesOut(why, kept, () => lowerPass(again));
+          extrasLive = again;
+          if (!leftOut) continue;
+          // `l` stands for the pass left out from here on. Its own set has
+          // grown, for the coverage lowering below.
         }
         // An index value Object.defineProperty met that this pass's
         // shapes did not key (record-attrs/live.ts): lower again with it.
@@ -451,6 +475,7 @@ function lowerSetUp(
   const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
   const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : lowered;
   settings.closedSlots.late = lateFields(emit)[0] ?? null;
+  settings.closedSlots.added = emit.closedSlotKeys.seen;
   if (result.module !== null) {
     settings.recordFamilies.unsafe ??= unsafeFamilies(emit, result.module, settings.closedSlots.late !== null);
     stampLostKeys(emit, result.module);

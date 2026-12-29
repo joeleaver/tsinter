@@ -78,8 +78,10 @@ export function copiedFields(cx: WidthCx, from: IrType, to: IrType): string[] | 
 }
 
 /** Do the copy's own keys differ from the original's? A target field
- * the source lacks is optional and holds undefined in the copy, which no
- * key observer reports (SEMANTICS.md S091). An index-signature target
+ * the source lacks is no difference: as an optional one it holds undefined
+ * in the copy, which no key observer reports (SEMANTICS.md S091). One the
+ * target requires is reported; a call through a closed slot asks for those
+ * itself (closed-slot-keys.ts, S173). An index-signature target
  * captures every source key: its own declared fields first, then the
  * source's other declared fields and its overflow, in order (S031). */
 export function keysDiffer(cx: WidthCx, from: IrType, to: IrType): boolean {

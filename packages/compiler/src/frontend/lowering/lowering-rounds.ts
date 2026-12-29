@@ -3,6 +3,8 @@
  *
  *   OWN_TYPES   the types of the program's own `declare module` blocks are the
  *               program's (types/own-modules.ts, GH #1106)
+ *   FILE_TYPES  the same for such a block whose module a tsconfig path leads
+ *               to a file of the program (GH #1107)
  *   a lift      a use that was refused is compiled (refusal-lifts.ts)
  *
  * THE RULE: the first round that gives a module is the answer, run-time stops
@@ -13,8 +15,8 @@
  * import() (SEMANTICS.md S178). So no round comes before one that was there
  * first, and what an older round builds never meets a newer switch.
  *
- * TO ADD A LIFT: append TWO rounds to ROUNDS, each with every lift there is and
- * the new one last: first without OWN_TYPES, then with it. Both are needed. The
+ * TO ADD A LIFT: append TWO rounds to ROUNDS, each with every switch there is
+ * and the new one last: first without OWN_TYPES, then with it. Both are needed. The
  * types change a program too (types/own-modules.ts), and one that needs only
  * the new lift can be right without them and wrong or stopped with them; so the
  * round without comes first, as the oldest four have it. Never insert or move a
@@ -23,6 +25,11 @@
  * A program that asks for one lift only gets the older ones with it: a use of
  * theirs that its other rounds leave out silently is compiled there, and can
  * come to a stop of its own at run time (S122).
+ *
+ * FILE_TYPES came in the same way, as the last two rounds, and not as more of
+ * OWN_TYPES: a program that needs the types of an own module, and is right
+ * without those of a module that a file implements, can stop with both. A
+ * program in which no lowering met a module of that kind has none of the two.
  *
  * WITH --dynamic no round has the types: they are the engine's there. The
  * rounds that have them are left out, whatever another came to.
@@ -95,11 +102,9 @@
  * next, but only after the rounds the failed module left
  * (LowerOptions.lastStep).
  * KNOWN LIMIT: a program that closed slots or record families would build, but
- * for which one of the rounds 2 to 6 gives a module that then fails, does not
- * reach the step. After one of the rounds 2 to 4 no later round is tried either;
- * after round 5 the program is refused where round 6 does not build it. (Unless
- * only the crossing gave that module: the build without it can reach the step.)
- * None is known.
+ * for which one of the rounds 2 to 8 gives a module that then fails, is refused
+ * where no round after it builds. (Unless only the crossing gave that module: the
+ * build without it can reach the step.) None is known.
  * If the step's own module is refused after the lowering, the program says what
  * it says refused every way. An exception goes out as it is, unless it is the
  * emitter's own refusal.
@@ -118,10 +123,11 @@ import { NotFinal, RefusedForSure, type SkipRefused } from "./final-refusal.js";
 import { type Lift, RefusalLifts } from "./refusal-lifts.js";
 
 const OWN_TYPES = "types of own modules";
+const FILE_TYPES = "types of modules that a file implements";
 const FIELD: Lift = "field of the records left";
 const GETTER: Lift = "getter for a method";
 
-export type Switch = typeof OWN_TYPES | Lift;
+export type Switch = typeof OWN_TYPES | typeof FILE_TYPES | Lift;
 
 /** What is on in one round. */
 export type Round = readonly Switch[];
@@ -135,6 +141,8 @@ export const ROUNDS: readonly Round[] = [
   [OWN_TYPES, FIELD],
   [FIELD, GETTER],
   [OWN_TYPES, FIELD, GETTER],
+  [FIELD, GETTER, FILE_TYPES],
+  [OWN_TYPES, FIELD, GETTER, FILE_TYPES],
 ];
 
 /** The rounds there were before this list, the first four. `refusal` knows them
@@ -190,9 +198,10 @@ const repeats = (earlier: Ended, on: Round): boolean =>
   !broken(earlier.result) && earlier.on.every((s) => on.includes(s)) && !on.some((s) => !earlier.on.includes(s) && earlier.asked.has(s));
 
 /** Tries `rounds` from number `from` on. `noTypes`: those with the types are
- * left out (--dynamic). `skip`: what is done with a round that comes to a
- * constant it never compiles. */
-export function tryRounds(rounds: readonly Round[], from: number, run: RunRound, noTypes = false, skip: SkipRefused = "off"): Tried {
+ * left out (--dynamic). `noFiles`, asked before each round with FILE_TYPES:
+ * has no lowering so far met a module for it? `skip`: what is done with a round
+ * that comes to a constant it never compiles. */
+export function tryRounds(rounds: readonly Round[], from: number, run: RunRound, noTypes = false, noFiles: () => boolean = () => false, skip: SkipRefused = "off"): Tried {
   /** By place: those that ran to their end. */
   const ranAt: (Ended | undefined)[] = [];
   const ranBefore = (end: number): Ended[] => ranAt.slice(0, end).filter((r) => r !== undefined);
@@ -220,10 +229,17 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
       return { error };
     }
   };
+  /** (A round put off was left before its end, and may have such a module after
+   * that place: until it is lowered, nothing is known.) */
+  const metNoFile = (i: number): boolean => ![...pending].some((p) => p < i) && noFiles();
+  const leftOut = (i: number): boolean => {
+    const on = rounds[i]!;
+    return (on.includes(OWN_TYPES) ? noTypes : stopped) || (on.includes(FILE_TYPES) && (noTypes || metNoFile(i)));
+  };
   /** Is the round not to run: left out, or known to be refused or to fail as an
    * earlier one did? */
   const settled = (i: number): Ended | "left out" | undefined =>
-    (rounds[i]!.includes(OWN_TYPES) ? noTypes : stopped) ? "left out" : ranBefore(i).find((r) => repeats(r, rounds[i]!));
+    leftOut(i) ? "left out" : ranBefore(i).find((r) => repeats(r, rounds[i]!));
   /** Lowers the rounds put off before place `end`, as if each had been lowered
    * in its turn. */
   const catchUp = (end: number): void => {
@@ -430,12 +446,15 @@ export function lowerInRounds(
 ): LowerResult {
   const modules = new OwnModules(program, false);
   const settingsOf = (on: Round): RoundSettings => ({
-    ownModules: modules.again(on.includes(OWN_TYPES)),
-    refusalLifts: new RefusalLifts(on.filter((s) => s !== OWN_TYPES), refusalsStand),
+    ownModules: modules.again(on.includes(OWN_TYPES), on.includes(FILE_TYPES)),
+    refusalLifts: new RefusalLifts(on.filter((s): s is Lift => s !== OWN_TYPES && s !== FILE_TYPES), refusalsStand),
   });
-  const askedBy = (s: RoundSettings): Set<Switch> => new Set<Switch>([...s.refusalLifts.asked, ...(s.ownModules.found ? [OWN_TYPES] as const : [])]);
+  const askedBy = ({ refusalLifts, ownModules }: RoundSettings): Set<Switch> =>
+    new Set<Switch>([...refusalLifts.asked, ...(ownModules.found ? [OWN_TYPES] as const : []), ...(ownModules.foundFile ? [FILE_TYPES] as const : [])]);
   const settingsBy = new Map<LowerResult, RoundSettings>();
   const from = options.fromRound ?? 1;
+  // (A build that failed names one of their rounds only where it met one.)
+  const noFiles = (): boolean => !ROUNDS[from - 1]?.includes(FILE_TYPES) && !modules.metFile;
   const tried = tryRounds(ROUNDS, from, (on, mayStop) => {
     const settings = settingsOf(on);
     if (mayStop === "without the types") settings.ownModules.mayStop = refusalsStand;
@@ -443,7 +462,7 @@ export function lowerInRounds(
     const result = lower(settings);
     settingsBy.set(result, settings);
     return { result, asked: askedBy(settings), final: settings.refusalLifts.final };
-  }, options.dynamic === true, options.skipRefused);
+  }, options.dynamic === true, noFiles, options.skipRefused);
   if (tried.built !== null) return tried.built;
   // Here every round is refused, and none has run again for what to say.
   if (step === undefined || from > 1 || options.lastStep === false) return tried.refusal();

@@ -25,9 +25,9 @@
  * and the declaration is not inside a string-named ambient module
  * (`declare module "x" { … }`) that describes a module whose values are made
  * elsewhere (a library-mode host module, a package shim). A module no value
- * of which can enter the program is the program's own vocabulary too, in a
- * program that is refused otherwise (own-modules.ts,
- * lowering/lowering-rounds.ts, GH #1106).
+ * of which can enter the program under that name is the program's own
+ * vocabulary too, in a program that is refused otherwise (own-modules.ts,
+ * lowering/lowering-rounds.ts, GH #1106, #1107).
  *
  * Mapping such a type statically changes no behavior a program can see:
  * TypeScript erases the declaration either way, and the values are the
@@ -101,7 +101,7 @@ export function isProgramOwnedDtsDecl(d: ts.Node, ctx: OwnershipCtx): boolean {
   // With the embedded engine, the engine makes such a module's values. A
   // refusal of a build without it asks what the engine would take too
   // (lowererb/diagnostics.ts badType): the types stay the program's there.
-  if ((ctx.engine ?? ctx.dynamic) && ctx.ownModules?.on !== true) return false;
+  if ((ctx.engine ?? ctx.dynamic) && ctx.ownModules?.on !== true && ctx.ownModules?.files !== true) return false;
   return ctx.ownModules?.holds(name, ownsFile) ?? false;
 }
 

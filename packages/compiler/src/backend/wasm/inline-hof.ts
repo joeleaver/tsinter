@@ -368,10 +368,12 @@ function hasSite(root: unknown, fns: ReadonlyMap<string, WFunction>): boolean {
   return visit(root);
 }
 
-export function inlineArrayCallbacks(mod: WModule): WModule {
+/** `mod` with its array callbacks inlined, each copied from `copied`: the same
+ * functions as in `mod`, changed in what a copy must bring along. */
+export function inlineArrayCallbacks(mod: WModule, copied: WModule = mod): WModule {
   if (process.env["SCRIPTC_WASM_NO_CBINLINE"] === "1") return mod;
   const fns = new Map<string, WFunction>();
-  for (const f of mod.functions) fns.set(f.name, f);
+  for (const f of copied.functions) fns.set(f.name, f);
   let changed = false;
   const next = { n: 0, done: 0 };
   const functions = mod.functions.map((f) => {

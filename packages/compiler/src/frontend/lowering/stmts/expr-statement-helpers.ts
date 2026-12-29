@@ -300,16 +300,19 @@ function bindablePart(L: Lowerer, e: ts.Expression, anyValue = false): boolean {
  * in place. Null when no part is bound. */
 function bindParts(L: Lowerer, parts: readonly ts.Expression[], loc: SrcLoc, leave: (part: ts.Expression, value: IrExpr) => boolean): { stmts: IrStmt[]; nodes: ts.Node[] } | null {
   const stmts: IrStmt[] = [];
-  const nodes: ts.Node[] = [];
+  const bound: [ts.Node, IrExpr][] = [];
   for (const p of parts) {
     const v = L.lowerExpr(p);
     if (leave(p, v)) continue;
     const t = L.declareHiddenLocal("%asg.part", v.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: v, loc });
-    boundTargetParts.set(p, { kind: "varRef", localId: t.id, type: v.type, loc: v.loc });
-    nodes.push(p);
+    bound.push([p, { kind: "varRef", localId: t.id, type: v.type, loc: v.loc }]);
   }
-  return nodes.length === 0 ? null : { stmts, nodes };
+  // Only once every part is lowered: a key that refuses throws, no caller
+  // learns of the receiver's entry then, and one left behind would answer
+  // for the receiver in a later pass, whose function has no such local.
+  for (const [n, v] of bound) boundTargetParts.set(n, v);
+  return bound.length === 0 ? null : { stmts, nodes: bound.map(([n]) => n) };
 }
 
 /** True for a statement-position expression whose evaluation cannot be

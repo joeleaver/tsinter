@@ -113,7 +113,7 @@ export class SoleMembers {
   /** What maps the types; set before anything asks for a slot. */
   ctx: TypeMapperCtx | null = null;
   /** What `slotOf` decided. */
-  private readonly slots = new Map<ts.Node, FuncT | null>();
+  readonly slots: ReadonlyMap<ts.Node, FuncT | null> = new Map();
   /** The members it is deciding. */
   private readonly deciding = new Set<ts.Node>();
 
@@ -199,7 +199,7 @@ export class SoleMembers {
     this.deciding.add(d);
     try {
       const slot = this.decide(member, m.fn, ctx);
-      this.slots.set(d, slot);
+      (this.slots as Map<ts.Node, FuncT | null>).set(d, slot);
       return slot;
     } finally {
       // (The mapping of a recursive type starts over by throwing.)

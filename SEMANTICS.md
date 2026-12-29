@@ -10739,7 +10739,9 @@ array's end (the gap), a `T | undefined = undefined` default the checker
 narrows to `T` (GH #77), a `T`-typed field read before its first assignment
 (`x!: number`), a `let` or `var` binding read before its first assignment
 (`let n!: number`, or one a closure reads first; GH #255 — a number or
-boolean binding used to start at 0 / false), `Array.from({ length })`'s unassigned slots, and a lying
+boolean binding used to start at 0 / false; GH #970 — a union used to start
+at null, and reading it crashed; a namespace's variable: below),
+`Array.from({ length })`'s unassigned slots, and a lying
 `undefined!` / `undefined as any as T`. On the WasmGC lanes each slot kind
 has one `undefined`: an f64 holds one signaling NaN (bits
 `0xFFF4756E64656600` — arithmetic quiets it, so `undefined + 1` is an
@@ -10787,6 +10789,22 @@ and calling a function-typed slot holding it (`f()`, `o.f()`) throws
 `TypeError: f is not a function`. A Map or Set holds it as a key, a value or an element of
 its own (`new Map([["k", m[1]]])`: `get` answers `undefined`, `has` true,
 iteration and printing show it).
+
+**A namespace's exported variable without an initializer** (`namespace M { export let x:
+T; }`) is `undefined` in Node from the moment the namespace's first block runs
+until the first write; the line itself does nothing, and before that moment
+`M.x` throws. Here nothing throws (a known gap). A union, a string and every other
+reference is `undefined` from the program's start, and every write from then on
+is kept, one made before the namespace ran too. A number starts as 0 and a
+boolean as `false`; they get their `undefined` at the line. That line also
+empties a `T | undefined`, so for these three a value written inside the
+namespace before the line is lost, where Node keeps it. `export var` is
+`undefined` from the program's start for every type, and its line does nothing.
+A union with an initializer still crashes when it is read before its line, and
+so does a variable of type `any` that is not exported.
+A namespace's `let` that is not exported has a dead zone in Node: read before
+its line it throws a ReferenceError. Here it reads as `undefined`, a number as 0
+and a boolean as `false` (the same gap, GH #1208).
 
 `Object.keys`/`values`/`entries`/`hasOwn` and an `Object.assign` target over a
 record or index-signature slot holding `undefined` throw Node's `TypeError:
@@ -12785,6 +12803,41 @@ files (two packages each mapping `@/*` to their own directory) or when one
 importer resolves it through a rule and another through Node or not at all.
 The checker would otherwise type one importer against the wrong module.
 
+**A `declare module` block for such a name (GH #1107).** Where a script
+declaration file of the program has a block `declare module "x"`, the checker
+takes the types of `x` from the block, as TypeScript does, and never from the
+file that `paths` names, even where the two differ. The block's types are
+compiled as the program's own, where they were refused (SC2011) before, if
+- `paths` leads from the folder of every block for the name to one same `.ts`,
+  `.mts` or `.cts` file of the program: no declaration file and no `.tsx`, and
+  by its real path neither in `node_modules` nor in a workspace package that
+  Node runs as built;
+- the program imports the name type-only everywhere. An import of it that
+  reaches run time, also one with `type` on each name only, leaves the types
+  foreign;
+- no code of the program can load that file under the name without showing it.
+  Any request of `node:module` (`createRequire`) leaves the types foreign, and
+  so does any use of CommonJS's `require` other than a call with one plain
+  string, or of its `module` other than `module.exports`. Where the program
+  itself declares Node's `require` or `module` (`declare const require: any`),
+  any use of it in a TypeScript file does too. A function, class, parameter,
+  `let`, `const` or import of the program's own with such a name doesn't, nor
+  does a `var` inside a function; a `var` at the top of a file does, and so
+  does the variable of a `catch` that stands in no function. What else could
+  load it is refused or ends the program by name: `import()` of a computed name (SC2012),
+  `import.meta.resolve` (S139), and `process.getBuiltinModule` and
+  `process.mainModule`, which aren't supported. `eval` and `Function` throw
+  (S132).
+
+No value enters under the name then: one imported by the file's own path has
+the types the file gives it. This is tried only in a program that every round
+of lowering without it refuses. A program built that way stops by name where
+the same program with the types in an ordinary declaration file does, and Node
+runs on: where an untyped object that isn't of the type's shape goes into a
+place of the type (S115), where a function whose parameter has another
+representation is called through a slot that takes the type (GH #1055), and
+where an instance of a class the block declares is printed (S115 (v)).
+
 **The project's tsconfig.** The entry's nearest `tsconfig.json`
 contributes these:
 - the strictness family, the import-interop knobs and the decorator
@@ -12836,7 +12889,9 @@ tsinter does not read that option.
 
 **Tested by:** `packages/compiler/test/dev-resolve.test.ts`. Its resolver
 rows pin the rules, and its run rows run each fixture under the loader and
-on the wasm lane and require one output. The top-10 trial
+on the wasm lane and require one output. The blocks:
+`packages/compiler/test/wasm-gh1107-type-only-paths.test.ts`,
+`wasm-gh1107-requests.test.ts` and `wasm-gh1107-type-only-stops.test.ts` there. The top-10 trial
 (`tests/real-apps-top10/`) measures the effect.
 
 ## S131 — A WeakMap or WeakSet holds its keys strongly: an entry lives as long as the table, where Node lets a collected key's entry go *(wasm and wasm-native)*
@@ -16099,9 +16154,11 @@ both lanes (`for await` over an array stops the build, so it was not seen).
   of an array's `forEach`, `map`, `some`, `every`, `filter`, `find`,
   `findIndex` or `reduce`: then it keeps the value (seen in plain
   functions; not tried beside `try`/`catch`, or in async functions or
-  generators). Reading an empty captured `string | number`,
-  `string | null`, `number | null` or `bigint | null` traps instead (#970;
-  a captured `boolean | null` was not tried).
+  generators).
+- **Before the first assignment** each holds `undefined`, as in Node (a union
+  without `undefined` crashed until #970), in an array callback inside an async
+  function or a generator too (a namespace's variable: S119). Printing or joining a `bigint` that
+  holds it still crashes (#974).
 
 **To be safe,** give the declared type `undefined`:
 `let x: T | undefined = undefined;` (`let x: T | undefined;` matched Node
@@ -16112,7 +16169,9 @@ The same `x!` was right for `number`, `string`, object, array and
 
 **Tested by:** DA-04 in
 `packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:
-the kept `string` beside the `= undefined` form).
+the kept `string` beside the `= undefined` form), and UU-12 in
+`packages/compiler/test/wasm-gh970-unassigned-union.test.ts` (a union: empty
+on the first pass, kept after it).
 
 ## S168 — process.env is one live object, with some differences; operands a call does not take are not evaluated *(wasm and wasm-native)*
 
@@ -16593,7 +16652,33 @@ as a field of a literal; an existing object of a smaller type
 or a call of the function itself in a `return`, unless the types are the same.
 
 An argument is copied into the function's own parameter type only where the
-program cannot tell (S125); else it is refused. An argument the program first
+program cannot tell (S125); else it is refused.
+
+**A key the function requires.** TypeScript lets the function ask for a key that
+the interface does not name (`p: { a: number; o: string | undefined }` for an
+interface that says `p: { a: number }`). Node's object has no key `o`; the
+function's record type here has a slot for it, which `Object.keys`, `in`,
+printing and a spread would show. So the program is refused, and the hint names
+the key and the line, where a value that such a call converts, or a literal it
+builds, would get such a key and the program prints a value of that type, lists
+its keys or lets it go to where that can happen (also through a further copy).
+This covers what is inside the argument (a list, a tuple, a nested record), what
+a callback takes and returns, what the function itself returns, and the member
+read as a function value (`frontend/lowering/closed-slot-keys.ts`). It is judged
+by type: a program is refused too where only another object of the type is
+printed, or where the printing never runs. A key with a `?` in the function's
+type stays absent, as in Node, and a program that never lists the keys builds.
+A value lacks the key where its type does not name it, and may lack it where its
+type has it with a `?`: a program is refused there too, also when the object does
+have the key, unless its own type requires it (`const k = { a: 1, o: "x" }`) and no
+other type of the program has the same fields with `o?: T` where this one has
+`o: T | undefined` (the two are one record type, S091 (b)), or it is a literal in
+the argument whose own text writes the key. A key that only a spread brings does
+not count, whatever the type of what is spread: `{ ...k }` is refused,
+`{ ...k, o: "x" }` builds.
+That such a key stay absent, as in Node, instead of a refusal, is GH #1229.
+
+An argument the program first
 named by a type that leaves a field out, where the function's parameter has
 that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
 without a word, as with a plain method: a known gap (GH #1030).
