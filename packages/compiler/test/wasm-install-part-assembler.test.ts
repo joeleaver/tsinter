@@ -94,6 +94,8 @@ import { dynMatchPart } from "../src/backend/wasm/assembler/dyn/match.js";
 import { dynFitsPart } from "../src/backend/wasm/assembler/dyn/fits.js";
 import { dynCheckPart } from "../src/backend/wasm/assembler/dyn/check.js";
 import { dynFnBoundaryPart } from "../src/backend/wasm/assembler/dyn/fn-boundary.js";
+import { newResultsPart } from "../src/backend/wasm/assembler/dyn/new-results.js";
+import { dynMisfitPart } from "../src/backend/wasm/assembler/dyn/misfit.js";
 import { viewRequestPart } from "../src/backend/wasm/assembler/dyn/view-request.js";
 import { dynCoercePart } from "../src/backend/wasm/assembler/dyn/coerce.js";
 import { dynPropIcPart } from "../src/backend/wasm/assembler/dyn/prop-ic.js";
@@ -296,6 +298,8 @@ describe("the Assembler's parts", () => {
     ["dynCheckPart", dynCheckPart],
     ["dynFnBoundaryPart", dynFnBoundaryPart],
     ["viewRequestPart", viewRequestPart],
+    ["newResultsPart", newResultsPart],
+    ["dynMisfitPart", dynMisfitPart],
     ["dynCoercePart", dynCoercePart],
     ["dynPropIcPart", dynPropIcPart],
     ["streamInitDynPart", streamInitDynPart],
