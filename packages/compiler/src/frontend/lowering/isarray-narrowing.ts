@@ -16,7 +16,9 @@
  * value under an `any` type. Giving the name its
  * declared type instead would make each consumer disagree with the checker
  * (`p[9] ?? 7` would lose its default to a `number` that "cannot be
- * undefined"). */
+ * undefined"). Only `.length`, and an element that goes straight into a typed
+ * constant whose uses are all known to take it, are read off the typed array
+ * itself (isarray-static-read.ts). */
 import * as ts from "../ts7/adapter.js";
 import { JSVAL, type IrExpr, type IrType } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";

@@ -56,7 +56,9 @@
  * not, and was asked for nothing this one adds. Each round is asked anew, for
  * the types and for every lift, as one can uncover the use of another. A round
  * that threw, or holds an internal error, may have ended before it asked, and
- * proves nothing.
+ * proves nothing. (LIST is on in the pair and never asked for, so the pair is
+ * left out where that alone would change the lowering: the program is refused
+ * as before there was one.)
  * The first round may also stop early (own-module-types.ts): that proves every
  * round without the types refused.
  *
@@ -108,6 +110,7 @@ const INDEX: Lift = "index record as fixed fields";
 const IN: Lift = "in beside a primitive";
 const IMPLEMENTED: Lift = "module implemented by a file";
 const STRUCTURE: Lift = "class instance as its structure";
+const LIST: Lift = "read of a tested list";
 
 export type Switch = typeof OWN_TYPES | Lift;
 
@@ -115,7 +118,7 @@ export type Switch = typeof OWN_TYPES | Lift;
 export type Round = readonly Switch[];
 
 /** The lifts that share the last pair of rounds (the header). */
-const NEW_FORMS: readonly Lift[] = [SPREAD, INDEX, IN, IMPLEMENTED, STRUCTURE];
+const NEW_FORMS: readonly Lift[] = [SPREAD, INDEX, IN, IMPLEMENTED, STRUCTURE, LIST];
 
 /** The rounds before that pair, in the order they came in. */
 const BEFORE_FORMS: readonly Round[] = [

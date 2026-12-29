@@ -27,6 +27,10 @@
  * type maps, any call). Whoever asks `lifted` must still ask `takes` at the
  * refusal, or the lift is never tried.
  *
+ * "read of a tested list" lifts no refusal and asks nothing: it lowers a read
+ * another way in the rounds another lift brings, and a program that meets no
+ * other lift is lowered and refused as without it.
+ *
  * Where a refusal in JavaScript stops only the statement that runs it, the
  * module builds, and so nothing is lifted there. */
 
@@ -56,7 +60,11 @@ export type Lift =
    * #1137, calls/structural-class.ts). The refusal is that of any instance at
    * a record, wherever it stands (lowererb/boundary.ts): no call is known
    * there. */
-  | "class instance as its structure";
+  | "class instance as its structure"
+  /** `const e: T | undefined = xs[i]` and `xs.length` on a readonly list after
+   * `Array.isArray(xs)`: read off the typed list, not off its dynamic view
+   * (isarray-static-read.ts). Never asked for (see above). */
+  | "read of a tested list";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */
