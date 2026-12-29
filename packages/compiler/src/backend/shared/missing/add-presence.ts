@@ -58,8 +58,9 @@ function addToFunction(fn: IrFunction, proof: ModuleProof): IrFunction {
   };
 
   const check = (node: AnyNode, was: AnyNode): unknown => {
-    // (The lowering's test of a pattern's source, with nothing to test.)
-    if (node.kind === "exprStmt" && (was["expr"] as AnyNode).kind === "present" && (node["expr"] as AnyNode).kind !== "present") {
+    // A statement of the lowering's that only tests a variable (a pattern's
+    // source, a receiver once its arguments ran), with nothing to test.
+    if (node.kind === "exprStmt" && (was["expr"] as AnyNode).kind === "present" && (node["expr"] as AnyNode).kind === "varRef") {
       return { kind: "block", body: [], loc: node["loc"] };
     }
     if (node.kind === "present") return proven(node["value"] as IrExpr) ? node["value"] : node;
