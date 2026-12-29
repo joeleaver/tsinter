@@ -36,6 +36,9 @@ export interface LoadResult {
    * checkPreflight. */
   startupCrash?: StartupCrash | null;
   configDiags: ScrDiagnostic[];
+  /** The conflicts of dev-graph.ts (DevGraph.lifted) that count only where
+   * `startupCrash` is set. */
+  liftedConflicts: ScrDiagnostic[];
   projectWorld: () => ts.Program;
   /** SEMANTICS.md S136, set only when the project's files carry more than
    * one adopted option set: the lowering program's own set (check-only

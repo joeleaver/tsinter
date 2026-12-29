@@ -45,7 +45,7 @@ import type {
   TypePredicate,
   TypeReference,
 } from "typescript/unstable/sync";
-import { SignatureKind, SymbolFlags, TypeFlags } from "./enums.js";
+import { SignatureKind, SymbolFlags, SyntaxKind, TypeFlags } from "./enums.js";
 import { withPanicFence, chunked, collectNodes } from "./checker-batch.js";
 import { isBodiedFunctionDeclaration, declScopeOf, deadDuplicates } from "./dead-duplicates.js";
 
@@ -118,9 +118,15 @@ export class CheckerFacade {
    * lowering's checked conversion. */
   private symbolRedirect: ((symbol: Ts7Symbol, use: "decl" | "alias") => Ts7Symbol | null) | null = null;
 
-  setSymbolRedirect(fn: ((symbol: Ts7Symbol, use: "decl" | "alias") => Ts7Symbol | null) | null): void {
+  setSymbolRedirect(fn: ((symbol: Ts7Symbol, use: "decl" | "alias") => Ts7Symbol | null) | null, exportFor: ((symbol: Ts7Symbol) => Ts7Symbol | null) | null = null): void {
     this.symbolRedirect = fn;
+    this.exportFor = exportFor;
   }
+
+  /** An export of a module the program declares and implements → the
+   * implementing file's (implemented-modules.ts, GH #1107): the next hop of
+   * an alias chain, and what a member of the module's namespace names. */
+  private exportFor: ((symbol: Ts7Symbol) => Ts7Symbol | null) | null = null;
 
   /** True when any of the symbol's declarations lives in a file whose path
    * satisfies `pred` (no node resolution — handle paths only). */
@@ -129,7 +135,10 @@ export class CheckerFacade {
     return (symbol.declarations ?? []).some((h) => pred(h.path as unknown as string));
   }
 
-  /** declarationsOf WITHOUT the declared-surface redirect. */
+  /** declarationsOf WITHOUT the declared-surface redirect.
+   *
+   * GH #111: of a function declared more than once in one scope only the
+   * LAST declaration, the one Node runs, is reported (dead-duplicates.ts). */
   rawDeclarationsOf(symbol: Ts7Symbol): readonly Node[] {
     let decls = this.declsOf.get(symbol);
     if (decls === undefined) {
@@ -169,11 +178,16 @@ export class CheckerFacade {
    * has no hop limit (a limit resolved a longer chain past what it
    * names). A circular chain (`export { x } from "./b"` in a.ts and
    * `export { x } from "./a"` in b.ts) ends before its first repeated
-   * symbol. */
+   * symbol. An export of a declared module the program implements is
+   * followed by the implementing file's (exportFor). */
   rawAliasChain(symbol: Ts7Symbol): Ts7Symbol[] {
     const chain = [symbol];
     const seen = new Set(chain);
-    for (let s = this.rawGetImmediateAliasedSymbol(symbol); s !== null && !seen.has(s); s = this.rawGetImmediateAliasedSymbol(s)) {
+    const hop = (of: Ts7Symbol): Ts7Symbol | null => {
+      const next = this.rawGetImmediateAliasedSymbol(of);
+      return next === null ? null : (this.exportFor?.(next) ?? next);
+    };
+    for (let s = hop(symbol); s !== null && !seen.has(s); s = hop(s)) {
       seen.add(s);
       chain.push(s);
     }
@@ -199,24 +213,7 @@ export class CheckerFacade {
   declarationsOf(symbol: Ts7Symbol): readonly Node[] {
     const r = this.redirected(symbol, "decl");
     if (r !== null) return this.declarationsOf(r);
-    let decls = this.declsOf.get(symbol);
-    if (decls === undefined) {
-      const project = this.requireProject();
-      decls = (symbol.declarations ?? [])
-        .map((h) => h.resolve(project))
-        .filter((n): n is Node => n !== undefined);
-      // GH #111: a scope that declares the same function more than once
-      // (JS allows it outside ES modules and strict blocks) instantiates
-      // every declaration at scope entry, in order — the LAST one is the
-      // binding's value and the earlier ones are never observable. Only
-      // the live declaration is reported, so every consumer (signatures,
-      // bodies, parameters) reads the function Node runs. Overload
-      // signatures have no body and are untouched.
-      const dead = deadDuplicates(decls);
-      if (dead.size > 0) decls = decls.filter((d) => !dead.has(d));
-      this.declsOf.set(symbol, decls);
-    }
-    return decls;
+    return this.rawDeclarationsOf(symbol);
   }
 
   /** 5.9.3's symbol.valueDeclaration (a dead duplicate function
@@ -405,6 +402,13 @@ export class CheckerFacade {
   }
 
   getSymbolAtLocation(node: Node): Ts7Symbol | undefined {
+    const symbol = this.checkersSymbolAt(node);
+    if (this.exportFor === null || symbol === undefined) return symbol;
+    const parent: Node | undefined = node.parent;
+    return parent?.kind === SyntaxKind.PropertyAccessExpression && (parent as Node & { name: Node }).name === node ? (this.exportFor(symbol) ?? symbol) : symbol;
+  }
+
+  private checkersSymbolAt(node: Node): Ts7Symbol | undefined {
     if (this.symbolAtLocation.has(node)) return this.symbolAtLocation.get(node);
     this.autoPrefetch(node, "symbols");
     if (this.symbolAtLocation.has(node)) return this.symbolAtLocation.get(node);

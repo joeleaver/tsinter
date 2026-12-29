@@ -20,7 +20,7 @@ import { locOf7 } from "./module-forms.js";
  * refuse by name at build time, in TypeScript and JavaScript importers
  * alike; a local export shadowing the stars, and stars that re-export the
  * same binding, are not ambiguous. */
-export function starConflictUses(load: LoadResult): ScrDiagnostic[] {
+export function starConflictUses(load: Pick<LoadResult, "program">): ScrDiagnostic[] {
   const checker = load.program.getTypeChecker();
   const out: ScrDiagnostic[] = [];
   const moduleOf = (spec: ts.Expression): ts.SourceFile | null => {

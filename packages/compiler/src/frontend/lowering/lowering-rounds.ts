@@ -25,6 +25,9 @@
  * only until develop has the pair, and with the programs of the forms already
  * there run again. From then on the pair is as final as the six rounds before
  * it, and a later lift needs two rounds of its own behind it.
+ * What the links to implementing files (IMPLEMENTED, GH #1107) mean without the
+ * types: an export of a block reads the file's, and one whose type is of the
+ * block's own making is refused, as when the file is imported relatively.
  * The two rounds of a pair are both needed. The types change a program too
  * (types/own-modules.ts), and one that needs only a new form can be right
  * without them and wrong or stopped with them; so the round without comes
@@ -90,11 +93,14 @@
  * own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
 import type * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { withExportLinks } from "../dts-bridge.js";
 import { lowerAgain } from "../lib-host.js";
 import { OwnModules } from "../types/own-modules.js";
+import { isProgramOwnedDtsFile } from "../types/program-dts.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { RefusedWithoutThem } from "./own-module-types.js";
 import { type Lift, RefusalLifts } from "./refusal-lifts.js";
+import { programStdlibFiles } from "./stdlib-files.js";
 
 const OWN_TYPES = "types of own modules";
 const FIELD: Lift = "field of the records left";
@@ -102,6 +108,7 @@ const GETTER: Lift = "getter for a method";
 const SPREAD: Lift = "spread of a converted list";
 const INDEX: Lift = "index record as fixed fields";
 const IN: Lift = "in beside a primitive";
+const IMPLEMENTED: Lift = "module implemented by a file";
 const STRUCTURE: Lift = "class instance as its structure";
 const LIST: Lift = "read of a tested list";
 
@@ -111,7 +118,7 @@ export type Switch = typeof OWN_TYPES | Lift;
 export type Round = readonly Switch[];
 
 /** The lifts that share the last pair of rounds (the header). */
-const NEW_FORMS: readonly Lift[] = [SPREAD, INDEX, IN, STRUCTURE, LIST];
+const NEW_FORMS: readonly Lift[] = [SPREAD, INDEX, IN, IMPLEMENTED, STRUCTURE, LIST];
 
 /** The rounds before that pair, in the order they came in. */
 const BEFORE_FORMS: readonly Round[] = [
@@ -311,14 +318,30 @@ export function lowerInRounds(
   rounds: readonly Round[] = ROUNDS,
 ): LowerResult {
   const modules = new OwnModules(program, false);
+  let files: ReadonlyMap<string, ts.SourceFile> | null = null;
+  /** The program's modules implemented in files of its own (IMPLEMENTED). With
+   * the embedded engine every block's module stays the engine's. A program that
+   * ends with an error at startup has none either: preflight takes a value or
+   * a type that only a block in a .ts file declares for a value its module lacks
+   * (GH #1230), and a program refused so far would build and end with that false
+   * error. */
+  const implemented = (): ReadonlyMap<string, ts.SourceFile> => {
+    if (files !== null) return files;
+    const stdlib = programStdlibFiles(program);
+    const none = options.dynamic === true || (options.startupCrash ?? null) !== null;
+    return (files = none ? new Map() : modules.implementingFiles((sf) => isProgramOwnedDtsFile(sf, stdlib)));
+  };
   const settingsOf = (on: Round): RoundSettings => ({
-    ownModules: modules.again(on.includes(OWN_TYPES)),
+    ownModules: modules.again(on.includes(OWN_TYPES), on.includes(IMPLEMENTED) ? implemented() : undefined),
     refusalLifts: new RefusalLifts(on.filter((s) => s !== OWN_TYPES)),
   });
   const tried = tryRounds(rounds, options.fromRound ?? 1, (on, mayStop) => {
     const settings = settingsOf(on);
     if (mayStop) settings.ownModules.mayStop = refusalsStand;
-    const result = lower(settings);
+    const result = withExportLinks(program, settings.ownModules.files, () => lower(settings));
+    // Asked for once the program is refused, and not where a use is met: a
+    // lowering without the links takes no notice of them.
+    if (result.module === null && !on.includes(IMPLEMENTED) && implemented().size > 0) settings.refusalLifts.takes(IMPLEMENTED);
     return { result, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
   }, options.dynamic === true, options.newForms === false);
   // Here every round is refused, and none has run again for what to say.

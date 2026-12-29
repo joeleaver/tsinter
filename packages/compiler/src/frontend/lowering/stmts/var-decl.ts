@@ -58,7 +58,10 @@ function jsLetAssignedUnion(L: Lowerer, decl: ts.VariableDeclaration, sym: ts.Sy
 }
 
 /** `tested`: the initializer, where the caller has already had it lowered as
- * the typed read of a tested list's element (testedInitializer). */
+ * the typed read of a tested list's element (testedInitializer). (The TDZ box
+ * below leaves it unused and lowers the initializer itself, so the index is
+ * still evaluated once. The read turns away a constant that a function
+ * captures.) */
 export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: boolean, tested: IrExpr | null = null): IrStmt | null {
     // --provenance-sources: an elided pure-annotated dead const emits
     // nothing (collectGlobals registered no global by the same test —
