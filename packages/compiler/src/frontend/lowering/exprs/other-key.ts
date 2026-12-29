@@ -27,6 +27,7 @@ import { isUndefExpr, undefinedAsText } from "./undef-values.js";
 import { checkAnswers, convertAnswer, unitIn } from "./other-key-answer.js";
 import { undefKeyGuard } from "./undef-guards.js";
 import { isFieldless, refuseKeysLost } from "./fieldless-key.js";
+import { FunctionCrossings } from "./function-crossings.js";
 
 const ret = (value: IrExpr, loc: SrcLoc): IrStmt => ({ kind: "return", value, loc });
 const bool = (value: boolean, loc: SrcLoc): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });
@@ -238,9 +239,9 @@ const HELPER = /^%(?!init\.)[a-z][a-z0-9]*(\.[A-Za-z]+)*\.\d+$/;
 /** Finishes the helpers above over the finished function list. */
 export function settleOtherKeys(L: Lowerer, functions: readonly IrFunction[]): void {
   if (L.otherKeys.size === 0 && !L.otherKeyStores) return;
-  const { lost, copied, stores, remade } = keysLeftBehind(L, functions);
-  const restLost = [...L.emptyRests].some((id) => lost.has(id));
-  refuseKeysLost(L, functions, (id) => restLost || lost.has(id) || remade.has(id));
+  const { lost, copied, stores, remade, crossed } = keysLeftBehind(L, functions);
+  const restLost = [...L.emptyRests].some((id) => lost.has(id) || crossed.has(id));
+  refuseKeysLost(L, functions, (id) => restLost || lost.has(id) || remade.has(id) || crossed.has(id));
   for (const fn of functions) {
     const helper = L.otherKeys.get(fn.name);
     const names = helper === undefined ? undefined : lost.get(helper.shapeId);
@@ -289,9 +290,12 @@ function exactFits(body: readonly IrStmt[]): Set<string> {
  * shape counts, the runtime's and a dynamic value's too. With the shapes
  * any copy reads or makes, the writes of other keys, and the shapes without
  * fields that something else than a literal `{}` makes a record of (`remade`):
- * what a rest or a copy without fields left behind shows in none of them. */
+ * what a rest or a copy without fields left behind shows in none of them.
+ * `crossed`: the shapes a function's own conversion makes, and their copies
+ * (function-crossings.ts). Only a read of a record without fields asks for
+ * them: the others would refuse or stop what runs. */
 function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
-  lost: Map<string, Names>; copied: Set<string>; stores: (IrStmt & { kind: "block" })[]; remade: Set<string>;
+  lost: Map<string, Names>; copied: Set<string>; stores: (IrStmt & { kind: "block" })[]; remade: Set<string>; crossed: ReadonlySet<string>;
 } {
   const lost = new Map<string, Names>([...L.keysLeftOut].map((id) => [id, "any"]));
   for (const lit of protoIndex(L)?.all ?? []) { // its methods are no keys of the record
@@ -301,6 +305,7 @@ function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
   const copied = new Set<string>();
   const remade = new Set<string>();
   const stores: (IrStmt & { kind: "block" })[] = [];
+  const crossings = L.fieldlessReads.length > 0 ? new FunctionCrossings(L) : null;
   /** `own`: the source's fields the target lacks are left behind too. */
   const flows = new Map<string, { from: string; to: string; own: boolean }>();
   const flow = (from: string, to: string, own: boolean): void => {
@@ -420,6 +425,7 @@ function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
     } else if (kind === "recordSet") built(r["shapeId"] as string);
     const type = r["type"] as IrType | undefined;
     if (type !== undefined && typeof kind === "string" && r["loc"] !== undefined && !KEEPS_KEYS.has(kind) && !exactExit(r)) unknown(type);
+    if (crossings !== null && typeof kind === "string") crossings.note(r, KEEPS_KEYS.has(kind));
     for (const key of Object.keys(r)) if (key !== "type" && key !== "loc") walk(r[key]);
   };
   for (const fn of functions) {
@@ -451,5 +457,7 @@ function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
       changed = true;
     }
   }
-  return { lost, copied, stores, remade };
+  const crossed = crossings?.shapes ?? new Set<string>();
+  for (const from of crossed) for (const f of flows.values()) if (f.from === from) crossed.add(f.to);
+  return { lost, copied, stores, remade, crossed };
 }

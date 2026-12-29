@@ -32,6 +32,20 @@ const STOPS: Row[] = [
     fence: { text: /function invoked through a '\(\) => \{\}' slot/, stdout: "0\n" } },
 ];
 
+/** An event without fields beside one with, each with its listeners. */
+const EVENTS = `interface Ev<F> { fields: F; listeners: ((e: F) => void)[]; }
+function define<F extends { [k: string]: string }>(name: string, fields: F): Ev<F> {
+  let n = 0;
+  for (const k of Object.keys(fields)) if (fields[k] !== undefined) n++;
+  console.log(name, n);
+  return { fields, listeners: [] };
+}
+function on<F>(ev: Ev<F>, f: (e: F) => void): void { ev.listeners.push(f); }
+function emit<F>(ev: Ev<F>, e: F): void { for (const l of ev.listeners) l(e); }
+const ready = define("ready", {}); const hit = define("hit", { by: "string" });
+on(ready, (e) => console.log("ready", Object.keys(e).length)); on(hit, (e) => console.log("hit", e.by));
+emit(ready, {}); emit(hit, { by: "x" });`;
+
 const LOST: Record<string, string> = {
   "json-cast": `console.log(make({}), make(JSON.parse('{"a":"x"}') as typeof e));`,
   "spread-wider": "const s: typeof e = { ...w }; console.log(make(s));",
@@ -39,12 +53,18 @@ const LOST: Record<string, string> = {
   "record-cast": `function via<F extends { [k: string]: string }>(r: Record<string, string>, f: F): number { return make(r as F); }\nconsole.log(via({ a: "x" }, {}));`,
   "rest": `let r = e; let x: string;\nfunction h(v: { x: string }): number { ({ x, ...r } = v); return make(r); }\nconsole.log(h(JSON.parse('{"x":"1","a":"x"}') as { x: string }));`,
   "rest-declared": `function h({ x, ...r }: { x: string }): number { return make(r) + x.length; }\nconsole.log(make({}), h(JSON.parse('{"x":"1","a":"x"}') as { x: string }));`,
+  "any-function-result": `const h: any = () => w;\nconsole.log(make({}), make((h as () => typeof e)()));`,
+  "any-function-argument": `const f: any = ({ q }: { q: typeof e }) => make(q);\nconsole.log(make({}), f({ q: w }));`,
+  "any-function-returned": `const f: any = () => (x: typeof e) => make(x);\nconsole.log(make({}), f()(w));`,
   "patched": `(Object.prototype as any).b = "y";\nconsole.log(make({}));`,
   "patched-alias": `const O: any = Object; O.prototype.b = "y";\nconsole.log(make({}));`,
+  "patched-global-alias": `const g = globalThis; (g.Object.prototype as any).b = "y";\nconsole.log(make({}));`,
+  "patched-global-parameter": `function patch(g: typeof globalThis): void { (g.Object.prototype as any).b = "y"; }\npatch(globalThis);\nconsole.log(make({}));`,
 };
 
 describe.concurrent.each(LANES)("a keyed read of a literal {} (%s)", (lane) => {
   test.each(STOPS)("stop: $id", (row) => check(row, lane));
+  test("runs: events with listeners", () => check({ id: "events", src: EVENTS }, lane));
   test.each(Object.entries(LOST))("refused: %s", (id, src) =>
     check({ id, src: `${MAKE}\n${src}`, refuses: /SC1090/, refusesText: /dynamic keyed reads of '\{\}' .* \(instantiating 'make' with <\{\}>\)/ }, lane));
   test("refused: a wider record assigned", () =>

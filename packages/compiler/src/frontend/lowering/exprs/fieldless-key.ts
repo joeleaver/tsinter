@@ -15,7 +15,7 @@
  *    refuseKeysLost, called by settleOtherKeys within the same lowering, so
  *    that it is refused as at the read, and whatever else may be tried is.
  *  - The program may give Object.prototype a key, which every object then has
- *    (namesObjectPrototype). */
+ *    (object-prototype.ts). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { IrExpr, IrFunction, IrRecordShape, SrcLoc } from "../../../ir/nodes.js";
@@ -23,6 +23,7 @@ import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { locOf } from "../../program.js";
 import { isJsSourceFileName } from "../../shared.js";
 import { keylessRead } from "./other-key.js";
+import { reachesObjectPrototype } from "./object-prototype.js";
 
 /** Is it a record type without a field, an index signature or positions? */
 export const isFieldless = (shape: IrRecordShape | undefined): boolean =>
@@ -33,7 +34,7 @@ export function readsFieldless(L: Lowerer, expr: ts.ElementAccessExpression, obj
   return isFieldless(shape) && obj.type.kind === "record" && obj.type.shapeId === shape.id
     && !isJsSourceFileName(expr.getSourceFile().fileName)
     && (L.typeOf(expr.expression).flags & ts.TypeFlags.TypeParameter) !== 0
-    && !namesObjectPrototype(L.program);
+    && !reachesObjectPrototype(L.program);
 }
 
 /** The read, or null where its type has no form: it is refused as `refusal`
@@ -67,57 +68,4 @@ export function refuseKeysLost(L: Lowerer, functions: readonly IrFunction[], los
   };
   for (const fn of functions) visit(fn.body);
   for (const r of reads) if (kept.has(at(r.callee, r.refusal.loc))) L.pushDiagRaw(r.refusal);
-}
-
-/** The members a program may call through Object.prototype without a way to
- * add to it (`Object.prototype.hasOwnProperty.call(o, k)`). */
-const PLAIN_MEMBERS: ReadonlySet<string> = new Set([
-  "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toString", "toLocaleString", "valueOf",
-]);
-const COMPARES: ReadonlySet<ts.SyntaxKind> = new Set([
-  ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken,
-  ts.SyntaxKind.ExclamationEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken, ts.SyntaxKind.InstanceOfKeyword,
-]);
-
-/** By program: does its source use `Object` or Object.prototype as a value? */
-const namesPrototype = new WeakMap<ts.Program, boolean>();
-
-/** May the program add a key to Object.prototype? Any use of `Object` or of
- * Object.prototype as a value counts, whatever is done with it. The other ways
- * to the prototype (Object.getPrototypeOf, `__proto__`, `constructor`,
- * a dynamic globalThis) are refused or stop by name on their own. */
-function namesObjectPrototype(program: ts.Program): boolean {
-  const known = namesPrototype.get(program);
-  if (known !== undefined) return known;
-  let found = false;
-  for (const sf of program.getSourceFiles()) {
-    if (found) break;
-    if (sf.isDeclarationFile) continue;
-    ts.walkPreorder(sf, (n) => {
-      if (!found && ts.isIdentifier(n) && n.text === "Object" && !harmless(n)) found = true;
-    });
-  }
-  namesPrototype.set(program, found);
-  return found;
-}
-
-/** Does this mention of `Object` leave Object.prototype alone? */
-function harmless(id: ts.Identifier): boolean {
-  const p = id.parent;
-  if (ts.isPropertyAccessExpression(p)) {
-    if (p.expression !== id) return !isGlobalObject(p.expression); // `Layer.Object`
-    if (p.name.text !== "prototype") return true; // `Object.keys`
-    return ts.isPropertyAccessExpression(p.parent) && p.parent.expression === p && PLAIN_MEMBERS.has(p.parent.name.text);
-  }
-  if (ts.isBinaryExpression(p)) return COMPARES.has(p.operatorToken.kind);
-  if (ts.isEnumMember(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isPropertySignature(p)) {
-    if (p.name === id) return true; // a member of that name
-  }
-  return ts.isTypeReferenceNode(p) || ts.isInterfaceDeclaration(p) || (ts.isCallExpression(p) && p.expression === id);
-}
-
-function isGlobalObject(e: ts.Expression): boolean {
-  let at = e;
-  while (ts.isParenthesizedExpression(at) || ts.isAsExpression(at) || ts.isNonNullExpression(at)) at = at.expression;
-  return ts.isIdentifier(at) && ["globalThis", "global", "window", "self"].includes(at.text);
 }

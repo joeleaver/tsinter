@@ -15582,13 +15582,20 @@ so it would never reach the read. That is so where
 - any value may have lost a key on the way into the type, by the rules of
   3, or a record of the type is made by anything but an object literal
   that is `{}` or spreads variables of the same type only;
+- a function changes between typed and dynamic code, and calling it converts
+  a dynamic value into the type: a parameter of a typed function made
+  dynamic, the result of a dynamic one taken at a function type, and so on
+  through functions in those (`exprs/function-crossings.ts`);
 - a rest (`{ a, ...r }`) that leaves no field over is taken of a record
   that may have lost a key, which `r` then does not show;
-- the program's own TypeScript uses `Object` or `Object.prototype` as a
-  value, through which it might give every object a key. `Object.keys`
-  and the like, `Object(x)`, comparisons, `instanceof Object` and a call
-  through `Object.prototype.hasOwnProperty` or another plain method of it
-  do not count.
+- the program's own TypeScript uses `Object`, `Object.prototype` or the
+  global object as a value, through which it might give every object a
+  key (`exprs/object-prototype.ts`). What a name is, its type says:
+  `const g = globalThis` counts, and `g.Object.prototype` does.
+  `Object.keys` and the like, `Object(x)`, `globalThis.name`, `typeof`,
+  comparisons, `instanceof Object` and a call through
+  `Object.prototype.hasOwnProperty` or another plain method of it do not
+  count.
 
 A JavaScript source's read of this kind is refused as before.
 
