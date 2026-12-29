@@ -15,6 +15,8 @@ $ tsinter coverage app.ts
 
 This is the common case for typed application code: the whole program becomes native code, and a `tsinter build` binary carries no engine.
 
+A build can do a little more than the report says: a refusal about an object that goes out through a narrower interface and comes back may be lifted by a step that only a whole build can check (SEMANTICS.md S181).
+
 ## A program with a dynamic remainder
 
 Import an npm package and the report changes shape:

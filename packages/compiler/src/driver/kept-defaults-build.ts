@@ -30,9 +30,16 @@
  * without it. The builds up to the opened module are the ones that the second
  * run makes too, so there are at most twice as many as without opened types.
  *
- * An exception of a module that something was added to is not reported where the
- * build without it succeeds; that is so for the crossing and the kept defaults
- * as well. For opened types a refusal names it in its hint. */
+ * KNOWN LIMIT: a crash of the compiler on a module that something was added to
+ * goes unreported where the build without it succeeds. That is so for opened
+ * types as for the crossing and the kept defaults. Where the program is then
+ * refused, the refusal names the crash with opened types in its hint.
+ *
+ * buildProgram is the one place that acts on OpenedCheck. Whatever catches an
+ * exception between the check (dyn/walker-kit.ts stopAtOpened) and here throws
+ * it on: the emitter's and the state machine's own catches, compile.ts,
+ * compile-wasm-library.ts, buildAmbientUnions (noteAdded leaves `crossed` off
+ * for such a module) and buildRounds. */
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import { OpenedCheck, WasmUnsupportedError } from "../backend/wasm/unsupported.js";
 import type { LowerResult, OpenedFailure } from "../frontend/lowering/lower-api.js";

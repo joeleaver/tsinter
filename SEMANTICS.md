@@ -17487,12 +17487,16 @@ the refusal, stands as before, and a refusal says at which line the attempt fail
 spread or a rest of a value of an opened interface fail it: a union of records has none of them yet.
 
 **Dynamic values.** A dynamic value checked into a union takes the first member that fits (GH #701).
-A union that is there without the opening keeps the order of its members, so its choice is the
-same. An opened interface has the plain record as a member, which fits every such value and would
-lose the others' own fields; so the attempt is not kept where a dynamic value is checked into an
-opened interface, or into a type that holds one: `structuredClone(token)`, `JSON.parse(s) as Token`,
-a function that takes a `Token` and is used as `any`
-(`frontend/lowering/opened-checks.ts`).
+So the attempt is kept only if every union of two or more object types is shown to have its members
+in the order it has without the opening (`frontend/types/opened-order.ts`). One that the refused
+compilation never met has no order to compare with, and the attempt is dropped. An opened interface
+has the plain record as a member, which fits every such value and would lose the others' own fields;
+so the attempt is not kept either where a dynamic value is checked into an opened interface, or into
+a type that holds one: `structuredClone(token)`, `JSON.parse(s) as Token`, a function that takes a
+`Token` and is used as `any`, an event listener with a `Token` parameter. The backend finds that
+where it makes the check (`stopAtOpened`), and the program is built again without opened interfaces
+(`driver/kept-defaults-build.ts`). `tsinter coverage` builds nothing and so never opens one: it can
+list a refusal that `tsinter build` lifts by opening one.
 
 **Differences from Node.** An assertion or a cast is not trusted: each use of the value as a member
 asks which one it is (by the union's tag, as two members can have one layout).

@@ -6,7 +6,9 @@ import { frontendOrGate } from "./frontend.js";
 import { checkBackendOption } from "./backend-option.js";
 
 /** Analysis without codegen: how much of the program compiles statically.
- * Unlike compile(), lowering diagnostics are data here, not failure. */
+ * Unlike compile(), lowering diagnostics are data here, not failure. It can
+ * report a refusal for a program that compile() builds with opened types
+ * (lowering/opened-choice.ts): it never opens any. */
 export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeResult {
   checkBackendOption(opts.backend);
   // Both WasmGC lanes (the only ones since N4) lower the same way;

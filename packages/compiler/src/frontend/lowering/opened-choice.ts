@@ -49,8 +49,10 @@
  * (driver/kept-defaults-build.ts). analyze() has no such build, so it lowers
  * without them: a build may accept a program that it refuses.
  *
- * ORDER OF MEMBERS. The members of a union are sorted by their ids, and a
- * dynamic value takes the first member that fits. So the record types have the
+ * ORDER OF MEMBERS. The members of a union are sorted by their ids (but for the
+ * element union of a tuple that is iterated, for-of.ts and tuple-receivers.ts,
+ * which has the tuple's order), and a dynamic value takes the first member that
+ * fits. So the record types have the
  * ids they have in the lowering whose settings it has (ShapeRegistry.keepIds),
  * and then each union is compared with that lowering's.
  *
