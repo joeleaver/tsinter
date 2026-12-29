@@ -93,7 +93,7 @@ function builtinArrayReceiver(L: Lowerer, e: ts.Expression): boolean {
  * declaration (TypeScript forbids reassigning one) or a `const` binding of
  * a function literal; never a method (overridable), a `let`, a
  * parameter, an async function or a generator. */
-function fixedUserFunction(L: Lowerer, e: ts.CallExpression): ts.FunctionLikeDeclaration | null {
+export function fixedUserFunction(L: Lowerer, e: ts.CallExpression): ts.FunctionLikeDeclaration | null {
   if (!ts.isIdentifier(e.expression)) return null;
   const sym = L.resolveValueSymbol(e.expression);
   const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;

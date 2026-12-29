@@ -10240,7 +10240,8 @@ value (one dynamic code built, a view of another type) end the program at
 this entry's fence (S122:
 `tsinter: unsupported: Cannot store … (SEMANTICS.md S115) [SC1090]`)
 where the U1a amendment would take a judged copy: the global object still
-holds the value, so a copy is never taken there. Before IT4 every such use
+holds the value, so a copy is never taken there (one kind of call answer
+is held by nothing: *Parsed results* below). Before IT4 every such use
 stopped by name when the global was defined. **Tested by:** corpus
 `3061-ambient-global-own-views`;
 `packages/compiler/test/ambient-global-own-views.test.ts` (AGV-01..06).
@@ -10314,7 +10315,8 @@ function; a member named `constructor`, `__proto__` or by an index).
 Before, a fresh result reached the exit as that copy and ended the program
 at this note's fence. The result's view is of the function's own result
 type, so a result of another type still ends there: another element type, a
-tuple of another length, or an `any` result dynamic code built. A tuple
+tuple of another length, or an `any` result dynamic code built (but see
+*Parsed results*). A tuple
 and an array of its element type are one object (S164), so a `number[]`
 result behind a tuple declaration (`[number, number, number]`, GH #727)
 is that array, and a tuple result behind a `number[]` declaration that
@@ -10323,6 +10325,57 @@ whose result type has no view (a record with accessors) keeps the copy and
 the fence. **Tested by:** corpus `3268-ambient-call-array-result`;
 `packages/compiler/test/wasm-ambient-globals.test.ts` (the GH #713 rows);
 the library row `p5-ambient-array-results`.
+
+*Parsed results (GH #1056, 2026-12-28).* A compiled function on the global
+object that answers parsed JSON (`globalThis.f = (): unknown =>
+JSON.parse(text)`), called through a declaration with a record, array or
+tuple type, alone or with `undefined`/`null` (`declare function f():
+Peg[]`), gives the call a typed value built from the answer. That is no
+copy anyone can see, because the call takes it only when both of these
+hold:
+
+- **Nothing else holds the answer, and nothing has typed it.** Every return
+  of the function is `JSON.parse(text)` without a reviver, `[]`, `null` or
+  `undefined`, or a `? :`, a `??` or a call by name of a plain function over
+  these; parentheses, `!`, `as any` and `as unknown` around them change
+  nothing. The function, and each one it calls that way, has to type its own
+  result `any` or `unknown`: a slot that says so over a function with a typed
+  result (`const read: () => unknown = (): Peg => JSON.parse(text)`) doesn't
+  count, since that function has converted the value. All of this is judged
+  from the source, and anything else on the way is a no: a variable, a cast to
+  another type, a spread, an async function, a generator, a method, a function
+  in a JavaScript file. As the program runs, the answer also has to be the very
+  value that this function, entered by this call, has just returned. A function
+  that keeps what it or another function parsed therefore stops as before.
+- **It fits the declared type exactly.** Each record has all of the type's keys,
+  in the declared order, and no other. That includes a key declared with `?`:
+  where it is absent, the call stops. (Types that differ only in `?` share one
+  shape, S091 (b), so whether an absent key prints would depend on the order in
+  which the program's types are compiled, GH #1066.) Types with the same keys
+  share the order of the first one compiled (S041), so where two of them declare
+  different orders, an answer in the other one's order stops. Each value has
+  the declared kind (a literal type's value is not compared, as in *Unions
+  with scalars*), and a union's first arm that accepts the value fits exactly
+  (the value is then of that arm, so a later write to a member of another arm
+  that would fit too can stop, as after a cast). A type of an index signature
+  alone takes any keys. The key `__proto__` never fits.
+
+Inside a generic function or class, whose code is compiled once per type, a
+call never builds the value; nor does one whose own type tsinter can't use, so
+that the type comes from its slot.
+
+The type may hold numbers, strings, booleans, `null`, `undefined`,
+`unknown`, and arrays, tuples, records and unions of these. A record type
+that has both declared keys and an index signature is never built.
+
+Everything else ends at this note's fence. Where only the second point
+fails, the message names the path and the key: `Cannot store object into a
+'Peg[]' slot: it was parsed for this call, but does not fit the type exactly:
+$[1].spot has the undeclared key 'z' (SEMANTICS.md S115) [SC1090]`. Node
+never makes that check and goes on. A declared union with scalars, and a
+use that is no call (`declare const cfg: Cfg` over a parsed object), keep
+what they did. **Tested by:** `packages/compiler/test/ambient-new-results.test.ts`
+(ANR-01..72).
 
 *Call results as receivers (2026-12-15, Playweft's mesh.ts).* A call's
 result used directly as a receiver (`f().map(…)`, `f().x`, `pw.ray(…).hit`)
@@ -17277,6 +17330,19 @@ wherever the plain compilation is refused. The program is refused as before, wit
 same text, where something may make a record of a family without a note of its
 keys (S091), or checks a dynamic value into a union of a family and another
 record type (`JSON.parse(text) as S | Other`).
+
+A value parsed for a call of an ambient function (S115, *Parsed results*) is
+compared with the family's shape: a key that only another type of the family
+declares may be there and is kept, but as with any `?` the call stops by name
+where it is absent, also if the declared type has no such key. Where the declared
+type holds a union with a family's record and another record type (or a tuple)
+as arms of its own, the call never builds the value and ends at S115's fence. A
+union whose arms only contain the two, such as `{ k: "a"; v: A } | { k: "o"; v: O }`
+or `A[] | O[]`, is built, as the first arm that fits, which can be the family's
+where the program means the other: printing it and reading the fields both have
+give Node's answer, and narrowing or casting it to the other arm ends the program
+by name (S122's `a value narrowed to one member of a union holds another member`,
+or S051's `not representable in the target union`).
 
 A field read after a `typeof` test that leaves only records of a union (GH #1133)
 is one of these other compilations, so it comes before the families. For

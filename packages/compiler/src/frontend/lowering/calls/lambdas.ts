@@ -1,6 +1,7 @@
 /* Lambdas (arrows and function expressions): their signatures, `this` and
  * `arguments` captures, and lowering. */
 import * as ts from "../../ts7/adapter.js";
+import { noteDynamicAnswer } from "../island-views/new-results.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest, isUnitType } from "../../../ir/nodes.js";
 import { unitEffects } from "../unit-values.js";
@@ -453,6 +454,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
       if (isAsync) lifted.async = true;
       if (fnCtx.generator) lifted.generator = fnCtx.generator;
       L.liftedFns.push(lifted);
+      noteDynamicAnswer(L, node, fnName, bodyReturn, !isAsync && !fnCtx.generator);
       return { kind: "closure", fnName, captures: ctx.captureSources, type: funcType, loc };
     } catch (e) {
       // JS sources defer LAMBDA poisons like function declarations
