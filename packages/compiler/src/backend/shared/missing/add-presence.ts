@@ -33,7 +33,7 @@ function addToFunction(fn: IrFunction): IrFunction {
       if (key === "type" || key === "loc") continue;
       const was = node[key];
       const now = rewrite(was);
-      if (now !== was) node = { ...node, [key]: now };
+      if (!Object.is(now, was)) node = { ...node, [key]: now };
     }
     return typeof node["kind"] === "string" ? check(node as AnyNode) : node;
   };
@@ -59,12 +59,13 @@ function addToFunction(fn: IrFunction): IrFunction {
   return body === fn.body ? fn : { ...fn, body };
 }
 
-/** `list.map(f)`, or `list` itself where nothing changed. */
+/** `list.map(f)`, or `list` itself where nothing changed. (Object.is, here and
+ * above: a constant may be a NaN.) */
 function mapSame<T>(list: T[], f: (item: T) => T): T[] {
   let out: T[] | null = null;
   list.forEach((item, i) => {
     const now = f(item);
-    if (now !== item) (out ??= [...list])[i] = now;
+    if (!Object.is(now, item)) (out ??= [...list])[i] = now;
   });
   return out ?? list;
 }

@@ -281,11 +281,11 @@ describe("the second lowering", () => {
     expect((await built(src)).bytes).not.toBe(before);
     expect([build.lowerings, build.emitted]).toEqual([4, 1]);
   });
-  // (MAY_THROW: the emitter may test the global WeakSet, or a symbol a stream
-  // could hold, so these are compared by two more lowerings too.)
+  // (The emitter tests the global WeakSet in two of MAY_THROW, so these are
+  // compared by two more lowerings too.)
   test.each([
     ...Object.entries(SAME).map(([name, src]) => [name, src, 2] as const),
-    ...Object.entries(MAY_THROW).map(([name, src]) => [name, src, 4] as const),
+    ...Object.entries(MAY_THROW).map(([name, src]) => [name, src, name.startsWith("a-weak-set") ? 4 : 2] as const),
   ])("is left out byte for byte: %s", { timeout: 120_000 }, async (_name, src, lowerings) => {
     const before = await without(src);
     expect((await built(src)).bytes).toBe(before);
