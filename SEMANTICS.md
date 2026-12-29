@@ -13003,6 +13003,13 @@ or re-export by that name, without `type`, is taken for one of a value the file
 lacks: the program ends with that SyntaxError where Node runs it, or is refused.
 A block in a declaration file has no such effect.
 
+For the same reason a program with such an error gets no other form that is
+compiled only where the program is refused without it and that shares the last
+rounds of lowering with this one (`NEW_FORMS`,
+frontend/lowering/lowering-rounds.ts), as `"k" in v` where `v` may be a
+primitive, or a class instance passed as its structure (S125 (a)): it stays
+refused, also where Node ends with that error too.
+
 A program that builds without all this is not touched, and two kinds are wrong
 (GH #1151): reading a member of an enum the block declares ends with a
 ReferenceError, and a block that re-exports a Node builtin's value gives the
@@ -13042,7 +13049,8 @@ on the wasm lane and require one output. The blocks:
 `packages/compiler/test/wasm-gh1107-implemented-modules.test.ts` has the
 modules a program declares and implements, on both lanes; beside it are
 `wasm-gh1107-own-tsconfig.test.ts` (importers without an entry for the name),
-`wasm-gh1107-startup-errors.test.ts` (programs with an error at startup) and
+`wasm-gh1107-startup-errors.test.ts` (programs with an error at startup),
+`startup-error-new-forms.test.ts` (the other forms in such programs) and
 `wasm-gh1107-known-gaps.test.ts` (what such a program still does otherwise than
 Node, through older causes).
 

@@ -75,6 +75,11 @@
  * WITH --dynamic no round has the types: they are the engine's there. The
  * rounds that have them are left out, whatever another came to.
  *
+ * WITH AN ERROR AT STARTUP (LowerOptions.startupCrash) the new forms' pair is
+ * left out, whatever forms it has. The error can be false (GH #1230): a program
+ * refused so far would build and end with it. The other rounds stay, the last
+ * pair without the forms, and the step goes through those.
+ *
  * WHAT IS LEFT OUT. A round that would lower the program just as one already
  * refused: an earlier round that ran to its end, had on nothing this one has
  * not, and was asked for nothing this one adds. Each round is asked anew, for
@@ -196,6 +201,18 @@ export const roundsWith = (forms: readonly Lift[]): readonly Round[] => {
 /** The rounds. LowerOptions.fromRound and LowerResult.nextRound count them
  * from 1. */
 export const ROUNDS: readonly Round[] = roundsWith(NEW_FORMS);
+
+/** `rounds` with no new form in any: their pair is gone, and the last one is
+ * there without them. */
+function withoutForms(rounds: readonly Round[]): readonly Round[] {
+  const older = new Set<Switch>([...BEFORE_FORMS.flat(), FILE_TYPES]);
+  const left: Round[] = [];
+  for (const round of rounds) {
+    const on = round.filter((s) => older.has(s));
+    if (!left.some((r) => r.length === on.length && r.every((s) => on.includes(s)))) left.push(on);
+  }
+  return left;
+}
 
 /** The rounds there were before this list, the first four. `refusal` knows them
  * by place, and a module of theirs is final (the header). */
@@ -449,21 +466,18 @@ export function lowerInRounds(
     readonly first: (settings: RoundSettings, as: RoundSettings) => Stepped;
     readonly later: (later: FamilyChoice, settings: RoundSettings, as: RoundSettings) => LowerResult | null;
   },
-  rounds: readonly Round[] = ROUNDS,
+  list: readonly Round[] = ROUNDS,
 ): LowerResult {
+  // With an error at startup, for the step too: the header says why.
+  const rounds = (options.startupCrash ?? null) === null ? list : withoutForms(list);
   const modules = new OwnModules(program, false);
   let files: ReadonlyMap<string, ts.SourceFile> | null = null;
   /** The program's modules implemented in files of its own (IMPLEMENTED). With
-   * the embedded engine every block's module stays the engine's. A program that
-   * ends with an error at startup has none either: preflight takes a value or
-   * a type that only a block in a .ts file declares for a value its module lacks
-   * (GH #1230), and a program refused so far would build and end with that false
-   * error. */
+   * the embedded engine every block's module stays the engine's. */
   const implemented = (): ReadonlyMap<string, ts.SourceFile> => {
     if (files !== null) return files;
     const stdlib = programStdlibFiles(program);
-    const none = options.dynamic === true || (options.startupCrash ?? null) !== null;
-    return (files = none ? new Map() : modules.linkable((sf) => isProgramOwnedDtsFile(sf, stdlib)));
+    return (files = options.dynamic === true ? new Map() : modules.linkable((sf) => isProgramOwnedDtsFile(sf, stdlib)));
   };
   const settingsOf = (on: Round): RoundSettings => ({
     ownModules: modules.again(on.includes(OWN_TYPES), on.includes(FILE_TYPES), on.includes(IMPLEMENTED) ? implemented() : undefined),

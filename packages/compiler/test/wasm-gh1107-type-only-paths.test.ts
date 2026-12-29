@@ -151,13 +151,16 @@ const KEPT: [Row, string[]][] = [
 ];
 
 const BUILT = { "packages/m/package.json": `{"name":"m","type":"module","exports":{"types":"./i.d.ts","default":"./i.js"}}`, "packages/m/i.js": VALUE, "packages/m/i.d.ts": `export interface One { a: number }\n`, "packages/m/math.ts": VALUE };
+/** Node finds the file by tsconfig `paths` only through the project's loader
+ * (S130). */
+const WITH_LOADER = { NODE_OPTIONS: `--import ${new URL("../../../tests/real-apps-top10/harness/node-src-loader.mjs", import.meta.url).href}` };
 /** Refused with the types alone (own-modules.ts "a file of the program"), as a
  * value could come in under the name or the file is a package's. The link to
  * the file gives an import the file's value (implemented-modules.ts). */
 const LINKED: Row[] = [
-  row("TP-50 a value import", `${REF}import { len } from "@x/math";\n${TYPES.replace(REF, "")}${ONLY}console.log(len(p));\n`),
-  row("TP-51 an import without `type`", `${REF}import { Pt, Vec3 } from "@x/math";\n${ONLY}`),
-  row("TP-52 an import with `type` on each name", `${REF}import { type Pt, type Vec3 } from "@x/math";\n${ONLY}`),
+  { ...row("TP-50 a value import", `${REF}import { len } from "@x/math";\n${TYPES.replace(REF, "")}${ONLY}console.log(len(p));\n`), env: WITH_LOADER },
+  { ...row("TP-51 an import without `type`", `${REF}import { Pt, Vec3 } from "@x/math";\n${ONLY}`), env: WITH_LOADER },
+  { ...row("TP-52 an import with `type` on each name", `${REF}import { type Pt, type Vec3 } from "@x/math";\n${ONLY}`), env: WITH_LOADER },
   row("TP-58 a path into node_modules", TYPES + ONLY, { "node_modules/y/i.ts": VALUE, "node_modules/y/package.json": `{"name":"y"}` }, { "@x/math": ["./node_modules/y/i.ts"] }),
   row("TP-62 blocks whose tsconfigs lead to two files", `/// <reference path="./sub/more.d.ts" />\n${TYPES}import { q } from "./sub/other.ts";\n${ONLY}console.log(q);\n`, {
     "sub/more.d.ts": `declare module "@x/math" { export interface Pt { z?: number } }\n`, "sub/tsconfig.json": tsconfig({ "@x/math": ["./other.ts"] }), "sub/other.ts": VALUE,
@@ -254,7 +257,7 @@ for (const backend of LANES) {
     test("TP-20 the module without the other types fails after the lowering: the round with them is next", async () => {
       lowered.breaks = ["field+getter+file"];
       // (A .cts file has no link, so its module needs the rounds with "file".)
-      await checkRow(scratch, row("TP-20", `/// <reference path="./o.d.ts" />\n${TYPES}${ONLY}const never = (q: import("@x/other").Q): number => q.a;\n`, { "o.d.ts": OTHER, "math.cts": VALUE }, { "@x/math": ["./math.cts"] }), backend);
+      await checkRow(scratch, row("TP-20", `/// <reference path="./o.d.ts" />\n${TYPES}${ONLY}const never = (q: import("@x/other").Q): number => q.a;\n`, { "o.d.ts": OTHER, "math.cts": `const q = 1;\n` }, { "@x/math": ["./math.cts"] }), backend);
       expect(lowered.seen).toEqual(["none: refused", "own: refused", "field+getter+file: built, fails later", "own+field+getter+file: built"]);
     }, 120_000);
   });

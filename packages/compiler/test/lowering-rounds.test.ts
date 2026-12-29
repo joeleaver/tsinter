@@ -605,6 +605,9 @@ describe("the step after the last round", () => {
     expect(stepsIn(undefined)).toEqual(twice([...six, "FGSIBLCR", "TFGSIBLCR"]));
     // Without that pair the step has none of its switches either.
     expect(stepsIn(undefined, { newForms: false })).toEqual(twice(six));
+    // Nor with an error at startup.
+    const startupCrash = { className: "%SyntaxError", message: "m", loc: { file: "main.ts", start: 0, end: 0 } };
+    expect(stepsIn(undefined, { startupCrash })).toEqual(twice(six));
   });
   test("it is not made where a failed module is followed by the next round", () => {
     for (const fromRound of [2, ROUNDS.length, ROUNDS.length + 1]) {
