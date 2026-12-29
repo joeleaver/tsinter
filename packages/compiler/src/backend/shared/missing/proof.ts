@@ -20,10 +20,15 @@ export interface Across {
   /** Functions whose every result is. */
   results: Set<string>;
   globals: Set<string>;
-  /** Class fields, by `fieldKey`. */
+  /** Class and record fields that always do, by `fieldKey` and `recordKey`. */
   fields: Set<string>;
+  /** Those nothing but a value is ever written to: once there, it stays. */
+  kept: Set<string>;
   fieldKey(className: string, field: string): string;
 }
+
+/** A record's field, beside the classes' keys. */
+export const recordKey = (shapeId: string, field: string): string => `%r:${shapeId}\0${field}`;
 
 /** The library functions that make a typed array, an ArrayBuffer, a URL or a
  * URLSearchParams, or throw. */
@@ -41,7 +46,12 @@ export function isPresent(e: IrExpr, locals: ReadonlySet<string>, across?: Acros
     case "bytesIntrinsic":
       return e.type.kind === "bytes" || e.type.kind === "arraybuffer";
     case "fieldGet":
-      return across !== undefined && across.fields.has(across.fieldKey(e.className, e.field));
+      return e.known === true || across?.fields.has(across.fieldKey(e.className, e.field)) === true;
+    case "recordGet":
+      // A spread of a missing record gives missing fields.
+      return e.known === true || (across?.fields.has(recordKey(e.shapeId, e.field)) === true && (e.spreadCopy !== true || isPresent(e.obj, locals, across)));
+    case "arrayGet":
+      return e.known === true;
     case "present":
     case "new":
     case "recordLit":

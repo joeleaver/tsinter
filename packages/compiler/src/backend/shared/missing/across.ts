@@ -2,14 +2,16 @@
  * typed array, DataView, ArrayBuffer, URL or URLSearchParams that comes in
  * by a parameter, a result, a capture, a module variable or a class field is
  * there where everything the program gives it is (SEMANTICS.md S119, GH
- * #1199). Such a value is read in loops, so a test that can be left out is.
+ * #1199). So is one in a field of a record that only the program's own
+ * literals make (records.ts). Such a value is read in loops, so a test that can be left out is.
  *
  * All of them are taken to be there at first, and one that is given a value
  * that may be missing is taken out until none is left to take. A module
  * variable or a field is one only where it is written before anything can
  * read it. */
 import type { IrClassDef, IrExpr, IrFunction, IrModule, IrType } from "../../../ir/nodes.js";
-import { isPresent, presentLocals, type Across } from "./proof.js";
+import { isPresent, presentLocals, recordKey, type Across } from "./proof.js";
+import { ownRecords } from "./records.js";
 
 type Node = Record<string, unknown> & { kind?: string };
 
@@ -22,6 +24,11 @@ export interface ModuleProof {
   of(fn: IrFunction): (e: IrExpr) => boolean;
   /** Is the local of `fn` written once, where it is declared or given? */
   once(fn: IrFunction, id: string): boolean;
+  /** Does the field read (`fieldGet`, `recordGet`) hold a value from the
+   * first one written to it on? */
+  kept(read: Node): boolean;
+  /** Does a read past an array's end answer undefined? */
+  missReads: boolean;
 }
 
 /** More rounds than any program was seen to need; what is not settled then
@@ -52,13 +59,15 @@ export function proveModule(mod: IrModule): ModuleProof {
         return ask;
       },
       once: () => false,
+      kept: () => false,
+      missReads: false,
     };
   }
   const byName = new Map(mod.functions.map((fn) => [fn.name, fn]));
   const written = writtenLocals(mod, byName);
   const classes = new Map((mod.classes ?? []).map((c) => [c.name, c]));
-  const across: Across = { given: new Set(), results: new Set(), globals: new Set(), fields: new Set(), fieldKey: (name, field) => fieldKey(classes, name, field) };
-  start(mod, byName, classes, across);
+  const across: Across = { given: new Set(), results: new Set(), globals: new Set(), fields: new Set(), kept: new Set(), fieldKey: (name, field) => fieldKey(classes, name, field) };
+  const recordFields = start(mod, byName, classes, across);
 
   const shared = (fn: IrFunction): ReadonlySet<string> =>
     new Set(fn.locals.filter((l) => l.boxed === true && l.tdz !== true && judged(l.type) && !written.has(at(fn.name, l.id))).map((l) => l.id));
@@ -79,6 +88,10 @@ export function proveModule(mod: IrModule): ModuleProof {
     let changed = false;
     const locals = localsOf(fn);
     const drop = (from: Set<string>, key: string): void => void (from.delete(key) && (changed = true));
+    const dropField = (key: string): void => {
+      drop(across.fields, key);
+      drop(across.kept, key);
+    };
     const ask = (value: unknown): boolean => value !== null && value !== undefined && isPresent(value as IrExpr, locals, across);
     const give = (to: IrFunction | undefined, args: readonly unknown[], from: number): void =>
       to?.params.forEach((p, i) => {
@@ -110,7 +123,20 @@ export function proveModule(mod: IrModule): ModuleProof {
           return;
         case "fieldSet": {
           const key = across.fieldKey(n["className"] as string, n["field"] as string);
-          if (across.fields.has(key) && !ask(n["value"])) drop(across.fields, key);
+          if (across.kept.has(key) && !ask(n["value"])) dropField(key);
+          return;
+        }
+        case "recordSet": {
+          const key = recordKey(n["shapeId"] as string, n["field"] as string);
+          if (across.kept.has(key) && (n["delete"] === true || !ask(n["value"]))) dropField(key);
+          return;
+        }
+        case "recordLit": {
+          const id = (n["type"] as IrType & { kind: "record" }).shapeId;
+          for (const field of recordFields.get(id) ?? []) {
+            const given = (n["fields"] as { name: string; value: IrExpr; drop?: true; live?: true }[]).filter((f) => f.name === field && f.drop !== true);
+            if (given.length === 0 || !given.every((f) => f.live !== true && ask(f.value))) drop(across.fields, recordKey(id, field));
+          }
           return;
         }
       }
@@ -122,7 +148,7 @@ export function proveModule(mod: IrModule): ModuleProof {
     changed = false;
     for (const fn of mod.functions) if (settle(fn)) changed = true;
     if (changed && ++rounds === ROUNDS) {
-      for (const all of [across.given, across.results, across.globals, across.fields]) (all as Set<string>).clear();
+      for (const all of [across.given, across.results, across.globals, across.fields, across.kept]) (all as Set<string>).clear();
       break;
     }
   }
@@ -134,7 +160,10 @@ export function proveModule(mod: IrModule): ModuleProof {
       if (locals === undefined) asked.set(fn.name, (locals = localsOf(fn)));
       return isPresent(e, locals, across);
     },
-    once: (fn, id) => !written.has(at(fn.name, id)) && fn.locals.some((l) => l.id === id && l.tdz !== true && judged(l.type)),
+    once: (fn, id) => !written.has(at(fn.name, id)) && (id === "this.0" || fn.locals.some((l) => l.id === id && l.tdz !== true)),
+    kept: (read) =>
+      across.kept.has(read.kind === "fieldGet" ? across.fieldKey(read["className"] as string, read["field"] as string) : recordKey(read["shapeId"] as string, read["field"] as string)),
+    missReads: mod.undefSlots === true,
   };
 }
 
@@ -186,18 +215,19 @@ function fieldKey(classes: ReadonlyMap<string, IrClassDef>, name: string, field:
 }
 
 /** Everything that may be there: what only the program itself gives, and
- * what is written before it can be read. */
-function start(mod: IrModule, byName: ReadonlyMap<string, IrFunction>, classes: ReadonlyMap<string, IrClassDef>, into: Across): void {
+ * what is written before it can be read. Answers the judged fields of the
+ * records, by shape. */
+function start(mod: IrModule, byName: ReadonlyMap<string, IrFunction>, classes: ReadonlyMap<string, IrClassDef>, into: Across): ReadonlyMap<string, string[]> {
   // Functions reached by a value, or from outside the program.
   const values = new Set<string>();
   const classValues = new Set<string>();
   let dynamic = false;
-  const { functions, classes: _, ...rest } = mod;
+  const { functions } = mod;
   const strings = (v: unknown): void => {
     if (typeof v === "string") values.add(v);
     else if (v !== null && typeof v === "object") Object.values(v).forEach(strings);
   };
-  strings(rest);
+  for (const [key, v] of Object.entries(mod)) if (key !== "functions" && key !== "classes") strings(v);
   values.delete(mod.entry);
   for (const fn of functions) {
     eachNode(fn.body, (n) => {
@@ -220,7 +250,20 @@ function start(mod: IrModule, byName: ReadonlyMap<string, IrFunction>, classes: 
     for (const p of fn.params) if (judged(p.type)) given.add(at(fn.name, p.localId));
   }
   startGlobals(mod, byName, classes, into.globals as Set<string>);
-  if (!dynamic) for (const cls of classes.values()) startFields(cls, byName, classes, into);
+  const recordFields = new Map<string, string[]>();
+  if (dynamic) return recordFields;
+  for (const cls of classes.values()) startFields(cls, byName, classes, into);
+  const own = ownRecords(mod, eachNode);
+  for (const shape of mod.records ?? []) {
+    const names = own.has(shape.id) ? shape.fields.filter((f) => judged(f.type)).map((f) => f.name) : [];
+    if (names.length === 0) continue;
+    recordFields.set(shape.id, names);
+    for (const name of names) {
+      into.fields.add(recordKey(shape.id, name));
+      into.kept.add(recordKey(shape.id, name));
+    }
+  }
+  return recordFields;
 }
 
 /** The module variables assigned at the top of their module's own code, with
@@ -271,6 +314,7 @@ function startGlobals(mod: IrModule, byName: ReadonlyMap<string, IrFunction>, cl
 function startFields(cls: IrClassDef, byName: ReadonlyMap<string, IrFunction>, classes: ReadonlyMap<string, IrClassDef>, into: Across): void {
   const own = cls.fields.filter((f) => judged(f.type) && into.fieldKey(cls.name, f.name) === `${cls.name}\0${f.name}`).map((f) => f.name);
   if (own.length === 0) return;
+  for (const name of own) into.kept.add(`${cls.name}\0${name}`);
   const ctor = byName.get(`%${cls.name}.constructor`);
   if (ctor === undefined) return;
   const left = new Set(own);

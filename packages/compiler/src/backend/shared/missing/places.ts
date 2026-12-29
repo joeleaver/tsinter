@@ -1,0 +1,99 @@
+/* Where a typed array is read from, and how long a test of that place holds
+ * (GH #1199): a local, or a field, record field or array element reached
+ * from one.
+ *
+ * A place *lasts* where a value once there stays there, whatever runs in
+ * between: a local that is never assigned again, and a field of what such a
+ * local holds that the whole program only ever writes a value to (across.ts
+ * `kept`). Any other place holds a value through a loop only where nothing
+ * in the loop can change what is read on the way (`stillLoop`). */
+import type { IrFunction, IrType } from "../../../ir/nodes.js";
+import { JUDGED_ACROSS, type ModuleProof } from "./across.js";
+
+export type Node = Record<string, unknown> & { kind: string };
+
+export interface Place {
+  /** The same for each read of the place. */
+  key: string;
+  /** The locals and globals read on the way. */
+  roots: readonly string[];
+  /** What is read on the way, from the first: each may be missing. */
+  through: readonly Node[];
+  value: Node;
+  lasts: boolean;
+}
+
+export const each = (n: unknown, f: (node: Node) => void): void => {
+  if (n === null || typeof n !== "object") return;
+  if (Array.isArray(n)) return n.forEach((x) => each(x, f));
+  if (typeof (n as Node).kind === "string") f(n as Node);
+  for (const key of Object.keys(n)) if (key !== "type" && key !== "loc") each((n as Node)[key], f);
+};
+
+const kindOf = (n: Node): string | undefined => (n["type"] as IrType | undefined)?.kind;
+
+/** The value a missing-value test looks at: `present` around it, or a typed
+ * array's element access that lists it (`checked`). */
+export function testedValue(n: Node): Node | null {
+  const value = (n.kind === "present" ? n["value"] : n["checked"] === undefined ? undefined : n.kind === "bytesSet" ? n["arr"] : n.kind === "bytesIntrinsic" ? n["receiver"] : undefined) as Node | undefined;
+  return value !== undefined && JUDGED_ACROSS.has(kindOf(value) as IrType["kind"]) ? value : null;
+}
+
+/** The place `e` reads, or null where it does anything else. */
+export function placeOf(e: Node, fn: IrFunction, proof: ModuleProof): Place | null {
+  if (e.kind === "varRef") {
+    const id = e["localId"] as string;
+    // A read before the declaration throws.
+    if (fn.locals.some((l) => l.id === id && l.tdz === true)) return null;
+    return { key: id, roots: [id], through: [], value: e, lasts: proof.once(fn, id) };
+  }
+  const field = e.kind === "fieldGet" || (e.kind === "recordGet" && e["spreadCopy"] !== true && e["single"] !== true);
+  if (!field && !(e.kind === "arrayGet" && proof.missReads)) return null;
+  const from = (field ? e["obj"] : e["arr"]) as Node;
+  if (kindOf(from) !== (e.kind === "fieldGet" ? "object" : e.kind === "recordGet" ? "record" : "array")) return null;
+  const base = placeOf(from, fn, proof);
+  if (base === null) return null;
+  const through = [...base.through, from];
+  if (field) {
+    const lasts = from.kind === "varRef" && base.lasts && proof.kept(e);
+    return { key: `${base.key}\0.${String(e["className"] ?? e["shapeId"])}\0${e["field"] as string}`, roots: base.roots, through, value: e, lasts };
+  }
+  const index = e["index"] as Node;
+  if (index.kind === "numLit") return { key: `${base.key}\0[${String(index["value"])}`, roots: base.roots, through, value: e, lasts: false };
+  if (index.kind !== "varRef") return null;
+  const at = placeOf(index, fn, proof);
+  return at === null ? null : { key: `${base.key}\0[@${at.key}`, roots: [...base.roots, ...at.roots], through, value: e, lasts: false };
+}
+
+/** What changes no field, element or global but by what it names itself. */
+const STILL: ReadonlySet<string> = new Set([
+  "varDecl", "assign", "assignExpr", "incDec", "exprStmt", "if", "while", "doWhile", "for", "switch", "block", "break", "continue", "return",
+  "numLit", "boolLit", "strLit", "unitLit", "slotUndef", "varRef", "bin", "unary", "toBool", "logical", "ternary", "seqExpr", "nullish",
+  "strConcat", "strEq", "strCmp", "isUndef", "present", "fieldGet", "recordGet", "arrayGet", "bytesSet",
+]);
+const STILL_BYTES = /^(get|length|byteLength|byteOffset|dv[GS]et.*)$/;
+/** The kinds no place is read through. */
+const SCALAR: ReadonlySet<string | undefined> = new Set(["f64", "bool", "string"]);
+
+/** What a `for...of` steps through without running code of the program's. */
+const LISTS: ReadonlySet<string | undefined> = new Set(["array", "bytes", "string"]);
+
+/** The locals and globals the loop may write, where that and typed arrays'
+ * elements are all it can change of what a place is read through; else null.
+ * (Any node but a read that names a local counts as writing it.) */
+export function stillLoop(loop: Node): ReadonlySet<string> | null {
+  const written = new Set<string>();
+  let still = true;
+  each(loop, (n) => {
+    if (!still || n.kind === "varRef") return;
+    if (n.kind === "fieldSet" || n.kind === "recordSet" || n.kind === "arraySet") still = SCALAR.has(kindOf(n["value"] as Node));
+    else if (n.kind === "forOf") still = LISTS.has(kindOf(n["iterable"] as Node));
+    else if (n.kind === "fieldIncDec") still = n["fieldDyn"] !== true;
+    else if (n.kind === "bytesIntrinsic") still = STILL_BYTES.test(n["method"] as string);
+    else if (n.kind === "arrIntrinsic" || n.kind === "strIntrinsic") still = n["method"] === "length" || n["method"] === "charCodeAt";
+    else if (n.kind === "libCall") still = (n["fn"] as string).startsWith("math.");
+    else still = STILL.has(n.kind);
+    for (const [key, v] of Object.entries(n)) if (key !== "kind" && typeof v === "string") written.add(v);
+  });
+  return still ? written : null;
+}

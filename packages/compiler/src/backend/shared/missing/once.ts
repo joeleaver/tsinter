@@ -1,17 +1,21 @@
 /* One test for a value that doesn't change (GH #1199): after a missing-value
- * test of a local nothing assigns again, the later reads of it are known to
- * hold a value, and no loop tests one that was there when it began.
+ * test of a place that lasts (places.ts), the later reads of it are known to
+ * hold a value, and no loop tests one that was there when it began. Nor does
+ * a loop test any other place nothing in it can change.
  *
  * A loop whose condition reads it first (`i < b.length`) gets the test in
- * front. Any other loop is there twice: as it was, with its tests, for a
- * value that is missing when the loop begins (so that the error comes where
- * Node throws it, or never), and without them for one that is there. */
+ * front. Any other loop is there twice: without the tests for a value that is
+ * there when the loop begins, and as it was, with them, for one that is
+ * missing (so that the error comes where Node throws it, or never). The first
+ * comes first: V8, where it has no call counts to go by, inlines calls in the
+ * order they stand until its budget is spent, and the second is full of calls
+ * that throw. */
 import type { IrExpr, IrFunction, IrLocal, IrStmt } from "../../../ir/nodes.js";
 import { HOIST_SLOTS, STMT_HOIST_SLOTS, type HoistSlot } from "../../wasm/smb/hoist-slots.js";
 import type { ModuleProof } from "./across.js";
+import { each, placeOf, stillLoop, testedValue, type Node, type Place } from "./places.js";
 
-type Node = Record<string, unknown> & { kind: string };
-/** The locals known to hold a value. */
+/** The places known to hold a value, by key. */
 type Facts = ReadonlySet<string>;
 
 const LOOPS: ReadonlySet<string> = new Set(["for", "while", "doWhile", "forOf"]);
@@ -21,27 +25,23 @@ const SUSPENDS: ReadonlySet<string> = new Set(["awaitExpr", "awaitUnionExpr", "y
 /** The kinds that run their first operand always and the others perhaps. */
 const FIRST_ONLY: Readonly<Record<string, string>> = { ternary: "cond", logical: "left", nullish: "left", orDefault: "left", if: "cond", switch: "disc" };
 
-const each = (n: unknown, f: (node: Node) => void): void => {
-  if (n === null || typeof n !== "object") return;
-  if (Array.isArray(n)) return n.forEach((x) => each(x, f));
-  if (typeof (n as Node).kind === "string") f(n as Node);
-  for (const key of Object.keys(n)) if (key !== "type" && key !== "loc") each((n as Node)[key], f);
-};
-
-/** The local a missing-value test reads: `present` around it, or a typed
- * array's element access that lists it (`checked`). */
-function tested(n: Node): string | null {
-  const operand = (n.kind === "present" ? n["value"] : n["checked"] === undefined ? undefined : n.kind === "bytesSet" ? n["arr"] : n.kind === "bytesIntrinsic" ? n["receiver"] : undefined) as Node | undefined;
-  return operand?.kind === "varRef" ? (operand["localId"] as string) : null;
-}
+/** A loop of more nodes is not there twice: next to what it does a test costs
+ * nothing, and its code would. */
+const MOST_NODES = 1500;
+/** The key of a place that doesn't last, which holds through one loop. */
+const HERE = "~";
 
 /** `fn` with one test for each value that doesn't change. */
 export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
   let any = false;
-  each(fn.body, (n) => (any ||= tested(n) !== null));
+  each(fn.body, (n) => (any ||= testedValue(n) !== null));
   if (!any) return fn;
   const added: IrLocal[] = [];
-  const steady = (id: string): boolean => proof.once(fn, id);
+  const place = (n: Node): Place | null => {
+    const value = testedValue(n);
+    return value === null ? null : placeOf(value, fn, proof);
+  };
+  const isKnown = (at: Place, known: Facts): boolean => known.has(at.lasts ? at.key : HERE + at.key);
 
   /** `n` rewritten with `known` holding a value, and what holds one after. */
   const walk = (n: unknown, known: Facts): [unknown, Facts] => {
@@ -68,12 +68,12 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
       const [now] = walk(node[key], after);
       if (now !== node[key]) out = { ...out, [key]: now };
     }
-    const id = tested(out);
-    if (id !== null && steady(id)) {
-      if (after.has(id)) out = untested(out);
-      else after = new Set([...after, id]);
+    const at = place(out);
+    if (at !== null) {
+      if (isKnown(at, after)) out = untested(out);
+      else if (at.lasts) after = new Set([...after, at.key]);
     }
-    if (node.kind === "varDecl" && after.has(node["localId"] as string)) after = without(after, [node["localId"] as string]);
+    if (node.kind === "varDecl") after = without(after, [node["localId"] as string]);
     // A labelled block may be left before its end.
     return [out, node.kind === "block" && (node["labels"] as unknown[] | undefined)?.length ? known : after];
   };
@@ -92,38 +92,45 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
   const loop = (node: Node, known: Facts): [unknown, Facts] => {
     const declared = new Set<string>();
     let whole = true;
+    let nodes = 0;
     each(node, (n) => {
+      nodes++;
       if (n.kind === "varDecl") declared.add(n["localId"] as string);
       if (SUSPENDS.has(n.kind)) whole = false;
     });
+    if (nodes > MOST_NODES) whole = false;
+    const written = stillLoop(node);
+    /** Does the place hold a value all through the loop if it does before? */
+    const holds = (at: Place): boolean => at.roots.every((id) => !declared.has(id) && (at.lasts || written?.has(id) === false));
     const front: IrStmt[] = [];
     let entry = known;
     if ((node.kind === "while" || node.kind === "for") && plainInit(node["init"] as Node | null | undefined)) {
       for (const test of firstTests(node["cond"] as Node | null)) {
-        const id = tested(test)!;
-        if (!steady(id) || declared.has(id)) break;
-        if (entry.has(id)) continue;
+        const at = place(test);
+        if (at === null || !holds(at)) break;
+        if (isKnown(at, entry)) continue;
         front.push({ kind: "exprStmt", expr: test as unknown as IrExpr, loc: test["loc"] } as IrStmt);
-        entry = new Set([...entry, id]);
+        entry = new Set([...entry, at.lasts ? at.key : HERE + at.key]);
       }
     }
     const inside = without(entry, declared);
-    const left = whole ? testedIn(node, inside, declared) : new Map<string, Node>();
+    const left = whole ? testedIn(node, inside, holds) : new Map<string, Place>();
+    // What holds through this loop alone is not known after it, unless a loop
+    // around it knew it.
+    entry = new Set([...entry].filter((key) => !key.startsWith(HERE) || known.has(key)));
     const fast = loopParts(node, new Set([...inside, ...left.keys()]));
     if (left.size === 0) return [front.length === 0 ? fast : inBlock([...front, fast as unknown as IrStmt], node), entry];
     const slow = copy(knownOnly(node, inside) as Node, declared);
-    const twice = { kind: "if", cond: anyMissing([...left.values()]), then: [slow], else_: [fast], loc: node["loc"] } as unknown as IrStmt;
+    const twice = { kind: "if", cond: allThere([...left.values()]), then: [fast], else_: [slow], loc: node["loc"] } as unknown as IrStmt;
     return [front.length === 0 ? twice : inBlock([...front, twice], node), entry];
   };
 
-  /** The reads, by local, that a loop's tests make of a value from outside it
-   * that doesn't change. */
-  const testedIn = (node: Node, known: Facts, declared: ReadonlySet<string>): Map<string, Node> => {
-    const left = new Map<string, Node>();
+  /** The places a loop tests that `holds` accepts and nothing tested yet. */
+  const testedIn = (node: Node, known: Facts, holds: (at: Place) => boolean): Map<string, Place> => {
+    const left = new Map<string, Place>();
     each(node, (n) => {
-      const id = tested(n);
-      if (id === null || known.has(id) || declared.has(id) || !steady(id)) return;
-      left.set(id, (n.kind === "present" ? n["value"] : n.kind === "bytesSet" ? n["arr"] : n["receiver"]) as Node);
+      const at = place(n);
+      if (at !== null && !isKnown(at, known) && holds(at)) left.set(at.lasts ? at.key : HERE + at.key, at);
     });
     return left;
   };
@@ -148,8 +155,8 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
       const now = knownOnly(out[key], known);
       if (now !== out[key]) out = { ...out, [key]: now };
     }
-    const id = typeof out.kind === "string" ? tested(out) : null;
-    return id !== null && known.has(id) ? untested(out) : out;
+    const at = typeof out.kind === "string" ? place(out) : null;
+    return at !== null && isKnown(at, known) ? untested(out) : out;
   };
 
   /** The loop once more, its own locals under names of their own. */
@@ -182,18 +189,20 @@ const IN_ORDER: Readonly<Record<string, HoistSlot[]>> = {
   seqExpr: ["stmts", "result"], present: ["value"], isUndef: ["operand"],
 };
 
+/** `facts` but for the places read from one of the locals. */
 const without = (facts: Facts, ids: Iterable<string>): Facts => {
-  const out = new Set(facts);
-  for (const id of ids) out.delete(id);
+  const from = new Set(ids);
+  const out = new Set([...facts].filter((key) => !from.has(key.split("\0", 1)[0]!)));
   return out.size === facts.size ? facts : out;
 };
 
 /** A test of a value known to be there: the value, or the access without it. */
 function untested(n: Node): Node {
   if (n.kind === "present") return { ...(n["value"] as Node), known: true };
-  const { checked: _, ...rest } = n;
   const slot = n.kind === "bytesSet" ? "arr" : "receiver";
-  return { ...rest, kind: n.kind, [slot]: { ...(n[slot] as Node), known: true } };
+  const out: Node = { ...n, [slot]: { ...(n[slot] as Node), known: true } };
+  delete out["checked"];
+  return out;
 }
 
 /** Nothing a loop's start does can be told from a test before it. */
@@ -214,7 +223,7 @@ function firstTests(cond: Node | null): Node[] {
   /** Does the walk go on after `e`? */
   const go = (e: Node): boolean => {
     if (plain(e)) return true;
-    if (e.kind === "present" && tested(e) !== null) return out.push(e) > 0;
+    if (e.kind === "present" && testedValue(e) !== null) return out.push(e) > 0;
     if (e.kind === "bin") return go(e["left"] as Node) && go(e["right"] as Node);
     if (e.kind === "logical") return go(e["left"] as Node) && false;
     return e.kind === "bytesIntrinsic" && (e["method"] === "length" || e["method"] === "byteLength") && go(e["receiver"] as Node);
@@ -225,7 +234,17 @@ function firstTests(cond: Node | null): Node[] {
 
 const inBlock = (body: IrStmt[], of: Node): IrStmt => ({ kind: "block", body, loc: of["loc"] }) as IrStmt;
 
-function anyMissing(values: readonly Node[]): IrExpr {
-  const [first, ...more] = values.map((v): IrExpr => ({ kind: "isUndef", operand: v, type: { kind: "bool" }, loc: v["loc"] }) as unknown as IrExpr);
-  return more.reduce((left, right): IrExpr => ({ kind: "logical", op: "||", left, right, type: { kind: "bool" }, loc: left.loc }), first!);
+/** Does each place hold a value, and everything it is read through? */
+function allThere(places: readonly Place[]): IrExpr {
+  const values = new Map<string, Node>();
+  for (const at of places) {
+    at.through.forEach((v, i) => {
+      if (v["localId"] !== "this.0") values.set(`${at.key}\0${i}`, v);
+    });
+    values.set(at.key, at.value);
+  }
+  const bool = { kind: "bool" };
+  const [first, ...more] = [...values.values()].map((v): IrExpr => ({ kind: "isUndef", operand: v, type: bool, loc: v["loc"] }) as unknown as IrExpr);
+  const missing = more.reduce((left, right): IrExpr => ({ kind: "logical", op: "||", left, right, type: { kind: "bool" }, loc: left.loc }), first!);
+  return { kind: "unary", op: "!", operand: missing, type: { kind: "bool" }, loc: missing.loc };
 }
