@@ -12890,8 +12890,10 @@ export and both types:
   `number | string`, or one says `x?: number` and the other
   `x: number | undefined`. In a union, each member has to agree with every
   member of the other side that is stored as the same type and that one value
-  can be too; a tag (`k: "a"` and `k: "b"`) rules that out. So a union with
-  `{ x?: number }` and `{ x: number | undefined }` and no tag does not go with
+  can be too; a tag (`k: "a"` and `k: "b"`) rules that out. Where it is not
+  shown that no value is both, one can be: the tags `a${string}` and
+  `${string}b` have "ab" in common, and members of two enums may be one number.
+  So a union with `{ x?: number }` and `{ x: number | undefined }` and no tag does not go with
   a copy of itself. An
   array declared `readonly` is stored like any other and is taken. Nothing is
   converted: a copy would be another object.

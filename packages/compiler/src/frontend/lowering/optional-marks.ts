@@ -3,6 +3,7 @@
  * undefined), and which arguments a call may leave out. Asked of an export and
  * the declaration it implements (implemented-exports.ts, SEMANTICS.md S130). */
 import * as ts from "../ts7/adapter.js";
+import { isPrimitive, mayShareValue } from "./value-overlap.js";
 
 /** More pairs than two types an export can have lead to. Two that go on
  * (`interface A<T> { n: A<T[]> }`) are not known to agree. */
@@ -87,10 +88,10 @@ export class OptionalMarks {
   }
 
   /** Can one value be of both types? No where a property they share says so:
-   * `{ k: "a" }` and `{ k: "b" }`. Yes where it is not known. */
+   * `{ k: "a" }` and `{ k: "b" }`. Yes unless it is shown that none can. */
   private overlap(a: ts.Type, b: ts.Type, depth: number): boolean {
     if (a === b || depth > MAX_DEPTH) return true;
-    if (isPlain(a) && isPlain(b)) return this.checker.raw.isTypeAssignableTo(a, b) || this.checker.raw.isTypeAssignableTo(b, a);
+    if (isPlain(a) && isPlain(b)) return mayShareValue(this.checker, a, b);
     let of = this.overlaps.get(a);
     if (of === undefined) this.overlaps.set(a, (of = new Map()));
     const known = of.get(b);
@@ -104,7 +105,7 @@ export class OptionalMarks {
   private overlapNow(a: ts.Type, b: ts.Type, depth: number): boolean {
     if (a.isUnionType()) return a.getTypes().some((x) => this.overlap(x, b, depth));
     if (b.isUnionType()) return b.getTypes().some((y) => this.overlap(a, y, depth));
-    if (!isObject(a) || !isObject(b)) return this.checker.raw.isTypeAssignableTo(a, b) || this.checker.raw.isTypeAssignableTo(b, a);
+    if (!isObject(a) || !isObject(b) || isPrimitive(a) || isPrimitive(b)) return mayShareValue(this.checker, a, b);
     // Two arrays may both be empty.
     if (this.checker.isArrayType(a) || this.checker.isArrayType(b)) return true;
     const later: Pair[] = [];

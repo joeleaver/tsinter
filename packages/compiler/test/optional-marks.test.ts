@@ -38,6 +38,13 @@ function agree(source: string): boolean {
 const many = (n: number, name: string, last: boolean): string =>
   `type ${name} = ${Array.from({ length: n }, (_, i) => `{ k: "k${i}"; kids: ${name}[]; ${i < n - 1 || last ? "x?: number" : "x: number | undefined"} }`).join(" | ")};\n`;
 
+/** Two members in one order and in the other, with a tag of type `a` or `b`:
+ * they agree only if no value has both tags. */
+const tagged = (a: string, b: string): string => `declare const n: number;
+enum E { A = 1, B = 2, T = "text" } enum D { A = 1, B = 2, T = "text" } enum C1 { N = n, M = 1 } enum C2 { N = n, M = 1 }
+type M1 = { k: ${a}; x?: number }; type M2 = { k: ${b}; x: number | undefined };
+type Made = M1 | M2; type Declared = M2 | { k: ${a}; x?: number };`;
+
 const ROWS: [string, boolean, string][] = [
   ["the same marks", true, `type Made = { a: number; x?: number }; type Declared = { a: number; x?: number };`],
   ["one mark", false, `type Made = { x: number | undefined }; type Declared = { x?: number };`],
@@ -71,6 +78,45 @@ type Made = { u: (A | A3)[]; w: B }; type Declared = { u: (A1 | A2)[]; w: B1 };`
   ["150 members, and other marks in the last", false, many(150, "Made", true) + many(150, "Declared", false)],
   ["an array and one that cannot be written to", true, `type Made = { x?: number }[]; type Declared = readonly { x?: number }[];`],
   ["the same, with other marks in it", false, `type Made = { x: number | undefined }[]; type Declared = readonly { x?: number }[];`],
+  // Text patterns and literals of several types: "ab" is of both.
+  ...([
+    ["patterns that overlap", "`a${string}`", "`${string}b`"],
+    ["a pattern within a pattern", "`a${string}`", "`ab${string}`"],
+    ["a pattern and letters of one case", "`a${string}`", "Lowercase<string>"],
+    ["a pattern and a branded text", "`a${string}`", "string & { brand: 1 }"],
+    ["two brands of one text", "string & { brand: 1 }", "string & { brand: 2 }"],
+    ["a brand and a literal", "string & { brand: 1 }", `"a"`],
+    ["`string & {}` and a literal", "string & {}", `"a"`],
+    ["enums with one number", "E.A", "D.A"],
+    ["an enum and its number", "E.A", "1"],
+    ["enums with one text", "E.T", "D.T"],
+    ["a computed member and a number", "C1.N", "4"],
+    ["two computed members", "C1.N", "C2.N"],
+    ["a union with an overlap further in", `{ v: 1 | E.A }`, `{ v: 2 | D.A }`],
+    ["a text and what has a length", "string", "{ length: 5 }"],
+    ["a text and any object", `"a"`, "{}"],
+    ["what is not known", "unknown", `"a"`],
+    ["a boolean and one of its values", "boolean", "true"],
+    ["bigints", "bigint", "1n"],
+  ] as const).map(([name, a, b]): [string, boolean, string] => [`a tag tells nothing, ${name}`, false, tagged(a, b)]),
+  ...([
+    ["patterns with other heads", "`a${string}`", "`b${string}`"],
+    ["patterns with other tails", "`${string}a`", "`${string}b`"],
+    ["a pattern and a text it does not hold", "`a${string}`", `"b"`],
+    ["a pattern and a text shorter than its ends", "`ab${string}bc`", `"abc"`],
+    ["a pattern and an enum's text", "`a${string}`", "E.T"],
+    ["members of one enum", "E.A", "E.B"],
+    ["enums with other numbers", "E.A", "D.B"],
+    ["null and undefined", "null", "undefined"],
+    ["true and false", "true", "false"],
+    ["two bigints", "1n", "2n"],
+    ["a text and a bigint", `"1"`, "1n"],
+    ["a number and an object", "number", "{ a: 1 }"],
+    ["a text and an array", "string", "string[]"],
+    ["a text and a function", "string", "() => void"],
+    ["a branded text and a number", "string & { brand: 1 }", "number"],
+    ["null and any object", "null", "{}"],
+  ] as const).map(([name, a, b]): [string, boolean, string] => [`a tag tells members apart, ${name}`, true, tagged(a, b)]),
 ];
 
 describe("optional marks", () => {
