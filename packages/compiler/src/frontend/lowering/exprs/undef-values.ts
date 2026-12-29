@@ -47,7 +47,7 @@ export function mayHoldSlotUndef(e: IrExpr): boolean {
 
 /** The kinds whose uses the missing-value pass checks (backend/shared/
  * missing/): a read of one says that it is known to hold a value. */
-const CHECKED_LATER: ReadonlySet<IrType["kind"]> = new Set(["map", "set", "bigint", "symbol"]);
+const CHECKED_LATER: ReadonlySet<IrType["kind"]> = new Set(["map", "set", "bigint", "symbol", "regex"]);
 
 /** GH #101: reads undefElse hands its continuation — known to hold a
  * value, so nothing under them re-tests for undefined. */
@@ -95,7 +95,14 @@ export function undefTextSubject(L: Lowerer, recv: IrExpr, s: IrExpr, loc: SrcLo
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };
   };
-  const r = readableLater(L, recv, [s]) ? recv : bind(recv);
+  // A receiver with a missing-value test takes it here, once, ahead of the
+  // subject; both answers then read a value known to be there.
+  const tested = (e: IrExpr & { kind: "present" }): IrExpr => {
+    if (e.value.kind !== "varRef" || !readableLater(L, e.value, [s])) return bind(e);
+    stmts.push({ kind: "exprStmt", expr: e, loc });
+    return { ...e.value, known: true };
+  };
+  const r = recv.kind === "present" ? tested(recv) : readableLater(L, recv, [s]) ? recv : bind(recv);
   const sr = pureReemittable(s) ? s : bind(s);
   const yes = build(r, { kind: "strLit", value: "undefined", type: STRING, loc });
   const no = build(r, sr);

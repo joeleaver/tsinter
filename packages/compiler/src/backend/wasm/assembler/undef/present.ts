@@ -24,14 +24,19 @@ export const presentPart = {
     code.localTee(held);
     code.refIsNull();
     this.openIf();
-    this.emitMissing(e.why);
+    if ("regex" in e.why) {
+      this.walkExpr({ kind: "regexLit", pattern: e.why.regex, flags: e.why.flags, type: e.type, loc: e.loc });
+      code.localSet(held);
+    } else {
+      this.emitMissing(e.why);
+    }
     this.close();
     code.localGet(held);
     this.releaseScratch(t, held);
   },
 
   /** What a missing value does (the test has found one). */
-  emitMissing(why: Missing): void {
+  emitMissing(why: Exclude<Missing, { regex: string }>): void {
     const code = this.fn.code;
     if ("stop" in why) {
       code.call(this.undefThunk(why.stop, (c, text) => this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, text))));

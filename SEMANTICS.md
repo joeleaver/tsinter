@@ -10817,16 +10817,23 @@ and calling a function-typed slot holding it (`f()`, `o.f()`) throws
 `TypeError: f is not a function`. A Map or Set holds it as a key, a value or an element of
 its own (`new Map([["k", m[1]]])`: `get` answers `undefined`, `has` true,
 iteration and printing show it). A read, a call or an iteration of a value
-typed as a Map, Set, WeakMap, WeakSet, `bigint` or `symbol` that holds it
-(GH #1199) throws the same TypeErrors (`m.get(k)`, `s.size`, `x.toString()`,
-`for (const v of s)`), the receiver tested before the arguments run; a
-comparison, `String(x)`, `typeof`, printing and a Map key answer as for any
+typed as a Map, Set, WeakMap, WeakSet, `bigint`, `symbol`, array, Error or
+RegExp that holds it (GH #1199) throws the same TypeErrors (`m.get(k)`,
+`s.size`, `x.toString()`, `a.sort()`, `e.message`, `re.test(s)`,
+`for (const v of s)`), the receiver tested before the arguments run. A write
+(`a.length = n`, `re.lastIndex = n`) throws `Cannot set properties of undefined
+(setting 'length')` once its value has run, and `"message" in e` or `0 in a`
+throws `Cannot use 'in' operator to search for 'message' in undefined`. A missing
+RegExp given to a string method is a pattern made from `undefined`: `match`,
+`matchAll` and `search` find the empty match, `replace` and `replaceAll` look for
+the text `undefined`, and `split` answers the whole string. A comparison,
+`String(x)`, `typeof`, printing and a Map key answer as for any
 other `undefined`, `BigInt(x)` throws `Cannot convert undefined to a BigInt`,
 a missing symbol given to `WeakMap.set`, `WeakSet.add`, `new WeakRef` or
 `FinalizationRegistry.register` throws Node's TypeError once the arguments
 have run, and a `bigint` operator is (l) below. A program whose stream
-hooks may throw a value that is no Error has none of this (S175). The same
-reads of the other kinds (RegExp, typed arrays, URLs, generators, the library's
+hooks may throw a value that is no Error has none of what GH #1199 added (S175).
+The same reads of the other kinds (typed arrays, URLs, generators, the library's
 handles) still trap where Node throws, past every `try`/`catch`.
 
 **A namespace's exported variable without an initializer** (`namespace M { export let x:
@@ -16506,10 +16513,12 @@ console.log("end");
 //           end, Uncaught TypeError: Invalid value used in weak set; exit 1
 ```
 
-Such a program doesn't test for a missing Map, Set, WeakMap, WeakSet, `bigint`
-or `symbol` either (S119, GH #1199): a caller wouldn't know of the TypeError.
-What reads one behaves as it did before those tests existed (GH #1259): the
-program ends at a null trap, past every `try`/`catch`. `BigInt(x)` hands the
+Such a program doesn't test for a missing Map, Set, WeakMap, WeakSet, `bigint`,
+`symbol`, Error or RegExp either, nor for a missing array where only GH #1199
+added the test (`a.sort()`, `a.length = n`; S119): a caller wouldn't know of the
+TypeError. What reads one behaves as it did before those tests existed (GH #1259):
+the program ends at a null trap, past every `try`/`catch`. (`a.length = -1` throws
+its RangeError first, and `"message" in e` answers `true`.) `BigInt(x)` hands the
 missing value on, and a program that only prints it runs to its end with a wrong
 answer:
 

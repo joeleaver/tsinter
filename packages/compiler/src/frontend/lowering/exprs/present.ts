@@ -6,7 +6,7 @@ import type { Lowerer } from "../lowerer.js";
 import { NUMBER_STOP, type IrExpr, type Missing } from "../../../ir/nodes.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
 
-/** May a test for a missing Map, Set, bigint or symbol be added here? Not in a
+/** May a test for a missing value of the kinds S119 lists be added here? Not in a
  * lowering without them. Everything that adds one, or lowers anything
  * otherwise for one, asks here, most of it by mayBeMissing: the lowering then
  * counts as one that has some (MissingTests). */
@@ -16,8 +16,10 @@ export function testsMissing(L: Lowerer): boolean {
   return true;
 }
 
-/** Might the Map, Set, bigint or symbol `e` be missing, and is that tested? */
+/** Might `e` be missing, and is that tested? */
 export function mayBeMissing(L: Lowerer, e: IrExpr): boolean {
+  // (A caught value narrowed to a class is one: backend/shared/missing/proof.ts.)
+  if (e.kind === "caughtNarrow" && e.type.kind === "object") return false;
   if (e.kind === "mapNew" || e.kind === "setNew" || (e.kind === "libCall" && e.fn.startsWith("big."))) return false;
   return mayHoldSlotUndef(e) && testsMissing(L);
 }
@@ -32,6 +34,18 @@ export function present(L: Lowerer, e: IrExpr, why: Missing): IrExpr {
 export function presentRecv(L: Lowerer, access: ts.PropertyAccessExpression, receiver: IrExpr): IrExpr {
   return access.questionDotToken ? receiver : present(L, receiver, { read: access.name.text });
 }
+
+/** The array behind a call that makes its iterator (`a.values()`,
+ * `a[Symbol.iterator]()`): `node` is the array's expression, `e` its value. */
+export function presentIterated(L: Lowerer, node: ts.Expression, e: IrExpr): IrExpr {
+  if (e.type.kind !== "array") return e;
+  const access = node.parent;
+  return present(L, e, ts.isPropertyAccessExpression(access) ? { read: access.name.text } : { text: "undefined is not iterable (cannot read property Symbol(Symbol.iterator))" });
+}
+
+/** `x in e` with `e` missing: V8's TypeError. */
+export const presentForIn = (L: Lowerer, e: IrExpr, key: string): IrExpr =>
+  present(L, e, { text: `Cannot use 'in' operator to search for '${key}' in undefined` });
 
 const ITERATING = "iterating a value holding undefined (Node throws a catchable TypeError: <the source> is not iterable — SEMANTICS.md S119 (a))";
 
