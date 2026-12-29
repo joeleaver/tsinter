@@ -259,8 +259,9 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           if ((how.checked && nodeThrows(rec as { kind: string })) || rec["checked"] !== undefined) f.throws = true;
           break;
         case "present":
-          // Its error is catchable; a named stop ends the program.
-          if (!("stop" in (rec["why"] as Missing))) f.throws = true;
+          // Its error is catchable; a named stop ends the program, and a
+          // literal in its place throws nothing.
+          if (!("stop" in (rec["why"] as Missing)) && !("regex" in (rec["why"] as Missing))) f.throws = true;
           break;
         case "bytesNew": {
           // The size form (`new Uint8Array(n)`) throws Node's "Invalid

@@ -14,6 +14,7 @@ import {
   undefinedAsText,
 } from "../exprs/undef-values.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
+import { presentRecv } from "../exprs/present.js";
 import { isRequireMainFilename } from "../exprs/module-reads.js";
 import { lowerReplaceCall } from "../regex/replace.js";
 import { locOf } from "../../program.js";
@@ -43,7 +44,7 @@ import { withMatchExtras } from "../regex/match-extras.js";
     if (receiverKind === "regex" && name === "test") {
       // RegExp.prototype.test — stateful on a global or sticky regex
       // (board #301: lastIndex is modelled on every lane).
-      const receiver = lowerMemberRecv(L, access);
+      const receiver = presentRecv(L, access, lowerMemberRecv(L, access));
       // GH #104 (SEMANTICS.md S119): the subject's ToString — a slot
       // holding undefined is searched as the text "undefined".
       const args = call.arguments.map((a) => L.lowerExpr(a));
@@ -68,7 +69,7 @@ import { withMatchExtras } from "../regex/match-extras.js";
     if (receiverKind === "regex" && name === "exec") {
       if (call.arguments.length !== 1) return null; // exec takes exactly the subject
       const companion = L.execCompanionFor(call);
-      const re = lowerMemberRecv(L, access);
+      const re = presentRecv(L, access, lowerMemberRecv(L, access));
       const subject = L.lowerExprExpecting(call.arguments[0]!, STRING);
       const resultT: IrType = { kind: "union", unionId: L.unions.intern([arrayOf(STRING), { kind: "nullT" }]) };
       if (companion) {

@@ -9,10 +9,12 @@ export type Missing =
   /** TypeError with this message. */
   | { text: string }
   /** The program ends by name (S122): Node's answer has no place here. */
-  | { stop: string };
+  | { stop: string }
+  /** This literal takes its place, giving Node's answer for a pattern of undefined. */
+  | { regex: string; flags: string };
 
 /** `value`, tested once for its slot's undefined (null in a reference
- * kind); a missing one does what `why` says. Placed by the lowering where
+ * kind); for a missing one, what `why` says. Placed by the lowering where
  * only the source gives the text or the place, elsewhere by
  * backend/shared/missing/add-presence.ts. A program
  * without the shared checks (IrModule.uncheckedMissing) has none. */

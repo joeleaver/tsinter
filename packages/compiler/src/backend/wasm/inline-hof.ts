@@ -23,6 +23,9 @@
  *     }
  *   } → ret
  *
+ * A receiver marked for its missing-value test (`undefRecv`, SEMANTICS.md
+ * S119) takes the test in the declaration of a'.
+ *
  * Every local of both bodies is renamed apart into the caller; the
  * callback's captures become the caller's own (boxed) bindings the
  * closure would have carried. Evaluation order is unchanged: the receiver,
@@ -41,7 +44,8 @@
  * Afterwards, a caller binding that was boxed only because the inlined
  * closure captured it (no closure left in the caller names it) is
  * unboxed — the caller's copy of the local entry, never a shared one. */
-import type { IrExpr, IrLocal, IrStmt, IrType } from "../../ir/nodes.js";
+import type { IrExpr, IrFunction, IrLocal, IrStmt, IrType } from "../../ir/nodes.js";
+import { isPresent, presentLocals } from "../shared/missing/proof.js";
 import type { WFunction, WModule } from "./smb/wir.js";
 
 const METHODS = new Set(["filter", "map", "every", "some", "find", "findIndex", "forEach", "reduce"]);
@@ -160,6 +164,19 @@ interface Ctx {
   /** The caller's new locals, appended as sites are inlined. */
   locals: IrLocal[];
   next: { n: number; done: number };
+  /** The receiver, tested where it is marked and may be missing. */
+  receiver: (e: IrExpr) => IrExpr;
+}
+
+/** Ctx.receiver for the function `fn`. The call tested a marked receiver
+ * itself; a module without the shared checks keeps the helper's own trap. */
+function markedReceiver(fn: WFunction, unchecked: boolean): (e: IrExpr) => IrExpr {
+  let locals: ReadonlySet<string> | null = null;
+  return (e) => {
+    const { undefRecv, ...value } = e as IrExpr & { undefRecv?: string };
+    if (undefRecv === undefined || undefRecv === "\0" || unchecked || isPresent(e, (locals ??= presentLocals(fn as IrFunction)))) return e;
+    return { kind: "present", value: value as IrExpr, why: { read: undefRecv }, type: e.type, loc: e.loc };
+  };
 }
 
 /** The inlined form of `call` (a helper call with a closure literal), or
@@ -301,7 +318,7 @@ function inlineSite(call: Node, ctx: Ctx, depth: number): { stmts: IrStmt[]; res
   const stmts: IrStmt[] = [];
   h.params.forEach((p, i) => {
     if (i === 1) return;
-    stmts.push({ kind: "varDecl", localId: hRen.get(p.localId)!, init: args[i]!, loc } as unknown as IrStmt);
+    stmts.push({ kind: "varDecl", localId: hRen.get(p.localId)!, init: i === 0 ? ctx.receiver(args[0]!) : args[i]!, loc } as unknown as IrStmt);
   });
   stmts.push({ kind: "block", body, labels: [hLabel], loc } as unknown as IrStmt);
   // Nested sites in what was just built (a callback holding another one).
@@ -379,7 +396,7 @@ export function inlineArrayCallbacks(mod: WModule, copied: WModule = mod): WModu
   const functions = mod.functions.map((f) => {
     if (!hasSite(f.body, fns)) return f;
     const body = cloneRenamed(f.body, new Map());
-    const ctx: Ctx = { fns, locals: [], next };
+    const ctx: Ctx = { fns, locals: [], next, receiver: markedReceiver(f, mod.uncheckedMissing === true) };
     inlineIn(body, ctx, 0);
     if (ctx.locals.length === 0) return f;
     changed = true;
