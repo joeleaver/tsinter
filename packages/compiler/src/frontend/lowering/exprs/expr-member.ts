@@ -2,6 +2,7 @@
  * and field reads (lowerExprInner, exprs/expr-inner.ts, dispatches here). */
 import { lowerExecErrorMember } from "../child-options/exec-error.js";
 import { lowerReceiver } from "../isarray-narrowing.js";
+import { testedLength } from "../isarray-static-read.js";
 import * as ts from "../../ts7/adapter.js";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -158,6 +159,8 @@ export function lowerMemberSpecialForm(
   ) {
     L.unsupported("SC1090", expr, "reading 'constructor' of a function's 'arguments' object (Node answers Object; this tier's arguments is an array, SEMANTICS.md S081)");
   }
+  const testedLen = expr.name.text === "length" ? testedLength(L, expr) : null;
+  if (testedLen !== null) return testedLen;
   if (L.isIslandExpr(expr.expression)) {
     // (A typed class instance behind the checker's `any`: its live view,
     // made while lowering — liftClassReceiver.)

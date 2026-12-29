@@ -72,16 +72,17 @@
  *                         (S173), judged after the copies.
  *
  * width-copy-tables.ts holds the fixed helper and node-kind tables. */
-import type { IrFunction } from "../../ir/nodes.js";
+import type { IrFunction, IrStmt } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { judgeClosedSlotKeys } from "./closed-slot-keys.js";
 import { judgeRecordsAcross } from "./across-records.js";
+import { isUndef } from "./record-order/ir.js";
 import { hasWidenedRest, judgeClassRests } from "./class-rest-judge.js";
 import { judgeDynSites } from "./judge-dyn-sites.js";
-import { judgeWidthSites } from "./judge-width-sites.js";
+import { judgeWidthSites, reportRefusedSite } from "./judge-width-sites.js";
 import { collectUses } from "./width-collect.js";
 import { hasDynCrossing, isCopyHelper } from "./width-copy-tables.js";
-import { newWidthCx } from "./width-cx.js";
+import { newWidthCx, type WidthCx } from "./width-cx.js";
 import { buildReachSets, collectValueFns, findCtorLeaks, noteFoldedObservers } from "./width-reach.js";
 
 export { isCopyHelper } from "./width-copy-tables.js";
@@ -95,14 +96,46 @@ export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   if (![...byName.keys()].some(isCopyHelper) && !functions.some((f) => hasDynCrossing(f.body)) &&
     !hasWidenedRest(L, functions) && !L.closedSlotKeys.any) return;
 
-  const cx = newWidthCx(L, functions, byName);
-  collectUses(cx);
-  noteFoldedObservers(cx);
-  buildReachSets(cx);
-  findCtorLeaks(cx);
-  collectValueFns(cx);
-  judgeWidthSites(cx);
+  const collect = (spreadParts: boolean): WidthCx => {
+    const cx = newWidthCx(L, functions, byName, spreadParts);
+    collectUses(cx);
+    noteFoldedObservers(cx);
+    buildReachSets(cx);
+    findCtorLeaks(cx);
+    collectValueFns(cx);
+    return cx;
+  };
+  const cx = collect(false);
+  let refused = judgeWidthSites(cx);
+  // GH #1142: a program refused with its spread lists judged as if someone
+  // held them is judged by what they hand on. (Its dynamic crossings are
+  // judged as ever.) Every push of a list that copies objects gets here: the
+  // first judgement counts the push as a write to them.
+  if (refused.length > 0 && cx.spreadsLists && L.refusalLifts.takes("spread of a converted list")) {
+    L.listsConverted = true;
+    refused = judgeWidthSites(collect(true));
+  }
+  for (const r of refused) reportRefusedSite(L, r);
   judgeDynSites(cx);
   judgeClassRests(cx);
   judgeClosedSlotKeys(cx);
+}
+
+/** A hole or an `undefined` of a converted list is `undefined` in the new
+ * list, as JavaScript's spread reads it (GH #1142): every copy helper answers a
+ * missing original with a missing copy. Only where such a list was lifted: a
+ * program that builds without keeps its helpers, which make a record of
+ * missing fields of it. After the passes that link a copy to its original. */
+export function copiesOfMissing(functions: IrFunction[]): void {
+  for (const f of functions) {
+    if (!isCopyHelper(f.name)) continue;
+    const { loc, returnType: type, params: [p] } = f;
+    f.body.unshift({
+      kind: "if",
+      cond: isUndef({ kind: "varRef", localId: p!.localId, type: p!.type, loc }, loc),
+      then: [{ kind: "return", value: { kind: "slotUndef", type, loc }, loc }],
+      else_: null,
+      loc,
+    } satisfies IrStmt);
+  }
 }

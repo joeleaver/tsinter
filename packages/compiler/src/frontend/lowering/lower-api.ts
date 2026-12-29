@@ -146,12 +146,18 @@ export interface LowerResult {
   refusedAs?: ScrDiagnostic[];
   /** Set on a module of a round newer than the oldest four
    * (lowering-rounds.ts): the number of the round to go on from if the module
-   * fails after the lowering (LowerOptions.fromRound); one past the last where
-   * none is left. */
+   * fails after the lowering (LowerOptions.fromRound), which is the second of
+   * the module's own pair; one past the last of all rounds where that is not
+   * left to try. */
   nextRound?: number;
-  /** Set beside nextRound: what the program is refused with without the
-   * module, for a failure after the lowering. */
+  /** Set beside nextRound by a lowering from the first round on: what the
+   * program is refused with in the rounds before the module's, for a failure
+   * after the lowering. For a module of the new forms' pair or of a later
+   * one, in the rounds before that pair. Left out where that is an exception. */
   refusedBefore?: ScrDiagnostic[];
+  /** Set on a module of the new forms' pair of rounds or of a later one
+   * (lowering-rounds.ts). */
+  newForms?: true;
 }
 
 export interface LowerOptions {
@@ -166,7 +172,8 @@ export interface LowerOptions {
   coverage?: boolean;
   /** Node's startup refusal (LoadResult.startupCrash — preflight's
    * resolution walk and CJS named-import link check): the program
-   * compiles to that startup crash. */
+   * compiles to that startup crash, and has no new forms
+   * (lowering-rounds.ts). */
   startupCrash?: StartupCrash | null;
   /** LIBRARY mode's reachability roots: the profile-mapped exports of the
    * entry module. Executable builds root at the entry's top level alone
@@ -192,11 +199,17 @@ export interface LowerOptions {
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
   /** The number of the first round to try (lowering-rounds.ts), for a program
-   * whose module of an earlier round failed; left out, 1. */
+   * whose module of an earlier round failed: that one and what follows it in
+   * its pair, no other. Left out, all rounds from the first. */
   fromRound?: number;
   /** False where the step after the last round (last-step.ts) has to wait: an
    * earlier module failed after the lowering and left rounds to go on from. */
   lastStep?: false;
+  /** False for a program without the rounds that have a new form: a module of an
+   * earlier round has failed, and this is the build without what its lowering
+   * added: the crossing, the kept defaults or a library's generic values
+   * (lowering-rounds.ts). */
+  newForms?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */
@@ -297,6 +310,9 @@ export interface LowererMode {
    * pass's Object.defineProperty onto an index-signature record named
    * (record-attrs/live.ts): their shapes take the keyed layout. */
   keyedLive?: ReadonlySet<string>;
+  /** The shapes with fixed fields that take the layout of an index record: a
+   * previous pass refused one in a slot of theirs (index-targets.ts). */
+  indexTargets?: ReadonlySet<string>;
   /** The record shapes (record-order/live.ts orderShapeKey) a previous
    * pass found to need each record's own key order. */
   orderLive?: ReadonlySet<string>;

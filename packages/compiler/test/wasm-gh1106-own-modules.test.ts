@@ -114,6 +114,11 @@ console.log(f(p), v[0] + v[1], use(new Mine(4)), first<Pt>([p]).y, m.get("a")!.x
     "tsconfig.json": `{"compilerOptions":{"strict":true,"paths":{"@x/geo":["./impl.ts"]}}}`,
   }),
   row("OM-08 a dynamic value whose member is of another type", TYPES + `const a: any = { x: "q", y: 2 };\nconst p: Pt = a;\nconsole.log(p.x, p.y);\n`),
+  // Implemented by a file of the program (GH #1107).
+  row("OM-33 a tsconfig path to a file of the program", TYPES + POINT, {
+    "impl.ts": "export const q = 1;\n",
+    "tsconfig.json": `{"compilerOptions":{"strict":true,"paths":{"@x/geo":["./impl.ts"]}}}`,
+  }),
 ];
 
 /* Builds now, and stops by name where a dynamic value has not the declared
@@ -271,7 +276,7 @@ describe("which lowerings a program gets", () => {
   }, 120_000);
   test("where each one with the types throws, the refusal without them stands", () => {
     // One that threw proves nothing about the next.
-    expect(lowerings("ow-throws", main(`${V}${VEC};\n`), true)).toEqual({ seen: ["without: stopped", "with: stopped", "with: stopped", "with: stopped", "without: refused"], codes: ["SC2011", "SC2011"] });
+    expect(lowerings("ow-throws", main(`${V}${VEC};\n`), true)).toEqual({ seen: ["without: stopped", "with: stopped", "with: stopped", "with: stopped", "with: stopped", "without: refused"], codes: ["SC2011", "SC2011"] });
   }, 120_000);
 
   /* The first lowering goes to its end: it builds, or its refusal is not one

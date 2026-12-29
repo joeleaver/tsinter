@@ -18,6 +18,7 @@ import {
   isUnitType,
   typeEquals,
 } from "../../../ir/nodes.js";
+import { boxesPart } from "../width-uses.js";
 import { ARRAY_METHODS } from "../surfaces/methods.js";
 import { mayHoldSlotUndef, optionalArmOf, undefElse, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { asDynOperand } from "../exprs/unary.js";
@@ -292,6 +293,12 @@ import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-rec
         // (setIntrinsic toArray — insertion order), then appends.
         if (src.type.kind === "set" && typeEquals(src.type.elem, elem)) {
           src = { kind: "setIntrinsic", method: "toArray", receiver: src, args: [], type: arrayOf(src.type.elem), loc };
+        }
+        // A list of another element type (GH #1142): all of it is read and
+        // converted into a list of the receiver's type, which is then
+        // appended. S125 judges its elements as those of a loop of pushes.
+        if (src.type.kind === "array" && !typeEquals(src.type, receiverIr) && !boxesPart(L, src.type, receiverIr) && L.refusalLifts.takes("spread of a converted list")) {
+          src = L.widthCoerce(src, receiverIr) ?? src;
         }
         if (!typeEquals(src.type, receiverIr)) {
           L.unsupported(

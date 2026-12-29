@@ -46,12 +46,24 @@
  * It is a kind of its own ("file" below) with a switch of its own: programs
  * that build with the types of the first kind may change with these.
  *
+ * LINKED (`links`). In a lowering that has the lift "module implemented by a
+ * file" (implemented-modules.ts, GH #1107) a module with such a file is the
+ * program's own whether its values are requested or not: an importer's use
+ * reads the file's export. The file is the one every importer's tsconfig leads
+ * to, there; "file" above goes by the folders of the blocks, and takes blocks
+ * that can't be linked by their names (`export … from`, `export =`) and a .cts
+ * file. So "file" is asked only for a module without a link. The point about
+ * names that can't be read off the code holds for both: a link gives a value to
+ * an import, not to a `require` the code hides. In any other lowering the
+ * points above decide, as if there were no link.
+ *
  * Whether a lowering takes those types as the program's is decided per
  * program (lowering/lowering-rounds.ts). With the embedded engine
  * (--dynamic) they are the engine's, as before. */
 import { builtinModules } from "node:module";
 import * as ts from "../ts7/adapter.js";
 import { devResolve, realpathSafe } from "../dev-resolve.js";
+import { blocksOf, implementingFile as linkedFile } from "../implemented-modules.js";
 import { libHost } from "../lib-host.js";
 import { probeNodeImportRefusal } from "../npm.js";
 import { erasedTypeOnlyImport, erasedTypeOnlyReexport, forEachRuntimeRequest, isJsSourceFile, requireSpecOf7 } from "../program/module-forms.js";
@@ -147,18 +159,21 @@ export class OwnModules {
   mayStop: (() => boolean) | null = null;
 
   /** `on`: are the types of own modules the program's, or only noted? `files`:
-   * the same for modules that a file of the program implements. `known`: what
-   * the program's files say, the same for every lowering. */
+   * the same for modules that a file of the program implements. `links`: those
+   * whose exports this lowering links to their files, by name; their types go
+   * with `on`. `known`: what the program's files say, the same for every
+   * lowering. */
   constructor(
     private readonly program: ts.Program,
     readonly on: boolean,
     readonly files = false,
+    readonly links: ReadonlyMap<string, ts.SourceFile> = new Map(),
     private readonly known: { readonly answers: Map<string, Whose>; requested: Set<string> | null; unread: boolean | null } = { answers: new Map(), requested: null, unread: null },
   ) {}
 
   /** The same modules, for another lowering. */
-  again(on: boolean, files: boolean): OwnModules {
-    return new OwnModules(this.program, on, files, this.known);
+  again(on: boolean, files: boolean, links?: ReadonlyMap<string, ts.SourceFile>): OwnModules {
+    return new OwnModules(this.program, on, files, links, this.known);
   }
 
   /** Has any lowering met a module that a file of the program implements, one
@@ -170,15 +185,37 @@ export class OwnModules {
   /** Are the types of the block for module `name` the program's, in this
    * lowering? `ownsFile`: is this declaration file the program's? */
   holds(name: string, ownsFile: (sf: ts.SourceFile) => boolean): boolean {
+    if (this.links.has(name)) {
+      this.found = true;
+      return this.on;
+    }
     const whose = this.whose(name, ownsFile);
     if (whose === "own") this.found = true;
     if (whose === "file") this.foundFile = true;
     return (whose === "own" && this.on) || (whose === "file" && this.files);
   }
 
-  /** Is module `name` the program's own, with no code of that name? */
+  /** Is module `name` the program's own, with no code of that name or with a
+   * link to its file? */
   implemented(name: string, ownsFile: (sf: ts.SourceFile) => boolean): boolean {
-    return this.whose(name, ownsFile) === "own";
+    return this.links.has(name) || this.whose(name, ownsFile) === "own";
+  }
+
+  /** The modules whose exports can be linked to a file of the program, by name
+   * (the header). */
+  linkable(ownsFile: (sf: ts.SourceFile) => boolean): ReadonlyMap<string, ts.SourceFile> {
+    const names = new Set<string>();
+    for (const sf of this.program.getSourceFiles()) {
+      if (!sf.isDeclarationFile || !ownsFile(sf)) continue;
+      for (const s of sf.statements) if (ts.isModuleDeclaration(s) && ts.isStringLiteral(s.name)) names.add(s.name.text);
+    }
+    const links = new Map<string, ts.SourceFile>();
+    for (const name of names) {
+      const declaring = this.declaringFiles(name, ownsFile);
+      const file = declaring === null ? null : linkedFile(this.program, name, declaring.flatMap((sf) => blocksOf(sf, name)));
+      if (file !== null) links.set(name, file);
+    }
+    return links.size > 0 && this.unread() ? new Map() : links;
   }
 
   private whose(name: string, ownsFile: (sf: ts.SourceFile) => boolean): Whose {
@@ -192,16 +229,23 @@ export class OwnModules {
 
   /** Whose module `name` is, by the header's points. */
   private classify(name: string, ownsFile: (sf: ts.SourceFile) => boolean): Whose {
-    if (name.includes("*") || isRelativeSpecifier(name) || /^(?:node|tsinter):/.test(name)) return "foreign";
-    if (NODE_MODULES.has(name) || canonicalBuiltinModule(name) !== null) return "foreign";
-    if (libHost()?.profile?.imports.has(name) === true) return "foreign";
-    const blocks = this.program.getSourceFiles().filter((sf) => sf.isDeclarationFile && blocksOf(sf, name).length > 0);
-    if (!blocks.every((sf) => ownsFile(sf) && !ts.isExternalModule(sf))) return "foreign";
+    const blocks = this.declaringFiles(name, ownsFile);
+    if (blocks === null) return "foreign";
     if (this.requests().has(name)) return "foreign";
     if (!blocks.some((sf) => leadsToCode(sf.fileName, name))) return "own";
     // Each block's file may have a tsconfig of its own.
     const made = new Set(blocks.map((sf) => implementingFile(this.program, sf.fileName, name)));
     return made.size === 1 && !made.has(null) && !this.unread() ? "file" : "foreign";
+  }
+
+  /** The declaration files with a block for `name`, or null where the name or
+   * one of them says that the module is not the program's (the header). */
+  private declaringFiles(name: string, ownsFile: (sf: ts.SourceFile) => boolean): ts.SourceFile[] | null {
+    if (name.includes("*") || isRelativeSpecifier(name) || /^(?:node|tsinter):/.test(name)) return null;
+    if (NODE_MODULES.has(name) || canonicalBuiltinModule(name) !== null) return null;
+    if (libHost()?.profile?.imports.has(name) === true) return null;
+    const files = this.program.getSourceFiles().filter((sf) => sf.isDeclarationFile && blocksOf(sf, name).length > 0);
+    return files.every((sf) => ownsFile(sf) && !ts.isExternalModule(sf)) ? files : null;
   }
 
   /** Can the program's code load a module by a name it doesn't show (the
@@ -233,7 +277,3 @@ export class OwnModules {
     return this.known.requested;
   }
 }
-
-/** The `declare module "name"` declarations of `sf`. */
-const blocksOf = (sf: ts.SourceFile, name: string): ts.ModuleDeclaration[] =>
-  sf.statements.filter((s): s is ts.ModuleDeclaration => ts.isModuleDeclaration(s) && ts.isStringLiteral(s.name) && s.name.text === name);
