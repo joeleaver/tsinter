@@ -28,6 +28,10 @@ export function checkOperatorExprs(cx: CheckCx, e: IrExpr): void {
     checkStmt,
   } = cx;
   switch (e.kind) {
+      case "present":
+        checkExpr(e.value);
+        expectType(e.value, e.type, "present value");
+        return;
       case "numLit":
         // ±Infinity and NaN are real literals (the globals
         // `Infinity`/`NaN`, Number constants) — both backends spell them

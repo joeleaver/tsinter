@@ -16,6 +16,22 @@
 import { defineWidthRows, type Row } from "./width-identity-rows.js";
 
 const ROWS: Row[] = [
+  // ── a global Map read in a function: the test for a missing one hands
+  // on the Map itself (GH #1199) ────────────────────────────────────────
+  {
+    id: "global-map-loops",
+    src: `interface A { x: number } const ab = { x: 1, y: 2 };
+const m = new Map<string, A>();
+function g(): void { m.set("k", ab); for (const k of m.keys()) console.log(k); for (const v of m.values()) console.log(v.x); for (const [k, v] of m) console.log(k, v.x); }
+g();`,
+  },
+  {
+    id: "global-map-chain",
+    src: `interface A { x: number } const ab = { x: 1, y: 2 };
+const m = new Map<string, A>();
+function g(): void { console.log(m.set("k", ab).set("j", ab).size); }
+g();`,
+  },
   // ── a direct call passes the object itself ──────────────────────────
   {
     id: "issue-109",

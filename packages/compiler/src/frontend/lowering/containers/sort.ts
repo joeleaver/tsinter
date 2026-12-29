@@ -15,6 +15,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { presentRecv } from "../exprs/present.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { adaptVariadicCallback } from "./hof.js";
@@ -54,7 +55,7 @@ function lowerWasmArraySortCall(
   if (argNode !== undefined && !isUndefinedArg) {
     const badGate = lowerBadSortComparator(L, argNode, access.expression, arrT, loc);
     if (badGate !== null) return badGate;
-    const receiver = L.lowerExpr(access.expression);
+    const receiver = sortReceiver(L, access);
     const fnArg = adaptVariadicCallback(L, argNode, L.lowerExpr(argNode), [elem, elem]);
     if (
       fnArg.type.kind !== "func" ||
@@ -68,7 +69,7 @@ function lowerWasmArraySortCall(
     const fallback = mayHoldSlotUndef(fnArg) ? (defaultSortOrder(L, elem, loc) ?? "fence") : null;
     return wasmSortHelperCall(L, method, arrT, receiver, fnArg, loc, fallback);
   }
-  const receiver = L.lowerExpr(access.expression);
+  const receiver = sortReceiver(L, access);
   const order = defaultSortOrder(L, elem, loc);
   if (order === null) {
     L.noLowering(
@@ -94,6 +95,12 @@ function lowerWasmArraySortCall(
     type: arrT,
     loc,
   };
+}
+
+/** The array, tested ahead of the arguments (SEMANTICS.md S119). */
+function sortReceiver(L: Lowerer, access: ts.PropertyAccessExpression): IrExpr {
+  const receiver = L.lowerExpr(access.expression);
+  return receiver.type.kind === "array" ? presentRecv(L, access, receiver) : receiver;
 }
 
 /** How `elem` sorts without a comparator: "native" for the sort's own string and

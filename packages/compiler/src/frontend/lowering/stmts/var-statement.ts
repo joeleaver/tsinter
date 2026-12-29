@@ -4,6 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
+import { presentIterated } from "../exprs/present.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
 import { BOOL, F64, IrStmt, STRING, arrayOf, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf, requireSpecOf } from "../../program.js";
@@ -260,7 +261,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
     if (sourceNode === null) return null;
     const sym = L.checker.getSymbolAtLocation(decl.name);
     if (!sym || L.tdzPredeclared.has(sym)) return null;
-    const source = L.lowerExpr(sourceNode);
+    const source = presentIterated(L, sourceNode, L.lowerExpr(sourceNode));
     if (
       !(
         (source.type.kind === "array" && source.type.elem.kind === "f64") ||

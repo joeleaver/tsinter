@@ -3,8 +3,9 @@
  * and the cycle tests that decide whether a helper joins the runtime
  * seen/circular protocol (typeReachesItself, holdsDynamicSlot). */
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeKey } from "../../../ir/nodes.js";
+import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeKey } from "../../../ir/nodes.js";
 import { pureReemittable } from "../exprs/operands.js";
+import { mayBeMissing } from "../exprs/present.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { inspectHelper } from "./helper.js";
 import { constAfter, str, boolLit } from "./shared.js";
@@ -55,7 +56,32 @@ export function inspectExpr(
       loc,
     };
   }
+  // An element or a call's result is read once, by a helper with the test.
+  if ((t.kind === "regex" || (t.kind === "object" && isErrorClass(L, t.className))) && mayBeMissing(L, value)) {
+    return { kind: "call", callee: maybeMissingHelper(L, t, loc), args: [value, recurse, depth], type: STRING, loc };
+  }
   return inspectExprRaw(L, t, value, recurse, depth, loc);
+}
+
+/** `%util.inspm.<n>(v, r, d)`: "undefined" for a missing RegExp or Error,
+ * whose own renderers don't test. */
+function maybeMissingHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
+  const key = `inspm:${typeKey(t)}`;
+  const existing = L.inspectHelpers.get(key);
+  if (existing !== undefined) return existing;
+  const name = `%util.inspm.${L.inspectHelpers.size}`;
+  L.inspectHelpers.set(key, name);
+  const params = [["v.0", "v", t], ["r.0", "r", F64], ["d.0", "d", F64]] as const;
+  const [v, r, d] = params.map(([localId, , type]): IrExpr => ({ kind: "varRef", localId, type, loc }));
+  L.liftedFns.push({
+    name,
+    params: params.map(([localId, name, type]) => ({ localId, name, type })),
+    returnType: STRING,
+    locals: params.map(([id, name, type]) => ({ id, name, type, mutable: false })),
+    body: [...undefGuard(t, loc), { kind: "return", value: inspectExprRaw(L, t, v!, r!, d!, loc), loc }],
+    loc,
+  });
+  return name;
 }
 
 /** Unit U (SEMANTICS.md S119): a render helper's first statement — its

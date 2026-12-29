@@ -9,6 +9,7 @@ import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
 import { finishDroppedReturns } from "../gen-dropped-returns.js";
+import { buildNewResults } from "../island-views/new-results.js";
 import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
 import { liveProcessEnv } from "../builtins/env-live.js";
@@ -323,6 +324,7 @@ export const lwLowerProgramPart = {
     this.locateRuntimeFences(functions);
     this.markSloppyWrites(functions);
     this.stampCloneFunctionSources(functions);
+    const newResults = buildNewResults(this);
 
     // Computed before the module gate: retention resolves every class name
     // the emitted program references, flushing deferred class diagnostics
@@ -357,6 +359,7 @@ export const lwLowerProgramPart = {
             entry: ENTRY_NAME,
             undefSlots: true,
             ...(this.classUnionChecks ? { classUnionChecks: true as const } : {}),
+            ...(this.uncheckedMissing ? { uncheckedMissing: true as const } : {}),
             ...(this.sharedDynamic ? { sharedDynamic: true as const } : {}),
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),
             ...(errViews !== null ? { errViews } : {}),
@@ -364,6 +367,7 @@ export const lwLowerProgramPart = {
             ...(dynamicResolve !== null ? { dynamicResolve } : {}),
             ...(settleChecks !== null ? { settleChecks } : {}),
             ...(viewResults !== null ? { viewResults } : {}),
+            ...(newResults !== null ? { newResults } : {}),
           };
     settlePhantoms(this, module);
     return {

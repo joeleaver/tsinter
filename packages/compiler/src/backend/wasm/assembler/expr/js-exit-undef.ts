@@ -243,6 +243,7 @@ export const exprJsExitUndefPart = {
         const d = this.acquireScratch(dynRef);
         this.walkExpr(e.value);
         code.localSet(d);
+        const approved = this.emitTakeNewValue(e, d);
         // A promise is held as itself (its box's payload), never as a view:
         // a promise<void> slot reads no payload, so any promise fits it.
         const promise = e.type.kind === "promise";
@@ -297,6 +298,7 @@ export const exprJsExitUndefPart = {
           code.refNull(vt.typeIndex);
           this.close();
           this.releaseScratch(dynRef, d);
+          if (approved !== null) this.releaseScratch(I32, approved);
           return;
         }
         // Unit U (SEMANTICS.md S119): the typed slot holds undefined.
@@ -307,6 +309,8 @@ export const exprJsExitUndefPart = {
         this.openIfResult(vt);
         code.refNull(vt.typeIndex);
         code.else_();
+        // GH #1056: a value parsed for this call is built as the slot's type.
+        if (approved !== null) this.emitNewValueExit(d, approved, e, vt);
         // GH #86 review (SEMANTICS.md S115, S122): a check Node never makes
         // — it ends the program.
         this.emitFenceFatal(code, (c) => {
@@ -331,6 +335,7 @@ export const exprJsExitUndefPart = {
         this.close();
         this.close();
         this.releaseScratch(dynRef, d);
+        if (approved !== null) this.releaseScratch(I32, approved);
         this.emitPendingCheck();
         return;
       }

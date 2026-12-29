@@ -138,9 +138,11 @@ const COPY = /share its layout, and a copy into it could list its keys in anothe
 const copied = (id: string, use: string): Row => ({ id: `wider-${id}`, refuses: /SC2002/, refusesText: COPY, src: WIDER + use });
 
 /** What a plain `Record` does too: the stops at a missing function or array
- * (SEMANTICS.md S119 (a)) and at a discriminant that lies, undefined for a key
- * of Object.prototype, and an object of an interface listed in the interface's
- * order (S041). */
+ * (SEMANTICS.md S119 (a)), undefined for a key of Object.prototype, and an
+ * object of an interface listed in the interface's order (S041). Not the stop
+ * at a discriminant that lies: a member built from a plain `Record`'s fields
+ * (`{ kind: r.kind as "a", v: r.v! }`) prints `b vv` there, where Node prints
+ * `b undefined`. */
 const AS_A_RECORD: Row[] = [
   {
     id: "missing-function",
@@ -302,6 +304,37 @@ const out: { a: number; b: number }[] = []; out.push(...(rs as { a: number; b: n
   { id: "pushed-into-a-narrower-list", refuses: /SC1090/, refusesText: /push/, src: `${WIDER}const l = [ab]; const out: { a: number }[] = []; out.push(...l); console.log(out[0]!.a);` },
 ];
 
+/** The layout lets a program read a key the record does not have. What a missing
+ * Map, Set, bigint, Error, RegExp or array does then is GH #1199. */
+const missing = (id: string, of: string, use: string): Row => ({
+  id,
+  src: `type T = { y: ${of} }; const r: Record<string, ${of}> = {}; const v = ((): T => r as T)();
+try { ${use} } catch (e) { console.log((e as Error).message); }`,
+});
+const A_MAP = `type T = { x: Map<string, number>; y: Map<string, number> }; const r: Record<string, Map<string, number>> = { x: new Map([["k", 1]]) };\n`;
+const MISSING: Row[] = [
+  {
+    id: "map-var",
+    src: `${A_MAP}const v = ((): T => r as T)(); console.log(v.x.get("k"), v.y === undefined);
+try { console.log(v.y.get("k")); } catch (e) { console.log((e as Error).message); }`,
+  },
+  { id: "map-get", src: `${A_MAP}const f = (): T => r as T; try { console.log(f().y.get("k")); } catch (e) { console.log((e as Error).message); }` },
+  { id: "map-iter", src: `${A_MAP}const f = (): T => r as T; try { for (const [k] of f().y) console.log(k); } catch (e) { console.log((e as Error).message); }` },
+  missing("map-size", "Map<string, number>", "console.log(v.y.size);"),
+  missing("set", "Set<number>", "console.log(v.y.has(1));"),
+  missing("big-plus", "bigint", "console.log(v.y + 1n);"),
+  missing("big-inc", "bigint", "v.y += 1n; console.log(v);"),
+  missing("big-print", "bigint", "console.log(v.y);"),
+  missing("big-eq", "bigint", "console.log(v.y === 1n);"),
+  missing("err-msg", "Error", "console.log(v.y.message);"),
+  missing("err-name", "Error", "console.log(v.y.name);"),
+  missing("err-print", "Error", "console.log(v.y);"),
+  missing("re-src", "RegExp", "console.log(v.y.source);"),
+  missing("re-replace", "RegExp", `console.log("a".replace(v.y, "b"));`),
+  missing("arr-len", "number[]", "v.y.length = 0;"),
+  missing("arr-sort", "number[]", "console.log(v.y.sort());"),
+];
+
 for (const lane of ["wasm", "wasm-native"] as const) {
   describe(`an index record in a slot with fixed fields (${lane})`, () => {
     test.each(BUILDS)("$id", (row) => check(row, lane), 120_000);
@@ -309,6 +342,7 @@ for (const lane of ["wasm", "wasm-native"] as const) {
     test.each(REFUSED)("refused: $id", (row) => check(row, lane), 120_000);
     test.each(PUSHED)("with a spread push: $id", (row) => check(row, lane), 120_000);
     test.each(JS_LIBS.flatMap((lib) => [jsRow(lib, true), jsRow(lib, false)]))("with JavaScript: $id", (row) => check(row, lane), 120_000);
+    test.each(MISSING)("a missing value: $id", (row) => check(row, lane), 120_000);
     test.each(PLAIN_COMPOUND)("without the layout: $id", (row) => check(row, lane), 120_000);
   });
 }

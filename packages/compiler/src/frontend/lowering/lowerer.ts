@@ -13,6 +13,7 @@
  *   ("x.0", "x.1" for shadowing); the IR is scope-flat.
  */
 import * as ts from "../ts7/adapter.js";
+import { LiveTypes } from "./array-extras/live-types.js";
 import { isDtsMirrorPath } from "../npm-static.js";
 import { buildStaticAliasIndex, type StaticAliasIndex } from "../types/static-alias.js";
 import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
@@ -44,6 +45,7 @@ import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
+import { MissingTests } from "./missing-tests.js";
 import { RefusalLifts } from "./refusal-lifts.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
@@ -182,6 +184,10 @@ export class Lowerer extends LowererTypeState {
   /** LowererMode.classUnionChecks: class-union narrowings are checks,
    * never dropped. */
   readonly classUnionChecks: boolean;
+  /** LowererMode.uncheckedMissing: asked by exprs/present.ts alone. */
+  readonly uncheckedMissing: boolean;
+  /** LowererMode.missingTests: noted by exprs/present.ts alone. */
+  readonly missingTests: MissingTests;
   /** LowererMode.subclassChecks: subclass downcasts are checked (S122). */
   readonly subclassChecks: boolean;
   /** LowererMode.testedInterfaces (types/sole-class.ts). */
@@ -194,7 +200,7 @@ export class Lowerer extends LowererTypeState {
    * subclassChecks. */
   answeredClassQuestion = false;
   /** LowererMode.extrasLive: the cores whose values may carry named members. */
-  readonly extrasLive: ReadonlySet<string>;
+  readonly extrasLive: LiveTypes;
   /** LowererMode.matchRows: match rows carry their named members. */
   readonly matchRows: boolean;
   /** LowererMode.keyedLive: the index values whose shapes are keyed. */
@@ -238,9 +244,11 @@ export class Lowerer extends LowererTypeState {
     this.remainder = mode.remainder ?? false;
     this.alreadyFlushed = mode.alreadyFlushed ?? new Set();
     this.classUnionChecks = mode.classUnionChecks ?? false;
+    this.uncheckedMissing = mode.uncheckedMissing ?? false;
+    this.missingTests = mode.missingTests ?? new MissingTests(true);
     this.subclassChecks = mode.subclassChecks ?? false;
     this.testedInterfaces = mode.testedInterfaces ?? new TestedInterfaces();
-    this.extrasLive = mode.extrasLive ?? new Set();
+    this.extrasLive = new LiveTypes(mode.extrasLive);
     this.matchRows = mode.matchRows ?? false;
     this.keyedLive = mode.keyedLive ?? new Set();
     this.orderLive = mode.orderLive ?? new Set();

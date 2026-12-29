@@ -7,6 +7,7 @@
 import { type IrType, typeKey, RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { VEC_IDH } from "../../vec/layout.js";
 import { MAP_IDH } from "../../map/layout.js";
+import { emitF64Mix } from "../../map/hash.js";
 import { Code } from "../../code.js";
 import { F64, I32, type ValType } from "../../module.js";
 import { valKey } from "../code-helpers.js";
@@ -165,13 +166,7 @@ export const keysHashEqPart = {
       c.i32Const(0);
       c.return_();
       c.end();
-      c.localGet(0);
-      c.i64ReinterpretF64();
-      c.i64Const(-7046029254386353131n);
-      c.i64Mul();
-      c.i64Const(32n);
-      c.i64ShrU();
-      c.i32WrapI64();
+      emitF64Mix(c, 0);
     });
   },
 
