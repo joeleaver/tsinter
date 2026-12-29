@@ -32,6 +32,10 @@ console.log(read(b), read(3));
 `;
 /** Compiles only with GH #1134's lift. */
 const GETTER = `interface Btn { press(): number }\nconst seven = (): number => 7;\nconst btn: Btn = { get press() { return seven; } };\nconsole.log(btn.press());\n`;
+/** Compiles only with a new form, GH #1104's. */
+const IN = `interface Na { n: number }\ninterface Sb { s: string }\nconst has = (r: number | Na | Sb): boolean => typeof r === "object" && "s" in r;\nconsole.log(has({ s: "x" }), has({ n: 1 }), has(4));\n`;
+/** Compiles only with a link to the file (GH #1107). */
+const LINK = `import { k } from "@x/m";\nconsole.log(k);\n`;
 const PT = `declare module "@x/pt" { export interface Pt { x: number; y: number } }\n`;
 /** Compiles only with the types of the block. */
 const ADD = `const add = (p: Pt, q: Pt): Pt => ({ x: p.x + q.x, y: p.y + q.y });\nconst s = add({ x: 1, y: 2 }, { x: 3, y: 4 });\nconsole.log(s.x, s.y);\n`;
@@ -165,6 +169,14 @@ const SOURCES = {
   "everything asked for": OVER + ASK + ADD + AMBIENT + TUPLE + FAMILY,
   "a lift asked for, then needed": OVER + ASK + READ,
   "a lift, and JavaScript": `import { js } from "./js.js";\nconsole.log(js);\n${OVER}${READ}`,
+  "a form": OVER + IN,
+  "a form, a lift": OVER + IN + READ,
+  "a form, own types": OVER + IN + ADD,
+  "a link": OVER + LINK,
+  "a link, own types, a family": OVER + LINK + ADD + FAMILY,
+  "types of a file's module": OVER + ADD.replaceAll("Pt", "Pf"),
+  "types of a file's module, a form": OVER + ADD.replaceAll("Pt", "Pf") + IN,
+  "a Proxy, types of a file's module, a link": OVER + PROXY + ADD.replaceAll("Pt", "Pf") + LINK,
   "two literals": OVER + TWO,
   "two literals, a lift asked for": OVER + ASK + TWO + FAMILY,
   "a Proxy, everything asked for": OVER + PROXY + ADD + READ + TUPLE + AMBIENT,
@@ -182,6 +194,38 @@ export function filesOf(name: ProgramName): Record<string, string> {
   return withTypes(SOURCES[name]);
 }
 
+/** @x/m has a link to its file; @x/pf has none, as its file is a .cts one. */
+const PATHS: Readonly<Record<string, string>> = {
+  "package.json": `{"type":"module"}`,
+  "tsconfig.json": JSON.stringify({
+    compilerOptions: { strict: true, target: "es2022", module: "nodenext", allowImportingTsExtensions: true, noEmit: true, paths: { "@x/m": ["./m.ts"], "@x/pf": ["./pf.cts"] } },
+    files: ["api.d.ts", "main.ts", "pf.cts"],
+  }),
+  "api.d.ts": `declare module "@x/m" { export const k: number }\ndeclare module "@x/pf" { export interface Pf { x: number; y: number } }\n`,
+  "m.ts": "export const k: number = 5;\n",
+  "pf.cts": "const q = 1;\n",
+};
+
+/** Class C implements I by the block's J, and not by the file's, which the links
+ * lead to: in the rounds with them I's constant is refused for good, in the
+ * others it may be stored as C. The last pair has no links, and is tried for
+ * the type Pf. */
+export const DIFFERS: Readonly<Record<string, string>> = {
+  ...PATHS,
+  "tsconfig.json": PATHS["tsconfig.json"]!.replace(`"@x/pf"`, `"@x/i":["./i.ts"],"@x/pf"`),
+  "i.ts": "export interface I { m(x: string): string; m(x: number): number }\n",
+  "api.d.ts": `declare module "@x/m" { import type { I } from "@x/i"; export interface J extends I {} export const J: number }\ndeclare module "@x/pf" { export interface Pf { x: number; y: number } }\n`,
+  "m.ts": "export interface J { z?: number }\nexport const J: number = 5;\n",
+  "main.ts": `import { J } from "@x/m";
+import type { I } from "./i.ts";
+import type { Pf } from "@x/pf";
+class C implements J { m(x: string): string; m(x: number): number; m(x: any): any { return x; } hidden = 2; }
+const t = (v: I): string => (v instanceof C ? "C" + v.hidden : "r");
+export const bag: I = { m: (x: any): any => x };
+console.log(J, t(new C()), bag.m("q"));
+${ADD.replaceAll("Pt", "Pf")}`,
+};
+
 function withTypes(src: string): Record<string, string> {
   const files: Record<string, string> = {};
   let head = "";
@@ -194,6 +238,8 @@ function withTypes(src: string): Record<string, string> {
     head += `/// <reference path="./pt.d.ts" />\n`;
     files["pt.d.ts"] = PT;
   }
+  if (src.includes("@x/m") || src.includes("(p: Pf")) Object.assign(files, PATHS);
+  if (src.includes("(p: Pf")) head += `import type { Pf } from "@x/pf";\n`;
   if (src.includes("(p: Pt")) head += `import type { Pt } from "@x/pt";\n`;
   return { "main.ts": `${head}${src}export {};\n`, ...files };
 }

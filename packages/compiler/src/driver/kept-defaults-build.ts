@@ -8,7 +8,11 @@
  *
  * Around both, a module that fails after the lowering may name a round of the
  * lowering to go on from (frontend/lowering/lowering-rounds.ts says which do):
- * while there is such a round, the program is built again from it on.
+ * while there is such a round, the program is built again from it on. And after
+ * a failed module of a round before the new forms' pair, the build without what
+ * its lowering added has no round with a new form. That goes for a library's second build
+ * too, the one without generic values (compile-wasm-library.ts), which is made
+ * inside this one with the same AddedLowerings.
  *
  * The build again without the crossing starts at the first round, and can be
  * refused in every one, while the failed module left a round to go on from.
@@ -64,6 +68,11 @@ interface RoundsBuild {
   /** The first round its lowerings leave to try (LowerResult.nextRound); 0
    * where no module of theirs has one. */
   next: number;
+  /** Has a lowering given a module of a round before the new forms' pair? The
+   * next one, which there is only if that module fails, leaves the forms out
+   * (LowerOptions.newForms): the one without the crossing, without the kept
+   * defaults, or without a library's generic values. */
+  older: boolean;
   /** What a failure of the last module is to say in place of its own
    * (LowerResult.refusedBefore). */
   refused: CompileResult | null;
@@ -73,36 +82,36 @@ interface RoundsBuild {
   stepLeft: boolean;
 }
 
-const newRounds = (from: number | undefined, stepNow = false): RoundsBuild => ({ from, next: 0, refused: null, stepNow, stepLeft: false });
-
-const roundsLeft = (r: RoundsBuild): boolean => r.next > 0 && r.next <= ROUNDS.length;
+const newRounds = (from: number | undefined, stepNow = false): RoundsBuild => ({ from, next: 0, older: false, refused: null, stepNow, stepLeft: false });
 
 /** Does the step wait for the rounds an earlier lowering of the build left? */
-const stepWaits = (r: RoundsBuild): boolean => r.from === undefined && !r.stepNow && roundsLeft(r);
+const stepWaits = (r: RoundsBuild): boolean => r.from === undefined && !r.stepNow && r.next > 0 && r.next <= ROUNDS.length;
 
 /** What a build came to: its result, or the exception it ended in. */
 type End = { readonly result: CompileResult } | { readonly error: unknown };
 const succeeded = (end: End): boolean => "result" in end && end.result.ok;
 
-export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>): Promise<CompileResult> {
+/** `last`: the number of the last round. */
+export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>, last = ROUNDS.length): Promise<CompileResult> {
   const skip: SkipBuild = { setting: skipRefusedSetting(), skipped: false };
   let end: End;
   try {
-    end = await buildRounds(build, skip);
+    end = await buildRounds(build, skip, last);
   } catch (error) {
-    // The rule for them is wrong. No program pays for that ("check" says so).
+    // The rounds differ, or the rule for them is wrong. No program pays for
+    // that ("check" says so).
     if (skip.setting !== "on" || !(error instanceof NotFinal)) throw error;
     skip.skipped = true;
     end = { error };
   }
-  if (!succeeded(end) && skip.skipped) end = await buildRounds(build, { setting: "off", skipped: false });
+  if (!succeeded(end) && skip.skipped) end = await buildRounds(build, { setting: "off", skipped: false }, last);
   if ("error" in end) throw end.error;
   return end.result;
 }
 
 /** The build and those that follow it if it fails. What it ends in; it throws
  * only NotFinal. */
-async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResult>, skip: SkipBuild): Promise<End> {
+async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResult>, skip: SkipBuild, last: number): Promise<End> {
   const buildFrom = async (rounds: RoundsBuild): Promise<End> => {
     let end: End;
     try {
@@ -117,7 +126,7 @@ async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResu
   let rounds = fromFirst;
   const first = await buildFrom(rounds);
   let end = first;
-  while (!succeeded(end) && roundsLeft(rounds)) {
+  while (!succeeded(end) && rounds.next > 0 && rounds.next <= last) {
     rounds = newRounds(rounds.next);
     end = await buildFrom(rounds);
   }
@@ -132,8 +141,14 @@ async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResu
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; lastStep?: false; skipRefused: SkipRefused } =>
-  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, skipRefused: a.skip.setting, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}), ...(stepWaits(a.rounds) ? { lastStep: false } : {}) });
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; newForms?: false; lastStep?: false; skipRefused: SkipRefused } => ({
+  ambientUnions: a.unions.allowed,
+  keptDefaults: a.defaults.allowed,
+  skipRefused: a.skip.setting,
+  ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}),
+  ...(a.rounds.older ? { newForms: false as const } : {}),
+  ...(stepWaits(a.rounds) ? { lastStep: false as const } : {}),
+});
 
 /** Notes which of them the lowering has. */
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
@@ -143,6 +158,7 @@ export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: 
   if (lowered.module === null && stepWaits(a.rounds)) a.rounds.stepLeft = true;
   const next = lowered.nextRound ?? 0;
   if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
+  if (lowered.module !== null && lowered.newForms !== true) a.rounds.older = true;
   a.rounds.refused = lowered.refusedBefore !== undefined ? { ok: false, diagnostics: lowered.refusedBefore, sourceTexts: sourceTexts() } : null;
 }
 

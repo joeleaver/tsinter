@@ -27,6 +27,15 @@
  * implements is stored as the class or as its record (S157), which a statement
  * in a body decides, and one of the two can be `any`.
  *
+ * FROM ROUND TO ROUND the answer is the same too, but for the links of a module
+ * that a file implements (../implemented-modules.ts, on in the rounds with that
+ * lift). They lead no type elsewhere, so the constant and its members read the
+ * same. Which class implements an interface is read off names, though, and a
+ * name that is a type and a value leads to the file's: `class C implements J`,
+ * where the block's J extends I and the file's does not. Each round is still
+ * right about itself. lowering-rounds.ts expects one answer of all rounds, and
+ * where they differ has the program built with nothing put off.
+ *
  * So the members before the method are held to a list of what is never `any`,
  * and whatever is not on it says no: a refusal seen too late costs time, one
  * claimed wrongly costs a program. */
@@ -38,7 +47,7 @@ import type { Lowerer } from "./lowerer.js";
 /** What is done with a round that comes to such a constant: it is left there and
  * put off ("on"), lowered to its end as if there were no such rule ("off"), or
  * lowered to its end and held to the rule ("check": NotFinal is thrown where one
- * of its lowerings gives a module). */
+ * of its lowerings gives a module, or where the rounds differ). */
 export type SkipRefused = "on" | "off" | "check";
 
 /** The setting of this process. For tests and measurements: a program comes out
@@ -81,7 +90,7 @@ export const LOWERED_AGAIN_WITH: Readonly<Record<keyof LowererMode, string>> = {
   closedSlots: "only in the step after the last round, which never stops",
   keptDefaults: "`??` in bodies and initializers",
   ownModules: "types of `declare module` blocks, and none is on the list",
-  refusalLifts: "a read in a body; slots beside those of a method that has a form (types/dual-members.ts)",
+  refusalLifts: "reads, calls, spreads and `in`, in bodies and initializers; slots beside those of a method that has a form (types/dual-members.ts); the links of one round are the same in all its lowerings (the header)",
   externalFns: "which functions are called from outside",
   classUnionChecks: "checks of narrowed reads",
   subclassChecks: "checks of narrowed reads",
@@ -89,6 +98,7 @@ export const LOWERED_AGAIN_WITH: Readonly<Record<keyof LowererMode, string>> = {
   extrasLive: "slots beside those of array types",
   matchRows: "the type of a match result",
   keyedLive: "the layout of records with an index signature, and none is on the list",
+  indexTargets: "the layout of records whose members all have a form, and none becomes dynamic (types/record-type.ts asks after the members)",
   orderLive: "the key order of records that have a form",
   optionalLive: "which fields of a record are optional; no optional member is on the list",
   restKeys: "slots for the keys of a subclass",

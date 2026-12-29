@@ -137,7 +137,11 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     case "call": {
       const callee = r["callee"] as string;
       const args = r["args"] as IrExpr[];
-      if (isCopyHelper(callee)) cx.sites.push({ callee, arg: args[0], loc: r["loc"] as SrcLoc, where: cx.curFn, top: cx.curTop, dest: destOf(cx, parent, pkey, r), spread: isSpread(cx, r) });
+      if (isCopyHelper(callee)) {
+        const spread = isSpread(cx, r);
+        if (spread) cx.spreadsLists = true;
+        cx.sites.push({ callee, arg: args[0], loc: r["loc"] as SrcLoc, where: cx.curFn, top: cx.curTop, dest: destOf(cx, parent, pkey, r), spread });
+      }
       if (ARG_MUTATOR.test(callee) && args[0]) {
         noteWrite(cx, tkey(args[0].type));
         kids = ["args"];
@@ -233,7 +237,8 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       const recv = r["receiver"] as IrExpr;
       if (MUTATING_ARR.has(m) && !cx.building) noteWrite(cx, tkey(recv.type));
       if ((m === "indexOf" || m === "includes") && recv.type.kind === "array") cx.identity.add(tkey(recv.type.elem));
-      if (READING_ARR.has(m)) kids = m === "push" || m === "with" ? ["receiver", "args"] : ["receiver"];
+      if (m === "pushSpread") cx.spreadsLists = true;
+      if (READING_ARR.has(m)) kids = m === "push" || m === "with" || (m === "pushSpread" && cx.spreadParts) ? ["receiver", "args"] : ["receiver"];
       else if (m === "indexOf" || m === "includes") kids = ["receiver", "args"];
       break;
     }

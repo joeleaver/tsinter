@@ -19,10 +19,13 @@
  * functions, methods and function literals are not covered (their result
  * stays typed, as before). */
 import * as ts from "../ts7/adapter.js";
+import { exportLinksOf } from "../dts-bridge.js";
 import type { Lowerer } from "./lowerer.js";
 import type { FailureText } from "./arm-failures.js";
 
-/** Per program (every lowering pass): for each async function declaration
+/** Per program (every lowering pass), and apart while exports of blocks lead
+ * to files (dts-bridge.ts exportLinksOf: other references reach a function
+ * then): for each async function declaration
  * (asyncDecl), the first reference to it that is not an awaited direct
  * call, or null when every one is (blockerIndex). */
 const indexes = new WeakMap<object, Map<ts.FunctionDeclaration, ts.Node | null>>();
@@ -81,11 +84,12 @@ function firstBlocker(L: Lowerer, fn: ts.FunctionDeclaration): ts.Node | null {
  * specifiers and `export default f` are no uses themselves: the names they
  * bind are judged where they are used. */
 function blockerIndex(L: Lowerer): Map<ts.FunctionDeclaration, ts.Node | null> {
-  let index = indexes.get(L.program);
+  const key = exportLinksOf(L.program) ?? L.program;
+  let index = indexes.get(key);
   if (index !== undefined) return index;
   const out = new Map<ts.FunctionDeclaration, ts.Node | null>();
   index = out;
-  indexes.set(L.program, out);
+  indexes.set(key, out);
   const files = L.program.getSourceFiles().filter((sf) => !sf.isDeclarationFile);
   const byFile = new Map<ts.SourceFile, ts.FunctionDeclaration[]>();
   // The spellings a reference to one of them can take: its own name, and

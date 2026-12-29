@@ -23,6 +23,7 @@ import {
 } from "../../../ir/nodes.js";
 import { adapterFactory } from "../fn-adapter-factory.js";
 import { isMemberSlot } from "../calls/closed-member.js";
+import { holdsIndexTarget } from "../index-targets.js";
 import { restPackAdapter } from "../rest-pack-adapter.js";
 import { absentArg, cleanFuncAdaptable, surplusParamsAbsent } from "../fn-value-arity.js";
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
@@ -244,6 +245,7 @@ export const lwFnAdaptersPart = {
       }
     }
     if (toT.ret.kind === "void" && fromT.ret.kind === "jsval") return null;
+    if ((strandParams || strandRet) && (holdsIndexTarget(this, fromT) || holdsIndexTarget(this, toT))) return null;
     const key = `fnadapt:${typeKey(fromT)}:${typeKey(toT)}`;
     const existing = this.retagHelpers.get(key);
     if (existing) return existing;

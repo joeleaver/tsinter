@@ -125,6 +125,14 @@ export function isJsSourceFile(sf: ts.SourceFile): boolean {
   return isJsSourceFileName(sf.fileName);
 }
 
+/** Does the program hold a JavaScript file: one it compiles (its own, or
+ * an npm package's; `moduleOrder` has those), or one only an `import()`
+ * names? */
+export function programHasJsFile(program: ts.Program, moduleOrder: readonly ts.SourceFile[]): boolean {
+  const isJs = (sf: ts.SourceFile): boolean => !sf.isDeclarationFile && isJsSourceFile(sf);
+  return moduleOrder.some(isJs) || program.getSourceFiles().some(isJs);
+}
+
 /** `import type …` declarations and named clauses whose every element is
  * `type`-qualified are ERASED by tsc at emit — Node's module graph has no
  * edge there, so module order, cycle detection, init calls, and the

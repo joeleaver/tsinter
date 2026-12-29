@@ -211,6 +211,15 @@ export function unsupportedDiag(
   return diag;
 }
 
+/** GH #1107 (SEMANTICS.md S130): an export the program declares in a
+ * `declare module` block and implements in a file of its own, where the two
+ * do not go together. `problem` names the export and what differs. */
+export function implementedExportDiag(problem: string, loc: SrcLoc, hint?: string): ScrDiagnostic {
+  const diag: ScrDiagnostic = { code: "SC1013", message: `${problem} (SEMANTICS.md S130)`, loc, milestone: "later" };
+  if (hint !== undefined) diag.hint = hint;
+  return diag;
+}
+
 function plural(feature: string): boolean {
   const head = feature.split(" (")[0]!.trim();
   return /s$/.test(head) && !/(?:ness|this|ss)$/.test(head);

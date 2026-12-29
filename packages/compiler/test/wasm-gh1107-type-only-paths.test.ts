@@ -136,25 +136,41 @@ a.w = 5;
 console.log(list[0] === a, list[0]);
 `;
 const SLOT = `interface Reg { pick<T>(xs: T[], i: number): T }\nconst reg: Reg = { pick: (xs, i) => xs[i]! };\nconsole.log(reg.pick([1, 2], 1), reg.pick(["a", "b"], 0));\n`;
-/** The lowerings each takes: none of the older ones is given up. */
+/** The lowerings each takes: none of the older ones is given up. A module that
+ * can be linked to its file has its types with those of the own modules, so of
+ * the rounds with "file" only those without the links are there
+ * (lowering-rounds.ts). */
 const KEPT: [Row, string[]][] = [
   [globals("TP-30 a program the first round builds", ""), ["none: built"]],
   [globals("TP-31 one that needs the types of another module", USES_OTHER, OTHER), ["none: refused", "own: built"]],
   [globals("TP-32 the same, and a call through an interface", `${USES_OTHER}interface Op { run(n: number): number }\nconst op: Op = { run: (n) => n + 1 };\nconst use = (o: Op): number => o.run(2);\nconsole.log(use(op));\n`, OTHER), ["none: refused", "own: built"]],
   [globals("TP-33 one that needs the getter lift", `interface Api { at(): number }\nlet n = 0;\nconst api: Api = { get at() { n++; return () => n; } };\nconsole.log(api.at(), n);\n`), ["none: refused", "field+getter: built"]],
   [globals("TP-34 one that needs the field lift", `interface P2 { x: number; y: number }\ninterface P3 { x: number; z: string }\nconst at = (p: number | P2 | P3): number => (typeof p === "number" ? p : p.x);\nconsole.log(at({ x: 1, y: 2 }), at({ x: 3, z: "z" }), at(5));\n`), ["none: refused", "field: built"]],
-  [globals("TP-35 one that a closed slot builds", SLOT), ["none: refused", "field+getter+file: refused", "step, none: built"]],
-  [globals("TP-36 one that a record family builds", FAMILY), ["none: refused", "field+getter+file: refused", "step, none: built"]],
-  [globals("TP-37 another module's types and a closed slot", USES_OTHER + SLOT, OTHER), ["none: refused", "own: refused", "field+getter+file: refused", "own+field+getter+file: refused", "step, none: refused", "step, own: built"]],
+  [globals("TP-35 one that a closed slot builds", SLOT), ["none: refused", "field+getter: refused", "own+field+getter: refused", "field+getter+file: refused", "step, none: built"]],
+  [globals("TP-36 one that a record family builds", FAMILY), ["none: refused", "field+getter: refused", "own+field+getter: refused", "field+getter+file: refused", "step, none: built"]],
+  [globals("TP-37 another module's types and a closed slot", USES_OTHER + SLOT, OTHER), ["none: refused", "own: refused", "field+getter: refused", "own+field+getter: refused", "field+getter+file: refused", "own+field+getter+file: refused", "step, none: refused", "step, own: built"]],
 ];
 
 const BUILT = { "packages/m/package.json": `{"name":"m","type":"module","exports":{"types":"./i.d.ts","default":"./i.js"}}`, "packages/m/i.js": VALUE, "packages/m/i.d.ts": `export interface One { a: number }\n`, "packages/m/math.ts": VALUE };
+/** Node finds the file by tsconfig `paths` only through the project's loader
+ * (S130). */
+const WITH_LOADER = { NODE_OPTIONS: `--import ${new URL("../../../tests/real-apps-top10/harness/node-src-loader.mjs", import.meta.url).href}` };
+/** Refused with the types alone (own-modules.ts "a file of the program"), as a
+ * value could come in under the name or the file is a package's. The link to
+ * the file gives an import the file's value (implemented-modules.ts). */
+const LINKED: Row[] = [
+  { ...row("TP-50 a value import", `${REF}import { len } from "@x/math";\n${TYPES.replace(REF, "")}${ONLY}console.log(len(p));\n`), env: WITH_LOADER },
+  { ...row("TP-51 an import without `type`", `${REF}import { Pt, Vec3 } from "@x/math";\n${ONLY}`), env: WITH_LOADER },
+  { ...row("TP-52 an import with `type` on each name", `${REF}import { type Pt, type Vec3 } from "@x/math";\n${ONLY}`), env: WITH_LOADER },
+  row("TP-58 a path into node_modules", TYPES + ONLY, { "node_modules/y/i.ts": VALUE, "node_modules/y/package.json": `{"name":"y"}` }, { "@x/math": ["./node_modules/y/i.ts"] }),
+  row("TP-62 blocks whose tsconfigs lead to two files", `/// <reference path="./sub/more.d.ts" />\n${TYPES}import { q } from "./sub/other.ts";\n${ONLY}console.log(q);\n`, {
+    "sub/more.d.ts": `declare module "@x/math" { export interface Pt { z?: number } }\n`, "sub/tsconfig.json": tsconfig({ "@x/math": ["./other.ts"] }), "sub/other.ts": VALUE,
+  }),
+  { ...row("TP-72 a path into node_modules through a symlink", TYPES + ONLY, { "node_modules/y/math.ts": VALUE, "node_modules/y/package.json": `{"name":"y"}` }, { "@x/math": ["./ln/math.ts"] }), links: { ln: "node_modules/y" } },
+];
 /** Refused as before: a value could come in under the name, or it is not a
  * file of the program that the path names. */
 const REFUSED: [Row, string][] = [
-  [row("TP-50 a value import", `${REF}import { len } from "@x/math";\n${TYPES.replace(REF, "")}${ONLY}console.log(len(p));\n`), "SC2011"],
-  [row("TP-51 an import without `type`", `${REF}import { Pt, Vec3 } from "@x/math";\n${ONLY}`), "SC2011"],
-  [row("TP-52 an import with `type` on each name", `${REF}import { type Pt, type Vec3 } from "@x/math";\n${ONLY}`), "SC2011"],
   [row("TP-53 import() of the name", `${TYPES}${ONLY}export const later = async () => (await import("@x/math")).len(p);\n`), "SC2011"],
   // That no value enters under the name rests on this refusal
   // (own-modules.ts): under the project's loader such an import() gives the
@@ -164,17 +180,12 @@ const REFUSED: [Row, string][] = [
   [row("TP-55 a path to a .d.ts", TYPES + ONLY, { "t/math.d.ts": `export declare const q: number;\n` }, { "@x/math": ["./t/math.d.ts"] }), "SC2011"],
   [row("TP-56 a path to a .js that the program runs", `${TYPES}import { q } from "./impl.js";\n${ONLY}console.log(q);\n`, { "impl.js": VALUE }, { "@x/math": ["./impl.js"] }), "SC2011 values of type 'Pt'"],
   [row("TP-57 two targets, a .js before the .ts", TYPES + ONLY, { "impl.js": VALUE }, { "@x/math": ["./impl.js", "./math.ts"] }), "SC2011"],
-  [row("TP-58 a path into node_modules", TYPES + ONLY, { "node_modules/y/i.ts": VALUE, "node_modules/y/package.json": `{"name":"y"}` }, { "@x/math": ["./node_modules/y/i.ts"] }), "SC2011"],
   [row("TP-59 an installed package of that name", TYPES + ONLY, { "node_modules/@x/math/package.json": `{"name":"@x/math","main":"i.js"}`, "node_modules/@x/math/i.js": `exports.q = 1;\n` }), "SC2011"],
-  [{ ...row("TP-60 a path into a workspace package that Node runs as built", `${TYPES}import type { One } from "m";\n${ONLY}export const one: One = { a: 1 };\n`, BUILT, IN_M), links: LINK_M }, "SC2011 values of type 'Pt'"],
+  [{ ...row("TP-60 a path into a workspace package that Node runs as built", `${TYPES}import type { One } from "m";\n${ONLY}export const one: One = { a: 1 };\n`, BUILT, IN_M), links: LINK_M }, "SC2013 values from the 'm' package"],
   [row("TP-61 the program's own package, whose built file is missing", TYPES + ONLY, { "package.json": `{"name":"@x/math","type":"module","exports":"./dist/math.js"}`, "src/math.ts": VALUE }, {}), "SC2011"],
-  [row("TP-62 blocks whose tsconfigs lead to two files", `/// <reference path="./sub/more.d.ts" />\n${TYPES}import { q } from "./sub/other.ts";\n${ONLY}console.log(q);\n`, {
-    "sub/more.d.ts": `declare module "@x/math" { export interface Pt { z?: number } }\n`, "sub/tsconfig.json": tsconfig({ "@x/math": ["./other.ts"] }), "sub/other.ts": VALUE,
-  }), "SC2011"],
   [row("TP-71 two blocks, and only the folder of one has the entry", `/// <reference path="./sub/more.d.ts" />\n${TYPES}${ONLY}`, {
     "sub/more.d.ts": `declare module "@x/math" { export interface Pt { z?: number } }\n`, "sub/tsconfig.json": tsconfig({ "@x/math": ["./other.ts"] }), "sub/other.ts": VALUE,
   }, {}), "SC2011"],
-  [{ ...row("TP-72 a path into node_modules through a symlink", TYPES + ONLY, { "node_modules/y/math.ts": VALUE, "node_modules/y/package.json": `{"name":"y"}` }, { "@x/math": ["./ln/math.ts"] }), links: { ln: "node_modules/y" } }, "SC2011"],
   [row("TP-63 a block that a .d.ts with exports adds", `/// <reference path="./aug.d.ts" />\n${TYPES}${ONLY}`, { "aug.d.ts": `export {};\ndeclare module "@x/math" { interface Pt { z?: number } }\n` }), "SC2011"],
   [row("TP-64 only such a block: the types are the file's", `/// <reference path="./aug.d.ts" />\nimport type { Pt } from "@x/math";\nimport { mk } from "./math.ts";\nconst p: Pt = mk(3);\np.z = 4;\nconsole.log(p.x, p.z);\n`, {
     "math.ts": `export interface Pt { x: number; y: number }\nexport const mk = (x: number): Pt => ({ x, y: 1 });\n`, "aug.d.ts": `export {};\ndeclare module "@x/math" { interface Pt { z?: number } }\n`,
@@ -208,16 +219,18 @@ const PLAIN = { "lib/math.ts": `export const vec3 = { add: (a: readonly [number,
 const LAYERS_BUILT: Row[] = [
   layers("TP-80 two tsconfigs that lead to one file", "../lib/math.ts", "./math.ts"),
   layers("TP-81 one of the two has the entry, and only its folder imports the name", "../lib/math.ts", null, PLAIN),
-];
-/** Importers whose tsconfigs differ on the name: refused before any lowering,
- * as before, type-only imports too (dev-graph.ts, S130). So a block's types are
- * never taken where one importer means another module. */
-const LAYERS_REFUSED: Row[] = [
+  // The importer without the entry asks for types only, and the name leads
+  // nowhere from it: it takes no part (dev-graph.ts, S130).
   layers("TP-82 only the importing folder has the entry", "../lib/math.ts", null),
   layers("TP-83 the same, and values of the type go both ways", "../lib/math.ts", null, {
     "lib/shift.ts": `/// <reference path="../app/api.d.ts" />\nimport type { Pt } from "@x/math";\nexport const origin: Pt = { x: 10, y: 20 };\nexport const shift = (p: Pt): Pt => ({ x: p.x + origin.x, y: p.y });\n`,
   }, `import { shift, origin } from "../lib/shift.ts";\norigin.x = p.x;\nconsole.log(len(shift(p)));\n`),
   layers("TP-84 only the folder of the file has the entry", null, "./math.ts"),
+];
+/** Importers whose tsconfigs lead the name to two files: refused before any
+ * lowering, type-only imports too (dev-graph.ts, S130). So a block's types are
+ * never taken where one importer means another module. */
+const LAYERS_REFUSED: Row[] = [
   layers("TP-85 the entries lead to two files", "./own.ts", "./math.ts", { "app/own.ts": VALUE }),
 ];
 
@@ -231,6 +244,7 @@ for (const backend of LANES) {
       }, 120_000);
     }
     for (const [r, code] of REFUSED) test(`refused: ${r.id}`, () => checkRefuses(scratch, r, code, undefined, backend), 120_000);
+    for (const r of LINKED) test(`linked: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
     for (const r of LAYERS_BUILT) test(`fixed: ${r.id}`, () => checkRow(scratch, r, backend), 120_000);
     for (const r of LAYERS_REFUSED) test(`refused: ${r.id}`, () => checkRefuses(scratch, r, "its importers resolve it to different modules", "SC2011", backend), 120_000);
     // As the same type outside a block is: no engine is what it lacks.
@@ -243,7 +257,8 @@ for (const backend of LANES) {
     }, 120_000);
     test("TP-20 the module without the other types fails after the lowering: the round with them is next", async () => {
       lowered.breaks = ["field+getter+file"];
-      await checkRow(scratch, row("TP-20", `/// <reference path="./o.d.ts" />\n${TYPES}${USE}const never = (q: import("@x/other").Q): number => q.a;\n`, { "o.d.ts": OTHER }), backend);
+      // (A .cts file has no link, so its module needs the rounds with "file".)
+      await checkRow(scratch, row("TP-20", `/// <reference path="./o.d.ts" />\n${TYPES}${ONLY}const never = (q: import("@x/other").Q): number => q.a;\n`, { "o.d.ts": OTHER, "math.cts": `const q = 1;\n` }, { "@x/math": ["./math.cts"] }), backend);
       expect(lowered.seen).toEqual(["none: refused", "own: refused", "field+getter+file: built, fails later", "own+field+getter+file: built"]);
     }, 120_000);
   });
