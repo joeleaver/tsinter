@@ -12,6 +12,7 @@ import { cjsLexerVisibleNames } from "../cjs-lexer/lex.js";
 import { STUB_BUILTIN_EXPORTS } from "../stub-builtin-exports.js";
 import { isRelativeSpecifier, stubBuiltinModuleOf } from "../shared.js";
 import type { StartupCrash } from "./load-result.js";
+import { parsesInNode } from "./early-errors.js";
 import { linksForCertain } from "./module-record.js";
 import { isNodeEsmFile7, isCjsJsFile7, locOf7 } from "./module-forms.js";
 import { resolveImport7, resolveNpmImport7, npmStaticDepSf7 } from "./import-targets.js";
@@ -176,6 +177,9 @@ export function cjsNamedImportLinkCheck(
       const names = stmt.exportClause !== undefined && ts.isNamedExports(stmt.exportClause) ? stmt.exportClause.elements : [];
       return names.every((e) => e.isTypeOnly || linksPastBlock(sf, from, (e.propertyName ?? e.name).text));
     });
+  /** Does Node parse `sf`? Its early errors, a `@ts-ignore` may hide. */
+  const parses = (sf: ts.SourceFile): boolean =>
+    sf.isDeclarationFile || sf.fileName.endsWith(".json") || parsesInNode(sf.fileName, sf.text, isNodeEsmFile7(sf));
   const firstInvisibleOf = (sf: ts.SourceFile): BadCjsImport | null => {
     const entries: { local: string; exportName: string; nameNode: ts.Node; binding: ts.Node; spec: ts.StringLiteral; dep: ts.SourceFile | string }[] = [];
     for (const stmt of sf.statements) {
@@ -247,8 +251,10 @@ export function cjsNamedImportLinkCheck(
   };
   let bad = isNodeEsmFile7(entry) ? dfs(entry) : null;
   // An error taken back uncovers what this check does not look at, such as a
-  // name that a JavaScript module lacks: Node refuses that program too. So the error stands unless all of the graph links.
-  if (bad === null && past !== null && ![...visited].every(allLink)) bad = past;
+  // name that a JavaScript module lacks, or two `export default` under a
+  // `@ts-ignore`: Node refuses that program too. So the error stands unless all
+  // of the graph links, and every module Node loads parses.
+  if (bad === null && past !== null && !([...visited].every(allLink) && [...visited, ...moduleOrder].every(parses))) bad = past;
 
   // ESM modules only require() reaches: same invisibility, but Node's
   // SyntaxError fires mid-evaluation at the require — a pointed fence

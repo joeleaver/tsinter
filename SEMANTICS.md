@@ -12916,9 +12916,10 @@ refuses a mismatch that Node never meets (the loader drops the import, S177).
 that the file exports, and the checker then takes the import for one of a name
 with no value. The program is a SyntaxError as in Node, unless the module's own
 source, followed through `export *` as the engine does, has the name for
-certain, and every other name the program's modules import is there for certain
-too. Where the source does not say, the error stays, which is wrong if the name
-is there: behind a declaration file, a package, a `.cts` file, `import x = N.y`,
+certain, every other name the program's modules import is there for certain
+too, and Node parses every module: two `export default`, or a `let` declared
+twice, are a SyntaxError in Node also under a `@ts-ignore`. Where the source
+does not say, the error stays, which is wrong if the name is there: behind a declaration file, a package, a `.cts` file, `import x = N.y`,
 or an `export default x` where the file only imports `x`. In a program that links that way, a value that only a
 `declare module` block declares is read from the file, compared as above, or
 the read is refused (SC1013), whatever the value is: an enum, a namespace, or

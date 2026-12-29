@@ -44,6 +44,9 @@ importers:
       '@tsinter/runtime':
         specifier: workspace:*
         version: link:../runtime
+      acorn:
+        specifier: 8.17.0
+        version: 8.17.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
