@@ -239,7 +239,8 @@ const HELPER = /^%(?!init\.)[a-z][a-z0-9]*(\.[A-Za-z]+)*\.\d+$/;
 export function settleOtherKeys(L: Lowerer, functions: readonly IrFunction[]): void {
   if (L.otherKeys.size === 0 && !L.otherKeyStores) return;
   const { lost, copied, stores, remade } = keysLeftBehind(L, functions);
-  refuseKeysLost(L, functions, (id) => lost.has(id) || remade.has(id));
+  const restLost = [...L.emptyRests].some((id) => lost.has(id));
+  refuseKeysLost(L, functions, (id) => restLost || lost.has(id) || remade.has(id));
   for (const fn of functions) {
     const helper = L.otherKeys.get(fn.name);
     const names = helper === undefined ? undefined : lost.get(helper.shapeId);

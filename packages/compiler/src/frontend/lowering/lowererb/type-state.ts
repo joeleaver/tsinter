@@ -79,6 +79,9 @@ export class LowererTypeState extends LowererClassFnState {
   /** The records without fields that have no key the program could miss: an
    * object literal `{}`, or a spread of a record of the same type. */
   readonly keylessLiterals = new WeakSet<IrExpr>();
+  /** The record types a `{ a, ...rest }` took every field from, which leaves
+   * a `{}` that shows no key such a record had lost. */
+  readonly emptyRests = new Set<string>();
   /** Did a write of another key get lowered (its blocks: otherKeyWrite)? */
   otherKeyStores = false;
   /** The stops that took the place of such writes, and all such writes
