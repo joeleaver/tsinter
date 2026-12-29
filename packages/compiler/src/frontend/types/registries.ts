@@ -7,6 +7,16 @@ import type { ShapeOpenings } from "./opened-types.js";
 import type { ShapeFamilies } from "./record-families.js";
 import { canKeepOrder, orderShapeKey } from "../lowering/record-order/live.js";
 
+/** The ids a registry gave, for one that gives them again (keepIds). Without
+ * the registry itself, which holds its lowering. */
+export interface GivenIds {
+  readonly count: number;
+  readonly byKey: ReadonlyMap<string, string>;
+  readonly byType: readonly ReadonlyMap<ts.Type, string>[];
+  /** Has the shape `id` these fields, by name, and this form? */
+  readonly isLike: (id: string, form: Pick<IrRecordShape, "fields" | "tuple" | "indexValue">) => boolean;
+}
+
 /** The frontend's record-shape interner. Records are monomorphic structural
  * shapes: fields sorted by name form the canonical identity, and two types
  * with the same canonical field list share one shapeId (and later one C
@@ -31,6 +41,14 @@ export class ShapeRegistry {
   /** The checker type each shape was first mapped from, where that alone gives
    * the shape. */
   readonly typeOf = new Map<string, ts.Type>();
+  /** The shape of each such checker type. */
+  readonly idOf = new Map<ts.Type, string>();
+  /** The registry whose ids this one gives again (keepIds). */
+  private numbered: GivenIds | null = null;
+  /** How many ids it gave that are not `numbered`'s. */
+  private added = 0;
+  /** The checker type being mapped, where ids are kept. */
+  private mapped: ts.Type | null = null;
   /** The shapes whose one order (declaredOrder) is the order a spread
    * literal creates its keys in (GH #633): first construction wins, so a
    * record of the shape built in another order cannot answer by it
@@ -83,13 +101,53 @@ export class ShapeRegistry {
     return this.orderLive.size > 0 && canKeepOrder(shape) && this.orderLive.has(orderShapeKey(shape.fields));
   }
 
+  /** Gives each shape the id it has in `from`, a lowering of the same program,
+   * whatever the order in which they are mapped here. A union's members are
+   * sorted by these ids, so one that `from` has too keeps its order. A shape is
+   * the same one if it has the same key, or comes from the same checker type (a
+   * field may be of an opened type here). Before the first type maps. */
+  keepIds(from: GivenIds): void {
+    this.numbered = from;
+  }
+
+  givenIds(): GivenIds {
+    const { shapes, byKey, byId } = this;
+    const isLike: GivenIds["isLike"] = (id, { fields, tuple, indexValue }) => {
+      const s = byId.get(id);
+      return s !== undefined && (s.tuple === true) === (tuple === true) && (s.indexValue === undefined) === (indexValue === undefined) &&
+        s.fields.length === fields.length && s.fields.every((f, i) => f.name === fields[i]!.name);
+    };
+    return { count: shapes.length + (this.numbered?.count ?? 0), byKey, byType: [this.idOf, this.recIds], isLike };
+  }
+
+  /** Runs `map`, which maps the record type `t`. */
+  mapping<T>(t: ts.Type, map: () => T): T {
+    if (this.numbered === null) return map();
+    const outer = this.mapped;
+    this.mapped = t;
+    try {
+      return map();
+    } finally {
+      this.mapped = outer;
+    }
+  }
+
+  /** The id of a new shape: `key` and `form` are null for a placeholder. */
+  private freshId(key: string | null, t: ts.Type | null, form: Pick<IrRecordShape, "fields" | "tuple" | "indexValue"> | null): string {
+    const from = this.numbered;
+    if (from === null) return `r${this.shapes.length}`;
+    const known = [key === null ? undefined : from.byKey.get(key), ...(t === null ? [] : from.byType.map((ids) => ids.get(t)))];
+    const id = known.find((x) => x !== undefined && !this.byId.has(x) && (form === null || from.isLike(x, form)));
+    return id ?? `r${from.count + this.added++}`;
+  }
+
   /** The shape id a back-reference to an in-progress type resolves to:
    * reuses the type's persistent recursive id or mints a PLACEHOLDER
    * entry (empty fields) the outer frame finalizes. */
   recursiveRef(t: ts.Type): string {
     let id = this.recIds.get(t);
     if (id === undefined) {
-      id = `r${this.shapes.length}`;
+      id = this.freshId(null, t, null);
       const shape: IrRecordShape = { id, fields: [] };
       this.byId.set(id, shape);
       this.shapes.push(shape);
@@ -184,7 +242,7 @@ export class ShapeRegistry {
     let id = this.byKey.get(key);
     if (id !== undefined) this.mergeOptional(id, fields);
     if (id === undefined) {
-      id = `r${this.shapes.length}`;
+      id = this.freshId(key, this.mapped, { fields, ...(tuple ? { tuple: true as const } : {}), ...(indexValue ? { indexValue } : {}) });
       const shape: IrRecordShape = {
         id,
         fields,
@@ -229,6 +287,8 @@ export class ShapeRegistry {
     for (const [k, id] of from.byKey) this.byKey.set(k, id);
     for (const [t, id] of from.recIds) this.recIds.set(t, id);
     for (const [id, t] of from.typeOf) this.typeOf.set(id, t);
+    for (const [t, id] of from.idOf) this.idOf.set(t, id);
+    this.added = from.added;
     for (const id of from.pendingRec) this.pendingRec.add(id);
     for (const id of from.spreadOrdered) this.spreadOrdered.add(id);
     if (from.families !== null) this.families?.adopt(from.families);
@@ -314,6 +374,25 @@ export class UnionRegistry {
   private readonly pendingRec = new Set<string>();
   /** Told when a recursive union is complete (types/known-optional.ts). */
   knownOptional: KnownOptional | null = null;
+  /** ShapeRegistry.keepIds's twin: the registry whose ids this one gives
+   * again, and how many it gave that are not that one's. */
+  private numbered: Omit<GivenIds, "isLike"> | null = null;
+  private added = 0;
+
+  keepIds(from: Omit<GivenIds, "isLike">): void {
+    this.numbered = from;
+  }
+
+  givenIds(): Omit<GivenIds, "isLike"> {
+    return { count: this.unions.length + (this.numbered?.count ?? 0), byKey: this.byKey, byType: [this.recIds] };
+  }
+
+  private freshId(key: string | null, t: ts.Type | null): string {
+    const from = this.numbered;
+    if (from === null) return `u${this.unions.length}`;
+    const id = key !== null ? from.byKey.get(key) : from.byType[0]!.get(t!);
+    return id !== undefined && !this.byId.has(id) ? id : `u${from.count + this.added++}`;
+  }
 
   /** The union id a back-reference to an in-progress union resolves to:
    * reuses the type's persistent recursive id or mints a PLACEHOLDER
@@ -321,7 +400,7 @@ export class UnionRegistry {
   recursiveRef(t: ts.Type): string {
     let id = this.recIds.get(t);
     if (id === undefined) {
-      id = `u${this.unions.length}`;
+      id = this.freshId(null, t);
       const def: IrUnionDef = { id, arms: [] };
       this.byId.set(id, def);
       this.unions.push(def);
@@ -367,7 +446,7 @@ export class UnionRegistry {
     const key = JSON.stringify(arms.map(typeKey));
     let id = this.byKey.get(key);
     if (id === undefined) {
-      id = `u${this.unions.length}`;
+      id = this.freshId(key, null);
       const def: IrUnionDef = { id, arms };
       this.byKey.set(key, id);
       this.byId.set(id, def);
@@ -397,5 +476,6 @@ export class UnionRegistry {
     for (const [k, id] of from.byKey) this.byKey.set(k, id);
     for (const [t, id] of from.recIds) this.recIds.set(t, id);
     for (const id of from.pendingRec) this.pendingRec.add(id);
+    this.added = from.added;
   }
 }

@@ -264,6 +264,10 @@ export class Lowerer extends LowererTypeState {
     if (this.recordFamilies.on) this.shapes.families = new ShapeFamilies(this.recordFamilies, completeTypes(this), (arms) => this.unions.intern(arms));
     this.openedTypes = mode.openedTypes ?? new OpenedTypes(null);
     if (this.openedTypes.on) this.shapes.opened = new ShapeOpenings(this.openedTypes, completeTypes(this));
+    if (this.openedTypes.keptIds !== null) {
+      this.shapes.keepIds(this.openedTypes.keptIds.shapes);
+      this.unions.keepIds(this.openedTypes.keptIds.unions);
+    }
     if (this.optionalLive.size > 0) {
       this.shapes.knownOptional = this.unions.knownOptional = new KnownOptional(this.optionalLive, completeTypes(this));
     }

@@ -296,7 +296,10 @@ export function mapRecordType(widened: ts.Type, ctx: TypeMapperCtx): IrType | nu
   const sensitivityAtEntry = contextResolutions;
   const own = mapOwnRecord(widened, ctx);
   if (own?.kind !== "record" || discoverState !== null) return own;
-  if (contextResolutions === sensitivityAtEntry && !shapes.typeOf.has(own.shapeId)) shapes.typeOf.set(own.shapeId, widened);
+  if (contextResolutions === sensitivityAtEntry) {
+    if (!shapes.typeOf.has(own.shapeId)) shapes.typeOf.set(own.shapeId, widened);
+    shapes.idOf.set(widened, own.shapeId);
+  }
   if (shapes.opened === null || isLiteralType(widened)) return own;
   const arms = shapes.opened.arms(own.shapeId, (t) => mapOwnRecord(t, ctx));
   return arms === null || arms.length === 1 ? own : { kind: "union", unionId: unions.intern(arms) };
@@ -353,7 +356,7 @@ function mapOwnRecord(widened: ts.Type, ctx: TypeMapperCtx): IrType | null {
   const sensitivityAtEntry = contextResolutions;
   let answer: IrType | null;
   try {
-    answer = mapRecordTypeWalk(widened, ctx, sensitivityAtEntry);
+    answer = shapes.mapping(widened, () => mapRecordTypeWalk(widened, ctx, sensitivityAtEntry));
   } catch (e) {
     if (!(e instanceof GroupSignal) || e.target !== widened) throw e;
     // The walk unwound to this frame (every frame between restored its
@@ -364,7 +367,7 @@ function mapOwnRecord(widened: ts.Type, ctx: TypeMapperCtx): IrType | null {
     }
     if (!groupFallback.has(widened)) notePassMemory("record group mapped per path");
     groupFallback.add(widened);
-    answer = mapRecordTypeWalk(widened, ctx, contextResolutions);
+    answer = shapes.mapping(widened, () => mapRecordTypeWalk(widened, ctx, contextResolutions));
     mapRecordBackRefs++; // never memoized: the answer depends on the stack
   }
   if (mapRecordBackRefs === backRefsAtEntry && mapTypeDepthCuts === depthCutsAtEntry && contextResolutions === sensitivityAtEntry) {

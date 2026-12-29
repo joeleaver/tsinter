@@ -31,7 +31,7 @@ import { lowerStaticMethod } from "../classes/members.js";
 import { protoMethodUnits } from "../proto-literal/methods.js";
 import { lowerEmitOverrideSpec } from "../events/emit-overrides.js";
 import { isDualMember } from "../dual-shape.js";
-import { noteRefusedUses } from "../opened-types.js";
+import { notePassOver } from "../opened-types.js";
 import { withCheckedNarrowings, withGetterFields } from "../exprs/operands.js";
 import { checksNarrowing, type Narrowing } from "../../../ir/class-unions.js";
 import type { IrType } from "../../../ir/nodes.js";
@@ -251,7 +251,7 @@ export const lwProgramPart = {
       (this.classUnionChecks && checksNarrowing(e, armsOf)) || (e.kind === "unionNarrow" && this.shapes.opened?.isIn(armsOf(e.unionId) ?? []) === true);
     const r = withGetterFields(this.typeCtx.dualMembers?.any === true ? isGetter : null, spellsGetter(this.moduleOrder.length > 0 ? this.moduleOrder : [this.entry]), () =>
       withCheckedNarrowings(this.classUnionChecks || this.shapes.opened !== null ? checks : null, () => this.lowerProgram()));
-    if (r.module === null) noteRefusedUses(this);
+    notePassOver(this, r.module);
     // Assert mode's counts (the instance that marks); the overlay alone
     // reports its own (LowerResult.narrowingOverlay).
     const na = this.narrowingAssert;

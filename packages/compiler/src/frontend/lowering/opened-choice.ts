@@ -5,7 +5,10 @@
  * WHEN.
  *   (a) Everything refused the program, and a lowering noted a pair.
  *   (b) The module to be kept, one of a round after those six or of the last
- *       step, holds a stop of ALWAYS at a noted place. It is not final then.
+ *       step, holds a stop of alwaysStops at a noted place. It is not final
+ *       then. (The stop for a parameter alone notes no place without opened
+ *       types, as they do not remove it. With them it notes one, where the
+ *       parameter is of an opened type: it ends every call as well.)
  * Never in a program with JavaScript or --dynamic (a refusal there is a stop
  * at run time), nor in a build that the driver starts again after a module
  * failed.
@@ -26,18 +29,25 @@
  * crossing beside a baseline that builds, kept defaults).
  *
  * WHAT IS KEPT. The lowering with opened types where it is whole by the terms
- * its settings had, holds no stop of ALWAYS at a noted place, and none at a
- * place where the module before it had none. Places are compared, not counts:
+ * its settings had, checks no dynamic value into an opened type
+ * (opened-checks.ts), holds no stop of alwaysStops at a noted place, and none at
+ * a place where the module before it had none; none at all where everything was
+ * refused before it. Places are compared, not counts:
  * one helper serves several lines, with the position of the first. Else the
  * module, or the refusal, before it stands. A refusal says which line dropped
  * the attempt; a built module has no place to say it. A checked way back from
  * the opened type (S122) is no such stop: it ends only a program whose value is
  * none of the narrower types.
  *
+ * ORDER OF MEMBERS. Its record types have the ids they have in the lowering
+ * whose settings it has (ShapeRegistry.keepIds): the members of a union are
+ * sorted by them, and a dynamic value takes the first member that fits. So a
+ * union that both have keeps its order.
+ *
  * An opened module takes the place of the one before it for the driver too:
  * its nextRound, refusedBefore and refusedAs are that one's. */
 import type { IrModule, SrcLoc } from "../../ir/nodes.js";
-import { OpenedTypes } from "../types/opened-types.js";
+import { OpenedTypes, type PassIds } from "../types/opened-types.js";
 import { RecordFamilies } from "../types/record-families.js";
 import { AmbientUnions, crossedIfWhole, keptIfWhole } from "./ambient-union-rounds.js";
 import { type ClosedSlotChoice, ClosedSlots } from "./closed-slot-choice.js";
@@ -47,19 +57,16 @@ import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { RoundSettings } from "./lowering-rounds.js";
 import { atKey, TupleArms } from "./tuple-arms.js";
 
-/** THE list of the stops that end the program whatever value comes: by the
- * words of the helper that makes each. A result that its slot can't hold
- * (fn-adapters.ts), a record that is no member of the union it goes to
- * (union-retag.ts strandedCoercionTrap). */
-const ALWAYS: readonly RegExp[] = [/ slot \(the result cannot convert to /, / is not representable in the target union /];
-
-/** The stops of ALWAYS in `m`, by place. One inside an `if` is not among them:
- * that is the check of one member. */
+/** The stops in `m` that end the program whatever value comes, by place: each
+ * has the mark `always` where it is made. A result, or a parameter, that a
+ * function slot can't convert (fn-adapters.ts), a record that is no member of
+ * the union it goes to (union-retag.ts strandedCoercionTrap). One inside an `if`
+ * is not among them: that is the check of one member. */
 export function alwaysStops(m: IrModule): Map<string, SrcLoc> {
   const found = new Map<string, SrcLoc>();
   for (const f of m.functions) {
     for (const s of f.body) {
-      if (s.kind === "runtimeFence" && ALWAYS.some((words) => words.test(s.message))) found.set(atKey(s.loc), s.loc);
+      if (s.kind === "runtimeFence" && s.always === true) found.set(atKey(s.loc), s.loc);
     }
   }
   return found;
@@ -111,12 +118,14 @@ export class OpenedChoice {
   attempt(before: LowerResult | null, placeOf: (round: RoundSettings) => number, again: (round: RoundSettings, run: (fresh: RoundSettings) => OpenedAttempt) => OpenedAttempt): OpenedAttempt {
     const notes = new OpenedTypes(null);
     let from: Made | undefined;
+    let ids: PassIds | null;
     if (before?.module) {
       from = this.made.find((m) => m.result.module === before.module);
       if (from === undefined || !from.opened.found || from.settings.keptDefaults.on || before.module.crossingOnly !== undefined) return NONE;
       const { places } = from.opened;
       if (![...alwaysStops(before.module).keys()].some((at) => places.has(at))) return NONE;
       notes.absorb(from.opened);
+      ids = from.opened.idsIn(before.module);
     } else {
       const noted = this.made.filter((m) => m.opened.found).sort((a, b) => placeOf(a.round) - placeOf(b.round))[0];
       if (noted === undefined) return NONE;
@@ -125,9 +134,10 @@ export class OpenedChoice {
       const [plain, ...others] = own.filter((m) => !m.inStep && m.result.module === null);
       from = own.filter((m) => m.inStep && m.result.module === null).at(-1) ?? (plain && (this.withSlots(plain, others, notes) ?? plain));
       if (from === undefined) return NONE;
+      ids = from.opened.idsIn(null) ?? noted.opened.idsIn(null);
     }
     const chosen = from;
-    return again(chosen.round, (round) => this.open(chosen, round, notes, before));
+    return again(chosen.round, (round) => this.open(chosen, round, notes, ids, before));
   }
 
   /** `plain`, with the closed slots that lift every refusal of it and of the
@@ -150,7 +160,7 @@ export class OpenedChoice {
     return null;
   }
 
-  private open({ settings: s, result: refused }: Made, round: RoundSettings, notes: OpenedTypes, before: LowerResult | null): OpenedAttempt {
+  private open({ settings: s, result: refused }: Made, round: RoundSettings, notes: OpenedTypes, ids: PassIds | null, before: LowerResult | null): OpenedAttempt {
     const settings: KeepingSettings = {
       ambientUnions: new AmbientUnions(s.ambientUnions.on),
       tupleArms: new TupleArms(s.tupleArms.share),
@@ -159,6 +169,7 @@ export class OpenedChoice {
       keptDefaults: new KeptDefaults(false),
     };
     const opened = new OpenedTypes(notes);
+    opened.keptIds = ids;
     const base = before ?? refused;
     let hint: string | null = null;
     const drop = (why: string, loc?: SrcLoc): null => {
@@ -171,9 +182,11 @@ export class OpenedChoice {
       if (result.module === null) return drop(result.diagnostics[0]?.message ?? "refused", result.diagnostics[0]?.loc);
       const unsafe = opened.unsafe ?? (settings.recordFamilies.on ? settings.recordFamilies.unsafe : null);
       if (unsafe !== null) return drop(unsafe);
+      const checked = opened.checked.get(result.module);
+      if (checked !== undefined) return drop("a dynamic value checked into it there could lose fields", checked);
       const had = before?.module ? alwaysStops(before.module) : null;
       for (const [at, loc] of alwaysStops(result.module)) {
-        if (notes.places.has(at) || opened.places.has(at) || (had !== null && !had.has(at))) return drop("the value still has no place there", loc);
+        if (notes.places.has(at) || opened.places.has(at) || had?.has(at) !== true) return drop("the value still has no place there", loc);
       }
       const whole = s.judge?.isWhole(result, settings, base) ?? settings.tupleArms.isWhole(result, base);
       return whole ? result : drop(s.judge?.loss ?? "it would change something else in the program");

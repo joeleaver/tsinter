@@ -194,6 +194,10 @@ export type IrStmt =
    * trap (appendImplicitUndefinedReturn's SC9002) — their construct fences
    * stay compile errors. */
   | { kind: "runtimeFence"; code: string; message: string;
+      /** It ends every call of the function whose body it is in, whatever
+       * value comes. For the choice of a lowering only
+       * (lowering/opened-choice.ts): the backend does not read it. */
+      always?: true;
       /** The line the fence names, when only the run knows it (an f64):
        * a helper shared by several sites is passed its caller's line
        * (SEMANTICS.md S162). The text is then `<message> [<code> at

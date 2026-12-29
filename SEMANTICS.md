@@ -17480,9 +17480,19 @@ optional fields differ, the types are a record family (S179).
 (`frontend/lowering/lowering-rounds.ts`) refuse, so a program that they build keeps its code, and its
 stop. It is one compilation after all others, also after record families, where everything
 refused the program or the module to be kept stops at such a place whatever value comes. It is
-kept only if that stop is gone and no new one of its kind is there; else the module, or the
-refusal, stands as before, and a refusal says at which line the attempt failed. `Object.keys`, a
+kept only if that stop is gone, no method that takes an opened type stops every call for its
+parameter (`worth(t: Real)` where the interface says `worth(t: Token)`: such a program is refused, or
+stops, as before), and there is no stop of these kinds at a place that had none; else the module, or
+the refusal, stands as before, and a refusal says at which line the attempt failed. `Object.keys`, a
 spread or a rest of a value of an opened interface fail it: a union of records has none of them yet.
+
+**Dynamic values.** A dynamic value checked into a union takes the first member that fits (GH #701).
+A union that is there without the opening keeps the order of its members, so its choice is the
+same. An opened interface has the plain record as a member, which fits every such value and would
+lose the others' own fields; so the attempt is not kept where a dynamic value is checked into an
+opened interface, or into a type that holds one: `structuredClone(token)`, `JSON.parse(s) as Token`,
+a function that takes a `Token` and is used as `any`
+(`frontend/lowering/opened-checks.ts`).
 
 **Differences from Node.** An assertion or a cast is not trusted: each use of the value as a member
 asks which one it is (by the union's tag, as two members can have one layout).
@@ -17490,6 +17500,8 @@ asks which one it is (by the union's tag, as two members can have one layout).
 - `need({ kind: "coin" })` with a `need` that checks nothing, and then `t.cents`, or `f(t)` with
   `f(r: Real)`: the program ends by a stop of S122. Node reads `undefined`, or goes on.
 - The same for a cast to the wrong member, `(token as Bar).grams` of a `Coin`.
+- The same without a wrong cast, where a member is written over after it was asked: `token.kind = "bar"`
+  through the interface on a `Coin`, or a call that assigns another member to the variable (GH #1275).
 - Keys print in the order of the type (S041).
 
 **Tested by:** `packages/compiler/test/wasm-opened-types.test.ts`.

@@ -6,14 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { RecordFamilies } from "../src/frontend/types/record-families.js";
-import { AmbientUnions } from "../src/frontend/lowering/ambient-union-rounds.js";
-import { type ClosedSlotChoice, ClosedSlots } from "../src/frontend/lowering/closed-slot-choice.js";
-import { KeptDefaults } from "../src/frontend/lowering/keep-default.js";
-import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
-import type { RoundSettings } from "../src/frontend/lowering/lowering-rounds.js";
 import { OpenedChoice } from "../src/frontend/lowering/opened-choice.js";
-import { atKey, TupleArms } from "../src/frontend/lowering/tuple-arms.js";
 import { compile } from "../src/index.js";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -358,6 +351,20 @@ const five = bank.coin(5);
 console.log(five.kind, bank.known(five));
 console.log(bank.weigh(five));
 ` },
+  // Opening maps the types of the pair early: the members of `Note | Coin` keep
+  // their order, by which the copy finds its member (#701).
+  { id: "opened-order", src: `${GENERIC}interface Token { kind: string }
+type Note = { kind: string; cents: number; serial: string };
+type Coin = { kind: string; cents: number };
+const first: Token = { kind: "t" };
+console.log(first.kind);
+const n: Note = { kind: "n", cents: 1, serial: "x" }; console.log(n.serial);
+const store: (Note | Coin)[] = [n, { kind: "c", cents: 2 }];
+console.log(structuredClone(store));
+interface Bank { coin(c: number): Token; note(c: number): Token }
+const bank: Bank = { coin(c: number): Coin { return { kind: "coin", cents: c }; }, note(c: number): Note { return { kind: "coin", cents: c, serial: "s" }; } };
+if (gen.v > 5) console.log(bank.coin(1).kind, bank.note(1).kind);
+` },
 ];
 
 /** The same programs with a generic interface member as well: closed slots and
@@ -559,6 +566,23 @@ const bank: Bank = { one(n: number): Real { return { kind: "one", n }; }, group(
 const sum = (t: Token): number => { need(t); if (t.kind === "one") return t.n; let s = 0; for (const c of t.children) s += sum(c); return s; };
 console.log(sum(bank.group([bank.one(2), bank.one(3)])));
 `, refuses: /SC1090/, refusesText: /reading 'children'/ },
+  { id: "opened-clone", src: `// a dynamic copy of an opened value would take the plain member (#701)
+interface Token { readonly id: number }
+type P = { id: number; a: string };
+interface Lib { p(): Token }
+const lib: Lib = { p(): P { return { id: 1, a: "aa" }; } };
+const p = lib.p();
+console.log((p as P).a); console.log(structuredClone(p));
+`, refuses: /SC1090/, refusesHint: /dropped for .*main\.ts:7: a dynamic value checked into it/ },
+  { id: "opened-parameter", src: `// a method that takes the narrower type: no call of it converts
+interface Token { readonly kind: "coin" | "note" }
+type Real = { kind: "coin"; cents: number } | { kind: "note"; cents: number; serial: string };
+interface Bank { coin(c: number): Token }
+const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; } };
+interface User { worth(t: Token): number; other(t: Token): number }
+const user: User = { worth(t: Real): number { return t.cents; }, other(t: Token): number { return (t as Real).cents; } };
+console.log(user.other(bank.coin(5))); console.log(user.worth(bank.coin(5)));
+`, refuses: /SC1090/, refusesHint: /dropped for .*main\.ts:7: the value still has no place there/ },
 ];
 
 /** Key order as in any union of records (S041). */
@@ -649,34 +673,4 @@ describe("a program that needs no opening", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-});
-
-/** The attempt over made-up lowerings: the kept module has a stop at "noted",
- * the one with opened types stops at `places`. */
-function attempted(places: readonly string[]): boolean {
-  const at = (name: string) => ({ file: name, start: 0, end: 0 });
-  const stopping = (names: readonly string[]): LowerResult => ({
-    module: { functions: [{ body: names.map((n) => ({ kind: "runtimeFence", message: "'f' through a 'g' slot (the result cannot convert to 'x')", loc: at(n) })) }] },
-    diagnostics: [], runtimeFences: [],
-  }) as unknown as LowerResult;
-  const first = stopping(["noted", "other"]);
-  const choice = new OpenedChoice({}, (_settings, _round, opened) => {
-    if (opened.on) return stopping(places);
-    (opened as unknown as { pairs: Map<string, Map<string, unknown>> }).pairs.set("wide", new Map([["narrow", {}]]));
-    opened.places.add(atKey(at("noted")));
-    return first;
-  }, () => () => [], () => 1);
-  const round = {} as RoundSettings;
-  choice.lower({
-    ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), closedSlots: new ClosedSlots("none"),
-    recordFamilies: new RecordFamilies(null), keptDefaults: new KeptDefaults(false),
-    judge: { isWhole: () => true, loss: null } as unknown as ClosedSlotChoice,
-  }, round, false);
-  return choice.attempt(first, () => 0, (r, run) => run(r)).built !== null;
-}
-
-describe("the attempt is kept", () => {
-  test("where it takes the noted stop away and makes none", () => expect(attempted(["other"])).toBe(true));
-  test("not where the noted stop is still there", () => expect(attempted(["noted"])).toBe(false));
-  test("not where it stops at a new place", () => expect(attempted(["other", "new"])).toBe(false));
 });

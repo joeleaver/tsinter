@@ -221,7 +221,7 @@ export const lwUnionRetagPart = {
         body: [
           // GH #86 review (SEMANTICS.md S122): a check Node never makes — it
           // ends the program; the helper is shared, so no single line.
-          { kind: "runtimeFence", code: "SC1090", message: `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, loc },
+          { kind: "runtimeFence", code: "SC1090", message: `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, always: true, loc },
         ],
         loc,
       });

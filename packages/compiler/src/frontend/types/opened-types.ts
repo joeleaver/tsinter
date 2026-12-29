@@ -12,9 +12,10 @@
  * numbered per lowering, so the wide type goes by its structure (ShapeNames):
  * every type with that structure is opened. The narrow ones are kept as checker
  * types, the same in every lowering, and mapped afresh in each. */
-import { accessorSlotProp, type IrRecordShape, type IrType, type SrcLoc, typeKey } from "../../ir/nodes.js";
+import { accessorSlotProp, type IrModule, type IrRecordShape, type IrType, type SrcLoc, typeKey } from "../../ir/nodes.js";
 import * as ts from "../ts7/adapter.js";
 import { type CompleteTypes, ShapeNames } from "./known-optional.js";
+import type { GivenIds } from "./registries.js";
 
 /** What a lowering's registries say of its record types. */
 export interface NotedShapes {
@@ -64,7 +65,13 @@ function holds(t: IrType, id: string, types: CompleteTypes, seen = new Set<strin
   return new RegExp(`\\brecord:${id}\\b`).test(key);
 }
 
-const placeKey = (loc: SrcLoc): string => `${loc.file}\0${loc.start}`;
+export const placeKey = (loc: SrcLoc): string => `${loc.file}\0${loc.start}`;
+
+/** The ids of a pass's record types and unions. */
+export interface PassIds {
+  readonly shapes: GivenIds;
+  readonly unions: Omit<GivenIds, "isLike">;
+}
 
 /** The pairs a lowering noted, and the types it has opened. */
 export class OpenedTypes {
@@ -80,6 +87,15 @@ export class OpenedTypes {
   private readonly open: ReadonlyMap<string, ReadonlyMap<string, ts.Type>>;
   /** Why the lowering cannot be kept, if it cannot. */
   unsafe: string | null = null;
+  /** By module, where a pass that has opened types checks a dynamic value into
+   * one (lowering/opened-checks.ts). */
+  readonly checked = new WeakMap<IrModule, SrcLoc>();
+  /** The ids of each pass that noted a pair: by its module, and the last's. */
+  private readonly ids = new WeakMap<IrModule, PassIds>();
+  private lastIds: PassIds | null = null;
+  /** The ids that a lowering with opened types gives again, so that every union
+   * keeps the order of its members. */
+  keptIds: PassIds | null = null;
 
   /** `from`: the notes whose types are opened; null: none are. */
   constructor(from: OpenedTypes | null) {
@@ -98,6 +114,22 @@ export class OpenedTypes {
   /** The wide types noted, for a message. */
   get wide(): readonly string[] {
     return [...this.shown];
+  }
+
+  /** A pass is over. */
+  noteIds(m: IrModule | null, ids: PassIds): void {
+    this.lastIds = ids;
+    if (m !== null) this.ids.set(m, ids);
+  }
+
+  /** The ids in the module `m` of this lowering, or in its last pass. */
+  idsIn(m: IrModule | null): PassIds | null {
+    return (m === null ? undefined : this.ids.get(m)) ?? this.lastIds;
+  }
+
+  /** Is `narrow` one of the types that `wide` holds where it is opened? */
+  isPair(wide: string, narrow: string): boolean {
+    return this.open.get(wide)?.has(narrow) === true;
   }
 
   /** Is `name` a type opened here, or one that an opened type holds? */
@@ -178,6 +210,12 @@ export class ShapeOpenings {
       const name = a.kind === "record" ? this.names.of(a.shapeId) : null;
       return name !== null && this.table.isPart(name);
     });
+  }
+
+  /** Do `arms` hold an opened type and one of its narrower ones? */
+  holdPair(arms: readonly IrType[]): boolean {
+    const names = arms.flatMap((a) => (a.kind === "record" ? [this.names.of(a.shapeId)] : [])).filter((n) => n !== null);
+    return names.some((wide) => names.some((narrow) => this.table.isPair(wide, narrow)));
   }
 
   /** The arms of the record type `shapeId` where it is opened, else null.

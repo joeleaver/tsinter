@@ -30,7 +30,7 @@ import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteDropped } from "../thenables/dropped-arguments.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
-import { noteOpening } from "../opened-types.js";
+import { noteOpening, noteStrandedParams } from "../opened-types.js";
 
 export const lwFnAdaptersPart = {
   /** Interned `%fn.width.<n>(f)` — the function-RETURN width adapter: a
@@ -248,6 +248,7 @@ export const lwFnAdaptersPart = {
     if (toT.ret.kind === "void" && fromT.ret.kind === "jsval") return null;
     if ((strandParams || strandRet) && (holdsIndexTarget(this, fromT) || holdsIndexTarget(this, toT))) return null;
     if (strandRet) noteOpening(this, fromT.ret, toT.ret, loc);
+    if (strandParams) noteStrandedParams(this, fromT, toT, loc);
     const key = `fnadapt:${typeKey(fromT)}:${typeKey(toT)}`;
     const existing = this.retagHelpers.get(key);
     if (existing) return existing;
@@ -258,10 +259,11 @@ export const lwFnAdaptersPart = {
     // GH #86 review (SEMANTICS.md S122): a call the checker admitted but
     // this build cannot lower is a tsinter limit — it ENDS the program.
     // The adapter serves every call through the slot, so no single line.
-    const strandThrow = (why: string): IrStmt => ({
+    const strandThrow = (why: string, always?: true): IrStmt => ({
       kind: "runtimeFence",
       code: "SC1090",
       message: `${why} [SC1090 at a call through a function-typed slot]`,
+      ...(always ? { always } : {}),
       loc,
     });
     let body: IrStmt[];
@@ -269,6 +271,7 @@ export const lwFnAdaptersPart = {
       body = [
         strandThrow(
           `a '${this.fmt(fromT)}' function invoked through a '${this.fmt(toT)}' slot (the parameter types cannot convert — the assignment type-checks, but the call has no exact lowering)`,
+          true,
         ),
       ];
     } else {
@@ -317,6 +320,7 @@ export const lwFnAdaptersPart = {
           { kind: "exprStmt", expr: call, loc },
           strandThrow(
             `a '${this.fmt(fromT)}' function invoked through a '${this.fmt(toT)}' slot (the result cannot convert to '${this.fmt(toT.ret)}' — the assignment type-checks, but the call has no exact lowering)`,
+            true,
           ),
         ];
       } else {
