@@ -33,6 +33,7 @@ export function closedSlotValue(L: Lowerer, prop: ts.ObjectLiteralElementLike, s
   const kept = keptMemberOf(L, slot);
   if (kept !== null) return keptValue(L, kept, slot);
   L.lambdaRetOverrides.set(fn, slot.ret);
+  L.closedSlotKeys.argument(fn); // what it returns is built as the slot's result
   const value = L.lowerLambda(fn);
   const lifted = value.kind === "closure" ? L.liftedFns.find((f) => f.name === value.fnName) : undefined;
   if (value.kind !== "closure" || lifted === undefined || !typeEquals(funcOf(slot.params, slot.ret), value.type)) {
@@ -61,7 +62,8 @@ function soleFnOf(L: Lowerer, call: ts.CallExpression): SoleFn | null {
  * for the function and the call is lowered as if this rule did not exist. One
  * literal alone would not do: with it a refused program may build, and then the
  * other arguments run too. TypeScript lets the function ask for more keys than
- * the interface, so the conversion of a held object can add one.
+ * the interface, so the conversion of a held object can add one: in a call
+ * lowered as before, closed-slot-keys.ts refuses the program that could see it.
  *
  * Generic code lowers one call once for each of its types, so what is decided
  * here holds for this lowering alone. */
@@ -109,7 +111,10 @@ export function closedCallResult(L: Lowerer, call: ts.CallExpression, out: IrExp
   const same = (t: IrType): boolean => sameResult(L.unions, t, want, (call.flags & ts.NodeFlags.OptionalChain) !== 0);
   const shown = (): boolean => {
     const literals = fn === null ? null : ReturnedLiterals.of(fn, L.typeCtx);
-    return literals !== null && [gives!, out.type, want].every((t) => literals.fit(t));
+    const types = [gives!, out.type, want];
+    if (literals === null || !types.every((t) => literals.fit(t))) return false;
+    for (const t of types) L.closedSlotKeys.note(literals.lacked(t), out.loc);
+    return true;
   };
   if (gives === null || !((same(gives) && same(out.type)) || shown())) {
     if (gives !== null) noteFamilyResult(L, gives, want, out.loc);

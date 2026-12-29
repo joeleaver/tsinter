@@ -20,10 +20,17 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
       const r = lower(round);
       seen.push(`${on(round)}: ${r.module === null ? "refused" : "built"}`);
       return r;
-    }, (round, as) => {
-      const s = step!(round, as);
-      seen.push(`step, ${on(round)}: ${s.built === null ? "refused" : "built"}`);
-      return s;
+    }, {
+      first: (round, as) => {
+        const s = step!.first(round, as);
+        seen.push(`step, ${on(round)}: ${s.built === null ? "refused" : "built"}`);
+        return s;
+      },
+      later: (left, round, as) => {
+        const built = step!.later(left, round, as);
+        seen.push(`later, ${on(round)}: ${built === null ? "refused" : "built"}`);
+        return built;
+      },
     });
   return { ...real, lowerInRounds };
 });

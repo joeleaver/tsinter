@@ -16,7 +16,7 @@ import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import type { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import type { LowerSettings } from "../src/frontend/lowering/lowering-choice.js";
 import { unsafeFamilies } from "../src/frontend/lowering/record-families.js";
-import { withFamilies } from "../src/frontend/lowering/record-family-choice.js";
+import { FamilyChoice } from "../src/frontend/lowering/record-family-choice.js";
 import { TupleArms } from "../src/frontend/lowering/tuple-arms.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
 import { check, type Row } from "./two-lane-rows.js";
@@ -516,7 +516,7 @@ describe("which lowering a program gets", () => {
     return r;
   }
 
-  /** What withFamilies asks for and keeps, where `says` has the answer for a
+  /** What FamilyChoice.first asks for and keeps, where `says` has the answer for a
    * lowering with the crossing and for one without. */
   function choose(says: { crossed?: Said; plain?: Said }, ambient: boolean, does?: (s: LowerSettings) => void): { asked: string[]; kept: string | null } {
     const asked: string[] = [];
@@ -533,12 +533,12 @@ describe("which lowering a program gets", () => {
     const plain = { ...lowered("plain", undefined), runtimeFences: lowered("", "stops-too").runtimeFences };
     const off = new AmbientUnions(false);
     if (ambient) off.noteUse({ getSourceFile: () => ({ fileName: "main.ts" }), getStart: () => 0, end: 1 } as unknown as ts.Expression);
-    const kept = withFamilies({}, [{ result: plain, tupleArms: new TupleArms(false), crossing: false }], noted(), off, (s) => {
+    const kept = new FamilyChoice({}, [{ result: plain, tupleArms: new TupleArms(false), crossing: false }], noted(), off).first({ slotsOf: () => [], lower: (s) => {
       expect(s.recordFamilies.on).toBe(true);
       does?.(s);
       asked.push(s.ambientUnions.on ? "crossed" : "plain");
       return lowered(asked.at(-1)!, s.ambientUnions.on ? says.crossed : says.plain);
-    }, () => []);
+    } });
     return { asked, kept: (kept as (LowerResult & { name: string }) | null)?.name ?? null };
   }
 
@@ -567,6 +567,34 @@ describe("which lowering a program gets", () => {
       slots.isWhole(result, { ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(true), closedSlots: new ClosedSlots("generic"), recordFamilies }, base);
     expect(whole(new RecordFamilies(noted()), { ...result, module: null, runtimeFences: [] })).toBe(false);
     expect(whole(new RecordFamilies(noted()), { ...result, module: null })).toBe(true);
+  });
+
+  test("the first loss of the closed slots beside them is told, whatever the second lowering comes to", () => {
+    // (At another place than the pair, so families do not lift it.)
+    const refused = { module: null, diagnostics: [{ code: "SC1090", message: "refused", loc: { ...HERE, start: 1 } }], runtimeFences: [] } as unknown as LowerResult;
+    /** `says`: the loss of the level that each lowering makes, in order. */
+    const lossOf = (...says: (string | null)[]): { loss: string | null; built: LowerResult | null; lowered: number } => {
+      const off = new AmbientUnions(false);
+      off.noteUse({ getSourceFile: () => ({ fileName: "main.ts" }), getStart: () => 0, end: 1 } as unknown as ts.Expression);
+      let lowered = 0;
+      const slots = (): ClosedSlotChoice[] => {
+        const level = { level: "generic", loss: null as string | null, note: () => {}, mayBuild: () => true, isWhole: () => {
+          level.loss = says[lowered - 1]!;
+          return false;
+        } };
+        return [level as unknown as ClosedSlotChoice];
+      };
+      const choice = new FamilyChoice({}, [{ result: refused, tupleArms: new TupleArms(false), crossing: false }], noted(), off);
+      const built = choice.first({ slotsOf: slots, lower: () => {
+        lowered++;
+        return refused;
+      } });
+      return { loss: choice.loss, built, lowered };
+    };
+    expect(lossOf("one", "two")).toEqual({ loss: "one", built: null, lowered: 2 });
+    expect(lossOf("one", null)).toEqual({ loss: "one", built: null, lowered: 2 });
+    expect(lossOf(null, "two")).toEqual({ loss: "two", built: null, lowered: 2 });
+    expect(lossOf(null, null)).toEqual({ loss: null, built: null, lowered: 2 });
   });
 
   test("a read that no check covers is found", () => {

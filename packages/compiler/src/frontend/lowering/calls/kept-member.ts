@@ -141,6 +141,7 @@ function typeOfInstance(L: Lowerer, kept: KeptMember, inst: Instance): FuncT {
     if (gives === null || !(typeEquals(gives, ret) || (literals !== null && literals.fit(gives) && literals.fit(ret)))) {
       L.unsupported("SC1090", kept.fn, `a generic interface member with a result of '${L.fmt(ret)}', where its one function gives a '${gives === null ? "?" : L.fmt(gives)}'`);
     }
+    if (!typeEquals(gives, ret)) for (const t of [gives, ret]) L.closedSlotKeys.note(literals!.lacked(t), locOf(kept.fn));
     return L.lambdaSignature(kept.fn).funcType;
   });
   inst.type = type;

@@ -16530,7 +16530,10 @@ methods of a tuple do not count: no tuple's record has them) and no
 generic function in an `any`, no stop at run time outside such a member that
 the first compilation does not have (where it shares a tuple or crosses), and
 loses no value to a void type (S172) and no key to a late `?` (below); if it
-does lose one, the hint of the first diagnostic also names the line. A
+does lose one, the hint of the first diagnostic also names the line; a value
+lost to a void type is named also where the program needs record families
+(S179) besides, whichever of the compilations with families loses it; of
+several, the first one's. A
 program refused all the same shows the first compilation's diagnostics, also
 where only the backend or a library's checks refuse it.
 
@@ -16616,7 +16619,8 @@ Otherwise all of them are passed like any other argument (below):
   behind `as`, in a list, in another call, or that a function given to another
   call returns. It spells every key that the type it is built as requires
   (TypeScript lets the function require more than the interface: `{ l: string[];
-  o: string | undefined }` against `{ l: string[] }`). Where that type has no
+  o: string | undefined }` against `{ l: string[] }`; what such a key does in any
+  other call is told below). Where that type has no
   optional field, it spells them in the type's order (S041). Behind `satisfies`
   that type is the literal's own, which must be the one that `satisfies` names.
   And it has as many elements as its tuple. A cast of anything but a literal
@@ -16632,10 +16636,36 @@ The choice is made for each call that is compiled, so in generic code once for
 each of its types. A function literal in the call keeps the interface's types.
 
 Any other argument is copied into the function's own parameter type only where
-the program cannot tell (S125); else it is refused. An argument the program first
-named by a type that leaves a field out, where the function's parameter has
-that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
-without a word, as with a plain method: a known gap (GH #1030).
+the program cannot tell (S125); else it is refused.
+
+**A key the function requires.** TypeScript lets the function ask for a key that
+the interface does not name (`p: { a: number; o: string | undefined }` for an
+interface that says `p: { a: number }`). Node's object has no key `o`; the
+function's record type here has a slot for it, which `Object.keys`, `in`,
+printing and a spread would show. So the program is refused, and the hint names
+the key and the line, where a value that such a call converts, or a literal it
+builds, would get such a key and the program prints a value of that type, lists
+its keys or lets it go to where that can happen (also through a further copy).
+This covers what is inside the argument (a list, a tuple, a nested record), what
+a callback takes and returns, what the function itself returns, and the member
+read as a function value (`frontend/lowering/closed-slot-keys.ts`). It is judged
+by type: a program is refused too where only another object of the type is
+printed, or where the printing never runs. A key with a `?` in the function's
+type stays absent, as in Node, and a program that never lists the keys builds.
+A value lacks the key where its type does not name it, and may lack it where its
+type has it with a `?`: a program is refused there too, also when the object does
+have the key, unless its own type requires it (`const k = { a: 1, o: "x" }`) and no
+other type of the program has the same fields with `o?: T` where this one has
+`o: T | undefined` (the two are one record type, S091 (b)), or it is a literal in
+the argument whose own text writes the key. A key that only a spread brings does
+not count, whatever the type of what is spread: `{ ...k }` is refused,
+`{ ...k, o: "x" }` builds.
+That such a key stay absent, as in Node, instead of a refusal, is GH #1229.
+
+An argument the program first named by a type that leaves a field out, where the
+function's parameter has that field as optional (`const n: Base = item;
+s.show(n)`), reads `undefined` without a word, as with a plain method: a known
+gap (GH #1030).
 
 **Four more kinds of member** (`frontend/types/sole-member.ts`) have a closed
 slot where the program is refused with the slots above too. Like a generic
@@ -16760,22 +16790,26 @@ included.
 - Called from dynamic code (`const a: any = api; a.pick(1)`) the member ends
   the program by name (S122, SC1090), and no `catch` sees it. Node goes on.
 
-**How often a program is compiled.** The slots come last, after every round
-that lifts a refusal another way (`frontend/lowering/lowering-rounds.ts`). A round
+**How often a program is compiled.** The slots come last, after every round that
+lifts a refusal another way (`frontend/lowering/lowering-rounds.ts`). A round
 compiles the program at most four times: plain, with the crossing, with shared
 tuples and with both. Where every round is refused, the step with the slots goes
 through the rounds again, and in one it compiles the program at most twice with
 the slots of the generic members, twice with these too, and twice with those of
-the members that name a generic function. Then come the record families (S179),
-at most two compilations in a round. For a round that refuses something no slot
-lifts it compiles nothing with slots, and nothing with families where no two
-types make one or something else is refused besides. A program that builds plain is
-compiled at most twice, as before, and once more where a `??` lost its default
-(S164). Each of these may be repeated with fields known as optional early
-(S091 (b)), which is not counted here. A function that keeps the interface's type
-parameters has a slot only if the program calls one, or if something could
-notice that its object lacks it (lists, copies or passes on the object). A
-program without either keeps its code.
+the members that name a generic function. Then come the record families (S179), at
+most two compilations in a round, with the slots of the first of these three kinds
+that may build the program. Only when all of this is refused in every round does
+it go through the rounds a last time, with families and the slots of each other
+kind that may: at most two compilations for each of them in a round, and one more
+for a kind that pairs found late kept from being tried without the crossing. For a
+round that refuses something no slot lifts it compiles nothing with slots, and
+nothing with families where no two types make one or something else is refused
+besides. A program that builds plain is compiled at most twice, as before, and
+once more where a `??` lost its default (S164). Each of these may be repeated with
+fields known as optional early (S091 (b)), which is not counted here. A function
+that keeps the interface's type parameters has a slot only if the program calls
+one, or if something could notice that its object lacks it (lists, copies or
+passes on the object). A program without either keeps its code.
 
 **Known limit.** Slots and families never follow a round that gave a program.
 If one of the rounds after the first gives one that then fails in the backend, the
@@ -17026,7 +17060,12 @@ that needs such a family is refused as without families.
 
 **Which programs.** Only one that every other compilation refuses
 (`frontend/lowering/record-family-choice.ts`), so a program that built before
-keeps its code. The compilation with families must have no stop at run time
+keeps its code. Where the program needs closed slots (S173) too, the refusals can
+leave open which kinds of them it needs. The first kind that may do is taken, in
+every round; the others come after the last round, again round by round, those of
+the members that name a generic function last (GH #1221). So where a round could
+build the program only with a later kind, and a later round with its first, the
+later round's is the program. The compilation with families must have no stop at run time
 that the plain one did not have, but the one below. Where the program uses an
 ambient union it crosses it (S115), and has to be whole by itself, as
 wherever the plain compilation is refused. The program is refused as before, with the
@@ -17114,6 +17153,7 @@ into them.
   Object.assign({ z: 1 }, a)` prints no `w`, unless `a` is of a family.
 
 **Tested by:** `packages/compiler/test/wasm-record-families.test.ts`,
+`wasm-families-later-levels.test.ts`,
 `wasm-record-families-arrays.test.ts`, `wasm-record-families-results.test.ts`,
 `wasm-record-families-copies.test.ts`, `wasm-record-families-lost-keys.test.ts`,
 `wasm-record-families-integer-keys.test.ts` and `wasm-late-rest-rounds.test.ts`; the

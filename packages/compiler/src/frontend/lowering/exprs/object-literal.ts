@@ -352,6 +352,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
         const absent = L.wrappedUndefined(f.type, loc) ?? (f.type.kind === "dyn" ? dynUndefinedExpr(loc) : null) ?? dualLiteralAbsent(shape, provided, f.name, loc);
         if (!absent) throw shapeMismatch(expr); // only optional (undefined-armed) and 'unknown' fields may be omitted
         fields.push({ name: f.name, value: absent });
+        L.closedSlotKeys.filled(expr, type, f.name, loc);
       }
     }
     // S119 (i): a spread copies keys, not values — a missing key stays

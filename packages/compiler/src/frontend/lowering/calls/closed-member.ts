@@ -48,6 +48,7 @@ export function memberArgs(L: Lowerer, t: FuncT, nodes: readonly ts.Expression[]
     L.unsupported("SC1090", blame, "a spread argument, or more arguments than the function takes, in the call of an interface member with a closed slot");
   }
   const args = nodes.map((a, i) => {
+    L.closedSlotKeys.argument(a);
     const to = t.params[i]!;
     const value = L.lowerExpr(a);
     const lit = literalOf(a);
@@ -204,7 +205,12 @@ export function argumentsSpelledOut(L: Lowerer, call: ts.CallExpression): boolea
  * A record whose type has no optional field lists its keys in its type's order,
  * however the literal spells them (S041). Literals inside a cast, an operator
  * or another call count too, and those that a function gives such a call back;
- * the others in a function are like any elsewhere in the program. */
+ * the others in a function are like any elsewhere in the program.
+ *
+ * closed-slot-keys.ts asks about keys too, but answers something else: it
+ * refuses a program that could see an added key, and does not follow a literal
+ * into a cast or an inner call. Here such a literal only keeps the call from
+ * being built for the function. */
 function spelledOut(L: Lowerer, e: ts.Node): boolean {
   if (isFunctionOrClass(e)) return !isPartOfCall(e) || givesSpelledOut(L, e);
   if (ts.isObjectLiteralExpression(e) && !keysSpelledOut(L, e)) return false;

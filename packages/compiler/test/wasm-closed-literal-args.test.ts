@@ -161,6 +161,11 @@ MATCH.push(
   put("whole-tuple", "(t: T, d: { p: string[] })", "(t: string, d: { p: [string, string] })", "console.log(d.p.length, d);", `lib.put("t", { p: ["a", "b"] });`),
 );
 
+// The interface has the key with a `?`, the function requires it, and the
+// literal writes it: built for the function, and no key is added.
+MATCH.push(put("key-written", "(o: { n: number; s?: string }, d: { l: T[]; q: P })", "(o: { n: number; s: string | undefined; z?: number }, d: { l: Name[]; q: P })", `d.l.push({ kind: "w" }); console.log(Object.keys(o).join(), o, d);`,
+  `lib.put({ n: 1, s: "x" }, { l: ["a"], q: mk({ a: 1 }) }); lib.put({ s: "y", n: 2 }, { l: [], q: mk({ a: 2 }) });`, `type P = { a: number };\nconst mk = (p: P): P => p;`));
+
 /** Everything here would hand the function a copy that the program can tell. */
 const REFUSES: Row[] = [
   aliased("variable", `const l = ["ab"]; lib.on("a", { inc: l, events: [ev] }); l.push("c"); console.log(kept[0]!.inc!.length);`),
@@ -231,6 +236,29 @@ const big = { n: 7, z: 1 }; reg(big);
 export {};` },
   ].map((row) => ({ ...row, refuses: /SC2009|SC2002|SC1090/ })),
 ];
+
+/** The function requires a key `o` that the argument beside the list lacks.
+ * The call is lowered as before, its list copied unseen, and closed-slot-keys.ts
+ * refuses the program: without that these build and print the key. */
+const added = (id: string, calls: string, before = ""): Row => ({
+  ...put(`added-key-${id}`, "(d: { l: T[] }, p: { a: number })", "(d: { l: Name[] }, p: { a: number; o: string | undefined })", `d.l.push({ kind: "w" }); console.log(Object.keys(p).join(), "o" in p, p);`, calls, `const held = { a: 1 };\n${before}`),
+  refuses: /^SC(2002|1090|2009|1043)( SC(2002|1090|2009|1043))*$/,
+  refusesHint: /an object that may lack the key 'o' would get it/,
+});
+REFUSES.push(
+  added("conditional", `lib.put({ l: ["a"] }, other.length > 1 ? { a: 1 } : { a: 2 });`),
+  added("held", `lib.put({ l: ["a"] }, held);`),
+  // One call builds only with its literal made for the function, another adds the key.
+  { ...added("other-call", ""), src: `type Name = string | { readonly kind: string };
+${WRITE}type P = { a: number; b: number };
+const mk = (p: P): P => p;
+interface Lib { put<T extends string>(d: { l: T[]; q: P }): number; see<T extends string>(t: T, p: { a: number }): number; readonly v: number }
+const lib: Lib = { put(d: { l: Name[]; q: P }) { d.l.push({ kind: "w" }); return d.l.length; }, see(t: string, p: { a: number; o: string | undefined }) { console.log(t, p); return 1; }, v: 1 };
+const held = { a: 1 };
+console.log(lib.put({ l: ["a"], q: mk({ a: 1, b: 2 }) }));
+lib.see("t", held);
+export {};` },
+);
 
 /** Programs that build whether or not a literal is built for the function. */
 const KEPT: Row[] = [
