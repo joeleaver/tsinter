@@ -61,18 +61,18 @@ maps-surface.ts:15:12 - error SC2020: '.entries() outside an immediate array spr
 
   hint: iterator objects have no lowering — drain it into an array where it is made: [...m.entries()]
 
-maps-surface.ts:20:17 - error SC1090: spreading 'Map<string, number>' into a '[string, number][]' literal (only a same-element-type array spreads) is not supported yet
+maps-surface.ts:19:46 - error SC1090: spreading 'Map<string, number>' into a '[string, number | string][]' literal (only a same-element-type array spreads) is not supported yet
 
-  19 | // lowered iteration forms.
-  20 | const spread = [...m];
-     |                 ^~~~
-  21 | 
+  18 | // pair it stays fenced (the pairs would have to be converted).
+  19 | const spread: [string, number | string][] = [...m];
+     |                                              ^~~~
+  20 | 
 
-maps-surface.ts:23:11 - error SC2011: values of type '(v: number, k: string, theMap: Map<string, number>) => void' have no static representation but run in the embedded dynamic engine, which this build does not include
+maps-surface.ts:22:11 - error SC2011: values of type '(v: number, k: string, theMap: Map<string, number>) => void' have no static representation but run in the embedded dynamic engine, which this build does not include
 
-  22 | // The forEach callback receives (value, key) — no third map parameter.
-  23 | m.forEach((v, k, theMap) => console.log(k, v));
+  21 | // The forEach callback receives (value, key) — no third map parameter.
+  22 | m.forEach((v, k, theMap) => console.log(k, v));
      |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  24 | 
+  23 | 
 
   hint: build with --dynamic to run these values in the embedded engine (adds ~620KB to the binary), or restate the type inside the static surface (https://github.com/joeleaver/tsinter/blob/develop/docs/src/app/limitations/page.mdx describes the boundary)

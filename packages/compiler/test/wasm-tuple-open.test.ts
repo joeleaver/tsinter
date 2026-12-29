@@ -425,6 +425,16 @@ const a: number[] = t;
 a.pop();
 t[1] = 5;
 console.log(a);`, "", /writing position 1 of a tuple an array alias made shorter .*S164/),
+  stops("T80 a number index past the tuple's type", `const t: [number, number] = [1, 2];
+const a: number[] = t;
+a.push(3);
+for (let i = 0; i < 3; i++) console.log(t[i]);`, "1\n2\n"),
+  stops("T81 a number index writes a position the array lost", `const t: [number, number] = [1, 2];
+const a: number[] = t;
+a.pop();
+for (let i = 0; i < 2; i++) { console.log(t[i]); t[i] = 5; }`, "1\nundefined\n", /writing position 1 of a tuple an array alias made shorter .*S164/),
+  stops("T82 a write at a number that is no position", `const t: [number, number] = [1, 2];
+for (let i = 1; i < 3; i++) { t[i] += 5; console.log(t[i]); }`, "7\n", /a write to a tuple at an index that is none of its positions.*S162/),
 ];
 
 const COPIES: Row[] = [

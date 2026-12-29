@@ -86,6 +86,34 @@ const g = <T extends string>(k: T): number => k.length;
 const lit: H = { n: 2, gen: g };
 console.log(lit.n);
 `;
+/** Tests for a missing Map (GH #1199): one that is there, one that is not. */
+const MISSING = `let mm: Map<string, number>;
+const fill = (): void => { mm = new Map([["k", 1]]); };
+const g1 = (): void => { try { console.log(mm.get("k")); } catch (e) { console.log(e instanceof TypeError); } };
+g1(); fill();
+for (const h of [g1]) h();
+`;
+/** Built without the shared checks (S175), and so without those tests, only
+ * where the crossing compiles `bad`. (There a missing Map stops the program by
+ * S175, so MISSING goes in without its first call.) */
+const UNCHECKED = `import { Readable } from "node:stream";
+const rs = new Readable({ read() { throw new Error("e"); } });
+rs.on("error", () => { console.log("err"); });
+function bad(n: number): number { if (n > 5) throw "plain"; return n; }
+rs.read();
+${AMBIENT.replace("amb(1)", "amb(bad(1))")}`;
+/** Uses that develop compiles since: none needs a lift. */
+const NEWER = `const tu: [number, number] = [1, 7];
+for (let i = 0; i < 2; i++) console.log(tu[i]);
+const ho = Array<number>(3);
+ho.fill(2);
+console.log(ho, String(tu));
+const lists: string[][] = [1, 2].map(() => []);
+lists[0]!.push("x");
+console.log(lists);
+function keys<K extends { [k: string]: string }>(p: K): number { let n = 0; for (const k of Object.keys(p)) if (p[k] !== undefined) n++; return n; }
+console.log(keys({}), keys({ a: "x" }));
+`;
 const bag = (members: string, value: string): string =>
   `${TYPES}${F}interface Bag { ${members} }\nexport const bag: Bag = { ${value} };\nconsole.log(bag.a, bag.get("x").blueprint);\n`;
 const GET = "get(n: string): One; get(n: string, r: string): Row";
@@ -177,6 +205,13 @@ const SOURCES = {
   "types of a file's module": OVER + ADD.replaceAll("Pt", "Pf"),
   "types of a file's module, a form": OVER + ADD.replaceAll("Pt", "Pf") + IN,
   "a Proxy, types of a file's module, a link": OVER + PROXY + ADD.replaceAll("Pt", "Pf") + LINK,
+  "a missing value, a lift": OVER + MISSING + READ,
+  "a missing value, a lift asked for, a family": OVER + MISSING + ASK + FAMILY,
+  "a missing value, the crossing, a lift": OVER + MISSING + AMBIENT + READ,
+  "a missing value, the crossing, a tuple, a family": OVER + MISSING + AMBIENT + TUPLE + FAMILY,
+  "a missing value, a crossing without the tests, a lift": OVER + MISSING.replace("g1(); fill", "fill") + UNCHECKED + READ,
+  "a missing value, two literals, the crossing": OVER + MISSING + AMBIENT + TWO,
+  "develop's newer uses, a missing value, a form": OVER + NEWER + MISSING + IN,
   "two literals": OVER + TWO,
   "two literals, a lift asked for": OVER + ASK + TWO + FAMILY,
   "a Proxy, everything asked for": OVER + PROXY + ADD + READ + TUPLE + AMBIENT,

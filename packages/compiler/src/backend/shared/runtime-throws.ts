@@ -47,12 +47,7 @@ export const RUNTIME_THROWS = joined<IrLibFn>()([
   URL_SYMBOL_THROWS,
 ]);
 
-/** Are the checks written in the one shared place (runtime-calls.ts)? On for
- * every family together: with one call left unchecked, a check after another
- * call would raise its exception there. A module whose stream hooks may throw
- * a value that is no Error goes without them all the same
- * (wasm/stray-throws.ts). Only a test turns them off for every module. */
-export const SHARED_CHECKS: { on: boolean } = { on: true };
+export { SHARED_CHECKS } from "../../ir/shared-checks.js";
 
 /** How the may-throw analysis reads a module: `copied` as a copy (see
  * THROWS_NET), `checked` with the shared checks. */

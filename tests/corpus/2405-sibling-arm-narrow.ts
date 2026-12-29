@@ -29,3 +29,7 @@ console.log(chain({ v: 5 }, 1));
 console.log(chain({ v: 5 }, 2));
 console.log(chain({ v: 5 }, 3));
 console.log(chain({ v: 5 }, 4));
+// `?.` where the test before it left one member of the union and undefined.
+type Door = { size: number; sealed: true } | { size: number; sealed: false; vent: number };
+const sizeOf = (t: Door | undefined): number | null | undefined => (t !== undefined && !t.sealed ? null : t?.size);
+console.log(sizeOf(undefined), sizeOf({ size: 3, sealed: true }), sizeOf({ size: 1, sealed: false, vent: 9 }));

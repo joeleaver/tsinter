@@ -1,6 +1,7 @@
 /* Lambdas (arrows and function expressions): their signatures, `this` and
  * `arguments` captures, and lowering. */
 import * as ts from "../../ts7/adapter.js";
+import { noteDynamicAnswer } from "../island-views/new-results.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest, isUnitType } from "../../../ir/nodes.js";
 import { unitEffects } from "../unit-values.js";
@@ -14,6 +15,7 @@ import { isStreamUndefCallExpr } from "../server/http-req.js";
 import { takesGiven } from "../thenables/given-value.js";
 import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { onlyStubTouches } from "../stub-builtins.js";
+import { returnedEmptyLists } from "../containers/empty-list-map.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
 import { isGenericAnyLiteral, withDynamicTypeParams } from "./generic-any-value.js";
 import { funcTypeOfShapes, type ParamShape } from "./params.js";
@@ -409,7 +411,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
             body = delegated !== null ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }] : isUnitType(value.type) ? unitEffects(value, locOf(node.body!)) : [{ kind: "exprStmt", expr: value, gives: true, loc: locOf(node.body!) }];
           }
         } else {
-          let value = ownResult(L, bodyExpr, L.lowerExpr(bodyExpr), bodyReturn);
+          let value = ownResult(L, bodyExpr, returnedEmptyLists(L, bodyExpr, bodyReturn) ?? L.lowerExpr(bodyExpr), bodyReturn);
           const delegated = L.resolvedByThenable(bodyExpr, value);
           // An async concise body whose value is itself a promise
           // (`async () => p`): the async machinery RESOLVES the returned
@@ -453,6 +455,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
       if (isAsync) lifted.async = true;
       if (fnCtx.generator) lifted.generator = fnCtx.generator;
       L.liftedFns.push(lifted);
+      noteDynamicAnswer(L, node, fnName, bodyReturn, !isAsync && !fnCtx.generator);
       return { kind: "closure", fnName, captures: ctx.captureSources, type: funcType, loc };
     } catch (e) {
       // JS sources defer LAMBDA poisons like function declarations

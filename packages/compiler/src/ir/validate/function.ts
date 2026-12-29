@@ -210,6 +210,7 @@ export function validateFunction(
       case "seqExpr":
       case "dynDestrCheck":
       case "dynIterN":
+      case "present":
       case "toBool":
       case "logical":
       case "unionEq":

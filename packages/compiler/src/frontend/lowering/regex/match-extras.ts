@@ -192,7 +192,9 @@ function oneRow(L: Lowerer, e: RegexNode, pos: IrExpr, table: string): IrExpr {
   const arrTag = arms.findIndex((a) => a.kind === "array");
   if (arrTag < 0) return e;
   const fn = helperName(L, `m${isExec ? "exec" : "match"}:${t.unionId}`, (name) => {
-    const re = ref("re.0", REGEX, loc);
+    // exec's receiver was tested ahead of the subject; match's pattern may
+    // be missing (the operations take Node's answer for it).
+    const re: IrExpr = isExec ? { kind: "varRef", localId: "re.0", known: true, type: REGEX, loc } : ref("re.0", REGEX, loc);
     const s = ref("s.0", STRING, loc);
     const p = ref("pos.0", NUMS, loc);
     const r = (): IrExpr => ref("r.0", t, loc);

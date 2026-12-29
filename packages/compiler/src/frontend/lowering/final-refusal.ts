@@ -93,6 +93,8 @@ export const LOWERED_AGAIN_WITH: Readonly<Record<keyof LowererMode, string>> = {
   refusalLifts: "reads, calls, spreads and `in`, in bodies and initializers; slots beside those of a method that has a form (types/dual-members.ts); the links of one round are the same in all its lowerings (the header)",
   externalFns: "which functions are called from outside",
   classUnionChecks: "checks of narrowed reads",
+  uncheckedMissing: "tests around values that expressions give (exprs/present.ts), in bodies and initializers; only a program that gives a module starts again without them",
+  missingTests: "a record of whether there were such tests",
   subclassChecks: "checks of narrowed reads",
   testedInterfaces: "S157: class or record, of an interface that a class implements, and none is on the list",
   extrasLive: "slots beside those of array types",

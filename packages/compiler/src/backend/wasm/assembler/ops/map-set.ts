@@ -2,7 +2,7 @@
  * dispatch, and the weak-key check behind WeakMap.set / WeakSet.add.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { IrExpr } from "../../../../ir/nodes.js";
+import { WEAK_MAP_KEY_MSG, WEAK_SET_MSG, type IrExpr } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
 import type { MapInfo } from "../../maps.js";
 import { I32 } from "../../module.js";
@@ -11,10 +11,9 @@ import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const opsMapSetPart = {
   /** Map method/property dispatch. Receiver first, then arguments in
-   * source order (arrIntrinsic's convention) — map/set intrinsics never
-   * throw (confirmed against may-throw.ts: neither `mapIntrinsic` nor
-   * `setIntrinsic` appears in its switch), so nothing here ever needs a
-   * pending-exception check. */
+   * source order (arrIntrinsic's convention). Only a weak collection's
+   * `set` and `add` throw, by the test emitWeakSet writes itself, so
+   * nothing here ever needs a pending-exception check. */
   emitMapIntrinsic(e: Extract<IrExpr, { kind: "mapIntrinsic" }>): void {
     const code = this.fn.code;
     const rt = e.receiver.type;
@@ -44,8 +43,8 @@ export const opsMapSetPart = {
         code.call(this.maps.deleteM(info));
         return;
       case "set":
-        if (rt.weak === true && (rt.key.kind === "dyn" || rt.key.kind === "jsval")) {
-          this.emitWeakSet(info, e.receiver, e.args[0]!, e.args[1]!, "Invalid value used as weak map key");
+        if (e.checked !== undefined || (rt.weak === true && (rt.key.kind === "dyn" || rt.key.kind === "jsval"))) {
+          this.emitWeakSet(info, e.receiver, e.args[0]!, e.args[1]!, WEAK_MAP_KEY_MSG);
           return;
         }
         this.walkExpr(e.receiver);
@@ -231,7 +230,8 @@ export const opsMapSetPart = {
    * `add` is `set` with the value pinned to the constant f64 0; `toArray`
    * has no Map counterpart (Map has no bulk-drain method). */
   /** WeakMap.set / WeakSet.add over a dynamic key (docs/design/
-   * object-keys.md): a key that is not an object throws Node's TypeError
+   * object-keys.md) or a symbol that may be missing (its slot's undefined,
+   * SEMANTICS.md S119): a key that is not an object throws Node's TypeError
    * (after every operand evaluated, Node's order); get/has/delete simply
    * miss. `value` null: a WeakSet (the set's constant value). */
   emitWeakSet(info: MapInfo, recv: IrExpr, key: IrExpr, value: IrExpr | null, message: string): void {
@@ -249,8 +249,11 @@ export const opsMapSetPart = {
       code.localSet(V);
     }
     code.localGet(K);
-    code.call(this.keyWeakOkFn());
-    code.i32Eqz();
+    if (key.type.kind === "symbol") code.refIsNull();
+    else {
+      code.call(this.keyWeakOkFn());
+      code.i32Eqz();
+    }
     this.openIf();
     this.emitSetCellError(code, "%TypeError", "TypeError", (c) => this.pushStrLitInto(c, message), null);
     this.emitUnwind();
@@ -318,8 +321,8 @@ export const opsMapSetPart = {
         code.call(this.maps.deleteM(info));
         return;
       case "add":
-        if (rt.weak === true && (rt.elem.kind === "dyn" || rt.elem.kind === "jsval")) {
-          this.emitWeakSet(info, e.receiver, e.args[0]!, null, "Invalid value used in weak set");
+        if (e.checked !== undefined || (rt.weak === true && (rt.elem.kind === "dyn" || rt.elem.kind === "jsval"))) {
+          this.emitWeakSet(info, e.receiver, e.args[0]!, null, WEAK_SET_MSG);
           return;
         }
         this.walkExpr(e.receiver);

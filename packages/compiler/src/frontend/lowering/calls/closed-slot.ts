@@ -1,6 +1,7 @@
 /* The closed slot of a generic interface member that one object literal
  * implements (types/sole-literal.ts, SEMANTICS.md S173): the literal's own
- * function going in, and what a call through it gives. */
+ * function going in, the literals a call through it passes, and what the call
+ * gives. */
 import * as ts from "../../ts7/adapter.js";
 import type { IrExpr, IrType } from "../../../ir/nodes.js";
 import { funcOf, typeEquals } from "../../../ir/nodes.js";
@@ -9,6 +10,7 @@ import { type SoleFn, writtenResult } from "../../types/sole-literal.js";
 import { soleName } from "../../types/sole-member.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteFamilyResult } from "../record-families.js";
+import { argumentsSpelledOut, entersWhole, literalOf } from "./closed-member.js";
 import { forwardedValue } from "./forwarded-member.js";
 import { keptMemberOf, keptValue } from "./kept-member.js";
 
@@ -47,6 +49,51 @@ function soleFnOf(L: Lowerer, call: ts.CallExpression): SoleFn | null {
   if (!ts.isPropertyAccessExpression(access)) return null;
   const member = L.checker.getPropertyOfType(L.checker.getNonNullableType(L.checker.getTypeAtLocation(access.expression)), access.name.text);
   return member === undefined ? null : (L.typeCtx.soleLiterals?.implementationOf(member) ?? null);
+}
+
+/** Runs `lower`, which lowers the arguments of `call` through the closed slot
+ * `t`. An object or array literal written as one of them is built as the
+ * parameter of the member's function from the start: nobody else holds a
+ * literal, so no one can tell.
+ *
+ * All or nothing. Either every argument enters the function with no record
+ * copied into another type (`entersWhole`) and every literal in them has the
+ * keys it has in Node, in their order (`argumentsSpelledOut`), or none is built
+ * for the function and the call is lowered as if this rule did not exist. One
+ * literal alone would not do: with it a refused program may build, and then the
+ * other arguments run too. TypeScript lets the function ask for more keys than
+ * the interface, so the conversion of a held object can add one: in a call
+ * lowered as before, closed-slot-keys.ts refuses the program that could see it.
+ *
+ * Generic code lowers one call once for each of its types, so what is decided
+ * here holds for this lowering alone. */
+export function withLiteralsForFunction<T>(L: Lowerer, call: ts.CallExpression, t: IrType & { kind: "func" }, lower: () => T): T {
+  const own = L.typeCtx.soleLiterals?.own;
+  // (Behind a spread, an argument is not the parameter's with its number. A
+  // closed slot has no rest parameter: types/sole-literal.ts.)
+  const fn = own === undefined || call.arguments.some((a) => ts.isSpreadElement(a)) || !call.arguments.some((a) => literalOf(a) !== null) ? null : soleFnOf(L, call);
+  if (own === undefined || fn === null || soleName(fn) !== t.sole) return lower();
+  const params = L.checker.getSignatureFromDeclaration(fn)?.getParameters() ?? [];
+  const before = new Map(own.forFunction);
+  const whole = (a: ts.Expression, i: number): boolean => {
+    const [param, to] = [params[i], t.params[i]];
+    if (param === undefined || to === undefined) return false;
+    if (literalOf(a) !== null) {
+      // (A parameter that names the interface's type parameters has no type here.)
+      const type = L.checker.getTypeOfSymbol(param);
+      if (L.mapTypeOf(type) === null) return false;
+      own.forFunction.set(a, type);
+    }
+    return entersWhole(L, a, to);
+  };
+  try {
+    if (!(call.arguments.every(whole) && argumentsSpelledOut(L, call))) for (const a of call.arguments) own.forFunction.delete(a);
+    return lower();
+  } finally {
+    // (Also after a refusal: lowering goes on with the next statement.)
+    own.forFunction.clear();
+    for (const [a, type] of before) own.forFunction.set(a, type);
+  }
 }
 
 /** What a call through a closed slot gives, as the type the call has in the

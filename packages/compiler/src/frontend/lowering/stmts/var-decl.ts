@@ -25,6 +25,7 @@ import { testedInitializer } from "../isarray-static-read.js";
 import { isVarDeclared, hoistVarBinding } from "./hoisting.js";
 import { jsvalFlavoredType } from "./jsval-patterns.js";
 import { provenanceElidedConstDecl } from "./var-statement.js";
+import { declaredListMap } from "../containers/empty-list-map.js";
 
 /** The union a JavaScript `let` binding of class type `t` must hold: the
  * mapped type of some later assignment's right-hand side that is `t` plus
@@ -353,7 +354,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     try {
       init = evolved !== null
         ? L.lowerExprExpecting(decl.initializer, evolved)
-        : (tested ?? testedInitializer(L, decl) ?? L.lowerExpr(decl.initializer));
+        : (tested ?? testedInitializer(L, decl) ?? declaredListMap(L, decl) ?? L.lowerExpr(decl.initializer));
     } catch (e) {
       // R2 (S129): no salvage after a stub touch — the binding's uses are
       // the SC2004 cascade, which defers with the touch's fence.

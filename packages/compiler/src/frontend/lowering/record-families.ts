@@ -288,6 +288,14 @@ export function familyInstanceKey(L: Lowerer, bound: Iterable<readonly [IrType |
   return [...bound].map(([t, type]) => `|${t === null ? "" : typeKey(t)}${type !== undefined && (t === null || reachesFamily(L, t)) ? `#${families.numberOf(type)}` : ""}`).join("");
 }
 
+/** Is `t` a union of a family's record and another record type? A dynamic
+ * record that belongs to another arm may fit the family's there. */
+export function mixesFamily(L: Lowerer, t: IrType): boolean {
+  if (t.kind !== "union" || L.shapes.families === null) return false;
+  const records = (L.unions.get(t.unionId)?.arms ?? []).filter((a) => a.kind === "record");
+  return records.length > 1 && records.some((a) => isFamily(L, a));
+}
+
 /** The nodes that take a record of a family and make or change none, beside
  * makers.ts's own: a text, a number or a truth value is all they give, and no
  * member of a family has a `toString` of its own. Only for families: in other
@@ -304,18 +312,13 @@ export function unsafeFamilies(L: Lowerer, mod: IrModule, late = false): string 
   if (families.lost) return "a copy without a field of the record";
   const optional = new Map([...families.shapes].map((id) => [id, new Set(L.shapes.get(id)!.fields.filter((f) => f.optional === true).map((f) => f.name))]));
   if (unnotedShapes(L, mod, optional, HARMLESS).size > 0) return "a record made without a note of its keys";
-  // A union where a record that belongs to another arm may now fit the family's.
-  const mixed = (t: IrType): boolean => {
-    const records = t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []).filter((a) => a.kind === "record") : [];
-    return records.length > 1 && records.some((a) => isFamily(L, a));
-  };
   let found: string | null = null;
   const left: unknown[] = [mod.functions];
   for (let v = left.pop(); left.length > 0 || v !== undefined; v = left.pop()) {
     if (v === null || typeof v !== "object") continue;
     const e = v as IrExpr;
     if (e.kind === "unionNarrow" && readsLoose(L, e.value) && !families.tested.has(e.value)) found = "a field read without a check";
-    if ((e.kind === "dynCheck" || e.kind === "jsExit" || e.kind === "jsFits") && reaches(L, e.kind === "jsFits" ? e.target : e.type, mixed)) found = "a dynamic value checked into a union";
+    if ((e.kind === "dynCheck" || e.kind === "jsExit" || e.kind === "jsFits") && reaches(L, e.kind === "jsFits" ? e.target : e.type, (t) => mixesFamily(L, t))) found = "a dynamic value checked into a union";
     for (const [k, x] of Object.entries(v)) if (k !== "type" && k !== "loc") left.push(x);
   }
   return found;
