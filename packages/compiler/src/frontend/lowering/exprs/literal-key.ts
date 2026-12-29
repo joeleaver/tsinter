@@ -287,7 +287,7 @@ export const elseStop = (L: Lowerer, cond: IrExpr, what: string, loc: SrcLoc, su
   ({ kind: "logical", op: "||", left: cond, right: stopCall(L, what, loc, suffix), type: BOOL, loc });
 
 /** The stop by name as a statement a write used as a value can hold. */
-export const stopStmt = (L: Lowerer, what: string, loc: SrcLoc): IrStmt => ({ kind: "exprStmt", expr: stopCall(L, what, loc, S162), loc });
+export const stopStmt = (L: Lowerer, what: string, loc: SrcLoc, suffix = S162): IrStmt => ({ kind: "exprStmt", expr: stopCall(L, what, loc, suffix), loc });
 
 /** The statements that stop the program unless `node` holds the constant
  * its type names, for a place whose answer is built around that constant

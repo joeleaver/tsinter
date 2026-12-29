@@ -1,5 +1,5 @@
-/* `new Array(...)` into a TYPED array (`number[]`, `(number | undefined)[]`,
- * a union or record element), the forms the dynamic-array producers
+/* `new Array(...)`, or `Array(...)`, which is the same, into a TYPED array
+ * (`number[]`, `(number | undefined)[]`, a union or record element), the forms the dynamic-array producers
  * (dyn-array-make.ts) leave to the typed lowering:
  *
  *   new Array(n)        n statically a number: n HOLES (lowerNewArrayLength,
@@ -32,7 +32,7 @@ const COUNT_HINT =
 
 /** `new Array(...args)` (no spread argument) into the typed array the
  * site's own type, else its contextual type, names. */
-export function lowerTypedNewArray(L: Lowerer, expr: ts.NewExpression, loc: SrcLoc): IrExpr {
+export function lowerTypedNewArray(L: Lowerer, expr: ts.NewExpression | ts.CallExpression, loc: SrcLoc): IrExpr {
   const args = expr.arguments ?? [];
   if (args.length === 1) {
     const argT = L.mapTypeOf(L.typeOf(args[0]!));
@@ -48,7 +48,7 @@ export function lowerTypedNewArray(L: Lowerer, expr: ts.NewExpression, loc: SrcL
 /** The array type the site builds: its own type, else (JavaScript's `new
  * Array()` types any[]) the contextual one — the annotation, as `new Map()`
  * takes it. Null when neither is an array. */
-function typedTarget(L: Lowerer, expr: ts.NewExpression): ArrayT | null {
+export function typedTarget(L: Lowerer, expr: ts.NewExpression | ts.CallExpression): ArrayT | null {
   const own = L.mapTypeOf(L.typeOf(expr));
   if (own?.kind === "array") return own;
   const ctx = L.checker.getContextualType(expr);
@@ -57,7 +57,7 @@ function typedTarget(L: Lowerer, expr: ts.NewExpression): ArrayT | null {
 }
 
 /** The one-number form over the f64 `n`. */
-function lengthForm(L: Lowerer, expr: ts.NewExpression, n: IrExpr, loc: SrcLoc): IrExpr {
+function lengthForm(L: Lowerer, expr: ts.NewExpression | ts.CallExpression, n: IrExpr, loc: SrcLoc): IrExpr {
   const t = typedTarget(L, expr);
   const holes = t ? lowerNewArrayLength(L, n, t, loc) : null;
   return holes ?? L.noLowering("new Array(count)", expr, COUNT_HINT);
@@ -66,7 +66,7 @@ function lengthForm(L: Lowerer, expr: ts.NewExpression, n: IrExpr, loc: SrcLoc):
 /** `new Array(x)` with an `x` that may or may not be a number: x is
  * evaluated once, then its run-time kind picks the length or the one
  * element. */
-function decidedAtRunTime(L: Lowerer, expr: ts.NewExpression, arg: ts.Expression, loc: SrcLoc): IrExpr {
+function decidedAtRunTime(L: Lowerer, expr: ts.NewExpression | ts.CallExpression, arg: ts.Expression, loc: SrcLoc): IrExpr {
   const t = typedTarget(L, expr);
   if (t === null) L.badType(expr, L.typeOf(expr));
   let v = L.lowerExpr(arg);

@@ -1,6 +1,6 @@
 /* Element writes, ordered record writes and the undefined-receiver write guard. */
 import { refuseAddedKeyedAccess } from "../rest-keys.js";
-import { lowerTupleUnionWrite, tupleUnionIndices } from "./tuple-union-index.js";
+import { lowerTupleUnionWrite, tupleIndexRefusal, tupleNumberIndices, tupleUnionIndices } from "./tuple-union-index.js";
 import { lowerRecordUnionWrite, recordUnionKeys } from "./record-union-key.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
@@ -215,11 +215,13 @@ export interface ElementWriteSite {
         const idx = tupleLiteralIndex(target.argumentExpression);
         const union = idx === null ? tupleUnionIndices(L, target.argumentExpression, shape) : null;
         if (union !== null) return lowerTupleUnionWrite(L, expr, target, shape, union);
+        const every = idx === null ? tupleNumberIndices(L, target.argumentExpression, shape) : null;
+        if (every !== null) return lowerTupleUnionWrite(L, expr, target, shape, every, true);
         if (idx === null) {
           L.unsupported(
             "SC1090",
             target.argumentExpression,
-            "tuple indexing with a non-literal index (tuples are fixed-shape — use t[0], t[1], ...)",
+            tupleIndexRefusal(target.argumentExpression),
           );
         }
         const fieldType = shape.fields.find((f) => f.name === String(idx))?.type;

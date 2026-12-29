@@ -1,11 +1,11 @@
-tuples.ts:11:18 - error SC1090: tuple indexing with a non-literal index (tuples are fixed-shape — use t[0], t[1], ...) is not supported yet
+tuples.ts:11:18 - error SC1090: tuple indexing with a non-literal index, unless it is a number and every element has the same type (tuples are fixed-shape — use t[0], t[1], ...) is not supported yet
 
   10 | let i = 0;
   11 | console.log(pair[i]);
      |                  ^
   12 | pair[i] = "b";
 
-tuples.ts:12:6 - error SC1090: tuple indexing with a non-literal index (tuples are fixed-shape — use t[0], t[1], ...) is not supported yet
+tuples.ts:12:6 - error SC1090: tuple indexing with a non-literal index, unless it is a number and every element has the same type (tuples are fixed-shape — use t[0], t[1], ...) is not supported yet
 
   11 | console.log(pair[i]);
   12 | pair[i] = "b";

@@ -10951,7 +10951,7 @@ holes …", code SC1090 — S122 since GH #86; it was a catchable `Error`) once 
 past an end, or an elision) and the array holds an element's `undefined`. An array whose holes were all filled
 (the out-of-order fill) is exact everywhere; in a program that made a hole,
 an array holding an EXPLICIT `undefined` fences too (the over-approximation
-the missing per-element hole mark costs). `new Array(n)` with n > 0 makes n
+the missing per-element hole mark costs). `new Array(n)`, or `Array(n)` (GH #1183), with n > 0 makes n
 holes the same way (Step 2B; before it, a compile refusal; into a DYNAMIC
 array it makes real holes instead, GH #214 H3, S016); an n that is not
 a valid array length throws V8's `RangeError: Invalid array length`, and an
@@ -15315,6 +15315,18 @@ the key the program really holds decides, as in Node:
 - dynamic values (patterns over `any`, `in` on `unknown`) use the key as
   it is.
 
+**Any number indexes a tuple whose positions share one type** (GH #1174):
+`v[i]`, `v[i] = x`, `v[i] += x` and `v[i]++` on a `[number, number, number]`
+or a `readonly` one. The read has the type of an element, as an array's has,
+and an index that is no position (too large, negative, a fraction, `NaN`)
+reads `undefined`, as in Node. A write there stops by name ("a write to a
+tuple at an index that is none of its positions"): Node makes the tuple
+longer than its type, or gives it a named property. Two kinds of tuple stop
+by name at such a read as well: one whose length an array alias changed
+(S164), and one that another place holds as an array or as a clone of it,
+where the `undefined` would need a copy of the tuple (S125).
+A JavaScript source keeps the refusal, a stop at run time.
+
 Each answer is converted to the read's result type by a conversion that
 keeps the value: an arm of a union (with or without an undefined arm), the
 entrance into `unknown` or `any` (the same value: a scalar, a view, a box),
@@ -15927,7 +15939,8 @@ type still says two. Node goes on. Here these go on too, and match Node:
 
 - every operation on the array;
 - `t.length`, which reads the length the array has now;
-- one position by name, `t[1]`: undefined past the end;
+- one position by name, `t[1]`, or by a number, `t[i]` (S162): undefined
+  past the end;
 - a write to a position the array still has.
 
 What takes the number of elements from the tuple's type stops the program
@@ -15935,7 +15948,8 @@ instead, with an error no `catch` receives, when the length is not the
 type's. A length changed and changed back is no difference. The error
 names this entry in all of these:
 
-- printing the tuple and JSON of it;
+- printing the tuple, JSON of it and its text (`${t}`);
+- reading `t[i]` with a number that is no position of the type (S162);
 - destructuring it, spreading it, a loop over it once the loop reaches an
   element;
 - the array methods called on the tuple, the built-ins that read all of it
