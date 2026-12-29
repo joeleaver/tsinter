@@ -17,7 +17,9 @@
  * variables they read (keep-default-agreement.ts), and the emitter makes the
  * same of that code (driver/kept-defaults-build.ts emittedAlike).
  * A failure after the lowering goes back to the first too
- * (driver/kept-defaults-build.ts). A program without such a `??` is lowered
+ * (driver/kept-defaults-build.ts). The object rests that ask a copy for its
+ * original (GH #312) are none of this: they are tried on what comes out here
+ * (lowering-choice.ts). A program without such a `??` is lowered
  * once, as before. */
 import * as ts from "../ts7/adapter.js";
 import { type IrExpr, type IrType, typeEquals } from "../../ir/nodes.js";
@@ -157,7 +159,7 @@ export function chooseKeepingDefaults(
   const emitted = options.emittedAlike ?? ((): boolean => true);
   const alike: LowerOptions = { ...options, emitterGrowth: (a, b) => (sameBesideDefaults(a, b) && emitted(a, b, options.libRoots !== undefined) ? [] : null) };
   const kept = keptIfWhole(alike, chosen, () => {
-    const again = lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), keptDefaults: new KeptDefaults(true) });
+    const again = lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), lostFields: false, keptDefaults: new KeptDefaults(true) });
     return again.keptDefaults === true && onlyModule(again) && passValidBeside(again, chosen) ? again : null;
   });
   if (kept === null || kept.module === null) return chosen;

@@ -4,6 +4,7 @@ import { guardPatternKey, patternKeyText, patternRead } from "./pattern-key.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { classInstanceRestValue, noteRecordRest } from "../class-rest.js";
+import { restOverCopy } from "../lost-fields/rest-over-copy.js";
 import { copyAddedKeys } from "../rest-keys.js";
 import { orderNoteCopy } from "../record-order/copies.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING, SrcLoc, isUnitType, shapeFieldCopy } from "../../../ir/nodes.js";
@@ -439,10 +440,22 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
           type: { kind: "record", shapeId: restShapeId },
           loc: locOf(prop),
         }, restShapeId, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, srcType.shapeId, locOf(prop), consumed); // GH #132
+        // (GH #312: nothing left here may still be something left in the
+        // object the source is a copy of. A typed target keeps its type.)
+        const taken = target.properties.every((p) => ts.isSpreadAssignment(p) || ts.isShorthandPropertyAssignment(p) || (ts.isPropertyAssignment(p) && patternKeyNameOf(L, p.name) !== null));
+        const packedInto = (t: IrType): IrExpr => {
+          const rest = L.coerceInto(prop, packed, t);
+          if ((t.kind !== "dyn" && t.kind !== "jsval") || left.length > 0 || !taken) return rest;
+          const loc = locOf(prop);
+          const empty: IrExpr = t.kind === "dyn" ? rest : { kind: "dynFromJsval", value: rest, type: DYN, loc };
+          const filled = restOverCopy(L, empty, srcType, consumed, () => ({ kind: "varRef", localId: tmp.id, type: srcType, loc }));
+          if (filled === empty) return rest;
+          return t.kind === "dyn" ? filled : L.jsvalLiftExpr(filled, loc);
+        };
         if (!ts.isIdentifier(restTo)) {
           // `({ a, ...box.rest } = src)` — the rest packs identically and
           // lands through the property/element write machinery.
-          lowerAssignTargetInto(L, out, restTo, prop, null, (t) => noteRecordRest(L, t === null ? packed : L.coerceInto(prop, packed, t), srcType, packed));
+          lowerAssignTargetInto(L, out, restTo, prop, null, (t) => noteRecordRest(L, t === null ? packed : packedInto(t), srcType, packed));
           continue;
         }
         const targetBinding = L.resolveWritable(restTo);
@@ -452,7 +465,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
         out.push({
           kind: "assign",
           localId: targetBinding.id,
-          value: noteRecordRest(L, L.coerceInto(prop, packed, targetBinding.type), srcType, packed),
+          value: noteRecordRest(L, packedInto(targetBinding.type), srcType, packed),
           loc: locOf(prop),
         });
         continue;

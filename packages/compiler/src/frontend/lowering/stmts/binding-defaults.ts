@@ -4,6 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteRecordRest } from "../class-rest.js";
 import { copyAddedKeys, refuseAddedKeyRest } from "../rest-keys.js";
+import { restOverCopy } from "../lost-fields/rest-over-copy.js";
 import { orderNoteCopy } from "../record-order/copies.js";
 import { BOOL, DYN, F64, IrExpr, IrRecordShape, IrStmt, IrType, UNDEFINED_T, accessorSlotProp, shapeFieldCopy, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
@@ -393,7 +394,8 @@ import { patternBindingType } from "./destructure-common.js";
       };
       const packed = added ? orderNoteCopy(L, plain, packedT.shapeId, srcRef(), srcType.shapeId, loc) : plain;
       const rest = L.coerceInto(el, packed, DYN);
-      return noteRecordRest(L, rest, srcType);
+      // (Nothing left here may still be something left in the original.)
+      return noteRecordRest(L, rem.length > 0 ? rest : restOverCopy(L, rest, srcType, consumed, srcRef), srcType);
     }
     if (restT?.kind !== "record") {
       L.unsupported(

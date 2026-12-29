@@ -104,6 +104,13 @@ export interface DynAliasClasses {
   same: (a: IrExpr, fa: string, b: IrExpr, fb: string) => boolean;
   holders: (e: IrExpr, fn: string) => string[];
   callees: (e: IrExpr, fn: string) => string[] | null;
+  /** The class of a dynamic value, the class of everything not followed, and
+   * those of the dynamic values a typed value of type `t` can hold. */
+  classOf: (e: IrExpr, fn: string) => string;
+  unknown: () => string;
+  inside: (t: IrType) => string[];
+  /** Is every call of this function one whose arguments are known? */
+  followed: (name: string) => boolean;
 }
 
 /** The pass's shared state, one per widthCopyPass run. The collection walk

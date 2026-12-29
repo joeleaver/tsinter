@@ -13,6 +13,7 @@ import { buildNewResults } from "../island-views/new-results.js";
 import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
 import { liveProcessEnv } from "../builtins/env-live.js";
+import { fillRests, shownLoss } from "../lost-fields/rest-over-copy.js";
 import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
 import { normalizeUnitSeqs } from "../unit-seq-normalize.js";
 import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
@@ -152,6 +153,9 @@ export const lwLowerProgramPart = {
     // Unit H: typed composites cross into the island as VIEWS, and every
     // composite exit not proven fresh refuses (SEMANTICS.md S115).
     // GH #191: the error-mirror helpers (class-views.ts).
+    // GH #312: the rests that ask a copy for its original. Before the
+    // finishers, which serve the views it makes.
+    fillRests(this, () => [...functions, ...this.liftedFns, ...this.implicitFns]);
     // GH #683: thrown values' lifters, for a program that can run them.
     finishThrownLifts(this, functions);
     const errViews = buildErrorViews(this);
@@ -362,9 +366,11 @@ export const lwLowerProgramPart = {
             ...(viewResults !== null ? { viewResults } : {}),
             ...(newResults !== null ? { newResults } : {}),
           };
+    const lostFields = module === null ? undefined : shownLoss(this, functions);
     return {
       module,
       diagnostics: this.diags,
+      ...(lostFields !== undefined ? { lostFields } : {}),
       runtimeFences: this.runtimeFences.all(),
       ...(this.storeStops.names.size > 0 ? { storeStops: this.storeStops } : {}),
       stats: this.stats,

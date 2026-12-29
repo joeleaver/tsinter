@@ -26,7 +26,7 @@ import { wholeProgramOf } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { chooseLowering } from "./lowering-choice.js";
-import { chooseKeepingDefaults, type KeepingSettings } from "./keep-default.js";
+import type { KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import { lowerInRounds, type RoundSettings } from "./lowering-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
@@ -92,7 +92,7 @@ export function lowerToIr(
   // A refused program is lowered again with more switched on; each time with
   // all the choices below.
   return lowerInRounds(program, options, () => options.dynamic !== true && !hasJs(program, moduleOrder, options), (round) =>
-    chooseKeepingDefaults(options, (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower),
+    chooseLowering(options, () => hasJs(program, moduleOrder, options),
       (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round })));
 }
 
@@ -418,7 +418,7 @@ function lowerSetUp(
   }
   const { emit, dynArmSites, noSpec, exactSites } = outcome;
   // Only a program with such a use is compared with another lowering of it.
-  const compared = settings.ambientUnions.used || settings.keptDefaults.found;
+  const compared = settings.ambientUnions.used || settings.keptDefaults.found || settings.lostFields || outcome.result.lostFields !== undefined;
   const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
   const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : lowered;
   testedInterfaces.conflicts.clear();

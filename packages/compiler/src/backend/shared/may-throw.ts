@@ -64,8 +64,9 @@ export function presentLocals(fn: { body: unknown; locals: readonly { id: string
  * not exceptions, so most intrinsics never contribute. The module evaluator's
  * internal await and throwing library calls are the exceptions: both can
  * surface a catchable rejection/error and seed the fixpoint like a `throw`.
- * `how`: what libFnThrows asks. */
-export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false, checked: SHARED_CHECKS.on }): { fns: Set<string>; indirect: boolean } {
+ * `how`: what libFnThrows asks.
+ * `callees`: the functions each one calls by name, in the order written. */
+export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false, checked: SHARED_CHECKS.on }): { fns: Set<string>; indirect: boolean; callees: ReadonlyMap<string, readonly string[]> } {
   interface Facts {
     throws: boolean;
     callees: string[];
@@ -76,6 +77,8 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
   // FUNC-targeted dynChecks synthesize adapter closures outside the IR's
   // closure table; any callValue may then reach a throwing body.
   let sawDynFuncAdapter = false;
+  /** The members of views, where they do not count (IrModule.viewFnsApart). */
+  const viewFns = new Set<unknown>();
   const asyncFns = new Set(mod.functions.filter((fn) => fn.async).map((fn) => fn.name));
   // Board #195: String(e) over a catch binding runs the island engine's
   // ToString on a thrown island value, which can throw — only in a module
@@ -237,11 +240,14 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           if (ot === "dyn") f.throws = true;
           break;
         }
+        case "jsView":
+          if (mod.viewFnsApart === true) for (const fn of rec["fns"] as { kind: string; value: unknown }[]) if (fn.kind === "jsMarshal") viewFns.add(fn.value);
+          f.throws = true;
+          break;
         case "jsOp":
         case "jsExit":
         case "jsMarshal":
         case "jsBridgePromise":
-        case "jsView":
         case "jsUnview":
           // Island operations bridge engine exceptions into the cell
           // (jsMarshal only on engine-level surprise, but the emitted
@@ -336,7 +342,7 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           f.callsValue = true;
           break;
         case "closure":
-          closureTargets.add(rec["fnName"] as string);
+          if (!viewFns.has(node)) closureTargets.add(rec["fnName"] as string);
           break;
       }
       for (const key of Object.keys(rec)) {
@@ -344,7 +350,7 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
       }
     };
     visit(fn.body);
-    facts.set(fn.name, f);
+    facts.set(fn.name, fn.throwsOnlyAs !== undefined ? { throws: false, callees: [...fn.throwsOnlyAs], callsValue: false } : f);
   }
 
   const may = new Set<string>();
@@ -367,5 +373,5 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
       changed = true;
     }
   }
-  return { fns: may, indirect };
+  return { fns: may, indirect, callees: new Map([...facts].map(([name, f]) => [name, f.callees])) };
 }

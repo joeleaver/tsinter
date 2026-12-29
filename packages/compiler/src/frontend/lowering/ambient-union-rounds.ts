@@ -140,8 +140,11 @@ export function crossedIfWhole(options: LowerOptions, baseline: LowerResult, low
 }
 
 /** The same for any lowering that compiles more than `baseline`: GH #1026's
- * too (keep-default.ts). */
-export function keptIfWhole(options: LowerOptions, baseline: LowerResult, lower: () => LowerResult | null): LowerResult | null {
+ * and GH #312's too (keep-default.ts, lowering-choice.ts). The baseline of
+ * GH #312's may have the crossing: what only that turned on stays marked so,
+ * and the emitter keeps to the first lowering for both. `died` is told of an
+ * exception. */
+export function keptIfWhole(options: LowerOptions, baseline: LowerResult, lower: () => LowerResult | null, died?: (e: unknown) => void): LowerResult | null {
   const names = hostNames();
   return lowerAgain(() => {
     let crossed: LowerResult | null;
@@ -150,13 +153,15 @@ export function keptIfWhole(options: LowerOptions, baseline: LowerResult, lower:
       if (crossed === null || !asWhole(crossed, baseline)) return null;
       // Without a baseline there is nothing to keep: no crossingOnly.
       if (crossed.module !== null && baseline.module !== null && options.emitterGrowth !== undefined) {
-        const crossingOnly = options.emitterGrowth(baseline.module, crossed.module);
-        if (crossingOnly === null) return null;
+        const grown = options.emitterGrowth(baseline.module, crossed.module);
+        if (grown === null) return null;
+        const crossingOnly = [...new Set([...(baseline.module.crossingOnly ?? []), ...grown])];
         crossed = { ...crossed, module: { ...crossed.module, crossingOnly } };
       }
-    } catch {
+    } catch (e) {
       // Whatever this lowering died of, the program has its baseline. An
       // exception of the baseline itself was thrown before.
+      died?.(e);
       return null;
     }
     if (baseline.module !== null && hostNames() !== names) return null;

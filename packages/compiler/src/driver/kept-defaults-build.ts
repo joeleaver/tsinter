@@ -1,19 +1,25 @@
 /* The build of a program that may keep the defaults its `??`s would lose
- * (GH #1026, frontend/lowering/keep-default.ts), and whose ambient unions may
- * cross (ambient-union-build.ts). Both go by one rule: a failure after the
- * lowering builds the program again without what the lowering added. No
- * lowering has both. A program refused with the crossing is lowered again
- * without it, and that one may keep defaults: they are tried within, and left
- * out last.
+ * (GH #1026, frontend/lowering/keep-default.ts), whose ambient unions may
+ * cross (ambient-union-build.ts), and whose object rests may ask a copy for
+ * its original (GH #312, frontend/lowering/lost-fields/). All go by one rule: a
+ * failure after the lowering builds the program again without what the lowering
+ * added. No lowering has the first two. A program refused with the crossing is
+ * lowered again without it, and that one may keep defaults: they are tried
+ * within, and left out last.
  *
- * Around both, a module that fails after the lowering may name a round of the
- * lowering to go on from (frontend/lowering/lowering-rounds.ts says which do):
- * while there is such a round, the program is built again from it on. */
+ * The rests can be in a lowering with either, and are left out first: what is
+ * built then, and all it may go back to, is what the program is without them.
+ *
+ * Around all of these, a module that fails after the lowering may name a round
+ * of the lowering to go on from (frontend/lowering/lowering-rounds.ts says
+ * which do): while there is such a round, the program is built again from it
+ * on. */
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
 import { type AmbientUnionBuild, buildAmbientUnions, crossedModuleRuns } from "./ambient-union-build.js";
 import type { IrModule } from "../ir/nodes.js";
+import { reportFault, RESTS } from "../internal-faults.js";
 import type { CompileResult } from "./options.js";
 
 /** Does the emitter decide the same for `kept` as for the module without the
@@ -34,6 +40,8 @@ export interface AddedLowerings {
   readonly unions: AmbientUnionBuild;
   /** The same for the kept defaults. */
   readonly defaults: AmbientUnionBuild;
+  /** The same for the rests that ask. */
+  readonly rests: AmbientUnionBuild;
   readonly rounds: RoundsBuild;
 }
 
@@ -57,7 +65,10 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
   const buildFrom = async (rounds: RoundsBuild): Promise<End> => {
     let end: End;
     try {
-      end = { result: await buildAmbientUnions((defaults) => buildAmbientUnions((unions) => build({ unions, defaults, rounds }))) };
+      end = {
+        result: await buildAmbientUnions((defaults) => buildAmbientUnions((unions) =>
+          buildAmbientUnions((rests) => build({ unions, defaults, rests, rounds }), (e) => reportFault(RESTS, e)))),
+      };
     } catch (error) {
       end = { error };
     }
@@ -77,13 +88,14 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number } =>
-  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}) });
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; lostFields: boolean; fromRound?: number } =>
+  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, lostFields: a.rests.allowed, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}) });
 
 /** Notes which of them the lowering has. */
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
   a.unions.crossed = lowered.ambientUnions === true;
   a.defaults.crossed = lowered.keptDefaults === true;
+  a.rests.crossed = lowered.lostFields === "carried";
   const next = lowered.nextRound ?? 0;
   if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
   a.rounds.refused = lowered.refusedBefore !== undefined ? { ok: false, diagnostics: lowered.refusedBefore, sourceTexts: sourceTexts() } : null;
@@ -91,8 +103,8 @@ export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: 
 
 /** Has the module one of them? Then, if it fails, the next thing to try is
  * the program without it, and nothing else. */
-export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.defaults.crossed;
+export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.defaults.crossed || a.rests.crossed;
 
 /** Does an engine take the module (crossedModuleRuns)? */
 export const addedModuleRuns = (a: AddedLowerings, bytes: Uint8Array): boolean =>
-  crossedModuleRuns(a.unions, bytes) && crossedModuleRuns(a.defaults, bytes);
+  crossedModuleRuns(a.unions, bytes) && crossedModuleRuns(a.defaults, bytes) && crossedModuleRuns(a.rests, bytes);

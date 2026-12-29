@@ -13,27 +13,22 @@
  * from a class's statics, read where they are. Nested fields and array
  * elements are copied by helpers of their own. Whatever could show the
  * missing key (a spread, a rest pattern, printing, dynamic code) S125
- * refuses, but for a rest that takes every declared field (GH #312).
+ * refuses, but for a rest that takes every declared field: that one asks the
+ * original for them, through the same slots (lost-fields/rest-over-copy.ts).
  * JavaScript's really new objects (`{ n: p.n }`) are literals with nothing
  * dropped.
  *
  * What a type can be a copy of is found before the settle points ask
  * (`findCopySources`); the copies are linked after S125 has judged them
- * (`linkCopies`), where some settle point asks. */
+ * (`linkCopies`), where some settle point or such a rest asks. */
 import type { Lowerer } from "../lowerer.js";
 import { type IrExpr, type IrFunction, type IrStmt, type IrType, VOID } from "../../../ir/nodes.js";
-import { isCopyHelper } from "../width-copy-tables.js";
+import { copiesOf, type Copy } from "../lost-fields/detect.js";
 import { eachNode, type Node } from "./settle-points.js";
-import { hiddenThens, markKey, noteSource, sourcesOf, storesThen, whenHeld } from "./stored-then.js";
+import { hiddenThens, markKey, noteSource, numberOfOriginal, sourcesOf, storesThen, whenHeld } from "./stored-then.js";
 
-type Copy = { fn: IrFunction; from: IrType; to: IrType };
 type Lit = IrExpr & { kind: "recordLit" };
 type DroppedThen = Lit["fields"][number];
-
-function copiesOf(functions: readonly IrFunction[]): Copy[] {
-  return functions.filter((fn) => isCopyHelper(fn.name) && markKey(null, fn.returnType) !== null && markKey(null, fn.params[0]!.type) !== null)
-    .map((fn) => ({ fn, from: fn.params[0]!.type, to: fn.returnType }));
-}
 
 /** Whether a value of `t` has a place for a `then`. */
 function showsThen(L: Lowerer, t: IrType): boolean {
@@ -74,7 +69,7 @@ export function findCopySources(L: Lowerer, functions: readonly IrFunction[]): v
   }
 }
 
-/** Points the copies some settle point asks at their originals. */
+/** Points the copies some settle point or object rest asks at their originals. */
 export function linkCopies(L: Lowerer, functions: readonly IrFunction[]): void {
   const asked = new Set<string>();
   const key = (t: IrType, n: number): string => `${markKey(L, t)!}:${n}`;
@@ -91,7 +86,8 @@ export function linkCopies(L: Lowerer, functions: readonly IrFunction[]): void {
     return asked.has(key(t, n)) ? n : null;
   };
   for (const c of copiesOf(functions)) {
-    const n = loses(L, c) ? numberOf(c.to, c.from) : null;
+    const rest = numberOfOriginal(L, c.to, c.from);
+    const n = (loses(L, c) ? numberOf(c.to, c.from) : null) ?? (rest !== null && asked.has(key(c.to, rest)) ? rest : null);
     if (n === null) continue;
     const returns: { value: IrExpr }[] = [];
     eachNode(c.fn.body, (r) => { if (r["kind"] === "return" && r["value"] !== null) returns.push(r as never); });

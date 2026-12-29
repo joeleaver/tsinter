@@ -524,5 +524,12 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
       const nb = node(b, fb);
       return find(na) === find(nb);
     },
+    classOf: (e, fn) => find(node(e, fn)),
+    unknown: () => find(UNKNOWN),
+    inside: (t) => dynFieldsOf(t).map(find),
+    followed: (name) => {
+      const f = cx.byName.get(name);
+      return f !== undefined && !notFollowed(f);
+    },
   };
 }

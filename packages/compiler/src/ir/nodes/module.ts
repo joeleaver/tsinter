@@ -110,8 +110,15 @@ export interface IrModule {
   /** GH #1001 (ambient-union-rounds.ts): the module has the ambient unions'
    * crossing, and the program without it, the baseline, builds. The emitter's
    * gates only the crossing turns on (driver/ambient-union-build.ts), for the
-   * readers that must answer the baseline's code as the baseline does. */
+   * readers that must answer the baseline's code as the baseline does. The
+   * asking rests (GH #312) are compared in the same way, and what they turn on
+   * is here too. */
   crossingOnly?: readonly string[];
+  /** The program without its asking rests (GH #312) has no function value that
+   * may throw. The members of the live views the rests brought may, but only
+   * operations on dynamic values call those, each with a check of its own: a
+   * call through a function value gets no check for their sake (may-throw.ts). */
+  viewFnsApart?: true;
   /** docs/design/vue-object-model.md (B): the program has TypeScript
    * dynamic constructors, so the backend builds the object model (a
    * prototype read, an expando, an inspect header) even where no
@@ -252,6 +259,12 @@ export interface IrFunction {
    * removal, a box in an `any`). Calls are unaffected. Never set on a
    * function the program wrote, whatever it captures. */
   adapterOf?: string;
+  /** The compiler's own function, in which nothing throws but the functions
+   * named here (none: nothing), though some node kinds in it can elsewhere.
+   * Where none of those may throw either, no check for a pending exception is
+   * made in it or after a call of it, so an exception that is already pending
+   * (GH #1051) comes up where it does without the call. */
+  throwsOnlyAs?: readonly string[];
   /** The function IS a built-in one (`Math.sqrt`, GH #1105): its box in a
    * dynamic value, made from it or from an adapter around it, reports this
    * name and length and Node's native-code text, never a binding's. */
