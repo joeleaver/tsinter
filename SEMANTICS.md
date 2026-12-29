@@ -12803,6 +12803,41 @@ files (two packages each mapping `@/*` to their own directory) or when one
 importer resolves it through a rule and another through Node or not at all.
 The checker would otherwise type one importer against the wrong module.
 
+**A `declare module` block for such a name (GH #1107).** Where a script
+declaration file of the program has a block `declare module "x"`, the checker
+takes the types of `x` from the block, as TypeScript does, and never from the
+file that `paths` names, even where the two differ. The block's types are
+compiled as the program's own, where they were refused (SC2011) before, if
+- `paths` leads from the folder of every block for the name to one same `.ts`,
+  `.mts` or `.cts` file of the program: no declaration file and no `.tsx`, and
+  by its real path neither in `node_modules` nor in a workspace package that
+  Node runs as built;
+- the program imports the name type-only everywhere. An import of it that
+  reaches run time, also one with `type` on each name only, leaves the types
+  foreign;
+- no code of the program can load that file under the name without showing it.
+  Any request of `node:module` (`createRequire`) leaves the types foreign, and
+  so does any use of CommonJS's `require` other than a call with one plain
+  string, or of its `module` other than `module.exports`. Where the program
+  itself declares Node's `require` or `module` (`declare const require: any`),
+  any use of it in a TypeScript file does too. A function, class, parameter,
+  `let`, `const` or import of the program's own with such a name doesn't, nor
+  does a `var` inside a function; a `var` at the top of a file does, and so
+  does the variable of a `catch` that stands in no function. What else could
+  load it is refused or ends the program by name: `import()` of a computed name (SC2012),
+  `import.meta.resolve` (S139), and `process.getBuiltinModule` and
+  `process.mainModule`, which aren't supported. `eval` and `Function` throw
+  (S132).
+
+No value enters under the name then: one imported by the file's own path has
+the types the file gives it. This is tried only in a program that every round
+of lowering without it refuses. A program built that way stops by name where
+the same program with the types in an ordinary declaration file does, and Node
+runs on: where an untyped object that isn't of the type's shape goes into a
+place of the type (S115), where a function whose parameter has another
+representation is called through a slot that takes the type (GH #1055), and
+where an instance of a class the block declares is printed (S115 (v)).
+
 **The project's tsconfig.** The entry's nearest `tsconfig.json`
 contributes these:
 - the strictness family, the import-interop knobs and the decorator
@@ -12854,7 +12889,9 @@ tsinter does not read that option.
 
 **Tested by:** `packages/compiler/test/dev-resolve.test.ts`. Its resolver
 rows pin the rules, and its run rows run each fixture under the loader and
-on the wasm lane and require one output. The top-10 trial
+on the wasm lane and require one output. The blocks:
+`packages/compiler/test/wasm-gh1107-type-only-paths.test.ts`,
+`wasm-gh1107-requests.test.ts` and `wasm-gh1107-type-only-stops.test.ts` there. The top-10 trial
 (`tests/real-apps-top10/`) measures the effect.
 
 ## S131 — A WeakMap or WeakSet holds its keys strongly: an entry lives as long as the table, where Node lets a collected key's entry go *(wasm and wasm-native)*
