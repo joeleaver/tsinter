@@ -62,9 +62,7 @@ import { ModuleBuilder } from "./module.js";
 import { lowerResumableFunctions, type Refuse } from "./statemachine.js";
 import { resolveGivenPromises } from "./given-promises.js";
 import { addPresence } from "../shared/missing/add-presence.js";
-import { checkPresence } from "../shared/missing/check.js";
-import { splitTests } from "../shared/missing/late-stops.js";
-import { runsEngine, throwsStrays } from "./stray-throws.js";
+import { checkNoPresence, checkPresence } from "../shared/missing/check.js";
 import type { WModule } from "./smb/wir.js";
 import { WasmUnsupportedError } from "./unsupported.js";
 import type { I32Plan, Range } from "./i32.js";
@@ -319,11 +317,11 @@ function newAssembler(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Asse
   // An inlined callback's copies come with theirs, so that every function they
   // land in has it.
   // The missing-value checks come first: everything after sees them as
-  // operands like any other.
-  const checked = addPresence(mod);
-  checkPresence(checked);
-  const tested = throwsStrays(checked, runsEngine(checked)) ? splitTests(checked) : checked;
-  const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(tested), isResumable), refuse);
+  // operands like any other. A module lowered without them gets none.
+  const checked = mod.uncheckedMissing === true ? mod : addPresence(mod);
+  if (mod.uncheckedMissing === true) checkNoPresence(mod);
+  else checkPresence(checked);
+  const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(checked), isResumable), refuse);
   const plain = new Set(mod.functions.filter((fn) => !isResumable(fn)).map((fn) => fn.name));
   const fillPlain = (m: WModule): WModule => fillUnassignedUnions(m, (fn) => plain.has(fn.name));
   return new Assembler(fillPlain(inlineArrayCallbacks(resumed, fillPlain(resumed))), refuse, guess);

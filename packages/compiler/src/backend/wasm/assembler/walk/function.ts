@@ -111,7 +111,6 @@ export const walkFunctionPart = {
       control: [],
       chainBinds: new Map(),
       tryStack: [],
-      missingCaught: false,
       finallyStack: [],
       pretLocal: null,
       topStmtIndex: -1,

@@ -253,7 +253,7 @@ export function lowerArrayFromIterable(L: Lowerer, call: ts.CallExpression): IrE
 function arrayFromMapMapped(L: Lowerer, call: ts.CallExpression, srcNode: ts.Expression,
   mapT: IrType & { kind: "map" }, resT: IrType & { kind: "array" }, loc: SrcLoc): IrExpr | null {
   // Node's order: the source, then the mapper
-  const m = presentIterable(L.lowerExpr(srcNode), NOT_ITERABLE);
+  const m = presentIterable(L, L.lowerExpr(srcNode), NOT_ITERABLE);
   if (m.type.kind !== "map") return null;
   const f = L.lowerExpr(call.arguments[1]!);
   if (f.type.kind !== "func" || f.type.params.length > 2 || f.type.rest === true) return null;

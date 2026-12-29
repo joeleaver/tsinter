@@ -193,7 +193,7 @@ function lowerElementUpdate(L: Lowerer, node: ElementUpdateNode, wantValue: bool
     let next: IrExpr;
     if (old.type.kind === "bigint") {
       oldNum = old;
-      next = local("%upd.new", bigStep(plus ? "+" : "-", old, loc));
+      next = local("%upd.new", bigStep(L, plus ? "+" : "-", old, loc));
     } else if ((old.type.kind === "dyn" || old.type.kind === "jsval") && !isJsSourceFile(node.getSourceFile())) {
       const step = anyIncDecSteps(L, node, old, plus);
       stmts.push(...step.stmts);

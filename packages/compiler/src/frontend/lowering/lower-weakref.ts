@@ -79,7 +79,7 @@ function canBeHeldWeakly(L: Lowerer, v: IrExpr, message: string, loc: SrcLoc): I
       loc,
     };
   };
-  if (v.type.kind === "symbol") return unregistered(present(v, { text: message }));
+  if (v.type.kind === "symbol") return unregistered(present(L, v, { text: message }));
   const isSymbol: IrExpr = {
     kind: "strEq",
     negated: false,

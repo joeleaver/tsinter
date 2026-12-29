@@ -88,6 +88,7 @@ export function wholeProgramOf(o: ArmOutcome, generics: GenericLowering, unions:
   for (const i of emit.typeCtx.soleClass?.storedByTest ?? []) choices.add(`class for ${i.name}`);
   for (const n of generics.twins) choices.add(`twin ${locOf(n).file} ${locOf(n).start}`);
   if (emit.classUnionChecks) choices.add("class union checks");
+  if (emit.uncheckedMissing) choices.add("missing values unchecked");
   if (emit.subclassChecks) choices.add("subclass checks");
   if (emit.restKeysOn) choices.add("rest keys");
   const m = result.module;

@@ -207,7 +207,6 @@ export const smbEmittedPart = {
       catchBody: widenBody(this.catchArm()),
       catchLocalId: EXC_LOCAL,
       finallyBody: null,
-      ...(this.genType === null ? { rejects: true as const } : {}),
       loc: this.loc,
     };
     const dispatch: WStmt = {

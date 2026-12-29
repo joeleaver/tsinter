@@ -89,12 +89,12 @@ import { presentRecv } from "../exprs/present.js";
     if (name === "toString" && call.arguments.length === 0) {
       const receiver = L.lowerExpr(access.expression);
       if (receiver.type.kind !== "symbol") return null;
-      return { kind: "libCall", fn: "sym.toString", args: [presentRecv(access, receiver)], type: STRING, loc };
+      return { kind: "libCall", fn: "sym.toString", args: [presentRecv(L, access, receiver)], type: STRING, loc };
     }
     if (name === "valueOf" && call.arguments.length === 0) {
       const receiver = L.lowerExpr(access.expression);
       if (receiver.type.kind !== "symbol") return null;
-      return presentRecv(access, receiver);
+      return presentRecv(L, access, receiver);
     }
     return null; // description-as-a-call, ... → the stdlib member fence
   }

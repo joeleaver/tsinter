@@ -91,6 +91,11 @@ export interface IrModule {
    * helpers test for it only then (S119). Set by the wasm lanes' missing-
    * value pass (backend/shared/missing/may-miss.ts). */
   mayMiss?: { bigint?: true; symbol?: true };
+  /** SEMANTICS.md S175: lowered for a build without the shared checks
+   * (shared-checks.ts). A missing Map, Set, bigint or symbol is tested for
+   * nowhere: the lowering puts no such test in (LowererMode.
+   * uncheckedMissing) and the emitter leaves its own pass out. */
+  uncheckedMissing?: true;
   /** GH #171 (SEMANTICS.md S122): lowered with every narrowing the emitter
    * checks (class-unions.ts checksNarrowing) kept, never dropped by a fold
    * (LowererMode.classUnionChecks). Set on a program that

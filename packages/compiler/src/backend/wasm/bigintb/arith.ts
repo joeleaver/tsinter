@@ -175,18 +175,6 @@ export const bigArithPart = {
     });
   },
 
-  /** 1 when the value is zero (always the small form). */
-  isZero(c: Code, local: number): void {
-    this.isSmall(c, local);
-    c.ifResult(I32);
-    c.localGet(local);
-    this.v(c);
-    c.i64Eqz();
-    c.else_();
-    c.i32Const(0);
-    c.end();
-  },
-
   /** 1 when the value is negative. */
   isNeg(c: Code, local: number): void {
     this.isSmall(c, local);
@@ -345,7 +333,6 @@ declare module "../bigint.js" {
     arith: (typeof bigArithPart)["arith"];
     zeroCheck: (typeof bigArithPart)["zeroCheck"];
     divRem: (typeof bigArithPart)["divRem"];
-    isZero: (typeof bigArithPart)["isZero"];
     isNeg: (typeof bigArithPart)["isNeg"];
     bitlen: (typeof bigArithPart)["bitlen"];
     pow: (typeof bigArithPart)["pow"];

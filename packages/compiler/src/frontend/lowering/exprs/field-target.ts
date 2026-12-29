@@ -565,7 +565,7 @@ function compoundValue(
   } else if (fieldType.kind === "f64" && rhs.type.kind === "f64") {
     value = { kind: "bin", op, left: read, right: rhs, type: F64, loc };
   } else if (fieldType.kind === "bigint" && rhs.type.kind === "bigint" && bigArith(op, read, rhs, loc) !== null) {
-    value = rhsNode === null ? bigStep(op === "-" ? "-" : "+", read, loc) : bigArith(op, read, rhs, loc)!;
+    value = rhsNode === null ? bigStep(L, op === "-" ? "-" : "+", read, loc) : bigArith(op, read, rhs, loc)!;
   } else if (
     fieldKind === "dyn" &&
     isJsSourceFile(access.getSourceFile()) &&

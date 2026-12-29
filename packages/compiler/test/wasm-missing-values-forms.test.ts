@@ -1,13 +1,21 @@
 /* GH #1199, on both lanes against Node: the forms over a collection
- * (width-collection-rows.ts), and the order of a missing receiver's test and
- * the arguments (argument-order-rows.ts). */
+ * (width-collection-rows.ts), the order of a missing receiver's test and the
+ * arguments (argument-order-rows.ts), and who catches (missing-place-rows.ts). */
 import { describe, test } from "vitest";
-import { CHECKED, UNCHECKED } from "./argument-order-rows.js";
+import { ARGUMENTS } from "./argument-order-rows.js";
+import { PLACES } from "./missing-place-rows.js";
 import { check } from "./two-lane-rows.js";
 import { ROWS } from "./width-collection-rows.js";
 
+/** `==` hands the bigint to the runtime first, whichever side it is on. */
+const NUMBER_FIRST = { id: "number-first", src: `const f = (): number => { console.log("f"); return 1; }; const g = (): bigint => { console.log("g"); return 2n; };
+console.log((f() + 1) == g(), (f() + 1) != g(), g() == (f() + 1));
+let u: bigint; const miss = (): bigint => { console.log("miss"); return u; }; if (process.argv.length > 9) u = 1n;
+console.log((f() + 1) == miss(), miss() == f());` };
+
 describe.each(["wasm", "wasm-native"] as const)("missing values (%s)", (lane) => {
   test.each(ROWS)("a collection of wider records: $id", (row) => check(row, lane), 60_000);
-  test.each(CHECKED)("the test comes before the arguments: $id", (row) => check(row, lane), 60_000);
-  test.each(UNCHECKED)("without the shared checks: $id", (row) => check(row, lane), 60_000);
+  test.each(ARGUMENTS)("the test comes before the arguments: $id", (row) => check(row, lane), 60_000);
+  test.each(PLACES)("who catches: $id", (row) => check(row, lane), 60_000);
+  test("a number is evaluated before the bigint on its right", () => check(NUMBER_FIRST, lane), 60_000);
 });

@@ -266,6 +266,11 @@ export interface LowererMode {
    * union construct: one main refused, whose class unions the emitter
    * checks. */
   classUnionChecks?: boolean;
+  /** SEMANTICS.md S175: no test for a missing Map, Set, bigint or symbol
+   * (exprs/present.ts checksMissing). lowerToIr sets it for a program whose
+   * lowering with the tests shows that it is built without the shared checks
+   * (ir/shared-checks.ts). */
+  uncheckedMissing?: boolean;
   /** SEMANTICS.md S122: every subclass downcast of a narrowing
    * (exprs/narrowing.ts) is checked. lowerToIr sets it for a program that
    * answered a class question of a record, a data interface or a mixed

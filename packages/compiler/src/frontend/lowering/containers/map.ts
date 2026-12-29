@@ -38,7 +38,7 @@ export function receiverResult(L: Lowerer, call: ts.CallExpression, access: ts.P
   const read: IrExpr = { kind: "varRef", localId: t.id, type: receiver.type, loc };
   return {
     kind: "seqExpr",
-    stmts: [{ kind: "varDecl", localId: t.id, init: presentRecv(access, receiver), loc }, { kind: "exprStmt", expr: build(read), loc }],
+    stmts: [{ kind: "varDecl", localId: t.id, init: presentRecv(L, access, receiver), loc }, { kind: "exprStmt", expr: build(read), loc }],
     result: read,
     type: receiver.type,
     loc,
@@ -125,10 +125,10 @@ export function callValueUsed(call: ts.CallExpression): boolean {
       return { kind: "mapIntrinsic", method: "clear", receiver, args: [], type: VOID, loc };
     }
     if (MAP_ITER_METHODS.has(name)) {
-      return lowerMapIterDrainCall(L, call, presentRecv(access, receiver), mapT, name as "keys" | "values" | "entries");
+      return lowerMapIterDrainCall(L, call, presentRecv(L, access, receiver), mapT, name as "keys" | "values" | "entries");
     }
     // forEach
-    return L.lowerMapForEachCall(call, presentRecv(access, receiver), mapT);
+    return L.lowerMapForEachCall(call, presentRecv(L, access, receiver), mapT);
   }
 
 /** The iterator methods the lowering DOES cover — in exactly one context. */

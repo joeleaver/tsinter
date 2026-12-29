@@ -25,3 +25,16 @@ export function checkPresence(mod: IrModule): void {
     visit(fn.body);
   }
 }
+
+/** A module lowered without the checks (IrModule.uncheckedMissing) holds none:
+ * its callers wouldn't ask for the error (SEMANTICS.md S175). */
+export function checkNoPresence(mod: IrModule): void {
+  for (const fn of mod.functions) {
+    const visit = (n: unknown): void => {
+      if (n === null || typeof n !== "object") return;
+      if ((n as Record<string, unknown>)["kind"] === "present") throw new Error(`emitter bug: ${fn.name} tests for a missing value in a module lowered without such tests`);
+      for (const [key, value] of Object.entries(n)) if (key !== "type" && key !== "loc") visit(value);
+    };
+    visit(fn.body);
+  }
+}

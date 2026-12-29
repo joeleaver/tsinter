@@ -163,7 +163,7 @@ export function undefRecvGuardFor(L: Lowerer, access: ts.PropertyAccessExpressio
  * spread copies anyway, so the call costs nothing in complexity); a source
  * V8's spelling does not cover meets a named fence. */
 export function undefIterGuard(L: Lowerer, src: IrExpr, spelling: string | null /* the whole V8 message */, loc: SrcLoc): IrExpr {
-  if (src.type.kind === "map" || src.type.kind === "set") return presentIterable(src, spelling);
+  if (src.type.kind === "map" || src.type.kind === "set") return presentIterable(L, src, spelling);
   if (!mayHoldSlotUndef(src) || (src.type.kind !== "array" && src.type.kind !== "string" && src.type.kind !== "func")) return src;
   if (src.kind === "closure") return src;
   const t = src.type;

@@ -66,7 +66,7 @@ import { receiverResult } from "./map.js";
       );
     }
     if (SET_COMBINE_METHODS.has(name)) {
-      return lowerSetCombineCall(L, call, name, presentRecv(access, receiver), setT);
+      return lowerSetCombineCall(L, call, name, presentRecv(L, access, receiver), setT);
     }
     if (name === "add") {
       const v = L.lowerExprExpecting(call.arguments[0]!, setT.elem);
@@ -80,7 +80,7 @@ import { receiverResult } from "./map.js";
       return { kind: "setIntrinsic", method: "clear", receiver, args: [], type: VOID, loc };
     }
     // forEach
-    return L.lowerSetForEachCall(call, presentRecv(access, receiver), setT);
+    return L.lowerSetForEachCall(call, presentRecv(L, access, receiver), setT);
   }
 
 /** `s.forEach(fn)` — Map's desugar shape over the set primitives. JS
@@ -264,9 +264,7 @@ import { receiverResult } from "./map.js";
       L.liftedFns.push(buildSetCombineFn(helper, name, setT, loc));
     }
     // GH #1199 (SEMANTICS.md S119): V8's check of the argument.
-    // An empty receiver answers these without a look at the argument.
-    const untouched = name === "isSubsetOf" || name === "isDisjointFrom" || name === "difference";
-    const arg = present(other, { text: `Set.prototype.${name} argument must be an object` }, untouched);
+    const arg = present(L, other, { text: `Set.prototype.${name} argument must be an object` });
     return { kind: "call", callee: helper, args: [receiver, arg], type: resultT, loc };
   }
 

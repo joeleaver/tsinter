@@ -5,7 +5,6 @@
  * function; wasm-install-part-assembler.test.ts checks that a real
  * Assembler has every one set (ASSEMBLER_INIT_FIELDS). */
 import type { IrModule, IrWasmLib } from "../../../../ir/nodes.js";
-import type { MayThrow } from "../../../shared/may-throw.js";
 import { Ropes } from "../../ropes.js";
 import type { BytesDyn } from "../../dynb/bytes-dyn.js";
 import type { IntegrityLive } from "../integrity/live.js";
@@ -114,7 +113,7 @@ export class AssemblerConstructed {
   readonly symModule!: boolean;
   /** Is every runtime call of this module checked (errors/runtime-calls.ts)?
    * Not in one whose stream hooks may throw a value that is no Error
-   * (stray-throws.ts): that one is built as before the shared checks. */
+   * (ir/shared-checks.ts): that one is built as before the shared checks. */
   readonly checksCalls!: boolean;
   /** A property key can be a symbol's reserved string here (a symbol, or
    * a well-known symbol's reserved key such as U3's Symbol.hasInstance):
@@ -276,7 +275,5 @@ export class AssemblerConstructed {
   readonly bytesCtorLive!: boolean;
   readonly mayThrow!: Set<string>;
   readonly mayThrowIndirect!: boolean;
-  /** MayThrow.escapes (shared/may-throw.ts). */
-  readonly throwEscapes!: MayThrow["escapes"];
   readonly asyncEntry!: boolean;
 }

@@ -219,7 +219,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         const proj = src.expression.name.text as ForOfIterProjection;
         const recv = L.mapTypeOf(L.typeOf(src.expression.expression));
         if (recv?.kind === "map" || recv?.kind === "set") {
-          const container = presentRecv(src.expression, L.lowerExpr(src.expression.expression));
+          const container = presentRecv(L, src.expression, L.lowerExpr(src.expression.expression));
           if (container.type.kind === "map") {
             return lowerForOfMap(L, stmt, container, container.type, proj);
           }
@@ -335,10 +335,10 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       if (iterable.type.kind === "map") {
         // Maps iterate [key, value] entries with the forEach desugar's
         // live-iteration contract (containers/for-of-map-set.ts).
-        return lowerForOfMap(L, stmt, presentIterable(iterable, notIterableText(stmt.expression, "undefined")), iterable.type);
+        return lowerForOfMap(L, stmt, presentIterable(L, iterable, notIterableText(stmt.expression, "undefined")), iterable.type);
       }
       if (iterable.type.kind === "set") {
-        return lowerForOfSet(L, stmt, presentIterable(iterable, notIterableText(stmt.expression, "undefined")), iterable.type);
+        return lowerForOfSet(L, stmt, presentIterable(L, iterable, notIterableText(stmt.expression, "undefined")), iterable.type);
       }
       if (iterable.type.kind === "searchParams") {
         // URLSearchParams iterates [name, value] pairs with the live

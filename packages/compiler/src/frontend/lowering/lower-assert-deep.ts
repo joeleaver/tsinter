@@ -4,6 +4,7 @@
  * static type. Split out of lower-assert.ts, which owns the assert
  * surface; assert/equal.ts calls in here. */
 import * as ts from "../ts7/adapter.js";
+import { checksMissing } from "./exprs/present.js";
 import type { Lowerer } from "./lowerer.js";
 import { typeReachesItself } from "./inspect/render-expr.js";
 import { recordFieldOwnTest } from "./calls/has-own.js";
@@ -114,10 +115,11 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
   const not = (operand: IrExpr): IrExpr => ({ kind: "unary", op: "!", operand, type: BOOL, loc });
   const neq = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "bin", op: "!==", left, right, type: BOOL, loc });
   /** A missing Map or Set (its slot's undefined) equals only another. */
-  const oneMissing = (): IrStmt => {
+  const oneMissing = (): IrStmt[] => {
+    if (!checksMissing(L)) return [];
     const missing = (operand: IrExpr): IrExpr => ({ kind: "isUndef", operand, type: BOOL, loc });
     const both = (op: "&&" | "||"): IrExpr => ({ kind: "logical", op, left: missing(a()), right: missing(b()), type: BOOL, loc });
-    return { kind: "if", cond: both("||"), then: [ret(both("&&"))], else_: null, loc };
+    return [{ kind: "if", cond: both("||"), then: [ret(both("&&"))], else_: null, loc }];
   };
   const known = (e: IrExpr): IrExpr => (e.kind === "varRef" ? { ...e, known: true } : e);
   /** if (cond) return false; */
@@ -268,7 +270,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
               loc,
             };
       body = [
-        oneMissing(),
+        ...oneMissing(),
         bailIf(neq(mi("size", a(), [], F64), mi("size", b(), [], F64))),
         {
           kind: "for",
@@ -294,7 +296,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       locals.push({ id: "i.0", name: "i", type: F64, mutable: true });
       const i = (): IrExpr => ref("i.0", F64);
       body = [
-        oneMissing(),
+        ...oneMissing(),
         bailIf(neq(si("size", a(), [], F64), si("size", b(), [], F64))),
         {
           kind: "for",

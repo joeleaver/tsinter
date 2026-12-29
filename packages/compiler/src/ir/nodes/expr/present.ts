@@ -14,12 +14,9 @@ export type Missing =
 /** `value`, tested once for its slot's undefined (null in a reference
  * kind); a missing one does what `why` says. Placed by the lowering where
  * only the source gives the text or the place, elsewhere by
- * backend/shared/missing/add-presence.ts. `early`: in a
- * program without the shared checks (S175) it only raises an error that a
- * `catch` of the function takes, else hands the missing value on: to a test
- * after the other operands (backend/shared/missing/late-stops.ts), or to an
- * operation that may never touch it. */
-export type IrExprPresent = { kind: "present"; value: IrExpr; why: Missing; early?: true; type: IrType; loc: SrcLoc };
+ * backend/shared/missing/add-presence.ts. A program
+ * without the shared checks (IrModule.uncheckedMissing) has none. */
+export type IrExprPresent = { kind: "present"; value: IrExpr; why: Missing; type: IrType; loc: SrcLoc };
 
 /** V8's messages for a key or an element a weak collection can't hold. */
 export const WEAK_MAP_KEY_MSG = "Invalid value used as weak map key";

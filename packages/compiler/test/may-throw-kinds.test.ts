@@ -1,21 +1,39 @@
-/* What the callers of a function learn in a module built without the shared
- * checks (SEMANTICS.md S175). A check there raises whatever a stream's hook
- * left pending and ends a function that runs on in Node. So the analysis may
- * count only the kinds that it counted before the shared checks existed. A new
- * kind that throws needs nothing: it isn't counted there unless it is put on
- * the list, and this test holds the list. */
+/* What the callers of a function learn about each kind of node (GH #1199,
+ * SEMANTICS.md S175). A kind that throws and isn't counted lets its function's
+ * callers run on. One counted in a module without the shared checks, where a
+ * check raises whatever a stream's hook left pending, ends functions that run
+ * on in Node. So every kind stands in one of the lists here, and a new one
+ * fails the first test until someone has decided which. */
 import { expect, test } from "vitest";
-import { computeMayThrow, KNOWN_UNCHECKED } from "../src/backend/shared/may-throw.js";
+import { checkNoPresence } from "../src/backend/shared/missing/check.js";
+import { computeMayThrow } from "../src/backend/shared/may-throw.js";
 import { ARR_RULES, BYTES_RULES, MAP_RULES, REGEX_RULES, SET_RULES } from "../src/backend/shared/missing/method-rules.js";
 import { EXPR_RULES, STMT_RULES } from "../src/backend/shared/missing/node-rules.js";
 import { libFnThrows, RUNTIME_THROWS } from "../src/backend/shared/runtime-throws.js";
 import type { IrLibFn, IrModule } from "../src/ir/nodes.js";
 
-const LIST = [
-  "%dyn.method", "arrIntrinsic", "arrayGet", "awaitExpr", "awaitUnionExpr", "bytesIntrinsic", "bytesNew", "call", "caughtCheck",
-  "dynCall", "dynCheck", "dynDestrCheck", "dynInvoke", "dynIterN", "dynKeyGet", "fieldGet", "fieldIncDec", "genResume", "intrinsic",
-  "jsBridgePromise", "jsExit", "jsMarshal", "jsOp", "jsUnview", "jsView", "jsonStringify", "libCall", "recordGet", "recordKeySet",
-  "regexIntrinsic", "rethrow", "throw", "toString", "unionDisc", "unionKeyGet", "varRef", "virtualCall", "yieldExpr",
+/** Counted in every module: all that were before the shared checks existed. */
+const ALWAYS = [
+  "arrIntrinsic", "arrayGet", "awaitExpr", "awaitUnionExpr", "bytesIntrinsic", "bytesNew", "call", "caughtCheck", "dynCall", "dynCheck",
+  "dynDestrCheck", "dynInvoke", "dynIterN", "dynKeyGet", "fieldGet", "fieldIncDec", "genResume", "intrinsic", "jsBridgePromise", "jsExit",
+  "jsMarshal", "jsOp", "jsUnview", "jsView", "jsonStringify", "libCall", "recordGet", "recordKeySet", "regexIntrinsic", "rethrow", "throw",
+  "toString", "unionDisc", "unionKeyGet", "varRef", "virtualCall", "yieldExpr",
+];
+/** Counted with the shared checks: a weak collection's refused key, and the
+ * tests for a missing value, which a module without them doesn't have. */
+const WITH_CHECKS = ["present", "mapIntrinsic", "setIntrinsic"];
+/** Throws nothing itself. */
+const NEVER = [
+  "numLit", "strLit", "boolLit", "unitLit", "slotUndef", "isUndef", "arrHasUndef", "bin", "unary", "incDec", "assignExpr", "toBool",
+  "logical", "strConcat", "strEq", "strCmp", "ternary", "nullish", "orDefault", "optChain", "chainRecv", "strIntrinsic", "regexLit",
+  "templateStrings", "tplStringsDyn", "arrayLit", "arrayNewLen", "mapNew", "setNew", "hostCall", "closure", "callValue", "selfRef",
+  "newPromise", "asyncDelegate", "promiseWithResolvers", "tupleOpen", "tupleLength", "lengthHeld", "tupleCheck", "new", "classRef",
+  "newValue", "instanceOfValue", "upcast", "promiseVoidWiden", "arityWiden", "downcast", "instanceOf", "typedIntegrity", "typedLevel",
+  "recordProto", "copyOrigin", "voidResolve", "typedDefined", "arrExtras", "recordLit", "recordKeyGet", "recordOvfKeys", "recordOrder",
+  "dynFrom", "dynFromJsval", "dynArrLit", "dynObjLit", "dynTest", "dynHasKey", "dynScalarEq", "seqExpr", "jsViewOfClass", "jsHoldsPromise",
+  "jsFits", "unionWrap", "caughtTest", "caughtNarrow", "caughtToDyn", "unionNarrow", "unionIsTag", "unionEq", "varDecl", "assign",
+  "exprStmt", "if", "while", "doWhile", "for", "switch", "arraySet", "bytesSet", "forOf", "return", "fieldSet", "recordSet",
+  "recordKeyDelete", "recordOrderSet", "break", "continue", "block", "runtimeFence", "tryCatch",
 ];
 const KINDS = [...Object.keys(EXPR_RULES), ...Object.keys(STMT_RULES)];
 const METHODS: Record<string, string[]> = {
@@ -29,54 +47,45 @@ const known = (node: object, checked: boolean): boolean => {
   return computeMayThrow({ functions: [fn], classes: [], records: [], unions: [], undefSlots: true } as unknown as IrModule, { copied: false, checked }).fns.has("f");
 };
 /** Nodes of the kind with everything that makes one throw. */
-const nodes = (kind: string): object[] => {
+const nodes = (kind: string, tests: boolean): object[] => {
   const dyn = { kind: "slotUndef", type: { kind: "dyn" } };
   const weak = (t: object): object => ({ kind: "varRef", localId: "x", type: { weak: true, key: { kind: "dyn" }, elem: { kind: "dyn" }, ...t } });
   const node = {
-    kind, checked: [0], why: { text: "missing" }, value: dyn, operand: dyn, obj: dyn, arr: dyn, args: [dyn, dyn], source: { type: { kind: "f64" } },
+    kind, ...(tests ? { checked: [0] } : {}), why: { text: "missing" }, value: dyn, operand: dyn, obj: dyn, arr: dyn, args: [dyn, dyn], source: { type: { kind: "f64" } },
     callee: { type: dyn.type }, localId: "l", fieldDyn: true, name: "module.await", receiver: weak({ kind: kind === "mapIntrinsic" ? "map" : "set" }), type: { kind: "dyn" },
   };
   return (METHODS[kind] ?? ["m"]).map((method) => ({ ...node, method, fn: "big.add" }));
 };
 
-test("the list", () => {
-  expect([...KNOWN_UNCHECKED].sort()).toEqual(LIST);
+test("each kind stands in one list", () => {
+  expect([...ALWAYS, ...WITH_CHECKS, ...NEVER].sort()).toEqual([...KINDS].sort());
 });
 
-test("no other kind is counted without the shared checks", () => {
-  expect(KINDS.length).toBeGreaterThan(110);
-  expect(KINDS.filter((kind) => !LIST.includes(kind) && nodes(kind).some((n) => known(n, false)))).toEqual([]);
+test("the analysis counts what the lists say", () => {
+  const counted = (checked: boolean, tests: boolean): string[] => KINDS.filter((kind) => nodes(kind, tests).some((n) => known(n, checked))).sort();
+  expect(counted(true, true)).toEqual([...ALWAYS, ...WITH_CHECKS].sort());
+  expect(counted(false, false).filter((kind) => kind !== "present")).toEqual([...ALWAYS].sort());
 });
 
-test("with them, a missing value and a weak collection's key are", () => {
-  expect(KINDS.filter((kind) => !LIST.includes(kind) && nodes(kind).some((n) => known(n, true)))).toEqual(["mapIntrinsic", "setIntrinsic", "present"].sort((a, b) => KINDS.indexOf(a) - KINDS.indexOf(b)));
-  expect(known({ kind: "present", why: { stop: "s" } }, true)).toBe(false);
-});
-
-test("a runtime call that tests its operands asks as well", () => {
+test("a weak collection's key counts only with the shared checks, a tested operand always", () => {
+  for (const kind of ["mapIntrinsic", "setIntrinsic"]) {
+    expect(nodes(kind, false).some((n) => known(n, false)), kind).toBe(false);
+    expect(nodes(kind, false).some((n) => known(n, true)), kind).toBe(true);
+    expect(nodes(kind, true).every((n) => known(n, true)), kind).toBe(true);
+  }
   for (const fn of Object.keys(RUNTIME_THROWS) as IrLibFn[]) {
-    expect(known({ kind: "libCall", fn, args: [], checked: [0] }, false), fn).toBe(libFnThrows(fn, { copied: false, checked: false }));
+    expect(known({ kind: "libCall", fn, args: [] }, true), fn).toBe(libFnThrows(fn, { copied: false, checked: true }));
     expect(known({ kind: "libCall", fn, args: [], checked: [0] }, true), fn).toBe(true);
   }
 });
 
-/* Where a missing value's error may be raised (MayThrow.escapes). */
-test("what a catch lets out of a function that the runtime calls", () => {
-  const f = { name: "f", params: [], locals: [], body: [] as object[] };
-  const g = { name: "g", params: [], locals: [], body: [{ kind: "throw" }] };
-  const main = (body: object[]): object => ({ name: "%main", params: [], locals: [], body });
-  const escapes = (body: object[], ...uses: object[]): boolean =>
-    computeMayThrow({ functions: [f, g, main(uses)], classes: [], records: [], unions: [] } as unknown as IrModule, { copied: false, checked: false }).escapes(f as never, body);
-  const closure = { kind: "closure", fnName: "f" };
-  const direct = { kind: "call", callee: "f", args: [] };
-  const throws = [{ kind: "throw" }], quiet = [{ kind: "strLit", value: "a" }];
-  expect(escapes(throws, direct)).toBe(false);
-  expect(escapes(throws, closure)).toBe(true);
-  expect(escapes(quiet, closure)).toBe(false);
-  // A text that reads like the function's name is no use of the function.
-  expect(escapes(throws, direct, { kind: "strLit", value: "f" })).toBe(false);
-  expect(escapes([{ kind: "call", callee: "g", args: [] }], closure)).toBe(true);
-  // f is called by a closure, and so by the runtime
-  g.body = [direct];
-  expect(escapes(throws, { kind: "closure", fnName: "g" })).toBe(true);
+test("a missing value's error counts, a stop by name doesn't", () => {
+  expect(known({ kind: "present", why: { read: "size" } }, true)).toBe(true);
+  expect(known({ kind: "present", why: { stop: "s" } }, true)).toBe(false);
+});
+
+test("a module lowered without the tests may hold none", () => {
+  const mod = (body: object[]): IrModule => ({ functions: [{ name: "f", body }] }) as unknown as IrModule;
+  expect(() => checkNoPresence(mod([{ kind: "exprStmt", expr: { kind: "varRef", localId: "present" } }]))).not.toThrow();
+  expect(() => checkNoPresence(mod([{ kind: "exprStmt", expr: { kind: "present", value: {}, why: { stop: "s" } } }]))).toThrow(/f tests for a missing value/);
 });

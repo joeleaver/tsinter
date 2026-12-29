@@ -6,7 +6,6 @@
  * written `asm`. */
 import { ITER_PROBE, type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
 import { computeMayThrow } from "../../shared/may-throw.js";
-import { SHARED_CHECKS } from "../../shared/runtime-throws.js";
 import {
   IMPORT_CHDIR,
   IMPORT_CP_CALL,
@@ -42,7 +41,7 @@ import { usesClassUnions } from "../../../ir/class-unions.js";
 import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "../codeb/state.js";
 import { F64, I32, I64, type ValType } from "../module.js";
 import { asIrModule, type WModule } from "../smb/wir.js";
-import { runsEngine, throwsStrays } from "../stray-throws.js";
+import { hasSharedChecks } from "../../../ir/shared-checks.js";
 import { planI32 } from "../i32.js";
 import { NO_I32 } from "./consts/env-flags.js";
 import { LIB_STAGE_BASE, wasmLibValTypes } from "./consts/library.js";
@@ -117,7 +116,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "bytesDyn",
   "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
-  "i32Plan", "mayThrow", "mayThrowIndirect", "throwEscapes", "asyncEntry",
+  "i32Plan", "mayThrow", "mayThrowIndirect", "asyncEntry",
 ] as const;
 
 /** An Assembler under construction: the fields in ASSEMBLER_INIT_FIELDS
@@ -185,7 +184,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   // is made HERE, before any instruction is built, and moves every
   // memory instruction of ours to memory 1. Every other module is
   // byte-identical to a build without engine support.
-  asm.engineLive = runsEngine(mod);
+  asm.engineLive = libCallWhere(mod, (fn) => fn === "island.eval");
   if (asm.engineLive) asm.mb.reserveEngineMemory();
   // ── begin INC-26 host-import block (the ONE prescan-guarded importFunc site; wasm-host-fs-p5 (f) anchors here) ──
   // Library mode (docs/design/wasm-library-mode.md §2.6): the closed
@@ -339,7 +338,10 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.bigModule = moduleUsesBigint(asIrModule(mod));
   asm.symModule = moduleUsesSymbol(asIrModule(mod));
   asm.reservedKeysLive = asm.symModule || irHasReservedKeyLit(mod);
-  asm.checksCalls = SHARED_CHECKS.on && !throwsStrays(asIrModule(mod), asm.engineLive);
+  asm.checksCalls = hasSharedChecks(asIrModule(mod), () => asm.engineLive);
+  if (!asm.checksCalls && asIrModule(mod).uncheckedMissing !== true) {
+    throw new Error("internal: a module without the shared checks was lowered for them (lowerToIr, LowererMode.uncheckedMissing)");
+  }
   asm.closeOverride = closeOverrideReachable(mod);
   asm.httpModule = httpModuleReachable(mod);
   // INC-29 U1: a net module is an event module too; units G1-G3: so is a
@@ -597,7 +599,6 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   const mt = computeMayThrow(asIrModule(view.mod), { copied: view.copied, checked: asm.checksCalls });
   asm.mayThrow = mt.fns;
   asm.mayThrowIndirect = mt.indirect;
-  asm.throwEscapes = mt.escapes;
   // GH #133: the functions whose own body reads the ambient receiver
   // (`this` in a plain JavaScript function, libCall dyn.this). A direct
   // call of one is a plain call — `this` undefined — so it brackets the
