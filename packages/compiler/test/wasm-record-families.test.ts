@@ -122,6 +122,17 @@ console.log(s.add(its), its.length, its);`),
   row("wider", `${TWO}const first = list[0]!;\nconsole.log(Object.keys(first), "s" in first, JSON.stringify(list), { ...first });`),
   row("required", `${REQUIRED}console.log(e.s.length, out[0]!.s?.length);`),
   row("set-of-both", `${TWO}const seen = new Set<B>([a]);\nconsole.log(seen.has(a), seen.has({ w: 5 }), new Map<B, number>([[a, 1]]).get(a));`),
+  // A list that may be missing is tested when it is read (GH #1199): the test makes no record (record-order/makers.ts).
+  row("in-a-list-that-may-be-missing", `interface A { w: number; n: number[] }
+interface B { w: number; n: number[]; s?: string }
+const a: A = { w: 1, n: [1] };
+const by = new Map<string, B[]>([["m", []]]);
+by.get("m")!.push(a);
+a.w = 7;
+const f = (m: string): string => {
+  try { let out = ""; for (const b of by.get(m)!.values()) { b.s = "x"; out += b.w + "/" + (b === a); } return out + by.get(m)!.length; } catch (e) { return (e as Error).name; }
+};
+console.log(f("m"), f("q"), a);`),
   row("written-through-either", `${TWO}const b = list[0]!;\nb.w = 8;\nb.s = "new";\nconsole.log(a, a.w, Object.keys(a), JSON.stringify(a));`),
   row("explicit-undefined", `${TWO}const u: B = { w: 2, s: undefined };\nlist.push(u);\nconsole.log(list, Object.keys(u), Object.keys(a), "s" in u, "s" in a);`),
   row("frozen", `interface A { readonly w: number }

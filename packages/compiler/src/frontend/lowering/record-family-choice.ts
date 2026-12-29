@@ -13,6 +13,7 @@ import { AmbientUnions, crossedIfWhole, keptIfWhole } from "./ambient-union-roun
 import { ClosedSlots, type ClosedSlotChoice } from "./closed-slot-choice.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { LowerSettings } from "./lowering-choice.js";
+import { MissingTests } from "./missing-tests.js";
 import { INHERITED } from "./sole-literal-gate.js";
 import { atKey, TupleArms } from "./tuple-arms.js";
 
@@ -110,6 +111,11 @@ export class FamilyChoice {
     const before = new Set(known.done);
     const keyOf = (level: ClosedSlotChoice | undefined, crossing: boolean): string => `${level?.level ?? "none"}${crossing ? ", crossed" : ""}`;
 
+    /** The last attempt's lowering, and the kept one's, without the tests for
+     * missing values. */
+    let again: (() => LowerResult | null) | null = null;
+    let baseAgain: (() => LowerResult | null) | null = null;
+
     /** Null where nothing lifts the rest, or the lowering is not whole. */
     const attempt = (table: RecordFamilies, crossing: boolean, base: LowerResult): LowerResult | null => {
       const rest = refused.map((r) => ({ ...r, result: { ...r.result, diagnostics: r.result.diagnostics.filter((d) => !table.lifts(d.loc, noted)) } }));
@@ -126,21 +132,33 @@ export class FamilyChoice {
       }
       if (before.has(keyOf(level, crossing))) return null;
       known.done.add(keyOf(level, crossing));
-      const build = (): LowerResult | null => {
+      const found = known.found;
+      /** This attempt's lowering. One without the tests for missing values is
+       * only compared: it has a table of its own and notes nothing. */
+      const build = (untested: boolean): LowerResult | null => {
+        const families = untested ? new RecordFamilies(found) : table;
         const settings: LowerSettings = {
-          ambientUnions: crossing ? new AmbientUnions(true) : off,
+          ambientUnions: crossing || untested ? new AmbientUnions(crossing) : off,
           tupleArms: new TupleArms(share || !open),
           closedSlots: new ClosedSlots(level?.level ?? "none"),
-          recordFamilies: table,
+          recordFamilies: families,
+          missingTests: new MissingTests(!untested),
         };
         const result = lower(settings);
-        if (table.unsafe !== null) return null;
+        if (families.unsafe !== null) return null;
+        const loss = level?.loss ?? null;
         const whole = level === undefined ? settings.tupleArms.isWhole(result, plain) : level.isWhole(result, settings, plain);
-        this.lost ??= level?.loss ?? null;
+        if (!untested) this.lost ??= level?.loss ?? null;
+        else if (level !== undefined) level.loss = loss;
         return whole ? { ...result, refusedAs: plain.diagnostics } : null;
       };
-      // (Both answer null where the lowering throws.)
-      return (crossing ? crossedIfWhole : keptIfWhole)(options, base, build);
+      again = () => build(true);
+      // (Both answer null where the lowering throws. `plain` is refused, so no
+      // comparison asks for it without the tests.)
+      return (crossing ? crossedIfWhole : keptIfWhole)(options, base, {
+        baseline: () => baseAgain?.() ?? plain,
+        crossed: build,
+      });
     };
 
     let crossing = mayCross();
@@ -150,6 +168,7 @@ export class FamilyChoice {
       if (!table.on) break;
       const built = attempt(table, crossing, kept ?? plain);
       if (built !== null && (crossing || !mayCross())) return built;
+      if (kept === null && built !== null) baseAgain = again;
       kept ??= built;
       if (built === null && table.grew) known.found = table;
       else if (!mayCross()) break;

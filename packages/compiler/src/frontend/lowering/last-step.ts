@@ -45,6 +45,7 @@ import { AmbientUnions, crossedIfWhole } from "./ambient-union-rounds.js";
 import { ClosedSlots, type ClosedSlotChoice } from "./closed-slot-choice.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { LowerSettings } from "./lowering-choice.js";
+import { MissingTests } from "./missing-tests.js";
 import { lowerAgain } from "../lib-host.js";
 import { FamilyChoice, type RefusedLowering } from "./record-family-choice.js";
 import { RecordFamilies } from "../types/record-families.js";
@@ -132,16 +133,25 @@ export function lastStep(
   /** 1 and 2 at one level: the one to keep, or null where neither is whole. */
   function withSlots(level: ClosedSlotChoice): LowerResult | null {
     /** `base`: what the lowering is judged by. */
-    const closed = (ambientUnions: AmbientUnions, base: LowerResult): LowerResult | null => {
-      const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(level.level), recordFamilies: noted };
+    const closed = (ambientUnions: AmbientUnions, base: LowerResult, untested = false): LowerResult | null => {
+      // (One without the tests for missing values is only compared: it notes
+      // nothing, in the record pairs or in the level.)
+      const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(level.level), recordFamilies: untested ? new RecordFamilies(null) : noted, missingTests: new MissingTests(!untested) };
       const result = lower(settings);
-      return level.isWhole(result, settings, base) ? { ...result, refusedAs: plain.diagnostics } : null;
+      const loss = level.loss;
+      const whole = level.isWhole(result, settings, base);
+      if (untested) level.loss = loss;
+      return whole ? { ...result, refusedAs: plain.diagnostics } : null;
     };
     const uncrossed = level.mayBuild(false) ? lowerAgain(() => closed(off, plain)) : null;
     // (Code only closed slots compile can hold the first use that would cross.)
     // A value lost to void without the crossing is lost with it.
     const crossed = mayCross() && level.mayBuild(true) && level.loss === null
-      ? crossedIfWhole(options, uncrossed ?? plain, () => closed(new AmbientUnions(true), uncrossed ?? plain)) : null;
+      ? crossedIfWhole(options, uncrossed ?? plain, {
+        // (`plain` is refused, so no comparison asks for it without the tests.)
+        baseline: (untested) => (uncrossed === null ? null : closed(new AmbientUnions(false), plain, untested)) ?? plain,
+        crossed: (untested, base) => closed(new AmbientUnions(true), base, untested),
+      }) : null;
     return crossed ?? uncrossed;
   }
 }

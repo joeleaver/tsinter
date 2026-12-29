@@ -20,9 +20,11 @@ import {
   type SrcLoc,
 } from "../../../ir/nodes.js";
 import { bindOnce } from "../exprs/operands.js";
+import { presentIterable } from "../exprs/present.js";
 import { mayHoldSlotUndef, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { isArrayNarrowed } from "../isarray-narrowing.js";
 import { nodeThrowExpr } from "../lower-errors.js";
+import { mapPairs } from "../containers/map.js";
 import { strCharsCall } from "../containers/array-from.js";
 import { arrayFromUnion } from "./array-from-union.js";
 import { num, ref, bin, arrLen, decl, assign, ret, exprStmt, whileLoop, internHelper } from "./shared.js";
@@ -219,6 +221,11 @@ export function lowerArrayFromIterable(L: Lowerer, call: ts.CallExpression): IrE
     const src = L.lowerExpr(args[0]!);
     if (src.type.kind === "union") return arrayFromUnion(L, args[0]!, src, null, resT, loc);
     if (resT.kind !== "array") return null;
+    // A Map gives its `[key, value]` pairs. (Here and not in convertIterable:
+    // `new Set(map)` keeps its refusal.)
+    if (src.type.kind === "map") {
+      return mapPairs(L, presentIterable(L, src, NOT_ITERABLE) as IrExpr & { type: IrType & { kind: "map" } }, resT.elem, loc);
+    }
     const r = iterableValues(L, src, resT.elem, loc, NOT_ITERABLE);
     if (!r) return null;
     return r.fresh ? r.arr : { kind: "arrIntrinsic", method: "slice", receiver: r.arr, args: [], type: r.arr.type, loc };
@@ -252,7 +259,7 @@ export function lowerArrayFromIterable(L: Lowerer, call: ts.CallExpression): IrE
 function arrayFromMapMapped(L: Lowerer, call: ts.CallExpression, srcNode: ts.Expression,
   mapT: IrType & { kind: "map" }, resT: IrType & { kind: "array" }, loc: SrcLoc): IrExpr | null {
   // Node's order: the source, then the mapper
-  const m = L.lowerExpr(srcNode);
+  const m = presentIterable(L, L.lowerExpr(srcNode), NOT_ITERABLE);
   if (m.type.kind !== "map") return null;
   const f = L.lowerExpr(call.arguments[1]!);
   if (f.type.kind !== "func" || f.type.params.length > 2 || f.type.rest === true) return null;

@@ -118,6 +118,12 @@ main();`,
 const o: any = new V();
 o.a = 2;
 console.log(new DOMException("m", "AbortError").name, o.a);`,
+  // Locals that surely hold a bigint, so the operators don't test them (S119).
+  "bigint-operators-on-present-values": `function go(): bigint {
+  const a = 6n; const b = 4n;
+  return a + b - a * b + a / b + a % b + a ** b + (a & b) + (a << b);
+}
+try { console.log("ran on", go()); } catch (e) { console.log("caught", (e as Error).name); }`,
   "set-exit-code": `process.exitCode = 4;
 console.log("end");`,
 };

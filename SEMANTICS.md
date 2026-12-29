@@ -10844,7 +10844,25 @@ iterable`, `get is not a function or its return value is not iterable`,
 and calling a function-typed slot holding it (`f()`, `o.f()`) throws
 `TypeError: f is not a function`. A Map or Set holds it as a key, a value or an element of
 its own (`new Map([["k", m[1]]])`: `get` answers `undefined`, `has` true,
-iteration and printing show it).
+iteration and printing show it). A read, a call or an iteration of a value
+typed as a Map, Set, WeakMap, WeakSet, `bigint`, `symbol`, array, Error or
+RegExp that holds it (GH #1199) throws the same TypeErrors (`m.get(k)`,
+`s.size`, `x.toString()`, `a.sort()`, `e.message`, `re.test(s)`,
+`for (const v of s)`), the receiver tested before the arguments run. A write
+(`a.length = n`, `re.lastIndex = n`) throws `Cannot set properties of undefined
+(setting 'length')` once its value has run, and `"message" in e` or `0 in a`
+throws `Cannot use 'in' operator to search for 'message' in undefined`. A missing
+RegExp given to a string method is a pattern made from `undefined`: `match`,
+`matchAll` and `search` find the empty match, `replace` and `replaceAll` look for
+the text `undefined`, and `split` answers the whole string. A comparison,
+`String(x)`, `typeof`, printing and a Map key answer as for any
+other `undefined`, `BigInt(x)` throws `Cannot convert undefined to a BigInt`,
+a missing symbol given to `WeakMap.set`, `WeakSet.add`, `new WeakRef` or
+`FinalizationRegistry.register` throws Node's TypeError once the arguments
+have run, and a `bigint` operator is (l) below. A program whose stream
+hooks may throw a value that is no Error has none of what GH #1199 added (S175).
+The same reads of the other kinds (typed arrays, URLs, generators, the library's
+handles) still trap where Node throws, past every `try`/`catch`.
 
 **A namespace's exported variable without an initializer** (`namespace M { export let x:
 T; }`) is `undefined` in Node from the moment the namespace's first block runs
@@ -10963,7 +10981,7 @@ holes …", code SC1090 — S122 since GH #86; it was a catchable `Error`) once 
 past an end, or an elision) and the array holds an element's `undefined`. An array whose holes were all filled
 (the out-of-order fill) is exact everywhere; in a program that made a hole,
 an array holding an EXPLICIT `undefined` fences too (the over-approximation
-the missing per-element hole mark costs). `new Array(n)` with n > 0 makes n
+the missing per-element hole mark costs). `new Array(n)`, or `Array(n)` (GH #1183), with n > 0 makes n
 holes the same way (Step 2B; before it, a compile refusal; into a DYNAMIC
 array it makes real holes instead, GH #214 H3, S016); an n that is not
 a valid array length throws V8's `RangeError: Invalid array length`, and an
@@ -11088,6 +11106,14 @@ absent and passes the settlement through; the handler's shape is decided
 statically here, so the registration ends the program at a named fence
 (S122, SC1090: "a promise handler holding undefined …").
 
+(l) **A bigint operator whose answer is a number.** `-x`, `~x`, `x++`, `x--`
+on a `bigint`-typed value holding `undefined`, and an arithmetic or bitwise
+operator with both sides holding it, are numbers in Node. The expression is
+`bigint`-typed here, so exactly then the program ends at a named fence (S122,
+SC1090: "a bigint operator over a value holding undefined …"). With one side
+missing it throws Node's `TypeError: Cannot mix BigInt and other types, use
+explicit conversions`.
+
 **Rationale:** the ruling — the real-app trial's most common blocker. The
 cost of the representation is measured on three microbenchmarks in the
 unit's report; a later unit proves presence statically to drop the tests.
@@ -11098,7 +11124,9 @@ rows — on the wasm-native lane; (b) and (c) pinned by their fence text);
 pinned route by route on both lanes);
 `packages/compiler/test/wasm-undef-observers.test.ts` (GH #101-#105's
 observers and their neighbours, every row on both lanes; (k) pinned by its
-fence text); the wasm and wasm-native censuses (every corpus program
+fence text); `packages/compiler/test/wasm-missing-values.test.ts` (Map, Set,
+`bigint` and `symbol`, both lanes; (l) pinned by its fence text) and its
+`-kinds` and `-audit` neighbours; the wasm and wasm-native censuses (every corpus program
 unchanged).
 
 ## S120 — `localeCompare` collates by ICU's root collation whatever the host's locale *(wasm and wasm-native; (b) retired at N4; (c) wasm and wasm-native)*
@@ -14399,11 +14427,16 @@ function values a `() => number` or `(message: string) => void` slot holds
   allows (a host may keep any object alive, and may never call a cleanup
   callback); Node does collect, so a long-running program may see `deref()`
   answer `undefined` and its cleanups run there, never here. `new WeakRef`
-  and `register` check their target as Node's CanBeHeldWeakly does: an
-  object, a function or a symbol not registered with `Symbol.for` is held,
-  anything else (`null` and a registered symbol included) throws Node's `WeakRef:
-  invalid target` / `FinalizationRegistry.prototype.register: invalid
-  target` TypeError. `register` evaluates all its arguments first, then
+  and `register` check a target typed `symbol`, `any` or `unknown` as Node's
+  CanBeHeldWeakly does: an object, a function or a symbol not registered with
+  `Symbol.for` is held, anything else (`null`, a missing value and a
+  registered symbol included) throws Node's `WeakRef: invalid target` /
+  `FinalizationRegistry.prototype.register: invalid target` TypeError. A
+  target of any other type is not checked, so a wrong one is accepted without
+  an error where Node throws, a known gap (GH #1232): for example a missing
+  value typed as an object, or, given to `new WeakRef`, a missing value or a
+  registered symbol typed `symbol | { a: number }` (`register` refuses such a
+  union at build time). `register` evaluates all its arguments first, then
   checks, as Node does, and takes holdings written as an object literal (a
   fresh object can never be the target, Node's other check); other holdings,
   a non-object unregister token and `unregister` refuse at build time. The
@@ -15511,6 +15544,18 @@ the key the program really holds decides, as in Node:
 - dynamic values (patterns over `any`, `in` on `unknown`) use the key as
   it is.
 
+**Any number indexes a tuple whose positions share one type** (GH #1174):
+`v[i]`, `v[i] = x`, `v[i] += x` and `v[i]++` on a `[number, number, number]`
+or a `readonly` one. The read has the type of an element, as an array's has,
+and an index that is no position (too large, negative, a fraction, `NaN`)
+reads `undefined`, as in Node. A write there stops by name ("a write to a
+tuple at an index that is none of its positions"): Node makes the tuple
+longer than its type, or gives it a named property. Two kinds of tuple stop
+by name at such a read as well: one whose length an array alias changed
+(S164), and one that another place holds as an array or as a clone of it,
+where the `undefined` would need a copy of the tuple (S125).
+A JavaScript source keeps the refusal, a stop at run time.
+
 Each answer is converted to the read's result type by a conversion that
 keeps the value: an arm of a union (with or without an undefined arm), the
 entrance into `unknown` or `any` (the same value: a scalar, a view, a box),
@@ -16134,7 +16179,8 @@ type still says two. Node goes on. Here these go on too, and match Node:
 
 - every operation on the array;
 - `t.length`, which reads the length the array has now;
-- one position by name, `t[1]`: undefined past the end;
+- one position by name, `t[1]`, or by a number, `t[i]` (S162): undefined
+  past the end;
 - a write to a position the array still has.
 
 What takes the number of elements from the tuple's type stops the program
@@ -16142,7 +16188,8 @@ instead, with an error no `catch` receives, when the length is not the
 type's. A length changed and changed back is no difference. The error
 names this entry in all of these:
 
-- printing the tuple and JSON of it;
+- printing the tuple, JSON of it and its text (`${t}`);
+- reading `t[i]` with a number that is no position of the type (S162);
 - destructuring it, spreading it, a loop over it once the loop reaches an
   element;
 - the array methods called on the tuple, the built-ins that read all of it
@@ -16358,7 +16405,7 @@ blocks and `switch` clauses, in module code, functions, methods, async
 functions across an `await` and generators across a `yield`, the same on
 both lanes (`for await` over an array stops the build, so it was not seen).
 
-- **Kept:** `string`, a string literal union, `bigint`, objects (interface,
+- **Kept:** `string`, a string literal union, `bigint`, `symbol`, objects (interface,
   `Record`, class, `Map`, `Set`, `RegExp`, `Error`, `Promise`), arrays,
   tuples, functions, unions without `undefined` (`string | number`,
   `string | null`, `number | null`, `boolean | null`), and a type parameter
@@ -16375,15 +16422,12 @@ both lanes (`for await` over an array stops the build, so it was not seen).
   generators).
 - **Before the first assignment** each holds `undefined`, as in Node (a union
   without `undefined` crashed until #970), in an array callback inside an async
-  function or a generator too (a namespace's variable: S119). Printing or joining a `bigint` that
-  holds it still crashes (#974).
+  function or a generator too (a namespace's variable: S119).
 
 **To be safe,** give the declared type `undefined`:
 `let x: T | undefined = undefined;` (`let x: T | undefined;` matched Node
-too). One exception: for `bigint | undefined`, printing or concatenating
-`x!` on a pass that left it empty traps (#974); read `x` without the `!`.
-The same `x!` was right for `number`, `string`, object, array and
-`string | number`; other types were not tried.
+too). `x!` on a pass that left it empty was right for `number`, `string`,
+`bigint`, object, array and `string | number`; other types were not tried.
 
 **Tested by:** DA-04 in
 `packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:
@@ -17231,6 +17275,26 @@ console.log("end");
 //           end, Uncaught TypeError: Invalid value used in weak set; exit 1
 ```
 
+Such a program doesn't test for a missing Map, Set, WeakMap, WeakSet, `bigint`,
+`symbol`, Error or RegExp either, nor for a missing array where only GH #1199
+added the test (`a.sort()`, `a.length = n`; S119): a caller wouldn't know of the
+TypeError. What reads one behaves as it did before those tests existed (GH #1259):
+the program ends at a null trap, past every `try`/`catch`. (`a.length = -1` throws
+its RangeError first, and `"message" in e` answers `true`.) `BigInt(x)` hands the
+missing value on, and a program that only prints it runs to its end with a wrong
+answer:
+
+```ts
+let u: bigint; // never assigned; in a program with the stream above
+try { const b = BigInt(u); console.log(b); } catch (e) { console.log(String(e)); }
+console.log("end");
+// Node:     TypeError: Cannot convert undefined to a BigInt, end; exit 0
+// tsinter:  undefined, end; exit 0
+```
+
+`console.log(BigInt(u))`, `BigInt(u) + 1n` and `BigInt(u).toString()` end at the
+null trap; `String(BigInt(u))` is `"undefined"`.
+
 The whole program counts, whichever stream and whoever catches the value. It is
 such a program if it makes a stream, or gives one a function of its own, and
 - has a `throw` of something that is no Error or may be none, or a generator's
@@ -17245,8 +17309,10 @@ variable of a `catch` doesn't: it only passes on what was thrown before.
 
 A program avoids all this by throwing only Errors, each made in its `throw`.
 
-**Tested by:** `packages/compiler/test/stray-throws.test.ts`. Tracked in GH
-#1094.
+**Tested by:** `packages/compiler/test/stray-throws.test.ts`,
+`packages/compiler/test/stray-throws-missing.test.ts`,
+`packages/compiler/test/unchecked-lowering.test.ts`. Tracked in GH #1094 and,
+for the missing values, GH #1259.
 
 ## S176 — An import of a name the module does not export runs, if the checker's error is silenced and the name is never used: a silent wrong answer, a known gap *(wasm and wasm-native)*
 

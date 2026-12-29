@@ -9,6 +9,9 @@ import type { IrExprClass } from "./expr/class.js";
 import type { IrExprDyn } from "./expr/dyn.js";
 import type { IrExprUnion } from "./expr/union.js";
 import type { IrExprLibIsland } from "./expr/lib-island.js";
+import type { IrExprPresent } from "./expr/present.js";
+
+export { NUMBER_STOP, WEAK_MAP_KEY_MSG, WEAK_SET_MSG, type Missing } from "./expr/present.js";
 
 /** Numeric binary ops. The bitwise six (`&`/`|`/`^`/`<<`/`>>`/`>>>`) have
  * JS ToInt32/ToUint32 semantics — operands convert (NaN/±Infinity → 0,
@@ -62,4 +65,5 @@ export type IrExpr =
   | IrExprClass
   | IrExprDyn
   | IrExprUnion
-  | IrExprLibIsland;
+  | IrExprLibIsland
+  | IrExprPresent;

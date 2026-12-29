@@ -18,6 +18,7 @@ import { lowerConversionCall, lowerGlobalFnCall } from "./call-globals.js";
 import { lowerStaticAliasCall } from "./static-alias.js";
 import { lowerBuiltinBindingCall, lowerStaticGlobalFnCall } from "./call-ident-builtins.js";
 import { lowerIslandCall } from "./call-island.js";
+import { lowerArrayIterDrain } from "../containers/iter-drain.js";
 import { lowerMemberMethodCall } from "./call-method.js";
 
 export function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
@@ -52,6 +53,14 @@ export function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
     {
       const conversion = lowerConversionCall(L, expr, loc);
       if (conversion !== undefined) return conversion;
+    }
+
+    // An array's keys() / entries() drained where it is made
+    // (containers/iter-drain.ts). Before the island calls, which would take
+    // the `any[]` of `Array(n).keys()`.
+    if (ts.isPropertyAccessExpression(expr.expression)) {
+      const drained = lowerArrayIterDrain(L, expr, expr.expression);
+      if (drained !== null) return drained;
     }
 
     // Island and checked-dynamic calls (call-island.ts).

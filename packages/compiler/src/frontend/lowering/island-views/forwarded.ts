@@ -74,6 +74,7 @@ function handedOn(e: IrExpr): IrExpr[] | null {
     case "orDefault":
       return [e.left, e.right];
     case "unionWrap":
+    case "present":
       return [e.value];
     case "seqExpr":
       return [e.result];

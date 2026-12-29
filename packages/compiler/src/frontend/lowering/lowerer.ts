@@ -12,6 +12,7 @@
  * - Lexical scoping is resolved here: locals get function-unique ids
  *   ("x.0", "x.1" for shadowing); the IR is scope-flat.
  */
+import type { ClosedSlots } from "./closed-slot-choice.js";
 import { ClosedSlotKeys } from "./closed-slot-keys.js";
 import * as ts from "../ts7/adapter.js";
 import { LiveTypes } from "./array-extras/live-types.js";
@@ -47,6 +48,7 @@ import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
+import { MissingTests } from "./missing-tests.js";
 import { RefusalLifts } from "./refusal-lifts.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
@@ -187,6 +189,10 @@ export class Lowerer extends LowererTypeState {
   /** LowererMode.classUnionChecks: class-union narrowings are checks,
    * never dropped. */
   readonly classUnionChecks: boolean;
+  /** LowererMode.uncheckedMissing: asked by exprs/present.ts alone. */
+  readonly uncheckedMissing: boolean;
+  /** LowererMode.missingTests: noted by exprs/present.ts alone. */
+  readonly missingTests: MissingTests;
   /** LowererMode.subclassChecks: subclass downcasts are checked (S122). */
   readonly subclassChecks: boolean;
   /** LowererMode.testedInterfaces (types/sole-class.ts). */
@@ -210,6 +216,8 @@ export class Lowerer extends LowererTypeState {
   readonly closedSlotKeys = new ClosedSlotKeys();
   /** LowererMode.recordFamilies. */
   readonly recordFamilies: RecordFamilies;
+  /** LowererMode.closedSlots. */
+  readonly closedSlots: ClosedSlots | null;
   /** LowererMode.optionalLive: the fields known as optional from the start. */
   readonly optionalLive: ReadonlySet<string>;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
@@ -249,6 +257,8 @@ export class Lowerer extends LowererTypeState {
     this.remainder = mode.remainder ?? false;
     this.alreadyFlushed = mode.alreadyFlushed ?? new Set();
     this.classUnionChecks = mode.classUnionChecks ?? false;
+    this.uncheckedMissing = mode.uncheckedMissing ?? false;
+    this.missingTests = mode.missingTests ?? new MissingTests(true);
     this.subclassChecks = mode.subclassChecks ?? false;
     this.testedInterfaces = mode.testedInterfaces ?? new TestedInterfaces();
     this.extrasLive = new LiveTypes(mode.extrasLive);
@@ -257,6 +267,7 @@ export class Lowerer extends LowererTypeState {
     this.orderLive = mode.orderLive ?? new Set();
     this.shapes.orderLive = this.orderLive;
     this.optionalLive = mode.optionalLive ?? new Set();
+    this.closedSlots = mode.closedSlots ?? null;
     this.recordFamilies = mode.recordFamilies ?? new RecordFamilies(null);
     if (this.recordFamilies.on) this.shapes.families = new ShapeFamilies(this.recordFamilies, completeTypes(this), (arms) => this.unions.intern(arms));
     if (this.optionalLive.size > 0) {

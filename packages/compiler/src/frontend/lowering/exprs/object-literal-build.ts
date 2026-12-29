@@ -9,6 +9,7 @@ import { PoisonError } from "../lower-errors.js";
 import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { computedMember } from "./computed-member.js";
 import { fenceClosureProbe } from "./dyn-object-literal.js";
+import { lowerEmptyListMap } from "../containers/empty-list-map.js";
 import { genericMember, stripParens, type FnMember } from "../calls/generic-any-value.js";
 import { closedSlotValue } from "../calls/closed-slot.js";
 import { forwardedGetter } from "../calls/forwarded-member.js";
@@ -184,6 +185,7 @@ export function lowerPlainMember(
     while (ts.isParenthesizedExpression(init)) init = init.expression;
     value =
       fenceClosureProbe(L, prop.initializer, fieldType, () => L.lowerExpr(prop.initializer)) ??
+      (fieldType !== undefined ? lowerEmptyListMap(L, init, fieldType) : null) ??
       (fieldType !== undefined && ts.isArrayLiteralExpression(init)
         ? L.lowerExprExpecting(prop.initializer, fieldType)
         : L.lowerExpr(prop.initializer));
