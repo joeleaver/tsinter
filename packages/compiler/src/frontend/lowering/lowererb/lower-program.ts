@@ -353,6 +353,7 @@ export const lwLowerProgramPart = {
             entry: ENTRY_NAME,
             undefSlots: true,
             ...(this.classUnionChecks ? { classUnionChecks: true as const } : {}),
+            ...(this.uncheckedMissing ? { uncheckedMissing: true as const } : {}),
             ...(this.sharedDynamic ? { sharedDynamic: true as const } : {}),
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),
             ...(errViews !== null ? { errViews } : {}),

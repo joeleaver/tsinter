@@ -145,10 +145,22 @@ export const bigStringsPart = {
     });
   },
 
-  /** (big) -> inspect's `123n`. */
+  /** (big) -> an element's text in Array.prototype.join: "" for a missing
+   * one. */
+  toStrForJoin(): number {
+    if (!this.deps.mayMiss) return this.toStr10();
+    return this.def("toStrForJoin", [this.bigRef()], [this.deps.strRef()], [], (c) => {
+      this.ifMissing(c, 0, () => this.deps.lit(c, ""));
+      c.localGet(0);
+      c.call(this.toStr10());
+    });
+  },
+
+  /** (big) -> inspect's `123n`, `undefined` for a missing value. */
   inspect(): number {
     const S = this.deps.strRef();
     return this.def("inspect", [this.bigRef()], [S], [], (c) => {
+      this.ifMissing(c, 0, () => this.deps.lit(c, "undefined"));
       c.localGet(0);
       c.call(this.toStr10());
       this.deps.lit(c, "n");
@@ -200,6 +212,7 @@ declare module "../bigint.js" {
     fromStr: (typeof bigStringsPart)["fromStr"];
     toStr: (typeof bigStringsPart)["toStr"];
     toStr10: (typeof bigStringsPart)["toStr10"];
+    toStrForJoin: (typeof bigStringsPart)["toStrForJoin"];
     inspect: (typeof bigStringsPart)["inspect"];
     toStrRadix: (typeof bigStringsPart)["toStrRadix"];
   }

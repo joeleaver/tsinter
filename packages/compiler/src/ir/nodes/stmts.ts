@@ -176,7 +176,7 @@ export type IrStmt =
    * `throws` says what the statement can throw where the type of `value`
    * doesn't: "error", a dynamic value that was tested to be an Error;
    * "nothing", it can't be reached. Absent: whatever the type allows. No code
-   * depends on it, only what stray-throws.ts counts. */
+   * depends on it, only what ir/shared-checks.ts counts. */
   | { kind: "throw"; value: IrExpr; lift?: string; throws?: "error" | "nothing"; loc: SrcLoc }
   /** A DEFERRED compile fence (JavaScript sources only): the statement's
    * construct has no static lowering, and JS carries no annotations to

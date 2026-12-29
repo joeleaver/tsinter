@@ -7,6 +7,7 @@ import { locOf } from "../../program.js";
 import { genericLiteralAsDynamic, markJsonLiteral } from "../exprs/object-literal-generic.js";
 import { bindOnce } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
+import { mayBeMissing } from "../exprs/present.js";
 import { slotUndefOf, undefElse, undefinedAsText } from "../exprs/undef-values.js";
 import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes.js";
 
@@ -122,15 +123,17 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes
           loc,
         };
       }
-      // A bigint root: Node's TypeError, after the argument evaluates.
+      // A bigint root: Node's TypeError, after the argument evaluates. A
+      // missing one stringifies to undefined (S119).
       if (value.type.kind === "bigint") {
-        return {
+        const refused = (read: IrExpr): IrExpr => ({
           kind: "seqExpr",
-          stmts: [{ kind: "exprStmt", expr: value, loc }],
+          stmts: [{ kind: "exprStmt", expr: read, loc }],
           result: nodeThrowExpr(1, "", "Do not know how to serialize a BigInt", STRING, loc),
           type: STRING,
           loc,
-        };
+        });
+        return mayBeMissing(L, value) ? undefElse(L, value, loc, slotUndefOf(loc), refused) : refused(value);
       }
       // A root union with an undefined arm (`number | undefined`): Node's
       // stringify of undefined is the undefined VALUE, which a string slot

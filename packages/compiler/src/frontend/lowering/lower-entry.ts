@@ -31,6 +31,7 @@ import { TestedInterfaces } from "../types/sole-class.js";
 import { lowerInRounds, type RoundSettings } from "./lowering-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
+import { hasSharedChecks, runsEngine } from "../../ir/shared-checks.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
 import { Lowerer } from "./lowerer.js";
 
@@ -268,6 +269,11 @@ function lowerSetUp(
     // A program that answered a class question develop refused checks its
     // subclass downcasts too (S122), from a lowering that marks them.
     let subclassChecks = false;
+    // THE ONE PLACE that decides whether the program tests for a missing Map,
+    // Set, bigint or symbol (GH #1199, SEMANTICS.md S119): not where it is
+    // built without the shared checks (S175), which only a lowered program
+    // shows. exprs/present.ts and the emitter follow it.
+    let uncheckedMissing = !settings.missingTests.on;
     let extrasLive = new LiveTypes();
     let matchRows = false;
     let keyedLive: ReadonlySet<string> = new Set();
@@ -281,6 +287,7 @@ function lowerSetUp(
         const emit = new Lowerer(program, entry, moduleOrder, dynamic, {
           reachable,
           classUnionChecks,
+          uncheckedMissing,
           extrasLive: live,
           matchRows,
           keyedLive,
@@ -344,6 +351,10 @@ function lowerSetUp(
       }
       if (!classUnionChecks && lowered !== null && checksClassUnions(lowered)) {
         classUnionChecks = true;
+        continue;
+      }
+      if (!uncheckedMissing && lowered !== null && !hasSharedChecks(lowered, () => runsEngine(lowered))) {
+        uncheckedMissing = true;
         continue;
       }
       // A core given named members that this pass's printers and key
@@ -420,7 +431,7 @@ function lowerSetUp(
   // Only a program with such a use is compared with another lowering of it.
   const compared = settings.ambientUnions.used || settings.keptDefaults.found;
   const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
-  const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : lowered;
+  const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings) } : lowered;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
@@ -430,6 +441,7 @@ function lowerSetUp(
     remainder: true,
     alreadyFlushed: emit.flushedSymbols,
     classUnionChecks: emit.classUnionChecks,
+    uncheckedMissing: emit.uncheckedMissing,
     extrasLive: emit.extrasLive,
     matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,

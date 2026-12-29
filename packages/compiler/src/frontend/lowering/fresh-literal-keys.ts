@@ -107,6 +107,7 @@ function collectLiterals(cx: WidthCx, e: IrExpr, k: string, out: FoundLit[], ord
       return;
     case "unionWrap":
     case "upcast":
+    case "present":
       collectLiterals(cx, e.value, k, out, undefined, depth + 1);
       return;
     case "call": {

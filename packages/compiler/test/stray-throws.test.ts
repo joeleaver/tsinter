@@ -1,5 +1,5 @@
 /* GH #1051, SEMANTICS.md S175: a program whose stream hooks may throw a value
- * that is no Error is built without the shared checks (stray-throws.ts), so
+ * that is no Error is built without the shared checks (ir/shared-checks.ts), so
  * that the function which ran the hook goes on, as in Node. Such a module is
  * the one that switching the checks off for every module gives, byte for byte.
  * (What the analysis counts then is held by runtime-throws.test.ts.) Before
