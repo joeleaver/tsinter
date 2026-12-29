@@ -15566,6 +15566,30 @@ really differs from the literal and the tier cannot give Node's answer:
    item 1's `in` does. The key of every such `in` is read before the
    receiver evaluates.
 
+**A record type without fields** (GH #1168, `exprs/fieldless-key.ts`).
+`fields[k]` in a generic function, where an instance's type argument is an
+object literal `{}` (`make({})`), reads a record that can hold no key. The
+read answers undefined at the type TypeScript gives it (S119), whatever
+the key's type, and stops by name only for the name of an
+`Object.prototype` member, as in 2: "a keyed read of a record without
+fields, with a key naming an Object.prototype member the record does not
+own (Node answers the inherited member — SEMANTICS.md S162) [SC1090 at
+<file>:<line>]". Where a key may be missing, it is refused at build time
+as before this ("dynamic keyed reads of '{}'", naming the instance), and
+not stopped as in 3: a loop over `Object.keys(fields)` lists no lost key,
+so it would never reach the read. That is so where
+
+- any value may have lost a key on the way into the type, by the rules of
+  3, or a record of the type is made by anything but an object literal
+  that is `{}` or spreads variables of the same type only;
+- the program's own TypeScript uses `Object` or `Object.prototype` as a
+  value, through which it might give every object a key. `Object.keys`
+  and the like, `Object(x)`, comparisons, `instanceof Object` and a call
+  through `Object.prototype.hasOwnProperty` or another plain method of it
+  do not count.
+
+A JavaScript source's read of this kind is refused as before.
+
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
 used as a value (`x = (m[k] = 5)`) compiles as the statement does.

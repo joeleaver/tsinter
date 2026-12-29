@@ -22,10 +22,11 @@ import {
   accessorSlotProp, isInternalField, isUnitType, typeEquals, typeKey,
 } from "../../../ir/nodes.js";
 import { OBJECT_PROTO_NAMES } from "./in-proto.js";
-import { type FencePart, literalKeyFence, siteLine, stopStmt, strIs } from "./literal-key.js";
+import { type FencePart, S162, literalKeyFence, siteLine, stopStmt, strIs } from "./literal-key.js";
 import { isUndefExpr, undefinedAsText } from "./undef-values.js";
 import { checkAnswers, convertAnswer, unitIn } from "./other-key-answer.js";
 import { undefKeyGuard } from "./undef-guards.js";
+import { isFieldless, refuseKeysLost } from "./fieldless-key.js";
 
 const ret = (value: IrExpr, loc: SrcLoc): IrStmt => ({ kind: "return", value, loc });
 const bool = (value: boolean, loc: SrcLoc): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });
@@ -71,7 +72,7 @@ function surfaced(L: Lowerer, e: IrExpr, t: IrType, loc: SrcLoc, done: (v: IrExp
 }
 
 function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: string, type: IrType, loc: SrcLoc,
-  fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr | null, what: string, undef: "get" | "in"): string {
+  fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr | null, what: string, undef: "get" | "in", suffix = S162): string {
   // One helper per file: each stop names the file, and the line the
   // calling read passes.
   const key = `${key0}@${loc.file}`;
@@ -112,7 +113,7 @@ function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: stri
       when(present(L, v, loc), fieldAnswer(v), loc),
     );
   }
-  body.push(when(protoName(L, k, loc), [literalKeyFence(`${what} a key naming an Object.prototype member the record does not own`, loc, lineParam(loc))], loc));
+  body.push(when(protoName(L, k, loc), [literalKeyFence(`${what} a key naming an Object.prototype member the record does not own`, loc, lineParam(loc), suffix)], loc));
   // settleOtherKeys puts the lost keys' stop before the last statement.
   body.push(miss !== null ? ret(miss, loc) : literalKeyFence(`${what} a key the record does not have, whose undefined does not fit the type of the read`, loc, lineParam(loc)));
   checkAnswers(body, type, loc, lineParam(loc), what);
@@ -174,6 +175,15 @@ export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key:
   return { kind: "call", callee, args: [obj, atHelper(key), siteLine(L, loc)], type: t, loc };
 }
 
+/** `r[k]` at type `t`, for a record type without fields: no key is there
+ * (fieldless-key.ts, which refuses it where one may have been). Its type has a
+ * place for undefined always: a slot's own where it has no other (S119). */
+export function keylessRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, t: IrType, loc: SrcLoc): IrExpr & { kind: "call" } {
+  const callee = internOther(L, `none:${shape.id}:${typeKey(t)}`, shape, "", t, loc, () => [], () => [], undefinedIn(L, t, loc),
+    "a keyed read of a record without fields, with", "get", "(Node answers the inherited member — SEMANTICS.md S162)");
+  return { kind: "call", callee, args: [obj, atHelper(key), siteLine(L, loc)], type: t, loc };
+}
+
 /** `k in r`, for a key that is not the one its type named. `has` answers
  * for a declared field's read. */
 export function otherKeyIn(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, has: (read: IrExpr) => IrExpr, loc: SrcLoc): IrExpr {
@@ -228,7 +238,8 @@ const HELPER = /^%(?!init\.)[a-z][a-z0-9]*(\.[A-Za-z]+)*\.\d+$/;
 /** Finishes the helpers above over the finished function list. */
 export function settleOtherKeys(L: Lowerer, functions: readonly IrFunction[]): void {
   if (L.otherKeys.size === 0 && !L.otherKeyStores) return;
-  const { lost, copied, stores } = keysLeftBehind(L, functions);
+  const { lost, copied, stores, remade } = keysLeftBehind(L, functions);
+  refuseKeysLost(L, functions, (id) => lost.has(id) || remade.has(id));
   for (const fn of functions) {
     const helper = L.otherKeys.get(fn.name);
     const names = helper === undefined ? undefined : lost.get(helper.shapeId);
@@ -275,9 +286,11 @@ function exactFits(body: readonly IrStmt[]): Set<string> {
 /** Per record shape, the keys a value of it may have had in Node besides
  * its own ("any" where they are not known by name): every copy into the
  * shape counts, the runtime's and a dynamic value's too. With the shapes
- * any copy reads or makes, and the writes of other keys. */
+ * any copy reads or makes, the writes of other keys, and the shapes without
+ * fields that something else than a literal `{}` makes a record of (`remade`):
+ * what a rest or a copy without fields left behind shows in none of them. */
 function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
-  lost: Map<string, Names>; copied: Set<string>; stores: (IrStmt & { kind: "block" })[];
+  lost: Map<string, Names>; copied: Set<string>; stores: (IrStmt & { kind: "block" })[]; remade: Set<string>;
 } {
   const lost = new Map<string, Names>([...L.keysLeftOut].map((id) => [id, "any"]));
   for (const lit of protoIndex(L)?.all ?? []) { // its methods are no keys of the record
@@ -285,6 +298,7 @@ function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
     if (t !== null) lost.set(t.shapeId, "any");
   }
   const copied = new Set<string>();
+  const remade = new Set<string>();
   const stores: (IrStmt & { kind: "block" })[] = [];
   /** `own`: the source's fields the target lacks are left behind too. */
   const flows = new Map<string, { from: string; to: string; own: boolean }>();
@@ -394,6 +408,7 @@ function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
     else if (kind === "recordLit") {
       const to = (r["type"] as IrType & { kind: "record" }).shapeId;
       built(to);
+      if (isFieldless(L.shapes.get(to)) && !L.keylessLiterals.has(n as IrExpr)) remade.add(to);
       for (const f of r["fields"] as { name: string; value: IrExpr }[]) {
         const from = new Set<string>();
         const classes = new Set<string>();
@@ -435,5 +450,5 @@ function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
       changed = true;
     }
   }
-  return { lost, copied, stores };
+  return { lost, copied, stores, remade };
 }

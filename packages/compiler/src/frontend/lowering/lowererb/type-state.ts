@@ -8,6 +8,7 @@
  * types, presence tests and host marshals. Every initializer is inert
  * (tools/split/lib/state-bases.mjs). */
 import * as ts from "../../ts7/adapter.js";
+import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import type { IrExpr, IrType, SrcLoc } from "../../../ir/nodes.js";
 import { ShapeRegistry, UnionRegistry } from "../../types/registries.js";
 import { GenericFnInfo } from "../calls/generic-instances.js";
@@ -71,6 +72,13 @@ export class LowererTypeState extends LowererClassFnState {
    * name what settleOtherKeys needs to finish them. */
   readonly otherKeyHelpers = new Map<string, string>();
   readonly otherKeys = new Map<string, { shapeId: string; what: string }>();
+  /** The reads of a generic function's `{}` instances (exprs/fieldless-key.ts):
+   * the helper each calls, its record type, and the refusal it has should
+   * that type turn out to have lost keys. */
+  readonly fieldlessReads: { callee: string; shapeId: string; refusal: ScrDiagnostic }[] = [];
+  /** The records without fields that have no key the program could miss: an
+   * object literal `{}`, or a spread of a record of the same type. */
+  readonly keylessLiterals = new WeakSet<IrExpr>();
   /** Did a write of another key get lowered (its blocks: otherKeyWrite)? */
   otherKeyStores = false;
   /** The stops that took the place of such writes, and all such writes

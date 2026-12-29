@@ -8,6 +8,7 @@
 import { provenComputedKey } from "./computed-member.js";
 import { dualLiteralAbsent } from "../dual-shape.js";
 import { checkedExecEncodingLiteral } from "../child-options/encoding.js";
+import { isFieldless } from "./fieldless-key.js";
 import * as ts from "../../ts7/adapter.js";
 import { recordShapeMismatchDiag } from "../../../diagnostics/registry/type-rules.js";
 import type { Lowerer } from "../lowerer.js";
@@ -366,5 +367,13 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
     const spreads = expr.properties.some((p) => ts.isSpreadAssignment(p));
     const written: IrExpr = { kind: "recordLit", fields, ...(spreads ? { spreadKeys: spreadLiteralKeyOrder(L, expr) } : {}), type, loc };
     L.writtenRecords.add(written);
+    if (isFieldless(shape) && expr.properties.every((p) => ts.isSpreadAssignment(p) && spreadsSameShape(L, p, shape.id))) L.keylessLiterals.add(written);
     return written;
   }
+
+/** Is it `...name`, of a variable that holds a record of the shape? */
+function spreadsSameShape(L: Lowerer, prop: ts.SpreadAssignment, shapeId: string): boolean {
+  if (!ts.isIdentifier(prop.expression)) return false;
+  const { type } = L.lowerExpr(prop.expression);
+  return type.kind === "record" && type.shapeId === shapeId;
+}
