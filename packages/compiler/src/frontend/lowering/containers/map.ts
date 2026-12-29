@@ -23,6 +23,7 @@ import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { presentRecv } from "../exprs/present.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
+import { drainedInPlace, isPairOf } from "./iter-drain.js";
 import { refuseVariadicCallback } from "./hof.js";
 
 /** GH #121: `Map.prototype.set` and `Set.prototype.add` answer their
@@ -150,60 +151,40 @@ const MAP_ITER_METHODS = new Set(["keys", "values", "entries"]);
     mapT: IrType & { kind: "map" },
     method: "keys" | "values" | "entries",): IrExpr {
     const loc = locOf(call);
-    // Step 2B: the sole argument of `new Set(...)` and of a mapper-less
-    // `Array.from(...)` drains on the spot too — no user code runs between
-    // the call and the drain there either.
-    let outer: ts.Node = call.parent;
-    while (ts.isParenthesizedExpression(outer)) outer = outer.parent;
-    const soleArg = (args: ts.NodeArray<ts.Expression> | undefined): boolean => {
-      if (args?.length !== 1) return false;
-      let a: ts.Expression = args[0]!;
-      while (ts.isParenthesizedExpression(a)) a = a.expression;
-      return a === call;
-    };
-    const immediateDrain =
-      (ts.isNewExpression(outer) && ts.isIdentifier(outer.expression) && outer.expression.text === "Set" &&
-        L.isStdlibSymbol(L.resolveValueSymbol(outer.expression) ?? undefined) && soleArg(outer.arguments)) ||
-      (ts.isCallExpression(outer) && ts.isPropertyAccessExpression(outer.expression) &&
-        outer.expression.name.text === "from" && L.isStdlibGlobal(outer.expression.expression, "Array") &&
-        soleArg(outer.arguments));
-    const inArraySpread =
-      (ts.isSpreadElement(call.parent) && ts.isArrayLiteralExpression(call.parent.parent)) || immediateDrain;
-    if (!inArraySpread) {
+    if (!drainedInPlace(L, call)) {
       L.noLowering(
         `.${method}() outside an immediate array spread`,
         call,
         `iterator objects have no lowering — drain it into an array where it is made: [...m.${method}()]`,
       );
     }
-    // The pushed element type. For entries the checker's own element type —
-    // the [K, V] tuple behind MapIterator<[K, V]> — carries the interned
-    // tuple shape the surrounding literal will intern too.
-    let elemT: IrType;
-    let tupleT: (IrType & { kind: "record" }) | null = null;
-    if (method === "keys") elemT = mapT.key;
-    else if (method === "values") elemT = mapT.value;
-    else {
-      const iterT = L.typeOf(call);
-      const targ = L.checker.getTypeArguments(iterT as ts.TypeReference)[0];
-      const mapped = targ ? L.mapTypeOf(targ) : null;
-      const shape = mapped?.kind === "record" ? L.shapes.get(mapped.shapeId) : null;
-      if (
-        mapped?.kind !== "record" || !shape?.tuple || shape.fields.length !== 2 ||
-        !typeEquals(shape.fields.find((f) => f.name === "0")!.type, mapT.key) ||
-        !typeEquals(shape.fields.find((f) => f.name === "1")!.type, mapT.value)
-      ) {
-        L.badType(call, L.typeOf(call)); // defensive: the lib declares [K, V]
-      }
-      tupleT = mapped as IrType & { kind: "record" }; // narrowed by the check above
-      elemT = tupleT!;
-    }
+    if (method !== "entries") return mapDrain(L, receiver, mapT, method, method === "keys" ? mapT.key : mapT.value, loc);
+    // The checker's own element type — the [K, V] tuple behind
+    // MapIterator<[K, V]> — carries the interned tuple shape the
+    // surrounding literal will intern too.
+    const targ = L.checker.getTypeArguments(L.typeOf(call) as ts.TypeReference)[0];
+    const pairT = targ ? L.mapTypeOf(targ) : null;
+    if (pairT === null || !isPairOf(L, pairT, mapT.key, mapT.value)) L.badType(call, L.typeOf(call)); // defensive: the lib declares [K, V]
+    return mapDrain(L, receiver, mapT, method, pairT, loc);
+  }
+
+/** The entries of the Map `m` as a fresh array of `pairT` pairs, in
+ * insertion order (`[...m]`, `Array.from(m)`: what `[...m.entries()]`
+ * gives). Null unless `pairT` is exactly the Map's `[K, V]`. */
+export function mapPairs(L: Lowerer, m: IrExpr & { type: IrType & { kind: "map" } }, pairT: IrType, loc: SrcLoc): IrExpr | null {
+  return isPairOf(L, pairT, m.type.key, m.type.value) ? mapDrain(L, m, m.type, "entries", pairT, loc) : null;
+}
+
+/** A call of the interned drain of `method`, which gives `elemT` elements
+ * (for entries, the pair). */
+function mapDrain(L: Lowerer, receiver: IrExpr, mapT: IrType & { kind: "map" },
+  method: "keys" | "values" | "entries", elemT: IrType, loc: SrcLoc): IrExpr {
     const key = `${method}:${typeKey(mapT.key)}:${typeKey(mapT.value)}`;
     let helper = L.mapHofHelpers.get(key);
     if (!helper) {
       helper = `%map.${method}.${L.mapHofHelpers.size}`;
       L.mapHofHelpers.set(key, helper);
-      L.liftedFns.push(buildMapIterDrainFn(helper, mapT, method, elemT, tupleT, loc));
+      L.liftedFns.push(buildMapIterDrainFn(helper, mapT, method, elemT, loc));
     }
     return { kind: "call", callee: helper, args: [receiver], type: arrayOf(elemT), loc };
   }
@@ -220,7 +201,6 @@ const MAP_ITER_METHODS = new Set(["keys", "values", "entries"]);
     mapT: IrType & { kind: "map" },
     method: "keys" | "values" | "entries",
     elemT: IrType,
-    tupleT: (IrType & { kind: "record" }) | null,
     loc: SrcLoc,): IrFunction {
     const outT = arrayOf(elemT);
     const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
@@ -243,7 +223,7 @@ const MAP_ITER_METHODS = new Set(["keys", "values", "entries"]);
                 { name: "0", value: keyRead },
                 { name: "1", value: valRead },
               ],
-              type: tupleT!,
+              type: elemT,
               loc,
             };
     const body: IrStmt[] = [
