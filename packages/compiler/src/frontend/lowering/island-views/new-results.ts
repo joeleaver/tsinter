@@ -22,6 +22,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { accessorSlotProp, typeKey, type IrModule, type IrType } from "../../../ir/nodes.js";
 import { isJsSourceFileName } from "../../shared.js";
+import { mixesFamily } from "../record-families.js";
 import { fixedUserFunction, isStdCall } from "./freshness.js";
 
 /** Remembers a lowered function that may answer only new values: a plain
@@ -148,7 +149,8 @@ function buildable(L: Lowerer, t: IrType, seen: Set<string>): boolean {
     case "array":
       return buildable(L, t.elem, seen);
     case "union":
-      return (L.unions.get(t.unionId)?.arms ?? []).every((a) => buildable(L, a, seen));
+      // (With a family's record, the value could be another arm's: S179.)
+      return !mixesFamily(L, t) && (L.unions.get(t.unionId)?.arms ?? []).every((a) => buildable(L, a, seen));
     case "record": {
       const shape = L.shapes.get(t.shapeId);
       if (shape === undefined || !shape.fields.every((f) => buildable(L, f.type, seen))) return false;

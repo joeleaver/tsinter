@@ -17331,6 +17331,13 @@ same text, where something may make a record of a family without a note of its
 keys (S091), or checks a dynamic value into a union of a family and another
 record type (`JSON.parse(text) as S | Other`).
 
+A value parsed for a call of an ambient function (S115, *Parsed results*) is
+compared with the family's shape: a key that only another type of the family
+declares may be there and is kept, but as with any `?` the call stops by name
+where it is absent, also if the declared type has no such key. Where the declared
+type holds a union of a family and another record type, the call never builds the
+value and ends at S115's fence.
+
 A field read after a `typeof` test that leaves only records of a union (GH #1133)
 is one of these other compilations, so it comes before the families. For
 `number | A | B`, where `B` has an optional key that `A` lacks, the program then has
