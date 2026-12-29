@@ -19,14 +19,15 @@
  * programs that build today, where the loss is a known gap (GH #686, S091 (b)).
  * A `?` that comes late is known in a further pass (record-order/late-rounds.ts),
  * so the last asks only for what that did not settle. */
-import * as ts from "../ts7/adapter.js";
+import type * as ts from "../ts7/adapter.js";
 import { buildSoleLiteralIndex, type ClosedLevel, type SlotLevel } from "../types/sole-literal.js";
 import type { OwnModules } from "../types/own-modules.js";
 import type { OwnershipCtx } from "../types/program-dts.js";
+import { describeOverloadedBlocker } from "../types/blockers.js";
 import type { SoleMembers } from "../types/sole-member.js";
 import type { SrcLoc } from "../../ir/nodes.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
-import { isJsSourceFile } from "../program.js";
+import { isJsSourceFile, locOf } from "../program.js";
 import type { LowerResult } from "./lower-api.js";
 import type { LowerSettings } from "./lowering-choice.js";
 import { passValidBeside } from "./pass-valid.js";
@@ -73,8 +74,7 @@ const ownership = (program: ts.Program, ownModules?: OwnModules): OwnershipCtx =
 /** Does the program hold an overloaded member that only
  * `ClosedSlots.literals` covers? */
 export function hasLiteralMembers(program: ts.Program): boolean {
-  const { own } = buildSoleLiteralIndex(program.getTypeChecker(), ownership(program), ownSources(program), "member", true);
-  return [...own.members.keys()].some((d) => ts.isObjectLiteralElementLike(d));
+  return buildSoleLiteralIndex(program.getTypeChecker(), ownership(program), ownSources(program), "member", true).own.ofLiterals;
 }
 
 /** What the slots of one level can do. */
@@ -135,7 +135,7 @@ export class ClosedSlotChoice {
    * lowering its stops at run time are compared with. */
   isWhole(result: LowerResult, settings: LowerSettings, base: LowerResult): boolean {
     const { ambientUnions, tupleArms, closedSlots } = settings;
-    if (result.module === null) this.refusal = this.refusalOf(result);
+    if (result.module === null) this.refusal = this.refusalOf(result, closedSlots.members);
     if (result.module === null || closedSlots.lost || tupleArms.lost || !passValidBeside(result, base)) return false;
     // (A stop in covered code is in code that is lowered only now.)
     if ((tupleArms.acted || ambientUnions.on || settings.recordFamilies.on) && !newStops(result, base).every((d) => this.sites.holds(d))) return false;
@@ -150,10 +150,22 @@ export class ClosedSlotChoice {
     return this.loss ?? (this.needed ? this.hintOf(blockedByVoidLiteral(this.files, this.program.getTypeChecker())) : null);
   }
 
-  /** The first refusal of `result` that says something of its own. */
-  private refusalOf(result: LowerResult): string | null {
+  /** The first refusal of `result`, whose members `members` are, that says
+   * something of its own. Where a member itself is the reason, why it is. */
+  private refusalOf(result: LowerResult, members: SoleMembers | null): string | null {
     const d = result.diagnostics.find((x) => x.code !== INHERITED);
-    return d === undefined ? null : `the ${this.kind} member could compile, but with it ${this.lineOf(d.loc)} is refused: ${d.code} ${d.message}`;
+    if (d === undefined) return null;
+    const itself = members !== null && this.sites.ofOverloaded(d) ? this.blockedMember(members) : null;
+    return itself ?? `the ${this.kind} member could compile, but with it ${this.lineOf(d.loc)} is refused: ${d.code} ${d.message}`;
+  }
+
+  /** The first overloaded function of `members` that has no slot, and why. */
+  private blockedMember(members: SoleMembers): string | null {
+    for (const fn of members.ctx === null ? [] : members.overloaded.values()) {
+      const reason = describeOverloadedBlocker(fn, members.ctx!);
+      if (reason !== null) return `the overloaded function '${fn.name!.text}' (${this.lineOf(locOf(fn))}) does not compile as a member: ${reason}`;
+    }
+    return null;
   }
 
   private get kind(): string {

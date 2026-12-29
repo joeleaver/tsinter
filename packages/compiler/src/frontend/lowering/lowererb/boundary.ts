@@ -31,7 +31,7 @@ import { boundaryIntoIslandMsg, boundaryOutOfIslandMsg } from "../surfaces/islan
 import { PoisonError } from "../lower-errors.js";
 import { neverTaintedJsType, neverResidueTsBinding, jsMixedObjectUnion, dynFallbackType } from "../binding-types.js";
 import { esFuncNameOf } from "../fn-names.js";
-import { notItsFunction } from "../calls/closed-member.js";
+import { notItsFunction } from "../calls/not-its-function.js";
 import { omittablePackedParam } from "../rest-pack-adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";

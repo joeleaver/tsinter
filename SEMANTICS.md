@@ -16858,7 +16858,8 @@ several, the first one's. A
 program refused all the same shows the first compilation's diagnostics, also
 where only the backend or a library's checks refuse it. Where no value is lost,
 the hint of the first one also says what the last compilation with closed slots
-(and no families) was refused for, and where.
+(and no families) was refused for, and where, or why an overloaded function has
+no slot, if that is the reason.
 
 **What a call reads.** The slot has one result for every call, and each call
 reads it at its own type. A value that sat in a type without a field would
@@ -17032,11 +17033,17 @@ of another arm ends the program by name at the call (S122, SC1090), and no
 `catch` sees it; Node goes on. An `undefined` is passed on, as in Node.
 "Another arm" goes by the type, not by the fields: for an overload that says
 `P { a }`, a value of the arm `Q { a, b }` ends the program too, though it has
-every field of `P`.
+every field of `P`. And an empty list has one element type here: where the
+function's result is `number[] | string[]`, the `[]` of `return f === "n" ? [] :
+["q"]` is a `string[]`, and the overload that says `number[]` ends the program,
+though its function gives what it says. (`if (f === "n") return [];` is right.)
 
 Read as a value, such a member is that function (`api.blueprint === f`). Read
 as a function of another type it is refused, and so is another function in its
-slot, also an overloaded one of the same signatures. So are, as before: a second
+slot, also an overloaded one of the same signatures. (Where one interface's
+member goes into a union that holds another's, with another function, the
+program builds and ends there by name, SC1090. A literal's is refused there
+too.) So are, as before: a second
 literal or a class that implements the interface, and an optional member.
 
 **A function that keeps the interface's type parameters**

@@ -21,6 +21,8 @@ export interface ClosedSlotSites {
   /** Is `d` of the access to a generic member itself, or of the type of such
    * a value, which nothing but the rule lowers? */
   refuses(d: ScrDiagnostic): boolean;
+  /** Is `d` of a type that an overloaded member keeps from compiling? */
+  ofOverloaded(d: ScrDiagnostic): boolean;
   /** Does the program need the kept members (types/kept-member.ts)? `plain`
    * is what the plain lowering refuses, `leftOut` the literals' members it
    * left out where something may miss them (GenericLowering.leftOut). Where
@@ -91,6 +93,7 @@ export function closedSlotSites(checker: ts.TypeChecker, owns: OwnershipCtx, fil
     needsKept: (plain, leftOut) => keptProps.some((p) => leftOut.has(p)) || plain.some((d) => keptCalls.some((c) => refusesCall(d, c))),
     more: index.own.members.size > 0,
     forwards: [...index.own.members.values()].some((m) => m.form === "forwarded"),
+    ofOverloaded: (d) => d.code === NO_TYPE && ofBlocked(d),
     holds: (d) => [...functions, ...accesses].some((s) => liesIn(d, s)) || ofBlocked(d),
     refuses: (d) => [...generic].some((s) => liesIn(d, s) && s.getStart() === d.loc.start) || (overloaded && d.code === NO_TYPE && nodesAt(files, d).some((n) => typesAt(n).some(has))),
   };

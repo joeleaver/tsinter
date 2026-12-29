@@ -210,38 +210,50 @@ export function describeComponentBlocker(widened: ts.Type, ctx: TypeMapperCtx): 
   // overloaded signatures have their own fences — SC2005/SC2007 — and
   // badType runs those first.)
   const callSigs = checker.getCallSignatures(widened);
-  if (callSigs.length === 1) {
-    const sig = callSigs[0]!;
-    if (sig.getTypeParameters().length > 0) return null;
-    const sigDecl = checker.signatureDeclaration(sig);
-    if (
-      sigDecl !== undefined &&
-      ts.isFunctionLike(sigDecl) &&
-      (sigDecl.parameters.length !== sig.getParameters().length ||
-        bodyReadsArgumentsLocal(sigDecl as { body?: ts.Node }))
-    ) {
-      return `the function shape is supported, but its signature is variadic ('arguments'-reading), and a compiled signature is fixed-arity`;
-    }
-    for (const p of sig.getParameters()) {
-      const decl = checker.valueDeclarationOf(p);
-      if (decl !== undefined && ts.isParameter(decl) && decl.dotDotDotToken !== undefined) {
-        const restTs = checker.getTypeOfSymbol(p);
-        if (typedRestParamType(restTs, ctx, decl) !== null) continue;
-        return `the function shape is supported, but its rest parameter '${p.name}' has type '${text(restTs)}', which has no compiled calling convention (a rest parameter compiles as an array or a tuple of compilable elements)`;
-      }
-      const pTs = checker.getTypeOfSymbol(p);
-      if (!mapType(pTs, ctx)) {
-        return `the function shape is supported, but its parameter '${p.name}' has type '${text(pTs)}', which does not compile`;
-      }
-    }
-    const retTs = checker.getReturnTypeOfSignature(sig);
-    if ((retTs.flags & ts.TypeFlags.Never) === 0 && !mapType(retTs, ctx)) {
-      return `the function shape is supported, but its return type '${text(retTs)}' does not compile`;
-    }
-    return null;
-  }
+  if (callSigs.length === 1) return describeSignatureBlocker(callSigs[0]!, ctx);
 
   return null;
+}
+
+/** What of a function's one signature does not compile, or null. */
+function describeSignatureBlocker(sig: ts.Signature, ctx: TypeMapperCtx): string | null {
+  const { checker } = ctx;
+  const text = (t: ts.Type): string => checker.typeToString(t);
+  if (sig.getTypeParameters().length > 0) return null;
+  const sigDecl = checker.signatureDeclaration(sig);
+  if (
+    sigDecl !== undefined &&
+    ts.isFunctionLike(sigDecl) &&
+    (sigDecl.parameters.length !== sig.getParameters().length ||
+      bodyReadsArgumentsLocal(sigDecl as { body?: ts.Node }))
+  ) {
+    return `the function shape is supported, but its signature is variadic ('arguments'-reading), and a compiled signature is fixed-arity`;
+  }
+  for (const p of sig.getParameters()) {
+    const decl = checker.valueDeclarationOf(p);
+    if (decl !== undefined && ts.isParameter(decl) && decl.dotDotDotToken !== undefined) {
+      const restTs = checker.getTypeOfSymbol(p);
+      if (typedRestParamType(restTs, ctx, decl) !== null) continue;
+      return `the function shape is supported, but its rest parameter '${p.name}' has type '${text(restTs)}', which has no compiled calling convention (a rest parameter compiles as an array or a tuple of compilable elements)`;
+    }
+    const pTs = checker.getTypeOfSymbol(p);
+    if (!mapType(pTs, ctx)) {
+      return `the function shape is supported, but its parameter '${p.name}' has type '${text(pTs)}', which does not compile`;
+    }
+  }
+  const retTs = checker.getReturnTypeOfSignature(sig);
+  if ((retTs.flags & ts.TypeFlags.Never) === 0 && !mapType(retTs, ctx)) {
+    return `the function shape is supported, but its return type '${text(retTs)}' does not compile`;
+  }
+  return null;
+}
+
+/** Why the overloaded function `fn` has no closed slot (SEMANTICS.md S173), or
+ * null where it has one. */
+export function describeOverloadedBlocker(fn: ts.FunctionDeclaration, ctx: TypeMapperCtx): string | null {
+  const sig = ctx.checker.getSignatureFromDeclaration(fn);
+  if (sig === undefined || mapType(ctx.checker.getTypeAtLocation(fn.name!), ctx) !== null) return null;
+  return describeSignatureBlocker(sig, ctx) ?? (fn.parameters.some((p) => p.dotDotDotToken !== undefined) ? "it has a rest parameter" : "its type has no compiled form");
 }
 
 /** The record-member arm of the component fence: a USER record shape

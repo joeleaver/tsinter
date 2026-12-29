@@ -11,6 +11,10 @@ function ${name}(f: string): number | string { return f === "x" ? ${x} : "${t}";
 `;
 const GET = overloaded("get", "1", "s");
 const TWO = GET + overloaded("got", "2", "o");
+const family = (n: string, w: string): string => {
+  const kinds = [...Array(30).keys()];
+  return `${kinds.map((i) => `interface ${n}${i} { k: "k${i}"; w: ${w}; a: ${n} | null; b: ${n} | null; c: ${n} | null }\n`).join("")}type ${n} = ${kinds.map((i) => n + i).join(" | ")};\n`;
+};
 const row = (id: string, src: string, more: Partial<Row> = {}): Row => ({ id, src: `${src}\nexport {};`, ...more });
 
 const MATCH: Row[] = [
@@ -59,6 +63,14 @@ function p(cb: () => void, n: number): string;
 function p(cb: () => void, n?: number): number | string { cb(); return n === undefined ? 1 : "n"; }
 function dead<T>(t: T): unknown { const h = { p, t }; return h.p(() => {}); }
 console.log(api.read("x"), p(() => {}), p(() => {}, 2));`),
+  // Two large families of types that do not match, beside such a literal:
+  // what a mismatch says must not compare them all (calls/not-its-function.ts).
+  row("large-families", `${GET}${family("A", "number")}${family("B", "number | string")}interface X { w: number; a: A | null }
+interface W extends A0 { extra: number }
+function f(p: A0): number { const g = (): A0 | X | B => p; return p.w; }
+const e: W = { k: "k0", w: 7, a: null, b: null, c: null, extra: 1 };
+const h = { get };
+console.log(f(e), h.get("x"));`),
 ];
 
 /** The diagnostics are the plain lowering's, the first one's hint tells what
@@ -70,6 +82,8 @@ const REFUSES: Row[] = [
   refused("two-functions-either", `${TWO}const h = process.argv.length > 90 ? { get: get } : { get: got };\nconsole.log(h.get("x"));`, OTHER),
   refused("two-functions-listed", `${TWO}const l = [{ get: get }, { get: got }];\nconsole.log(l.map((o) => o.get("x")).join());`, OTHER),
   refused("two-functions-passed", `${TWO}const a = { get: get }, b = { get: got };\nconst use = (o: typeof a): number => o.get("x");\nconsole.log(use(a), use(b));`, OTHER),
+  refused("two-functions-into-a-union", `${TWO}const a = { get: get }, b = { get: got };\nlet r: typeof a | null = null;\nr = process.argv.length > 90 ? null : b;\nconsole.log(r === null ? 0 : r.get("x"), a.get("t"));`, OTHER),
+  refused("two-functions-out-of-a-union", `${TWO}const a = { k: "a" as const, get: get }, b = { k: "b" as const, get: got };\nconst l: (typeof a | typeof b)[] = [a, b];\nconst use = (o: { k: "a" | "b"; get: typeof get }): number => o.get("x");\nconsole.log(l.map((o) => use(o)).join());`, OTHER),
   // What is wrong with the program is not the member.
   refused("the-real-reason", `${GET}declare global { var api: { get: typeof get; readonly v: number } }
 const lib = { get, get v() { return 1; } };

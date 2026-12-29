@@ -119,7 +119,9 @@ export function memberOf(checker: ts.TypeChecker, d: ts.Node, prop: ts.ObjectLit
 export class SoleMembers {
   /** Every signature of an overloaded member and of its function. */
   private readonly overloads = new Map<ts.Node, ts.FunctionDeclaration>();
-  private readonly bodies = new Set<string>();
+  private readonly bodies = new Map<string, ts.FunctionDeclaration>();
+  /** Is one of the members a literal's own (`literalMember`)? */
+  readonly ofLiterals: boolean;
   /** The names of all the functions (soleName). */
   readonly names: ReadonlySet<string>;
   /** The literals, written in the call of a generic member that is being
@@ -135,9 +137,10 @@ export class SoleMembers {
 
   constructor(private readonly checker: ts.TypeChecker, readonly members: ReadonlyMap<ts.Node, SoleMember>) {
     this.names = new Set([...members.values()].map((m) => soleName(m.fn)));
+    this.ofLiterals = [...members.keys()].some((d) => ts.isObjectLiteralElementLike(d));
     for (const [d, m] of members) {
       if (m.form !== "overloaded") continue;
-      this.bodies.add(soleName(m.fn));
+      this.bodies.set(soleName(m.fn), m.fn);
       for (const of of [(d as ts.MethodSignature).name, m.fn.name!]) {
         const symbol = checker.getSymbolAtLocation(of);
         for (const s of symbol === undefined ? [] : checker.declarationsOf(symbol)) this.overloads.set(s, m.fn);
@@ -160,10 +163,9 @@ export class SoleMembers {
     return this.bodies.has(name);
   }
 
-  /** The name of the overloaded function whose body is `sole`, or null. */
-  bodyNamed(sole: string): string | null {
-    for (const m of this.members.values()) if (m.form === "overloaded" && soleName(m.fn) === sole) return m.fn.name!.text;
-    return null;
+  /** The overloaded functions that members hold, by the names of their bodies. */
+  get overloaded(): ReadonlyMap<string, ts.FunctionDeclaration> {
+    return this.bodies;
   }
 
   /** The function whose overloads `signatures` are, all of them. */
