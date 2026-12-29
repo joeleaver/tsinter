@@ -738,7 +738,7 @@ describe("a build that fails after the lowering", () => {
     }
   };
 
-  /** The four rounds with F, each started and left. */
+  /** The six rounds with F, each started and left. */
   const left = Array.from({ length: 6 }, () => ["F", "left"]).flat();
   test("a failed module after rounds put off: once more with none, and what that says", async () => {
     expect(await putOff("on", { module: "builds" })).toEqual({ log: ["-", ...left, "step"], result: says(true, "built") });
