@@ -4,6 +4,7 @@
  * static type. Split out of lower-assert.ts, which owns the assert
  * surface; assert/equal.ts calls in here. */
 import * as ts from "../ts7/adapter.js";
+import { testsMissing } from "./exprs/present.js";
 import type { Lowerer } from "./lowerer.js";
 import { typeReachesItself } from "./inspect/render-expr.js";
 import { recordFieldOwnTest } from "./calls/has-own.js";
@@ -114,6 +115,14 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
   const retFalse: IrStmt = ret(boolLit(false));
   const not = (operand: IrExpr): IrExpr => ({ kind: "unary", op: "!", operand, type: BOOL, loc });
   const neq = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "bin", op: "!==", left, right, type: BOOL, loc });
+  /** A missing Map or Set (its slot's undefined) equals only another. */
+  const oneMissing = (): IrStmt[] => {
+    if (!testsMissing(L)) return [];
+    const missing = (operand: IrExpr): IrExpr => ({ kind: "isUndef", operand, type: BOOL, loc });
+    const both = (op: "&&" | "||"): IrExpr => ({ kind: "logical", op, left: missing(a()), right: missing(b()), type: BOOL, loc });
+    return [{ kind: "if", cond: both("||"), then: [ret(both("&&"))], else_: null, loc }];
+  };
+  const known = (e: IrExpr): IrExpr => (e.kind === "varRef" ? { ...e, known: true } : e);
   /** if (cond) return false; */
   const bailIf = (cond: IrExpr): IrStmt => ({ kind: "if", cond, then: [retFalse], else_: null, loc });
   /** Deep-compare two same-typed exprs through the per-type helper. */
@@ -239,7 +248,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       break;
     }
     case "map": {
-      const mi = (method: "size" | "iterCount" | "iterLive" | "iterKey" | "iterValue" | "has" | "get", receiver: IrExpr, args: IrExpr[], type: IrType): IrExpr => ({ kind: "mapIntrinsic", method, receiver, args, type, loc });
+      const mi = (method: "size" | "iterCount" | "iterLive" | "iterKey" | "iterValue" | "has" | "get", receiver: IrExpr, args: IrExpr[], type: IrType): IrExpr => ({ kind: "mapIntrinsic", method, receiver: known(receiver), args, type, loc });
       const valueT = t.value;
       const hasUndefArm =
         valueT.kind === "union" &&
@@ -267,6 +276,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
               loc,
             };
       body = [
+        ...oneMissing(),
         bailIf(neq(mi("size", a(), [], F64), mi("size", b(), [], F64))),
         {
           kind: "for",
@@ -288,10 +298,11 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       break;
     }
     case "set": {
-      const si = (method: "size" | "iterCount" | "iterLive" | "iterKey" | "has", receiver: IrExpr, args: IrExpr[], type: IrType): IrExpr => ({ kind: "setIntrinsic", method, receiver, args, type, loc });
+      const si = (method: "size" | "iterCount" | "iterLive" | "iterKey" | "has", receiver: IrExpr, args: IrExpr[], type: IrType): IrExpr => ({ kind: "setIntrinsic", method, receiver: known(receiver), args, type, loc });
       locals.push({ id: "i.0", name: "i", type: F64, mutable: true });
       const i = (): IrExpr => ref("i.0", F64);
       body = [
+        ...oneMissing(),
         bailIf(neq(si("size", a(), [], F64), si("size", b(), [], F64))),
         {
           kind: "for",

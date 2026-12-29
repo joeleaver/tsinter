@@ -232,9 +232,10 @@ const REFUSALS: Record<string, { src: string; js?: true; text: string }> = {
     js: true,
     text: "SC1090 a '(number | string)[]' value where 'number[]' is expected",
   },
-  // The call form into a typed array keeps its refusal.
-  "typed Array(x) of a number-arm union": {
-    src: `function orU(n: number | undefined): (number | undefined)[] { return Array(n); }\nconsole.log(orU(2).length);`,
+  // The call form builds as `new Array` does (GH #1183), but not with a
+  // spread argument.
+  "typed Array(...xs)": {
+    src: `const xs = [1, 2];\nconst a: number[] = Array(...xs);\nconsole.log(a.length);`,
     text: "SC2020",
   },
 };

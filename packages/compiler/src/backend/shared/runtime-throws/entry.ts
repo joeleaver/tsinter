@@ -9,7 +9,7 @@
  * - `cannot(why)`: no, and why. Whatever is not certain is not declared so.
  *
  * With the shared checks the kinds below are the same as `THROWS`. They tell
- * how a module without them is built (wasm/stray-throws.ts): exactly as before
+ * how a module without them is built (ir/shared-checks.ts): exactly as before
  * those checks existed, so that no program changes there.
  *
  * - `THROWS_NET`: a key of the network families. Callers learn of it only in a

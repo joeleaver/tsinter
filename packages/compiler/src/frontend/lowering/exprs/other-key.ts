@@ -17,6 +17,7 @@
  * just before that pass. */
 import { protoIndex, protoRecordType } from "../proto-literal/methods.js";
 import type { Lowerer } from "../lowerer.js";
+import { tupleCheckStmt } from "../tuple-length.js";
 import {
   BOOL, F64, type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, STRING, type SrcLoc, UNDEFINED_T,
   accessorSlotProp, isInternalField, isUnitType, typeEquals, typeKey,
@@ -71,7 +72,7 @@ function surfaced(L: Lowerer, e: IrExpr, t: IrType, loc: SrcLoc, done: (v: IrExp
 }
 
 function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: string, type: IrType, loc: SrcLoc,
-  fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr | null, what: string, undef: "get" | "in"): string {
+  fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr | null, what: string, undef: "get" | "in", wholeTuple = false): string {
   // One helper per file: each stop names the file, and the line the
   // calling read passes.
   const key = `${key0}@${loc.file}`;
@@ -113,6 +114,7 @@ function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: stri
     );
   }
   body.push(when(protoName(L, k, loc), [literalKeyFence(`${what} a key naming an Object.prototype member the record does not own`, loc, lineParam(loc))], loc));
+  if (wholeTuple) body.push(tupleCheckStmt(r, loc));
   // settleOtherKeys puts the lost keys' stop before the last statement.
   body.push(miss !== null ? ret(miss, loc) : literalKeyFence(`${what} a key the record does not have, whose undefined does not fit the type of the read`, loc, lineParam(loc)));
   checkAnswers(body, type, loc, lineParam(loc), what);
@@ -160,17 +162,19 @@ function present(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr {
 }
 
 /** `r[k]` at type `t`, for a key that is not the one its type named, or
- * may still be it (`first`, tested before the others). */
-export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, t: IrType, loc: SrcLoc, first = ""): IrExpr {
+ * may still be it (`first`, tested before the others). `wholeTuple`: where
+ * `r` is a tuple without that position, its length must be its type's
+ * (SEMANTICS.md S164): an array alias may have given it the position. */
+export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, t: IrType, loc: SrcLoc, first = "", wholeTuple = false): IrExpr {
   const what = "a keyed read with";
   // A field's stop names the field by the key itself (the arm compared
   // the two), so the stops of every field share their text (GH #751).
   const unfit = (name: FencePart): IrStmt =>
     literalKeyFence([`${what} a key naming the field '`, name, "', which does not fit the type of the read"], loc, lineParam(loc));
-  const callee = internOther(L, `get:${shape.id}:${first}:${typeKey(t)}`, shape, first, t, loc,
+  const callee = internOther(L, `get:${shape.id}:${first}:${typeKey(t)}${wholeTuple ? ":whole" : ""}`, shape, first, t, loc,
     (read) => surfaced(L, read, t, loc, (v) => [ret(v, loc)], unfit(read.kind === "recordGet" ? { held: keyParam(loc), text: read.field } : "of the index signature")),
     (slot) => [unfit(slot)],
-    unitIn(L, UNDEFINED_T, t, loc), what, "get");
+    unitIn(L, UNDEFINED_T, t, loc), what, "get", wholeTuple);
   return { kind: "call", callee, args: [obj, atHelper(key), siteLine(L, loc)], type: t, loc };
 }
 
@@ -216,7 +220,7 @@ const KEEPS_KEYS = new Set([
   "varRef", "recordLit", "recordGet", "recordKeyGet", "fieldGet", "arrayGet", "unionWrap", "unionNarrow", "unionDisc", "unionKeyGet",
   "ternary", "logical", "nullish", "orDefault", "seqExpr", "optChain", "chainRecv", "assignExpr", "call", "callValue", "virtualCall", "new",
   "newValue", "arrayLit", "arrayNewLen", "arrIntrinsic", "mapIntrinsic", "mapNew", "setIntrinsic", "setNew", "awaitExpr", "awaitUnionExpr",
-  "closure", "slotUndef", "upcast", "downcast", "genResume", "yieldExpr", "newPromise", "promiseWithResolvers", "promiseVoidWiden",
+  "closure", "slotUndef", "upcast", "present", "downcast", "genResume", "yieldExpr", "newPromise", "promiseWithResolvers", "promiseVoidWiden",
   "classRef", "selfRef", "arityWiden", "dynFrom",
 ]);
 

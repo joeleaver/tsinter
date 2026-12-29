@@ -58,6 +58,9 @@ const CARRIES: ReadonlySet<string> = new Set<Kind>([
   // values
   "varRef", "assignExpr", "ternary", "nullish", "logical", "orDefault", "optChain", "chainRecv", "seqExpr", "slotUndef", "unitLit",
   "isUndef", "toBool", "arrHasUndef", "closure", "selfRef", "callValue",
+  // (its operand, tested. Nothing fails where a kind that hands its value on is
+  // missing here: it counts as a maker, and the lowering is refused for it.)
+  "present",
   "fieldGet", "recordGet", "recordKeyGet", "recordOvfKeys", "recordOrder", "arrayGet", "arrayLit", "arrayNewLen", "mapNew", "setNew",
   "upcast", "downcast", "arityWiden", "instanceOf", "typedIntegrity", "typedLevel", "tupleOpen", "tupleLength", "tupleCheck",
   "unionWrap", "unionNarrow", "unionIsTag", "unionDisc", "unionKeyGet", "unionEq", "caughtNarrow", "caughtCheck",

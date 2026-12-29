@@ -29,4 +29,25 @@ console.log(flat.join("|"));
 const counted = words.entries().map((pair, n) => `${n}/${pair[0]}${pair[1]}`).take(3).toArray();
 console.log(counted.join(" "));
 
+// keys() and entries() drained where they are made: an array spread, new
+// Set's or Array.from's one argument. Holes count; elements are shared.
+for (const n of [0, 1, 4]) console.log([...Array(n).keys()], [...new Array(n).keys()].length);
+const size = [3].length + 2;
+console.log([...Array(size).keys()].map((i) => i * 2).join());
+console.log([...words.keys()], [...words.entries()], new Set(words.keys()).size, Array.from(words.entries())[3]);
+const sparse = new Array<number>(3);
+sparse[1] = 7;
+console.log([...sparse.keys()], [...sparse.entries()]);
+const boxes = [{ n: 1 }];
+[...boxes.entries()][0]![1].n = 2;
+console.log(boxes, [...([] as string[]).entries()]);
+const none: number[] = [boxes.map((b) => b.n)][1]!;
+for (const read of [() => [...none.keys()].length, () => [...none.entries()].length, () => [...Array(-1).keys()].length]) {
+  try {
+    console.log(read());
+  } catch (e) {
+    console.log((e as Error).name, (e as Error).message);
+  }
+}
+
 console.log("done");

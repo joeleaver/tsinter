@@ -27,6 +27,12 @@ import { probeLower } from "./probes.js";
 import { undefRecvGuard } from "./undef-guards.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
 
+/** A name, `this`, or properties read from one: no cast. */
+function isPlainPath(e: ts.Expression): boolean {
+  while (ts.isPropertyAccessExpression(e)) e = e.expression;
+  return ts.isIdentifier(e) || e.kind === ts.SyntaxKind.ThisKeyword;
+}
+
 /** The member reads left once the field-read chain declines: `globalThis.x`,
  * unmapped JS receivers, function own properties, IteratorResult members,
  * ambient and nullish roots, the lib and npm fences, then the receiver lowered
@@ -224,6 +230,19 @@ export function lowerMemberLastResort(L: Lowerer, expr: ts.PropertyAccessExpress
       checkedDynKeyGet(L, { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: recvDyn, type: DYN, loc }),
       expr,
     );
+  }
+  // `t?.size` where an earlier test left one record of a union and
+  // undefined (GH #1182): the chain binds the whole union, so the read
+  // narrows it to that record, checked as `t.size` is (S122). JavaScript
+  // sources keep the refusal below, a stop at run time: see
+  // tupleNumberIndices.
+  if (recvLowered.kind === "chainRecv" && recvLowered.type.kind === "union" && isPlainPath(expr.expression) && !isJsSourceFile(expr.getSourceFile())) {
+    const arm = L.maybeNarrow(recvLowered, expr.expression);
+    const shape = arm.type.kind === "record" ? L.shapes.get(arm.type.shapeId) : undefined;
+    const field = shape?.tuple === true ? undefined : shape?.fields.find((f) => f.name === expr.name.text);
+    if (shape !== undefined && field !== undefined) {
+      return L.maybeNarrow({ kind: "recordGet", obj: arm, shapeId: shape.id, field: field.name, type: field.type, loc }, expr);
+    }
   }
   // The lowered receiver is a RECORD the checker spelled wider —
   // `s.match(re).groups.key` in a JS file: the checker says

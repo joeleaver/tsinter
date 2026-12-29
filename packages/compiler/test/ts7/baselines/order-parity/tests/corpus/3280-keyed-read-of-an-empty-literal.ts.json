@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3280-keyed-read-of-an-empty-literal.ts"
+ ],
+ "diags": []
+}
