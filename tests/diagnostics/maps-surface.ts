@@ -14,10 +14,9 @@ const ks = m.keys();
 const vs = m.values();
 const es = m.entries();
 
-// Spreading the MAP itself (no [Symbol.iterator] lowering) stays fenced —
-// for-of over the map and spreads of its keys()/values()/entries() are the
-// lowered iteration forms.
-const spread = [...m];
+// Spreading the MAP itself gives its [K, V] pairs; into a list of a WIDER
+// pair it stays fenced (the pairs would have to be converted).
+const spread: [string, number | string][] = [...m];
 
 // The forEach callback receives (value, key) — no third map parameter.
 m.forEach((v, k, theMap) => console.log(k, v));
