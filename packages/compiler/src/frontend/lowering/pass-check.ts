@@ -111,6 +111,9 @@ export function describePass({ emit, result }: LoweredPass): Map<string, string>
     families: [...(emit.shapes.families?.shapes ?? [])],
     familiesLost: emit.shapes.families?.lost,
     unsafeFamilies: module === null ? null : unsafeFamilies(emit, module),
+    // They ask for another round (lowering-rounds.ts), phantom-lift.ts at the
+    // end of the pass.
+    lifts: [emit.refusalLifts.asked, emit.refusalLifts.ruledOut],
   };
   for (const [name, value] of Object.entries(asked)) parts.set(name, describe(value));
   return parts;
