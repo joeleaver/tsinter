@@ -218,6 +218,12 @@ console.log(f(N), f(B), N.ghost, N);`],
 
 /** Refused: something writes the field, or may. */
 export const NEAR: [id: string, src: string][] = [
+  // Node's TypeError: the field's array is missing (GH #1199). `!` is no
+  // mention known to read only.
+  ["a-member-of-the-missing-value", `interface Tag<V = unknown> { readonly kind: string; readonly ghost?: V }
+const N: Tag<string[]> = { kind: "n" }, B: Tag<RegExp> = { kind: "b" };
+const f = (g: Tag): boolean => g === N || g === B;
+try { console.log(f(N), f(B), N.ghost!.length); } catch (e) { console.log((e as Error).message); }`],
   ["11-nm-written-literal", `${T}
 const N: Tag<number> = { kind: "n", ghost: 5 }, B: Tag<boolean> = { kind: "b" };
 const f = (g: Tag): boolean => g === N || g === B;
@@ -389,12 +395,6 @@ console.log(N);`],
 
 /** Refused for another reason, also with the lift. */
 export const OTHERS: [id: string, src: string][] = [
-  // Node's TypeError: the field's array is missing (GH #1199). The slot of
-  // undefined alone has no lowering for the read.
-  ["a-member-of-the-missing-value", `interface Tag<V = unknown> { readonly kind: string; readonly ghost?: V }
-const N: Tag<string[]> = { kind: "n" }, B: Tag<RegExp> = { kind: "b" };
-const f = (g: Tag): boolean => g === N || g === B;
-try { console.log(f(N), f(B), N.ghost!.length); } catch (e) { console.log((e as Error).message); }`],
   ["w02-spread", `${T}
 ${NB}
 ${KEYED}
