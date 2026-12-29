@@ -19,8 +19,8 @@ import {
 import { locOf } from "../../program.js";
 import { isJsSourceFileName } from "../../shared.js";
 import { keyIs, keyText, lowerKeyValue, provenKey, readableAfter, receiverThenKey } from "./literal-key.js";
-import { otherKeyRead } from "./other-key.js";
-import { fieldlessRead, readsFieldless } from "./fieldless-key.js";
+import { otherKeyRead, undefinedIn } from "./other-key.js";
+import { neverRead } from "./empty-keys-loop.js";
 import { keyedReadSurface } from "../../../ir/keyed-read-surface.js";
 import { undefinedAsText } from "./undef-values.js";
 import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
@@ -77,7 +77,7 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
     }
     if (litKey !== null) {
       // A record with no declared field reads the run-time key it is.
-      if (!proven && ((shape.fields.length === 0 && shape.indexValue) || readsFieldless(L, expr, obj, shape))) return L.maybeNarrow(runtimeKeyRead(L, expr, obj, shape, keyText(L, lowerKeyValue(L, keyNode), keyNode, loc), false), expr);
+      if (!proven && shape.fields.length === 0 && shape.indexValue) return L.maybeNarrow(runtimeKeyRead(L, expr, obj, shape, keyText(L, lowerKeyValue(L, keyNode), keyNode, loc), false), expr);
       if (proven || obj.type.kind !== "record" || obj.type.shapeId !== shapeId) return L.maybeNarrow(literalKeyRead(L, expr, obj, shape, litKey), expr);
       const key = lowerKeyValue(L, keyNode);
       // The receiver would need a local of its own (literal-key.ts
@@ -144,10 +144,14 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
       declared = shape.fields[0]!.type;
     }
     if (!declared) {
-      const refusal = `dynamic keyed reads of '${L.fmt({ kind: "record", shapeId })}' (the declared fields have no one common type)`;
-      const read = fieldlessRead(L, expr, obj, shape, key, refusal);
-      if (read !== null) return read;
-      L.unsupported("SC1090", expr, refusal);
+      // A read in a loop over the keys of a literal `{}` never runs.
+      const never = shape.fields.length === 0 && neverRead(L, expr) ? L.mapTypeOf(L.typeOf(expr)) : null;
+      if (never !== null && never.kind !== "void") return undefinedIn(L, never, loc);
+      L.unsupported(
+        "SC1090",
+        expr,
+        `dynamic keyed reads of '${L.fmt({ kind: "record", shapeId })}' (the declared fields have no one common type)`,
+      );
     }
     // A LITERAL key naming no declared field can only hit the overflow:
     // the declared-field surfacing constraint doesn't apply.

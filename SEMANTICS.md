@@ -15573,39 +15573,6 @@ really differs from the literal and the tier cannot give Node's answer:
    item 1's `in` does. The key of every such `in` is read before the
    receiver evaluates.
 
-**A record type without fields** (GH #1168, `exprs/fieldless-key.ts`).
-`fields[k]` in a generic function, where an instance's type argument is an
-object literal `{}` (`make({})`), reads a record that can hold no key. The
-read answers undefined at the type TypeScript gives it (S119), whatever
-the key's type, and stops by name only for the name of an
-`Object.prototype` member, as in 2: "a keyed read of a record without
-fields, with a key naming an Object.prototype member the record does not
-own (Node answers the inherited member — SEMANTICS.md S162) [SC1090 at
-<file>:<line>]". Where a key may be missing, it is refused at build time
-as before this ("dynamic keyed reads of '{}'", naming the instance), and
-not stopped as in 3: a loop over `Object.keys(fields)` lists no lost key,
-so it would never reach the read. That is so where
-
-- any value may have lost a key on the way into the type, by the rules of
-  3, or a record of the type is made by anything but an object literal
-  that is `{}` or spreads variables of the same type only;
-- a function changes between typed and dynamic code, and calling it converts
-  a dynamic value into the type: a parameter of a typed function made
-  dynamic, the result of a dynamic one taken at a function type, and so on
-  through functions in those (`exprs/function-crossings.ts`);
-- a rest (`{ a, ...r }`) that leaves no field over is taken of a record
-  that may have lost a key, which `r` then does not show;
-- the program's own TypeScript uses `Object`, `Object.prototype` or the
-  global object as a value, through which it might give every object a
-  key (`exprs/object-prototype.ts`). What a name is, its type says:
-  `const g = globalThis` counts, and `g.Object.prototype` does.
-  `Object.keys` and the like, `Object(x)`, `globalThis.name`, `typeof`,
-  comparisons, `instanceof Object` and a call through
-  `Object.prototype.hasOwnProperty` or another plain method of it do not
-  count.
-
-A JavaScript source's read of this kind is refused as before.
-
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
 used as a value (`x = (m[k] = 5)`) compiles as the statement does.
@@ -15688,10 +15655,7 @@ site that runs; a receiver, an operand, a stream option or the encoding
 itself that a later operand reassigns, directly or in a function it
 calls, on Buffer methods, `new` streams and stream subclasses (`held,
 …`); and proven encodings keeping the literal's bytes while
-a `let` does not),
-`packages/compiler/test/wasm-s162-no-fields.test.ts` with corpus `3280`
-to `3282` (GH #1168: a literal `{}` in a generic function, its stops, what
-keeps it refused, and a library export), and
+a `let` does not), and
 `packages/compiler/test/wasm-s162-crypto-misc.test.ts` (part 7:
 createHash's algorithm and its aliases, digest's and randomBytes'
 encodings, dgram's socket type bare and in options, a header's computed

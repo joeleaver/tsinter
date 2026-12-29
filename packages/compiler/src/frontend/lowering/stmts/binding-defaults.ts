@@ -391,7 +391,6 @@ import { patternBindingType } from "./destructure-common.js";
         type: packedT,
         loc,
       };
-      L.emptyRests.add(srcType.shapeId);
       const packed = added ? orderNoteCopy(L, plain, packedT.shapeId, srcRef(), srcType.shapeId, loc) : plain;
       const rest = L.coerceInto(el, packed, DYN);
       return noteRecordRest(L, rest, srcType);

@@ -47,7 +47,6 @@ const TABLES: Record<string, keyof typeof REASONS> = {
   "lowering/exprs/dispatch.ts boundTargetParts": "scoped",
   "lowering/exprs/dispatch.ts lowerExprDepth": "scoped",
   "lowering/exprs/literal-key.ts fixedLiterals": "source",
-  "lowering/exprs/object-prototype.ts reaches": "source",
   "lowering/exprs/operands.ts checkedNarrowings": "scoped",
   "lowering/exprs/operands.ts getterFields": "scoped",
   "lowering/exprs/operands.ts gettersSpelled": "scoped",
