@@ -9,9 +9,17 @@ import { REFUSED, ROWS } from "./width-collection-rows.js";
 
 /** `==` hands the bigint to the runtime first, whichever side it is on. */
 const NUMBER_FIRST = { id: "number-first", src: `const f = (): number => { console.log("f"); return 1; }; const g = (): bigint => { console.log("g"); return 2n; };
-console.log((f() + 1) == g(), (f() + 1) != g(), g() == (f() + 1));
+// @ts-expect-error TypeScript compares no number with a bigint
+console.log((f() + 1) == g());
+// @ts-expect-error
+console.log((f() + 1) != g());
+// @ts-expect-error
+console.log(g() == (f() + 1));
 let u: bigint; const miss = (): bigint => { console.log("miss"); return u; }; if (process.argv.length > 9) u = 1n;
-console.log((f() + 1) == miss(), miss() == f());` };
+// @ts-expect-error
+console.log((f() + 1) == miss());
+// @ts-expect-error
+console.log(miss() == f());` };
 
 describe.each(["wasm", "wasm-native"] as const)("missing values (%s)", (lane) => {
   test.each(ROWS)("a collection of wider records: $id", (row) => check(row, lane), 60_000);

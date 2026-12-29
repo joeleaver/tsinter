@@ -273,7 +273,7 @@ function lowerSetUp(
     // Set, bigint or symbol (GH #1199, SEMANTICS.md S119): not where it is
     // built without the shared checks (S175), which only a lowered program
     // shows. exprs/present.ts and the emitter follow it.
-    let uncheckedMissing = settings.untested ?? false;
+    let uncheckedMissing = !settings.missingTests.on;
     let extrasLive = new LiveTypes();
     let matchRows = false;
     let keyedLive: ReadonlySet<string> = new Set();
@@ -431,7 +431,7 @@ function lowerSetUp(
   // Only a program with such a use is compared with another lowering of it.
   const compared = settings.ambientUnions.used || settings.keptDefaults.found;
   const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
-  const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : lowered;
+  const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings) } : lowered;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);

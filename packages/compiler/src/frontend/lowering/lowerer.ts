@@ -45,6 +45,7 @@ import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
+import { MissingTests } from "./missing-tests.js";
 import { RefusalLifts } from "./refusal-lifts.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
@@ -183,6 +184,8 @@ export class Lowerer extends LowererTypeState {
   readonly classUnionChecks: boolean;
   /** LowererMode.uncheckedMissing: asked by exprs/present.ts alone. */
   readonly uncheckedMissing: boolean;
+  /** LowererMode.missingTests: noted by exprs/present.ts alone. */
+  readonly missingTests: MissingTests;
   /** LowererMode.subclassChecks: subclass downcasts are checked (S122). */
   readonly subclassChecks: boolean;
   /** LowererMode.testedInterfaces (types/sole-class.ts). */
@@ -239,6 +242,7 @@ export class Lowerer extends LowererTypeState {
     this.alreadyFlushed = mode.alreadyFlushed ?? new Set();
     this.classUnionChecks = mode.classUnionChecks ?? false;
     this.uncheckedMissing = mode.uncheckedMissing ?? false;
+    this.missingTests = mode.missingTests ?? new MissingTests(true);
     this.subclassChecks = mode.subclassChecks ?? false;
     this.testedInterfaces = mode.testedInterfaces ?? new TestedInterfaces();
     this.extrasLive = new LiveTypes(mode.extrasLive);

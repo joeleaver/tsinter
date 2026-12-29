@@ -4,7 +4,7 @@
  * static type. Split out of lower-assert.ts, which owns the assert
  * surface; assert/equal.ts calls in here. */
 import * as ts from "../ts7/adapter.js";
-import { checksMissing } from "./exprs/present.js";
+import { testsMissing } from "./exprs/present.js";
 import type { Lowerer } from "./lowerer.js";
 import { typeReachesItself } from "./inspect/render-expr.js";
 import { recordFieldOwnTest } from "./calls/has-own.js";
@@ -116,7 +116,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
   const neq = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "bin", op: "!==", left, right, type: BOOL, loc });
   /** A missing Map or Set (its slot's undefined) equals only another. */
   const oneMissing = (): IrStmt[] => {
-    if (!checksMissing(L)) return [];
+    if (!testsMissing(L)) return [];
     const missing = (operand: IrExpr): IrExpr => ({ kind: "isUndef", operand, type: BOOL, loc });
     const both = (op: "&&" | "||"): IrExpr => ({ kind: "logical", op, left: missing(a()), right: missing(b()), type: BOOL, loc });
     return [{ kind: "if", cond: both("||"), then: [ret(both("&&"))], else_: null, loc }];

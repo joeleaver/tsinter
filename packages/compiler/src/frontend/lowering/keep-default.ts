@@ -29,6 +29,7 @@ import { isUndefExpr, mayHoldSlotUndef } from "./exprs/undef-values.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
 import type { LowerSettings } from "./lowering-choice.js";
+import { MissingTests } from "./missing-tests.js";
 import { passValidBeside } from "./pass-valid.js";
 import { TupleArms } from "./tuple-arms.js";
 import { tupleOverArray } from "./tuple-pairs.js";
@@ -157,7 +158,7 @@ export function chooseKeepingDefaults(
   const emitted = options.emittedAlike ?? ((): boolean => true);
   const alike: LowerOptions = { ...options, emitterGrowth: (a, b) => (sameBesideDefaults(a, b) && emitted(a, b, options.libRoots !== undefined) ? [] : null) };
   const lowerWith = (keep: boolean, untested: boolean): LowerResult =>
-    lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), keptDefaults: new KeptDefaults(keep), untested });
+    lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), keptDefaults: new KeptDefaults(keep), missingTests: new MissingTests(!untested) });
   const kept = keptIfWhole(alike, chosen, {
     // (onlyModule: `chosen` was lowered with neither of the two others on.)
     baseline: (untested) => lowerWith(false, untested),

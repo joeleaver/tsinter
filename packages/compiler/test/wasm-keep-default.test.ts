@@ -129,6 +129,43 @@ function h(t: T): void { const g = (): number[] => (t as T | undefined) ?? d; co
   "a-stream-and-no-closure-made": `${BAD_READ}function h(on: boolean): void { if (!on) return; ${KEEPS_D} } function pull(): void { try { r.read(); } finally { h(false); console.log("released"); } } ${OUTER}`,
 };
 
+/** Where the default is a bigint or a symbol, the closure that now captures it
+ * takes away the proof that it is set: the function that declares it tests it
+ * (GH #1199, SEMANTICS.md S119), and only with the default kept. Whether it is
+ * kept is asked of two lowerings without such tests (ambient-union-rounds.ts
+ * judgeAsWithoutTests). */
+const tested = (type: string, init: string, use: string): string => `type T = [number, number]; const l: T[] = []; function h(): () => T | ${type} { const d = ${init}; console.log(${use}); return (): T | ${type} => (l[0] as T | undefined) ?? d; } const g = h(); console.log(typeof g()); l.push([1, 2]); console.log(typeof g());`;
+const KEEPS_BIG = "const d = 5n; keep = () => (l[0] as T | undefined) ?? d; last = d + 1n;";
+const BIG_ADD = BAD_ADD.replace("number[] => []", "T | bigint => 0n").replace("last: number[] = []", "last = 0n");
+const BIG_READ = BAD_READ.replace("number[] => []", "T | bigint => 0n").replace("last: number[] = []", "last = 0n");
+const TESTED: Record<string, string> = {
+  "a-bigint-added": tested("bigint", "5n", "d + 1n"),
+  "a-bigint-negated": tested("bigint", "5n", "-d"),
+  "a-bigint-as-text": tested("bigint", "BigInt(5)", "d.toString()"),
+  "a-symbol's-description": tested("symbol", 'Symbol("s")', "d.description"),
+  "a-symbol-as-text": tested("symbol", 'Symbol("s")', "d.toString()"),
+  // That test makes `h` one that may throw. A pending exception (GH #1051) is
+  // raised where Node raises it all the same.
+  "a-weak-set": `${BIG_ADD}function h(): void { ${KEEPS_BIG} } ${inner("h();")} console.log(last, typeof keep());`,
+  "a-stream": `${BIG_READ}function h(): void { ${KEEPS_BIG} } function pull(): void { try { r.read(); } finally { h(); console.log("released"); } } ${OUTER} console.log(last, typeof keep());`,
+  "a-stream-read-by-the-closure": `${BIG_READ}l.pop(); const get = (): T => { r.read(); return l[0]!; };
+function h(): void { const d = 5n; keep = () => (get() as T | undefined) ?? d; last = d + 1n; } h();
+const pull = (): void => { try { console.log(typeof keep()); } finally { console.log("released", last); } }; ${OUTER} console.log(typeof keep());`,
+  "a-left-that-throws": `type T = [number, number]; const l: T[] = []; let n = 0; const get = (): T => { if (n++ === 0) throw new RangeError("left"); return l[0]!; };
+function h(): () => T | bigint { const d = 5n; console.log(d + 1n); return () => (get() as T | undefined) ?? d; } const g = h();
+try { try { g(); console.log("no throw"); } finally { h(); console.log("released"); } } catch (e) { console.log((e as Error).message); } console.log(typeof g());`,
+};
+/** A default whose read throws. Its check for initialization makes `h` one
+ * that may throw without the tests too, so this one is not kept where `h`
+ * did not throw before. */
+const TESTED_LATER: Record<string, string> = {
+  "a-bigint-not-initialized-yet": `type T = [number, number]; const l: T[] = []; const h = (n: number): void => { if (n > 5) throw new Error("n"); const g = (): T | bigint => (l[0] as T | undefined) ?? d; try { g(); console.log("no throw"); } catch (e) { console.log((e as Error).name); } const d = 5n; console.log(d + 1n, typeof g()); }; h(1);`,
+};
+/** A default that is no plain name is lost, as it was: with a value on the left
+ * nothing runs it. */
+const THROWING_DEFAULT = `type T = [number, number]; const l: T[] = [[1, 2]]; const boom = (): bigint => { throw new Error("right"); };
+function h(): () => T | bigint { const d = 5n; console.log(d + 1n); return () => (l[0] as T | undefined) ?? boom(); } const g = h(); try { console.log(typeof g()); } catch (e) { console.log((e as Error).message); } console.log("end");`;
+
 /** An `any` slot takes a generic function (GH #870), whose awaited left the
  * emitter refuses without the default. */
 const GENERIC = `const d0 = [0]; const get = async (i: number): Promise<T> => l[i]!; const o: { a: any; b: number } = { a: <X>(x: X): number => { const f = async (): Promise<number[]> => { const z: number[] = ((await get(0)) as T | undefined) ?? d0; await null; return z; }; f(); return 1; }, b: 1 }; console.log(o.b);`;
@@ -206,7 +243,7 @@ const LOST: Row[] = [
 const rows = (kind: string, programs: Record<string, string>): Row[] => Object.entries(programs).map(([name, src]) => ({ id: `${kind}-${name}`, src }));
 
 describe.each(["wasm", "wasm-native"] as const)("a default behind a tuple's cast (%s)", (backend) => {
-  for (const row of [...rows("absent", ABSENT), ...rows("present", PRESENT), ...rows("kept", KEPT), ...rows("same", SAME), ...rows("may-throw", MAY_THROW), ...rows("generic", { ...GENERIC_REFUSED, ...GENERIC_BUILDS }), ...rows("once", ONCE)]) {
+  for (const row of [...rows("absent", ABSENT), ...rows("present", PRESENT), ...rows("kept", KEPT), ...rows("same", SAME), ...rows("may-throw", MAY_THROW), ...rows("tested", { ...TESTED, ...TESTED_LATER, "a-default-that-throws": THROWING_DEFAULT }), ...rows("generic", { ...GENERIC_REFUSED, ...GENERIC_BUILDS }), ...rows("once", ONCE)]) {
     test(row.id, { timeout: 120_000 }, () => check(row, backend));
   }
   for (const row of LOST) test(row.id, { timeout: 120_000 }, () => check(row, backend));
@@ -241,6 +278,12 @@ describe("the second lowering", () => {
     const before = await without(src);
     expect((await built(src)).bytes).not.toBe(before);
     expect([build.lowerings, build.emitted]).toEqual([2, 1]);
+  });
+  // Two more lowerings, for the comparison alone; none of them is emitted.
+  test.each(Object.entries(TESTED))("is the program where only it has a test: %s", { timeout: 120_000 }, async (_name, src) => {
+    const before = await without(src);
+    expect((await built(src)).bytes).not.toBe(before);
+    expect([build.lowerings, build.emitted]).toEqual([4, 1]);
   });
   test.each(Object.entries({ ...SAME, ...MAY_THROW }))("is left out byte for byte: %s", { timeout: 120_000 }, async (_name, src) => {
     const before = await without(src);

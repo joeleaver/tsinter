@@ -6,15 +6,20 @@ import type { Lowerer } from "../lowerer.js";
 import { NUMBER_STOP, type IrExpr, type Missing } from "../../../ir/nodes.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
 
-/** Does this lowering test for a missing Map, Set, bigint or symbol at all?
- * Everything that adds such a test asks here, most of it by mayBeMissing. */
-export const checksMissing = (L: Lowerer): boolean => !L.uncheckedMissing;
+/** May a test for a missing Map, Set, bigint or symbol be added here? Not in a
+ * lowering without them. Everything that adds one, or lowers anything
+ * otherwise for one, asks here, most of it by mayBeMissing: the lowering then
+ * counts as one that has some (MissingTests). */
+export function testsMissing(L: Lowerer): boolean {
+  if (L.uncheckedMissing) return false;
+  L.missingTests.added = true;
+  return true;
+}
 
 /** Might the Map, Set, bigint or symbol `e` be missing, and is that tested? */
 export function mayBeMissing(L: Lowerer, e: IrExpr): boolean {
-  if (!checksMissing(L)) return false;
   if (e.kind === "mapNew" || e.kind === "setNew" || (e.kind === "libCall" && e.fn.startsWith("big."))) return false;
-  return mayHoldSlotUndef(e);
+  return mayHoldSlotUndef(e) && testsMissing(L);
 }
 
 /** `e`, or what `why` says where it is missing. */
