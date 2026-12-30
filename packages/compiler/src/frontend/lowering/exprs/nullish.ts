@@ -18,6 +18,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
 import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
 import { noteLostDefault } from "../keep-default.js";
+import { defaultInSlotMap } from "./slot-map.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
    * default (0, "", and false do not), and the right side evaluates lazily.
@@ -102,8 +103,15 @@ import { noteLostDefault } from "../keep-default.js";
       L.implicitParamTypes !== null && (L.typeOf(expr).flags & ts.TypeFlags.Any) !== 0 && rest.length === 1
         ? rest[0]!
         : L.irTypeOf(expr);
+    // A literal on either side is built as the map the slot wants (#1323).
+    let built: IrExpr | null = null;
+    if (rest.length === 1 && rest[0]!.kind === "record" && (type.kind === "record" || type.kind === "union") && !typeEquals(type, left.type)) {
+      built = L.lowerExprExpecting(expr.right, undefined);
+      const inMap = defaultInSlotMap(L, expr, type, left, built, loc);
+      if (inMap !== null) return inMap;
+    }
     if (typeEquals(type, left.type) || (rest.length === 1 && typeEquals(type, rest[0]!))) {
-      const right = L.lowerExprExpecting(expr.right, type);
+      const right = built !== null ? L.coerceInto(expr.right, built, type) : L.lowerExprExpecting(expr.right, type);
       return { kind: "nullish", left, right, type, loc };
     }
     const shared = nullishIntoArray(L, expr, left, type);
@@ -122,7 +130,7 @@ import { noteLostDefault } from "../keep-default.js";
       const leftT = left.type;
       const armPairs = rest.map((a) => ({ arm: a, src: L.armTag(leftT.unionId, a), dst: L.armTag(type.unionId, a) }));
       if (armPairs.every((p) => p.src >= 0 && p.dst >= 0)) {
-        const right = L.lowerExprExpecting(expr.right, type);
+        const right = built !== null ? L.coerceInto(expr.right, built, type) : L.lowerExprExpecting(expr.right, type);
         if (droppableStatic(right)) {
           const helper = nullishRetagHelper(L, leftT, type, loc);
           return { kind: "call", callee: helper, args: [left, right], type, loc };
