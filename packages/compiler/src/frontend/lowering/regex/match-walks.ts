@@ -12,7 +12,7 @@
  * A walk of a program function's parameter is caught inside that
  * function, so handing the iterator to it is not a walk. */
 import * as ts from "../../ts7/adapter.js";
-import { notePassMemory } from "../../types/pass-memory.js";
+import { WalkTable } from "../../types/pass-memory.js";
 import type { Lowerer } from "../lowerer.js";
 import { F64, type IrExpr, type IrStmt } from "../../../ir/nodes.js";
 import { isRowsType, typedWalkEnd, typedWalkOf } from "./match-iterator.js";
@@ -20,12 +20,11 @@ import { bin, num, ref } from "./ir-helpers.js";
 
 /** Walks whose lowering takes the iterator's position itself
  * (typedWalkStart: a for-of over a stored drain). */
-const selfWalked = new WeakSet<ts.Node>();
+const selfWalked = new WalkTable<ts.Node>("walk that takes the position");
 
 /** The walk of `node` takes the iterator's position itself. */
 export function walksItself(node: ts.Expression): void {
-  if (!selfWalked.has(node)) notePassMemory("walk that takes the position");
-  selfWalked.add(node);
+  selfWalked.set(node, true);
 }
 
 /** `e`, the lowering of `node`, wrapped for the typed walk it feeds. */
