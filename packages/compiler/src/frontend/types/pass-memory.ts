@@ -13,12 +13,16 @@
  * pass that added one is made again, as it always was. That costs time and is
  * never wrong; the first pass or discovery has usually filled the tables.
  *
- * AND EACH IS A RoundTable, empty again in every round of a refused program
- * (lowering/lowering-rounds.ts). The rounds differ in what types map to, so an
- * entry of one can be false in the next: a type too large to map only while the
- * types of the program's `declare module` blocks are its own. What a round comes
- * to must not depend on which others ran before it. ("arm failure" is no such
- * table: its map is made anew for each lowering.)
+ * AND EACH IS A WalkTable, empty again at the start of every further walk of a
+ * refused program (lowering/lowering-rounds.ts). The rounds of a walk differ in
+ * what types map to, and an entry of one stays for the next: a type too large to
+ * map only while the types of the program's `declare module` blocks are its own
+ * is refused in the rounds after without them too. That is how the first walk
+ * always was, and it spares each round the 200,000 steps such a type costs. A
+ * further walk has to come out as the first would for the same program, so it
+ * starts from what the first starts from, which is nothing: only a lowering
+ * fills the tables, and every build loads its program anew. ("arm failure" is
+ * no such table: its map is made anew for each lowering.)
  *
  * ADDING A MODULE-LEVEL TABLE, or a field to one of the objects all passes
  * share (LowererMode)? test/pass-memory-tables.test.ts lists the tables of
@@ -43,24 +47,24 @@ export type PassMemory =
   | "iterator function"
   | "walk that takes the position";
 
-let round = 0;
+let walk = 0;
 
-/** What the tables below hold is forgotten: another round begins. */
-export function startRoundMemory(): void {
-  round++;
+/** What the tables below hold is forgotten: a further walk begins. */
+export function startWalkMemory(): void {
+  walk++;
 }
 
-/** A table by syntax node or checker type for all passes of one round (the
+/** A table by syntax node or checker type for all rounds of one walk (the
  * header). `tells`: the name its new entries are told under. */
-export class RoundTable<K extends WeakKey, V = true> {
+export class WalkTable<K extends WeakKey, V = true> {
   private entries = new WeakMap<K, V>();
-  private madeIn = round;
+  private madeIn = walk;
 
   constructor(private readonly tells: PassMemory) {}
 
   private get now(): WeakMap<K, V> {
-    if (this.madeIn !== round) {
-      this.madeIn = round;
+    if (this.madeIn !== walk) {
+      this.madeIn = walk;
       this.entries = new WeakMap();
     }
     return this.entries;

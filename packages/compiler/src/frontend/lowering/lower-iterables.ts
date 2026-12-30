@@ -30,7 +30,7 @@
  * returns of `[Symbol.iterator]()` methods. */
 import * as ts from "../ts7/adapter.js";
 import type { FnCtx } from "./fn-ctx.js";
-import { RoundTable } from "../types/pass-memory.js";
+import { WalkTable } from "../types/pass-memory.js";
 import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, F64, ITERATOR_SLOT, ITER_CURSOR, IrExpr, type IrGlobal, IrStmt, IrType, STRING, SrcLoc, VOID, iteratorSlotOf, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
@@ -243,7 +243,7 @@ export function markIteratorMethodCtx(ctx: FnCtx): void {
 /** An object literal's non-generator `[Symbol.iterator]()` function
  * (its method, or a function/arrow value), marked before lowerLambda
  * builds it so its body's context is marked like a class method's. */
-const iteratorLambdas = new RoundTable<ts.Node>("iterator function");
+const iteratorLambdas = new WalkTable<ts.Node>("iterator function");
 
 export function markIteratorLambda(node: ts.Node): void {
   iteratorLambdas.set(node, true);

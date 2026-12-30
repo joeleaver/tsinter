@@ -450,7 +450,7 @@ function armsRuledOut(L: Lowerer, expr: ts.PropertyAccessExpression, arms: reado
   const primitive = ts.TypeFlags.NumberLike | ts.TypeFlags.StringLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike;
   if (type.isUnionType() && type.getTypes().some((t) => (t.flags & primitive) !== 0)) return null;
   // Before the type is mapped: that leaves a trace.
-  if (!L.refusalLifts.takes("field of the records left", locOf(expr))) return null;
+  if (!L.refusalLifts.takes("field of the records left")) return null;
   const site = L.mapTypeOf(type);
   const left = site?.kind === "union" ? L.unions.get(site.unionId)?.arms : undefined;
   if (left === undefined) return null;

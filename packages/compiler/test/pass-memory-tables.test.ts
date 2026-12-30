@@ -93,7 +93,7 @@ const TABLES: Record<string, keyof typeof REASONS> = {
   "types/map-type.ts recursiveGroupsOn": "request",
   "types/pass-memory.ts entries": "check",
   "types/pass-memory.ts last": "check",
-  "types/pass-memory.ts round": "check",
+  "types/pass-memory.ts walk": "check",
   "types/program-dts.ts ownedFileCache": "source",
   "types/record-groups.ts frameHookDepth": "scoped",
   "types/record-groups.ts groupFallback": "told",

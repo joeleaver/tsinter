@@ -24,7 +24,7 @@ import {
 } from "./record-groups.js";
 import { type RecordShapeParts, mapRecordTypeWalk, mapRecordTypeInner } from "./record-type.js";
 import { ShapeRegistry, UnionRegistry } from "./registries.js";
-import { RoundTable } from "./pass-memory.js";
+import { WalkTable } from "./pass-memory.js";
 import { contextReadCount, forgetRememberedTypes, rememberedType, rememberType } from "./remembered-types.js";
 import { mapCallableOrRecordType } from "./map-type-callable.js";
 import { mapNodeHandleType, mapNodeStreamType } from "./map-type-node.js";
@@ -107,14 +107,14 @@ let mapTypeBudgetTripped = false;
 export const mapRecordStack: ts.Type[] = [];
 
 /** Top-level types whose mapping exceeded the budget → the path named. */
-const mapTypeExhausted = new RoundTable<ts.Type, string>("exhausted type");
+const mapTypeExhausted = new WalkTable<ts.Type, string>("exhausted type");
 
 /** The record types a budget-exceeding walk was inside when it tripped →
  * the path named. A later mapping entering one refuses at once: the type
  * graph that re-expands is the same one (an AST's node interfaces reach
  * each other within a few steps), and a program in which one site refused
  * already fails its build — every other site naming it costs nothing. */
-const mapRecordExhausted = new RoundTable<ts.Type, string>("exhausted type");
+const mapRecordExhausted = new WalkTable<ts.Type, string>("exhausted type");
 
 /** A mapping request exceeded MAP_TYPE_STEP_BUDGET; `path` names the
  * record types it was inside when it did. */

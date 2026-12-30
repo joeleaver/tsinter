@@ -35,7 +35,7 @@
  * result to the checker's own type once more, which a map cannot enter. */
 import * as ts from "../../ts7/adapter.js";
 import { type IrExpr, type IrType, type SrcLoc, BOOL, JSVAL, isUnitType, typeEquals } from "../../../ir/nodes.js";
-import { isJsSourceFile, locOf } from "../../program.js";
+import { isJsSourceFile } from "../../program.js";
 import { isConstAssertionTypeNode } from "../../types/const-assertion.js";
 import type { Lowerer } from "../lowerer.js";
 import type { Lift } from "../refusal-lifts.js";
@@ -65,7 +65,7 @@ interface Enters {
 export function inSlot(L: Lowerer, node: ts.Expression, type: IrType | (() => IrType | undefined) | undefined, lower: () => IrExpr): IrExpr {
   const value = resultOf(node);
   if (type === undefined || !(ts.isConditionalExpression(value) || isLogical(value)) || isJsSourceFile(node.getSourceFile())) return lower();
-  if ((typeof type !== "function" && !holdsAnyMap(L, armsOf(L, type))) || !answersLiteral(value) || !L.refusalLifts.takes(LIFT, locOf(node))) return lower();
+  if ((typeof type !== "function" && !holdsAnyMap(L, armsOf(L, type))) || !answersLiteral(value) || !L.refusalLifts.takes(LIFT)) return lower();
   const slot = typeof type === "function" ? type() : type;
   if (slot === undefined) return lower();
   const before = L.slots.get(node);
