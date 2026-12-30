@@ -28,7 +28,8 @@ import { symbolFieldTarget } from "./field-target.js";
 import { recordKeyLiteralText, recordKeyTypeLiteralText } from "./keyed-reads.js";
 import { keyIs, keyText, lowerKeyValue, provenKey, readableAfter } from "./literal-key.js";
 import { otherKeyWrite } from "./other-key.js";
-import { holdWriteOperands } from "./operand-hold.js";
+import { holdWriteOperands, staysInWrite } from "./operand-hold.js";
+import { pureReemittable } from "./operands.js";
 import { probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { testsMissing } from "./present.js";
@@ -264,9 +265,9 @@ export interface ElementWriteSite {
           if (field) {
             const obj = L.lowerExpr(target.expression);
             const loc = locOf(expr.at);
-            const write = (o: IrExpr, name: string, value: IrExpr): IrStmt =>
-              orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: receiverIr.shapeId, field: name, value, loc }, false);
-            if (provenKey(L, target.argumentExpression, litKey)) return write(obj, litKey, L.lowerExprExpecting(expr.right, field.type));
+            const write = (o: IrExpr, name: string, value: IrExpr, guard = false): IrStmt =>
+              orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: receiverIr.shapeId, field: name, value, loc }, guard);
+            if (provenKey(L, target.argumentExpression, litKey)) return write(obj, litKey, L.lowerExprExpecting(expr.right, field.type), true);
             return unprovenKeyWrite(L, target.expression, keySetReceiver(L, obj, receiverIr, target), shape, target.argumentExpression, litKey, loc,
               () => L.lowerExprExpecting(expr.right, field.type), (o, v) => write(o, litKey, v), write);
           }
@@ -484,6 +485,18 @@ export function orderedRecordWrite(L: Lowerer, write: IrStmt & { kind: "recordSe
   return { kind: "block", body: stmts, writePrefix, loc };
 }
 
+/** `write` with its operands held where the key or the value may change
+ * which record the receiver reads. The passes that wrap a keyed write
+ * (record-order/, record-attrs/, integrity-writes.ts) read the receiver
+ * after both. */
+export function steadyKeyWrite(L: Lowerer, write: IrStmt & { kind: "recordKeySet" }): IrStmt {
+  const { obj, key, value, loc } = write;
+  if (!pureReemittable(obj) || staysInWrite(L, obj, [key, value])) return write;
+  const body: IrStmt[] = [];
+  const [o, k, v] = holdWriteOperands(L, [obj, key, value], "%kw", loc, body) as [IrExpr, IrExpr, IrExpr];
+  return { kind: "block", body: [...body, { ...write, obj: o, key: k, value: v }], loc };
+}
+
 /** Unit U (SEMANTICS.md S119 (a)): a write through a receiver that may hold
  * its slot's undefined throws Node's catchable `Cannot set properties of
  * undefined (setting '<key>')`, after the key and the value evaluated, as
@@ -494,9 +507,9 @@ export function undefWriteGuard(L: Lowerer, write: IrStmt): IrStmt {
   // ToPropertyKey of a key holding undefined is the text "undefined".
   if (write.kind === "recordKeySet") write = { ...write, key: undefinedAsText(write.key, write.loc) };
   // (backend/shared/missing/ tests a record written by a key, each operand at its place)
-  if (write.kind === "recordKeySet" && write.written === true && testsMissing(L)) return write;
+  if (write.kind === "recordKeySet" && write.written === true && testsMissing(L)) return steadyKeyWrite(L, write);
   const obj = write.kind === "arraySet" ? write.arr : write.obj;
-  if (!mayHoldSlotUndef(obj)) return write;
+  if (!mayHoldSlotUndef(obj)) return write.kind === "recordKeySet" ? steadyKeyWrite(L, write) : write;
   // The current function's OWN this-binding, looked up without
   // resolveThis's capture threading: a write through `this` already
   // resolved it while lowering `obj`. A speculative resolveThis from a

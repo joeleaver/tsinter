@@ -38,6 +38,13 @@ t("nested", () => { const { p: [a] } = o; return a; }); t("parameter", () => (([
 t("for head", () => { for (const [a] of [u]) console.log(a); return 0; }); let xs = 0; t("list assigned", () => { [xs] = list; return xs; });
 t("for", () => { for (const v of u) console.log(v); return 0; });
 const list = miss<number[]>(), s = miss<string>(); t("unshift", () => { const a = [1]; a.unshift(...list); return a; }); t("lastIndexOf", () => "an undefined".lastIndexOf(s));`),
+  row("record whose writes keep order or attributes", `interface M { a: number; [k: string]: number } interface O { a?: number; b?: number } type R = Record<string, number>;
+const fixed: R = { q: 1 }; Object.defineProperty(fixed, "q", { value: 2, writable: false });
+const key = (r: R): number => { r[arg("k", "q")] = arg("v", 1); return r.q!; }, dot = (r: R): number => { r.q = arg("v", 1); return r.q; };
+const mixedKey = (m: M): M => { m[arg("k", "z")] = arg("v", 1); return m; }, mixedDot = (m: M): M => { m.z = arg("v", 2); return m; }, field = (m: M): M => { m["a"] = arg("v", 3); return m; }, optional = (o: O): O => { o["a"] = arg("v", 4); return o; };
+t("key", () => key({})); t("fixed key", () => key(fixed)); t("missing key", () => key(miss<R>())); t("dot", () => dot({})); t("fixed dot", () => dot(fixed)); t("missing dot", () => dot(miss<R>()));
+for (const [name, f] of [["key", mixedKey], ["dot", mixedDot], ["field", field]] as [string, (m: M) => M][]) { t("mixed " + name, () => f({ a: 1 })); t("missing mixed " + name, () => f(miss<M>())); }
+t("optional", () => optional({ b: 1 })); t("missing optional", () => optional(miss<O>()));`),
   row("codec, promise and weak", `interface O { a: number } const o: O = { a: 1 }; const wm = new WeakMap<O, number>(), either = new WeakMap<O | symbol, number>(), ws = new WeakSet<O>(), fr = new FinalizationRegistry<{ n: number }>(() => {});
 t("encode", () => miss<TextEncoder>().encode(arg("s", "x"))); t("decode", () => miss<TextDecoder>().decode(arg("b", new Uint8Array(1)))); t("decode nothing", () => miss<TextDecoder>().decode()); t("text", () => new TextDecoder().decode(new TextEncoder().encode("h\\u00e9")));
 t("promise", () => { void new Promise<number>(miss<(r: (v: number) => void) => void>()); return 0; });
