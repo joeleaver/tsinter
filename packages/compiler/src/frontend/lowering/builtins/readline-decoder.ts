@@ -2,7 +2,6 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { presentRecv } from "../exprs/present.js";
 import { builtinEventName } from "../events/builtin-names.js";
 import { BYTES_U8, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 
@@ -127,7 +126,7 @@ import { BYTES_U8, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID } from "../
     const name = access.name.text;
     const loc = locOf(call);
     if (name === "write" && call.arguments.length === 1) {
-      const receiver = presentRecv(L, access, L.lowerExpr(access.expression));
+      const receiver = L.lowerExpr(access.expression);
       if (receiver.type.kind !== "record") L.badType(access.expression, L.typeOf(access.expression));
       const chunk = L.lowerExpr(call.arguments[0]!);
       if (!(chunk.type.kind === "bytes" && chunk.type.elem === "u8")) {
@@ -148,7 +147,7 @@ import { BYTES_U8, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID } from "../
           "write the buffer, then end(): d.write(buf) + d.end() is Node's own equivalence",
         );
       }
-      const receiver = presentRecv(L, access, L.lowerExpr(access.expression));
+      const receiver = L.lowerExpr(access.expression);
       if (receiver.type.kind !== "record") L.badType(access.expression, L.typeOf(access.expression));
       const helper = L.strdecHelper("end", receiver.type.shapeId, loc);
       return { kind: "call", callee: helper, args: [receiver], type: STRING, loc };

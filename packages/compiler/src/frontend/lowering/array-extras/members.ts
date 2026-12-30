@@ -13,7 +13,6 @@
 import * as ts from "../../ts7/adapter.js";
 import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
 import { DYN, JSVAL, STRING, typeKey } from "../../../ir/nodes.js";
-import { present, presentObject, presentRecv } from "../exprs/present.js";
 import { checkedDynKeyGet } from "../exprs/keyed-reads.js";
 import { asDynOperand } from "../exprs/unary.js";
 import type { Lowerer } from "../lowerer.js";
@@ -21,8 +20,6 @@ import { isStrictCodeAt } from "../calls/fn-decls.js";
 import { PROTO_NAMES, arrayIfaceOf, type ArrayIface } from "../../types/array-iface.js";
 import { at, bindLocal, coreValue, extraGet, extraSet } from "./table.js";
 
-/** Node's text names the symbol, which only the running program knows. */
-const SYMBOL_READ = "a symbol-keyed member of an array holding undefined (Node throws a catchable TypeError — SEMANTICS.md S119 (a))";
 
 /** The array-extending interface `t` is, or null (a refusal included:
  * mapType has already refused those types). */
@@ -46,7 +43,7 @@ export function lowerArrayExtrasRead(L: Lowerer, expr: ts.PropertyAccessExpressi
   if (expr.questionDotToken !== undefined) {
     L.unsupported("SC1090", expr, `an optional-chain read of the named member '${expr.name.text}' of an array-extending interface`);
   }
-  const recv = presentRecv(L, expr, L.lowerExpr(expr.expression));
+  const recv = L.lowerExpr(expr.expression);
   if (!coreValue(L, recv)) return null;
   const [decl, v] = bindLocal(L, recv, "%xr");
   const read = extraGet(L, v(), expr.name.text, L.irTypeOf(expr), loc);
@@ -99,8 +96,7 @@ export function lowerArrayExtrasSymbolRead(L: Lowerer, expr: ts.ElementAccessExp
   const [declR, v] = bindLocal(L, recv, "%xr");
   const [declK, k] = bindLocal(L, key, "%xk");
   const read = extraGet(L, v(), k(), L.irTypeOf(expr), loc);
-  const there: IrStmt = { kind: "exprStmt", expr: present(L, v(), { stop: SYMBOL_READ }), loc };
-  return { kind: "seqExpr", stmts: [declR, declK, there], result: read, type: read.type, loc };
+  return { kind: "seqExpr", stmts: [declR, declK], result: read, type: read.type, loc };
 }
 
 /** The write hook: `recv.name = value` as a statement. */
@@ -117,8 +113,7 @@ export function lowerArrayExtrasWrite(L: Lowerer, expr: ts.BinaryExpression): Ir
   if (!coreValue(L, recv)) return null;
   const [declR, v] = bindLocal(L, recv, "%xr");
   const [declV, value] = bindLocal(L, L.jsvalIn(L.lowerExpr(expr.right), expr.right), "%xv");
-  const there: IrStmt = { kind: "exprStmt", expr: present(L, v(), { text: `Cannot set properties of undefined (setting '${name}')` }), loc };
-  return { kind: "block", body: [declR, declV, there, extraSet(L, v(), name, value(), isStrictCodeAt(expr), loc)], loc };
+  return { kind: "block", body: [declR, declV, extraSet(L, v(), name, value(), isStrictCodeAt(expr), loc)], loc };
 }
 
 /** The data members of an object literal Object.assign copies, in source
@@ -170,7 +165,6 @@ export function lowerArrayExtrasAssign(L: Lowerer, call: ts.CallExpression): IrE
     stmts.push(d);
     values.push(v);
   }
-  stmts.push({ kind: "exprStmt", expr: presentObject(L, t()), loc });
   members.forEach((m, i) => stmts.push(extraSet(L, t(), m.key, values[i]!(), true, loc)));
   return { kind: "seqExpr", stmts, result: t(), type: target.type, loc };
 }

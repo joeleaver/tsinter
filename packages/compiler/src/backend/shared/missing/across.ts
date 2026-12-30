@@ -16,7 +16,7 @@ import { ownRecords } from "./records.js";
 type Node = Record<string, unknown> & { kind?: string };
 
 /** The kinds judged this way. */
-export const JUDGED_ACROSS: ReadonlySet<IrType["kind"]> = new Set(["bytes", "arraybuffer", "url", "searchParams", "generator"]);
+export const JUDGED_ACROSS: ReadonlySet<IrType["kind"]> = new Set(["bytes", "arraybuffer", "url", "searchParams"]);
 const judged = (type: IrType | undefined): boolean => type !== undefined && JUDGED_ACROSS.has(type.kind);
 
 export interface ModuleProof {
@@ -50,9 +50,6 @@ const eachNode = (n: unknown, f: (node: Node) => void): void => {
   for (const key of Object.keys(n)) if (key !== "type" && key !== "loc") eachNode((n as Node)[key], f);
 };
 
-/** A call of one answers its generator, whatever its body returns. */
-const isGenerator = (fn: IrFunction): boolean => (fn as { generator?: unknown }).generator !== undefined;
-
 const at = (fn: string, id: string): string => `${fn}\0${id}`;
 
 export function proveModule(mod: IrModule): ModuleProof {
@@ -60,8 +57,6 @@ export function proveModule(mod: IrModule): ModuleProof {
   for (const fn of mod.functions) eachNode(fn.body, (n) => (found ||= judged(n["type"] as IrType | undefined)));
   if (!found) {
     const alone = new Map<IrFunction, (e: IrExpr) => boolean>();
-    // (once.ts asks for tuples and records too)
-    let written: ReadonlySet<string> | null = null;
     return {
       of(fn) {
         let ask = alone.get(fn);
@@ -71,10 +66,10 @@ export function proveModule(mod: IrModule): ModuleProof {
         }
         return ask;
       },
-      once: (fn, id) => writtenOnce((written ??= writtenLocals(mod, new Map(mod.functions.map((f) => [f.name, f])))), fn, id),
+      once: () => false,
       kept: () => false,
       answers: () => false,
-      missReads: mod.undefSlots === true,
+      missReads: false,
     };
   }
   const byName = new Map(mod.functions.map((fn) => [fn.name, fn]));
@@ -129,7 +124,7 @@ export function proveModule(mod: IrModule): ModuleProof {
           return;
         }
         case "return":
-          if (!isGenerator(fn) && judged(fn.returnType) && !ask(n["value"])) drop(across.results, fn.name);
+          if (judged(fn.returnType) && !ask(n["value"])) drop(across.results, fn.name);
           return;
         case "assign":
         case "assignExpr":
@@ -174,16 +169,13 @@ export function proveModule(mod: IrModule): ModuleProof {
       if (locals === undefined) asked.set(fn.name, (locals = localsOf(fn)));
       return isPresent(e, locals, across);
     },
-    once: (fn, id) => writtenOnce(written, fn, id),
+    once: (fn, id) => !written.has(at(fn.name, id)) && (id === "this.0" || fn.locals.some((l) => l.id === id && l.tdz !== true)),
     kept: (read) =>
       across.kept.has(read.kind === "fieldGet" ? across.fieldKey(read["className"] as string, read["field"] as string) : recordKey(read["shapeId"] as string, read["field"] as string)),
     answers: (name) => across.results.has(name),
     missReads: mod.undefSlots === true,
   };
 }
-
-const writtenOnce = (written: ReadonlySet<string>, fn: IrFunction, id: string): boolean =>
-  !written.has(at(fn.name, id)) && (id === "this.0" || fn.locals.some((l) => l.id === id && l.tdz !== true));
 
 /** The locals some statement assigns after their declaration, a captured one
  * wherever it is captured. */
@@ -264,7 +256,7 @@ function start(mod: IrModule, byName: ReadonlyMap<string, IrFunction>, classes: 
   for (const fn of functions) {
     // A closure's captures come from the places that make it.
     for (const c of fn.captures ?? []) if (judged(c.type)) given.add(at(fn.name, c.localId));
-    if (isGenerator(fn) ? fn.async !== true : judged(fn.returnType) && fn.async !== true) (into.results as Set<string>).add(fn.name);
+    if (judged(fn.returnType) && fn.async !== true && (fn as { generator?: unknown }).generator === undefined) (into.results as Set<string>).add(fn.name);
     if (values.has(fn.name)) continue;
     const cls = classOf(fn.name, classes);
     if (cls !== null && (dynamic || classValues.size > 0)) continue;

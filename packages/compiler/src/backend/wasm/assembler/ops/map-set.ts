@@ -4,7 +4,6 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { WEAK_MAP_KEY_MSG, WEAK_SET_MSG, type IrExpr } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
-import { TESTED_WEAK_KEYS } from "../../../shared/runtime-throws.js";
 import type { MapInfo } from "../../maps.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
@@ -44,7 +43,7 @@ export const opsMapSetPart = {
         code.call(this.maps.deleteM(info));
         return;
       case "set":
-        if (e.checked !== undefined || (rt.weak === true && TESTED_WEAK_KEYS.has(rt.key.kind))) {
+        if (e.checked !== undefined || (rt.weak === true && (rt.key.kind === "dyn" || rt.key.kind === "jsval"))) {
           this.emitWeakSet(info, e.receiver, e.args[0]!, e.args[1]!, WEAK_MAP_KEY_MSG);
           return;
         }
@@ -250,8 +249,7 @@ export const opsMapSetPart = {
       code.localSet(V);
     }
     code.localGet(K);
-    if (key.type.kind === "union") this.emitIsUndefOnStack(key.type);
-    else if (key.type.kind !== "dyn" && key.type.kind !== "jsval") code.refIsNull();
+    if (key.type.kind === "symbol") code.refIsNull();
     else {
       code.call(this.keyWeakOkFn());
       code.i32Eqz();
@@ -323,7 +321,7 @@ export const opsMapSetPart = {
         code.call(this.maps.deleteM(info));
         return;
       case "add":
-        if (e.checked !== undefined || (rt.weak === true && TESTED_WEAK_KEYS.has(rt.elem.kind))) {
+        if (e.checked !== undefined || (rt.weak === true && (rt.elem.kind === "dyn" || rt.elem.kind === "jsval"))) {
           this.emitWeakSet(info, e.receiver, e.args[0]!, null, WEAK_SET_MSG);
           return;
         }

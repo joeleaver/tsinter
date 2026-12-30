@@ -1,4 +1,0 @@
-log "one"
-report 2 "tsinter: unsupported: a string holding undefined given to the host, which takes a text (Node would pass undefined — SEMANTICS.md S119 (a)) [SC1090]"
-send trapped
-error "tsinter: unsupported: a string holding undefined given to the host, which takes a text (Node would pass undefined — SEMANTICS.md S119 (a)) [SC1090]"

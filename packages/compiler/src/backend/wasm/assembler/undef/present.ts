@@ -70,51 +70,6 @@ export const presentPart = {
     this.emitUnwind();
   },
 
-  /** Does what `why` says where the reference in `local` is missing. */
-  emitMissingIf(local: number, why: Extract<Missing, { text: string } | { stop: string }>): void {
-    const code = this.fn.code;
-    code.localGet(local);
-    code.refIsNull();
-    this.openIf();
-    this.emitMissing(why);
-    this.close();
-  },
-
-  /** A record's keyed access: `obj` and `key`, and `value` for a write, left
-   * on the stack once all have run and `obj` is tested. */
-  emitKeyedOperands(obj: WExpr, key: WExpr, value: WExpr | null): void {
-    const code = this.fn.code;
-    const what = value === null ? "read" : "set";
-    const t = this.mapType(obj.type, obj.loc);
-    const v = value === null ? null : this.mapType(value.type, value.loc);
-    if (t === null || (value !== null && v === null)) return code.unreachable();
-    const [held, name] = [this.acquireScratch(t), this.acquireScratch(this.strRef)];
-    const given = v === null ? -1 : this.acquireScratch(v);
-    this.walkExpr(obj);
-    code.localSet(held);
-    this.walkExpr(key);
-    code.localSet(name);
-    if (value !== null) {
-      this.walkExpr(value);
-      code.localSet(given);
-    }
-    code.localGet(held);
-    code.refIsNull();
-    this.openIf();
-    code.localGet(name);
-    code.call(what === "read" ? this.undefKeyThrowHelper("undefined") : this.undefKeySetThrowHelper());
-    this.emitUnwind();
-    this.close();
-    code.localGet(held);
-    code.localGet(name);
-    if (v !== null) {
-      code.localGet(given);
-      this.releaseScratch(v, given);
-    }
-    this.releaseScratch(this.strRef, name);
-    this.releaseScratch(t, held);
-  },
-
   /** An element access's test, once its operands have run: the typed array,
    * the index and, for a write, the value (`above`: 1) are on the stack and
    * left there. */
@@ -261,8 +216,6 @@ declare module "../../emitter.js" {
   interface Assembler {
     emitPresent: (typeof presentPart)["emitPresent"];
     emitMissing: (typeof presentPart)["emitMissing"];
-    emitMissingIf: (typeof presentPart)["emitMissingIf"];
-    emitKeyedOperands: (typeof presentPart)["emitKeyedOperands"];
     emitElementCheck: (typeof presentPart)["emitElementCheck"];
     emitSetCheck: (typeof presentPart)["emitSetCheck"];
     emitWriteCheck: (typeof presentPart)["emitWriteCheck"];

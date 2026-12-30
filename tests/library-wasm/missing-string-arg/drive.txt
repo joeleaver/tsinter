@@ -1,2 +1,0 @@
-call send s32:0
-call send s32:7

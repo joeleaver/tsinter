@@ -8,8 +8,6 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { dynArmParam } from "../dyn-arm.js";
 import { undefCallSpreadGuard } from "../exprs/undef-guards.js";
-import { presentIterableObject } from "../exprs/present.js";
-import { v8Source } from "./call-printer.js";
 import { isLengthConstant } from "../tuple-length.js";
 
 /** How a parameter participates in CALL-SITE COMPLETION (the frontend
@@ -410,9 +408,7 @@ export function funcTypeOfShapes(
           // A CLASS ITERABLE spread (`foo(...new SymbolIterator)`) drains
           // through its protocol into a fresh array (classIteratorDrainCall).
           if (src.type.kind === "object") {
-            const spelled = v8Source(a.expression);
-            const missing = spelled === null ? null : `${spelled} is not iterable (cannot read property undefined)`;
-            const drained = L.classIteratorDrainCall(presentIterableObject(L, src, missing), locOf(a), restType.elem);
+            const drained = L.classIteratorDrainCall(src, locOf(a), restType.elem);
             if (drained) src = drained;
           }
           // Same-family arrays whose element lifts reshape through the

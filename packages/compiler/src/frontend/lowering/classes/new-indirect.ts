@@ -6,7 +6,6 @@ import { IrExpr, RUNTIME_EMITTER_CLASS, SrcLoc } from "../../../ir/nodes.js";
 import { isCjsJsFile, isModuleExportsAccess } from "../../program.js";
 import { lowerStreamNew } from "../stream/construct.js";
 import { ambientNsRootOf, ambientUndefReadType, nsUndefRead } from "../namespaces/ambient-reads.js";
-import { v8Callee } from "../calls/call-printer.js";
 import { fenceEarlyNsMemberRef } from "../namespaces/order-fences.js";
 import { nsMemberIdentOf } from "../namespaces/references.js";
 import { builtinStreamInfoOf } from "./builtin-bases.js";
@@ -14,14 +13,6 @@ import { propertyAssignedClassInfoOf } from "./class-expressions.js";
 import type { ClassInfo } from "./class-info.js";
 import { lowerProgramClassNew } from "./construct.js";
 import type { NewThroughMember } from "./new-callee.js";
-
-/** What `new x(...)` does where the class `x` is missing. */
-function notAConstructor(expr: ts.NewExpression): Extract<IrExpr, { kind: "newValue" }>["missing"] {
-  const callee = v8Callee(expr.expression);
-  return callee === null
-    ? { stop: "new of a class value holding undefined (Node throws a catchable TypeError naming the source, which this tier does not spell here — SEMANTICS.md S119 (a))" }
-    : { text: `${callee} is not a constructor` };
-}
 
 // `new a.B(...)` through a member: a builtin emitter or stream class reached
 // through its module namespace, a user namespace's class, an ambient
@@ -141,7 +132,6 @@ export function lowerNewThroughMember(L: Lowerer, expr: NewThroughMember, loc: S
           kind: "newValue",
           callee,
           args,
-          missing: notAConstructor(expr),
           type: { kind: "object", className: info.def.name },
           loc,
         };
@@ -212,7 +202,6 @@ export function lowerClassValueNew(L: Lowerer, expr: ts.NewExpression, loc: SrcL
       kind: "newValue",
       callee,
       args,
-      missing: notAConstructor(expr),
       type: { kind: "object", className: info.def.name },
       loc,
     };

@@ -13,8 +13,6 @@ import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
 import { noteThrownLift, thrownArgument } from "./stmts/throw-value.js";
 import { dropReadOf } from "./gen-dropped-returns.js";
-import { presentGenerator, presentIterable } from "./exprs/present.js";
-import { stripErased } from "./calls/v8-fold.js";
 import { genIterableOpenCall, lowerYieldStarArray, lowerYieldStarDyn, protocolForOfHead, returnArgGlobal } from "./lower-iterables.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -365,12 +363,6 @@ export function lowerForOfGenerator(
   }
 }
 
-/** `a || b` of names, which V8 describes as it does a name. */
-const isNamedOr = (e: ts.Expression): boolean => {
-  const n = stripErased(e);
-  return ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.BarBarToken && ts.isIdentifier(stripErased(n.left)) && ts.isIdentifier(stripErased(n.right));
-};
-
 /** Statement-position `yield* e;` — the forwarding loop:
  *
  *   { const %dele = <e>; let %dr = %dele.next();
@@ -399,20 +391,14 @@ export function lowerYieldStarStatement(L: Lowerer, expr: ts.Expression): IrStmt
   let delegate = ts.isArrayLiteralExpression(operand)
     ? L.lowerArrayLiteral(operand, { kind: "array", elem: gen.yieldT })
     : L.lowerExpr(expr.expression);
-  // V8 describes a plain name's value; anything else it prints as so many
-  // "(intermediate value)", which this tier doesn't count.
-  const named = ts.isIdentifier(stripErased(operand)) || isNamedOr(operand);
-  const message = named ? "undefined is not iterable (cannot read property Symbol(Symbol.iterator))" : null;
-  if (delegate.type.kind === "array") delegate = presentIterable(L, delegate, message);
   // An array, or a dynamic value, delegates to its own iterator
   // (lower-iterables); a class
   // whose [Symbol.iterator]() answers a generator delegates to that
   // generator — GetIterator is the method call.
   const arrayDelegation = lowerYieldStarArray(L, expr, delegate) ?? lowerYieldStarDyn(L, expr, delegate);
   if (arrayDelegation) return arrayDelegation;
-  const opened = genIterableOpenCall(L, delegate, loc, message);
-  if (opened) delegate = presentGenerator(L, opened, { opened: true });
-  else if (delegate.type.kind === "generator") delegate = presentGenerator(L, delegate, message);
+  const opened = genIterableOpenCall(L, delegate, loc);
+  if (opened) delegate = opened;
   if (delegate.type.kind !== "generator") {
     L.unsupported(
       "SC1071",

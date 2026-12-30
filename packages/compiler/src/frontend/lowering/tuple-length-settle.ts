@@ -113,26 +113,6 @@ function folded(e: IrExpr): IrExpr | null {
   }
 }
 
-/** The test ahead of the constant `e` settled to, where it is all that `e`
- * evaluates (tuple-length.ts lowerTupleLength); or null. */
-function testedOf(e: IrExpr | undefined): { value: number; test: IrStmt & { kind: "exprStmt" } } | null {
-  if (e?.kind !== "seqExpr" || e.result.kind !== "numLit" || e.stmts.length !== 1) return null;
-  const test = e.stmts[0]!;
-  return test.kind === "exprStmt" && test.expr.kind === "present" && test.expr.only !== undefined ? { value: e.result.value, test } : null;
-}
-
-/** As `folded`, for a length with a test ahead of it: the test stays, and is
- * no read of the tuple (leftOut). */
-function foldedAfterTest(e: IrExpr): IrExpr | null {
-  if (e.kind !== "libCall" || (e.fn !== "big.fromNum" && e.fn !== "big.toStrRadix")) return null;
-  const n = testedOf(e.args[e.fn === "big.fromNum" ? 0 : 1]);
-  if (n === null || (e.fn === "big.toStrRadix" ? n.value !== 10 : !Number.isInteger(n.value))) return null;
-  const test: IrStmt = { ...n.test, expr: { ...n.test.expr, only: "test" } as IrExpr };
-  if (e.fn === "big.fromNum") return { kind: "seqExpr", stmts: [test], result: bigLitOf(BigInt(n.value), e.loc), type: e.type, loc: e.loc };
-  const radix = e.args[1] as IrExpr & { kind: "seqExpr" };
-  return { ...e, args: [e.args[0]!, { ...radix, stmts: [test] }] };
-}
-
 /** A receiver indexed by a length (undef-guards.ts lengthIndexRecv): it
  * names the constant its index settled to, as beside a literal index. */
 function settleRecv(node: Node): void {
@@ -205,7 +185,7 @@ export function settleTupleLengths(L: Lowerer, functions: IrFunction[]): void {
         }
         return;
       }
-      const now = folded(e) ?? foldedAfterTest(e);
+      const now = folded(e);
       if (now !== null) become(node, now);
       switch (e.kind) {
         case "tupleLength":
