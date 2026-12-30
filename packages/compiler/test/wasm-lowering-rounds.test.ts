@@ -10,7 +10,8 @@
  * module` blocks off, and the programs built there stop, are refused or answer
  * wrongly with them on.
  *
- * The search for a dynamic value (GH #1321) has two rounds after those. */
+ * The search for a dynamic value (GH #1321) has two rounds after those, with
+ * only those older lifts on that the program asked for. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -168,8 +169,15 @@ const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
     neverSearched("one-search-list", "[1, 2]", `const u: any = JSON.parse("[1,2]");\nconst l = u as number[];\nconst keep: number[][] = [l];\nconsole.log(keep.length, l[1], u.length);`),
     neverSearched("one-search-record", "[{ b: 1 }]", `const u: any = JSON.parse('{"b":5}');\nconst ps: { b: number }[] = [];\nps.push(u as { b: number });\nconsole.log(ps[0]!.b, u.b);`),
   ]],
-  [7, ["none: refused", "field+getter+search: built"], [
+  [7, ["none: refused", "search: built"], [
+    // With the getter lifted, the record would come out empty (S178).
+    { id: "seven-search-beside-a-getter-never-called", dynamic: true, files: { "lib.ts": API + PLAIN + NEVER },
+      src: `export {};\nconst L = ["a", "b"];\nconst has = (x: any): boolean => L.includes(x);\nconsole.log(has("a"), has(1));\nconst m = await import("./lib.ts");\nconsole.log(Object.keys(m.api).length, typeof m.api.press, JSON.stringify(m.api.at));` },
     { id: "seven-search", src: `const L = ["a", "b"];\nconst has = (x: unknown): boolean => L.includes(x as any);\nconsole.log(has("a"), has(1), L.indexOf(JSON.parse('"b"')));` },
+  ]],
+  // Needs two; the last lowering finds that the search alone does not do.
+  [7, ["none: refused", "field: refused", "field+search: built", "search: refused"], [
+    { id: "seven-search-and-read", src: `${READ}const L = ["a", "b"];\nconst has = (x: any): boolean => L.includes(x);\nconsole.log(has("a"), has(1));` },
   ]],
 ];
 

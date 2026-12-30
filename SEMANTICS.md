@@ -16623,8 +16623,10 @@ getter (a "dual member"), whether the member is declared as data
 (`v: number`), as a function (`press: () => number`) or as a method. A record
 imported statically has all its members.
 
-For a method (GH #1134) this reaches only a program that is refused without
-such a member (`frontend/lowering/lowering-rounds.ts`).
+For a method (GH #1134) this reaches only a program that is refused as long as
+such a getter is (`frontend/lowering/lowering-rounds.ts`). One in code the
+program never reaches changes nothing, also where the program is refused for
+another use, such as the search for a dynamic value (GH #1321).
 
 **Tested by:** the rows `import-of-a-getter-...` of
 `packages/compiler/test/getter-methods.test.ts`. Tracked in GH #1148.

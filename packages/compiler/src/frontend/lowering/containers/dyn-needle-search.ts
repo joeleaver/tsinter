@@ -7,6 +7,7 @@
  * the program for either. A union's items without a `fromIndex` were never
  * refused; they are searched in every round. */
 import * as ts from "../../ts7/adapter.js";
+import { locOf } from "../../program.js";
 import type { Lowerer } from "../lowerer.js";
 import { boxedForEquality } from "../exprs/binary-dynamic.js";
 import { holeFenceStmt } from "../exprs/holes.js";
@@ -127,7 +128,7 @@ const PRIMITIVE = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFla
 export function mayTakeFromIndex(L: Lowerer, call: ts.CallExpression, name: string): boolean {
   if (name !== "includes" || call.arguments.length !== 2) return false;
   const needle = L.typeOf(call.arguments[0]!);
-  if ((needle.flags & PRIMITIVE) !== 0 || !L.refusalLifts.takes(LIFT)) return false;
+  if ((needle.flags & PRIMITIVE) !== 0 || !L.refusalLifts.takes(LIFT, locOf(call))) return false;
   const t = L.mapTypeOf(needle);
   return t?.kind === "dyn" || t?.kind === "jsval";
 }
@@ -144,7 +145,7 @@ export function lowerDynNeedleSearch(L: Lowerer, call: ts.CallExpression, name: 
   const x = asDynOperand(needle);
   const fromNode = call.arguments[1];
   // (With a `fromIndex` the call has the lift: mayTakeFromIndex.)
-  if (fromNode === undefined && elem.kind !== "union" && (x.type.kind !== "dyn" || typeEquals(needle.type, elem) || !L.refusalLifts.takes(LIFT))) return null;
+  if (fromNode === undefined && elem.kind !== "union" && (x.type.kind !== "dyn" || typeEquals(needle.type, elem) || !L.refusalLifts.takes(LIFT, loc))) return null;
   let from: IrExpr | null = null;
   if (fromNode !== undefined) {
     from = undefinedAsAbsent(L, L.lowerExpr(fromNode), { kind: "numLit", value: 0, type: F64, loc });

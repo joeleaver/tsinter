@@ -7,7 +7,7 @@ import type { CompileResult } from "../src/driver/options.js";
 import { type LibHostState, setLibHost } from "../src/frontend/lib-host.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
-import { lowerInRounds, type Round, ROUNDS, type RunRound, type Switch, type RoundSettings, type Tried, tryRounds } from "../src/frontend/lowering/lowering-rounds.js";
+import { laterRounds, lowerInRounds, type On, type Round, ROUNDS, type RunRound, type Switch, type RoundSettings, type Tried, tryRounds } from "../src/frontend/lowering/lowering-rounds.js";
 import { RefusedWithoutThem } from "../src/frontend/lowering/own-module-types.js";
 import { type Lift, RefusalLifts } from "../src/frontend/lowering/refusal-lifts.js";
 import { fibModule } from "./fixtures/fib-ir.js";
@@ -17,16 +17,17 @@ const F = "field of the records left";
 const G = "getter for a method";
 const S = "search for a dynamic value";
 const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", newer: "N", newest: "M" };
-const nameOf = (on: Round): string => on.map((s) => LETTER[s]).join("") || "-";
+const nameOf = (on: On): string => on.map((s) => LETTER[s]).join("") || "-";
 
 test("the rounds: a new lift appends two, without the types and with them, and none moves", () => {
-  expect(ROUNDS).toEqual([[], [F], [T], [T, F], [F, G], [T, F, G], [F, G, S], [T, F, G, S]]);
+  expect(ROUNDS).toEqual([[], [F], [T], [T, F], [F, G], [T, F, G], { own: S, types: false }, { own: S, types: true }]);
 });
 /** The list as it was with two lifts: what the rows below try unless they say. */
 const TWO = ROUNDS.slice(0, 6);
 /** That list with a further lift, or two. */
-const NEWER: readonly Round[] = [...TWO, [F, G, "newer" as Switch], [T, F, G, "newer" as Switch]];
-const NEWEST: readonly Round[] = [...NEWER, [F, G, "newer" as Switch, "newest" as Switch], [T, F, G, "newer" as Switch, "newest" as Switch]];
+const NEWER: readonly Round[] = [...TWO, ...laterRounds(["newer" as Lift])];
+const NEWEST: readonly Round[] = [...TWO, ...laterRounds(["newer", "newest"] as unknown as Lift[])];
+const AT = { file: "main.ts", start: 0, end: 1 };
 
 /** How a round ends: refused with these codes, or as said. "stops" is the early
  * stop, where the round may. */
@@ -34,6 +35,8 @@ type End = readonly string[] | "builds" | "throws" | "stops";
 interface Made {
   /** The switches a round asks for; one it has is not noted. Default: all. */
   asks?: readonly string[] | ((round: string) => readonly string[]);
+  /** Those of them whose refusal is not among the diagnostics. */
+  swallowed?: readonly string[];
   /** By round; the others are refused with their own name. */
   ends?: Record<string, End>;
   from?: number;
@@ -52,7 +55,9 @@ function made(how: Made): { ran: string[]; tried: Tried } {
     if (end === "stops" && mayStop) throw new RefusedWithoutThem();
     const asks = typeof how.asks === "function" ? how.asks(name) : (how.asks ?? [T, F, G]);
     const diagnostics = end === "builds" ? [] : (end === "stops" ? [name] : end).map((code) => ({ code }));
-    return { result: { module: end === "builds" ? fibModule : null, diagnostics } as unknown as LowerResult, asked: new Set(asks.filter((s) => !on.includes(s as Switch)) as Switch[]) };
+    const asked = asks.filter((s) => !on.includes(s as Switch)) as Switch[];
+    const standing = asked.filter((s): s is Lift => s !== T && end !== "builds" && how.swallowed?.includes(s) !== true);
+    return { result: { module: end === "builds" ? fibModule : null, diagnostics } as unknown as LowerResult, asked: new Set(asked), standing: new Set(standing) };
   };
   return { ran, tried: tryRounds(how.rounds ?? TWO, how.from ?? 1, run, how.noTypes) };
 }
@@ -123,10 +128,56 @@ describe("which rounds run", () => {
   test("two more rounds at the end take a further lift", () => {
     const rounds = NEWER;
     expect(ranFor({ rounds })).toEqual(["-", "F", "T", "TF", "FG", "TFG"]);
-    expect(ranFor({ rounds, asks: ["newer"] })).toEqual(["-", "FGN"]);
-    expect(said({ rounds, asks: ["newer"] })).toEqual(["FGN"]);
-    expect(ranFor({ rounds, asks: [T, "newer"] })).toEqual(["-", "T", "FGN", "TFGN"]);
-    expect(said({ rounds, asks: [T, "newer"] })).toEqual(["TFGN"]);
+    expect(ranFor({ rounds, asks: ["newer"] })).toEqual(["-", "N"]);
+    expect(ranFor({ rounds, asks: [T, "newer"] })).toEqual(["-", "T", "N", "TN"]);
+  });
+});
+
+describe("the rounds of a further lift have on what the program asked for", () => {
+  const rounds = NEWEST;
+  const builds = (...names: string[]): Record<string, End> => Object.fromEntries(names.map((n) => [n, "builds"]));
+  test("a lift not asked for stays off, and one that is needed comes on", () => {
+    expect(ranFor({ rounds, asks: ["newest"], ends: builds("M", "FM", "GM") })).toEqual(["-", "M"]);
+    expect(ranFor({ rounds, asks: [F, "newest"], ends: builds("FM") })).toEqual(["-", "F", "FM", "M"]);
+    // Only what the round's own lift compiles holds the other use.
+    expect(ranFor({ rounds, asks: (r) => (r === "-" ? ["newest"] : r === "M" ? [G] : []), ends: builds("GM") })).toEqual(["-", "M", "GM"]);
+    // The other way round; no round before had the getter on without the field.
+    expect(ranFor({ rounds, asks: (r) => (r === "-" ? [G] : r.includes("G") ? ["newest"] : []), ends: builds("GM") })).toEqual(["-", "FG", "GM"]);
+    // All of them. The newer one's own round has no use for the newest.
+    expect(ranFor({ rounds, asks: [F, G, "newer", "newest"], ends: builds("FGNM") })).toEqual(["-", "F", "FG", "FGN", "FGNM", "GNM", "FNM", "FGM"]);
+  });
+
+  test("a refusal that was made comes first, then every use met; what is not needed goes", () => {
+    const swallowed = [G];
+    expect(ranFor({ rounds, asks: [G, "newest"], swallowed, ends: builds("M", "GM") })).toEqual(["-", "FG", "M"]);
+    expect(ranFor({ rounds, asks: [G, "newest"], swallowed, ends: builds("GM") })).toEqual(["-", "FG", "M", "GM"]);
+    const { ran, tried } = made({ rounds, asks: [F, G, "newest"], swallowed: [F, G], ends: { "-": ["-"], M: ["M"], FGM: "builds", FM: "builds" } });
+    // The field is needed (without it: GM), the getter is not.
+    expect(ran).toEqual(["-", "F", "FG", "M", "FGM", "GM", "FM"]);
+    expect([tried.built?.module, tried.built?.nextRound]).toEqual([fibModule, 11]);
+    // It would not go if the module without it asked for it, and left its use out.
+    const asks = (r: string): string[] => (r === "FM" ? [G] : r === "GM" ? [F] : [F, G, "newest"]);
+    const kept = made({ rounds, asks, ends: builds("FGM", "FM", "GM") });
+    expect(kept.ran).toEqual(["-", "F", "FG", "FGM", "GM", "FM"]);
+    expect(kept.tried.built).not.toBeNull();
+    // With the round's own lift alone it is the answer, as it stands.
+    expect(ranFor({ rounds, asks: (r) => (r === "-" ? ["newest"] : [F]), ends: builds("M", "FM") })).toEqual(["-", "M"]);
+  });
+
+  test("a program refused in every round takes no more than one set for each, where the refusals are made", () => {
+    expect(ranFor({ rounds, asks: [F, G, "newest"] })).toEqual(["-", "F", "FG", "FGM"]);
+    expect(ranFor({ rounds, asks: [T, F, "newest"] })).toEqual(["-", "F", "T", "TF", "FM", "TFM"]);
+    expect(ranFor({ rounds, asks: ["newest"], ends: { M: "throws" } })).toEqual(["-", "M", "TM"]);
+  });
+
+  test("refused, it says what it said without, and what is new with the lift", () => {
+    const says = (ends: Record<string, End>): unknown => said({ rounds, asks: ["newest"], ends });
+    expect(says({ "-": ["use", "mistake"], M: ["mistake"] })).toEqual(["mistake"]);
+    expect(says({ "-": ["use"], M: ["hidden"] })).toEqual(["use", "hidden"]);
+    expect(says({ "-": ["use", "mistake"], M: ["mistake", "hidden"] })).toEqual(["use", "mistake", "hidden"]);
+    // One that broke is not heard.
+    expect(says({ "-": ["use"], M: ["SC9001"], TM: ["SC9001"] })).toEqual(["use"]);
+    expect(says({ "-": ["use"], M: "throws", TM: "throws" })).toEqual(["use"]);
   });
 });
 
@@ -219,18 +270,18 @@ test("a module says where to go on if it fails after the lowering, and what the 
   // The lift's exception is no refusal.
   expect(built({ ends: { F: "throws", FG: "builds" } })).toEqual(["FG", 6, undefined]);
   // From a later round on.
-  expect(built({ rounds: NEWEST, from: 7, ends: { FGN: "builds", "-": "builds" }, asks: ["newest"] })).toEqual(["FGN", 9, undefined]);
+  expect(built({ rounds: NEWEST, from: 7, ends: { N: "builds", "-": "builds" }, asks: ["newest"] })).toEqual(["N", 9, undefined]);
 });
 
 test("what the second round throws is never heard where a later round gives a module", () => {
   /** Through the whole of it: the module's round, or what is thrown. */
   const outcome = (ends: Record<string, End>, asks: readonly Switch[]): unknown => {
     const lower = ({ ownModules, refusalLifts }: RoundSettings): LowerResult => {
-      for (const lift of [F, G] as const) if (asks.includes(lift)) refusalLifts.takes(lift);
+      for (const lift of [F, G] as const) if (asks.includes(lift)) refusalLifts.takes(lift, AT);
       ownModules.found = asks.includes(T);
       const name = nameOf([...(ownModules.on ? [T] : []), ...([F, G] as const).filter((l) => refusalLifts.lifted(l))] as Round);
       if (ends[name] === "throws") throw new Error(`died in ${name}`);
-      return { module: ends[name] === "builds" ? fibModule : null, diagnostics: [{ code: name }] } as unknown as LowerResult;
+      return { module: ends[name] === "builds" ? fibModule : null, diagnostics: [{ code: name, loc: AT }] } as unknown as LowerResult;
     };
     try {
       const r = lowerInRounds({} as ts.Program, {}, () => false, lower);
@@ -268,11 +319,11 @@ describe("with --dynamic no round has the types", () => {
   const lowerings = (dynamic: boolean, ends: Record<string, "throws" | "SC9001">): string[] => {
     const ran: string[] = [];
     const lower = ({ ownModules, refusalLifts }: RoundSettings): LowerResult => {
-      const has = (lift: Lift): boolean => refusalLifts.takes(lift);
+      const has = (lift: Lift): boolean => refusalLifts.takes(lift, AT);
       const name = nameOf([...(ownModules.on ? [T] : []), ...([F, G, S] as const).filter(has)] as Round);
       ran.push(name);
       if (ends[name] === "throws") throw new Error("a test's");
-      return { module: null, diagnostics: [{ code: ends[name] ?? "SC1090" }] } as unknown as LowerResult;
+      return { module: null, diagnostics: [{ code: ends[name] ?? "SC1090", loc: AT }] } as unknown as LowerResult;
     };
     try {
       lowerInRounds({} as ts.Program, { dynamic }, () => false, lower);
@@ -305,7 +356,7 @@ test("the host functions are those of the round that is kept, and each starts wi
         const end = ends[name];
         if (end === "throws") throw new Error("died");
         if (end === "stops" && mayStop) throw new RefusedWithoutThem();
-        return { result: { module: end === "builds" ? fibModule : null, diagnostics: [] } as unknown as LowerResult, asked: new Set<Switch>([T, F, G]) };
+        return { result: { module: end === "builds" ? fibModule : null, diagnostics: [] } as unknown as LowerResult, asked: new Set<Switch>([T, F, G]), standing: new Set<Lift>([F, G]) };
       });
       expect(tried.built).not.toBeNull();
       return [...used.keys()];
@@ -323,8 +374,11 @@ test("the host functions are those of the round that is kept, and each starts wi
 
 test("asking whether a refusal is lifted does not say its use was met", () => {
   const lifts = new RefusalLifts([F]);
-  expect([lifts.lifted(F), lifts.takes(F), lifts.lifted(G), [...lifts.asked]]).toEqual([true, true, false, []]);
-  expect([lifts.takes(G), [...lifts.asked]]).toEqual([false, [G]]);
+  expect([lifts.lifted(F), lifts.takes(F, AT), lifts.lifted(G), [...lifts.asked]]).toEqual([true, true, false, []]);
+  expect([lifts.takes(G, AT), [...lifts.asked]]).toEqual([false, [G]]);
+  // Its refusal stands where a diagnostic lies at the use.
+  const at = (start: number, file = AT.file): Lift[] => [...lifts.standing([{ code: "SC1090", message: "", loc: { file, start, end: start + 2 } }])];
+  expect([at(0), at(5), at(0, "other.ts")]).toEqual([[G], [], []]);
 });
 
 describe("a build that fails after the lowering", () => {
