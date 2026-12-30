@@ -1,5 +1,5 @@
-// Spread fences — what stays out and why: spreads into FIXED parameter
-// positions (arity must complete at compile time), non-identifier object
+// Spread fences — what stays out and why: an array spread into FIXED
+// parameter positions (its length is not known here), non-identifier object
 // spread sources (a conditional spread has no fixed shape), spreads after
 // explicit properties (the overwrite direction the desugar doesn't model),
 // and spreading anything but a same-element-type (or element-LIFTABLE —

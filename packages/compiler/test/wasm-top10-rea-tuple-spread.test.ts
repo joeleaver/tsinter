@@ -7,6 +7,9 @@
  * order, with the source read once; that array then spreads or lifts like
  * any `T[]` source.
  *
+ * The GH1319 rows spread a tuple into a call's fixed parameters
+ * (`clamp(...push(3, 0))`): each item is an argument of its own.
+ *
  * Every row equals Node (spawned at test time), on the wasm lane and on the
  * wasm-native lane. No third-party code. */
 import { execFile, spawnSync } from "node:child_process";
@@ -93,6 +96,38 @@ const ROWS: Row[] = [
       't[0] = "A";\n' +
       "console.log(out, t, [...t]);",
   },
+  {
+    id: "GH1319-01 a tuple spread into fixed, default and rest parameters, a constructor, super and a method",
+    src:
+      'const push = (a: number, b: number): [number, number] => { console.log("push", a, b); return [a, b]; };\n' +
+      'const say = (n: number): number => { console.log("say", n); return n; };\n' +
+      'const f = (a: number, b: number, c = 9, ...r: number[]): string => [a, b, c, ...r].join();\n' +
+      'const t: [number, number] = [1, 2];\n' +
+      'const change = (): number => { t[0] = 50; return 3; };\n' +
+      'console.log(f(...push(3, 0)), f(say(1), ...push(2, 3), say(4)), f(...push(1, 2), ...push(3, 4), say(5)));\n' +
+      'console.log(f(...t, change()), t[0]);\n' +
+      'const u: [number, string, number | undefined] = [7, "s", undefined];\n' +
+      'const g = (a: number, b?: string, c: number = 4): string => `${a} ${b} ${c}`;\n' +
+      'console.log(g(...u), g(...([8] as const)));\n' +
+      'class P { constructor(readonly x: number, readonly y: number) {} add(a: number, b: number): number { return this.x + this.y + a + b; } }\n' +
+      'class Q extends P { constructor(t: [number, number]) { super(...t); } }\n' +
+      'console.log(new P(...push(1, 2)).add(...t), new Q([5, 6]).y);',
+  },
+  {
+    id: "GH1319-02 a missing tuple, and a missing function called with a tuple",
+    src:
+      'const said = (g: () => unknown): void => { try { console.log(g()); } catch (e) { console.log(String(e)); } };\n' +
+      'const two = (a: number, b: number): string => `${a} ${b}`;\n' +
+      'const three = (a: number, b: number, c: number): string => `${a} ${b} ${c}`;\n' +
+      'const none: [number, number][] = [];\n' +
+      'const t = none[0]!;\n' +
+      'said(() => two(...t));\n' +
+      'said(() => three(...t, 1));\n' +
+      'const fs: ((a: number, b: number) => string)[] = [];\n' +
+      'const pair = (): [number, number] => { console.log("pair"); return [1, 2]; };\n' +
+      'const fn = fs[0]!;\n' +
+      'said(() => fn(...pair()));',
+  },
 ];
 
 function write(row: Row, backend: string): string {
@@ -133,13 +168,13 @@ async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
   expect(got, row.id).toEqual(node);
 }
 
-describe("rea: tuple spreads into array literals (wasm lane vs Node)", () => {
+describe("tuple spreads into array literals and calls (wasm lane vs Node)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
     await check(row, "wasm");
   });
 });
 
-describe("rea: tuple spreads into array literals (wasm-native lane vs Node)", () => {
+describe("tuple spreads into array literals and calls (wasm-native lane vs Node)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
     await check(row, "wasm-native");
   });

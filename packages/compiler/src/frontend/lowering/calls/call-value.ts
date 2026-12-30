@@ -5,11 +5,13 @@ import type { Lowerer } from "../lowerer.js";
 import {
   DYN,
   IrExpr,
+  IrStmt,
   IrType,
   spellsRest,
   canBoxFuncIntoDyn,
   SrcLoc,
 } from "../../../ir/nodes.js";
+import { passedAsItIs, spreadsTuple } from "./tuple-spread.js";
 import { isJsSourceFile } from "../../program.js";
 import { undefIterGuard } from "../exprs/undef-guards.js";
 import { slotTakesAbsent } from "../fn-value-arity.js";
@@ -94,10 +96,7 @@ export function callThroughValue(L: Lowerer, expr: ts.CallExpression, callee: Ir
   // A spread landing on a fixed position, or into an island rest, takes
   // the runtime-arity lane below.
   if (spellsRest(callee.type) && !spreadNeedsRuntimeArity(valueCallShapes(L, callee.type), expr.arguments)) {
-    const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-    const spelled = v8Callee(expr.expression);
-    const checked = undefIterGuard(L, callee, spelled === null ? null : `${spelled} is not a function`, loc);
-    return { kind: "callValue", callee: checked, args, type: callee.type.ret, loc };
+    return testedCall(L, expr, callee, callee.type, loc);
   }
   // A SPREAD argument on a func-typed callee — the rest-forwarding
   // idiom (`(...args) => from(...args)`): the runtime-arity lane boxes
@@ -125,13 +124,34 @@ export function callThroughValue(L: Lowerer, expr: ts.CallExpression, callee: Ir
     const boxed: IrExpr = { kind: "dynFrom", value: callee, type: DYN, loc };
     return { kind: "dynCall", callee: boxed, calleeName, args, type: DYN, loc };
   }
-  const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-  // Unit U (S119 (a)): a function-typed value holding undefined, called —
-  // Node's catchable `TypeError: <f> is not a function`, the callee as
-  // V8 prints it (a callee it does not print meets the named fence).
+  return testedCall(L, expr, callee, callee.type, loc);
+}
+
+/** The call `expr` of the func value `callee`, of type `t`, tested where it
+ * may hold undefined. Unit U (S119 (a)): calling that is Node's catchable
+ * `TypeError: <f> is not a function`, the callee as V8 prints it (a callee
+ * it does not print meets the named fence). */
+function testedCall(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, t: IrType & { kind: "func" }, loc: SrcLoc): IrExpr {
+  const args = valueCallArgs(L, t, expr.arguments, loc, expr);
+  const tuple = spreadsTuple(L, expr.arguments);
   const spelled = v8Callee(expr.expression);
-  const checked = undefIterGuard(L, callee, spelled === null ? null : `${spelled} is not a function`, loc);
-  return { kind: "callValue", callee: checked, args, type: callee.type.ret, loc };
+  const message =
+    tuple && !passedAsItIs(expr.arguments)
+      ? "Function.prototype.apply was called on undefined, which is a undefined and not a function"
+      : spelled === null
+        ? null
+        : `${spelled} is not a function`;
+  const checked = undefIterGuard(L, callee, message, loc);
+  if (checked === callee || !tuple) return { kind: "callValue", callee: checked, args, type: t.ret, loc };
+  // Node runs the arguments before it tests the function.
+  const stmts: IrStmt[] = [];
+  const [fn, ...held] = [callee, ...args].map((init): IrExpr => {
+    const { id: localId } = L.declareHiddenLocal("%called", init.type);
+    stmts.push({ kind: "varDecl", localId, init, loc });
+    return { kind: "varRef", localId, type: init.type, loc };
+  });
+  const result: IrExpr = { kind: "callValue", callee: undefIterGuard(L, fn!, message, loc), args: held, type: t.ret, loc };
+  return { kind: "seqExpr", stmts, result, type: t.ret, loc };
 }
 
 /** The parameter shapes a call through a SPELLED-REST func value
@@ -140,9 +160,11 @@ export function callThroughValue(L: Lowerer, expr: ts.CallExpression, callee: Ir
  * a dynamic slot), and the last slot the rest container — a typed rest's
  * array or tuple, or the island rest's engine array. */
 function valueCallShapes(L: Lowerer, t: IrType & { kind: "func" }): ParamShape[] {
-  const fixed = t.params.slice(0, -1).map((type): ParamShape => ({ type, mode: slotTakesAbsent(L, type) ? "omittable" : "required" }));
+  const fixed = t.params.slice(0, -1).map((type) => fixedShape(L, type));
   return [...fixed, { type: t.params[t.params.length - 1]!, mode: t.restAbi === "jsval" ? "islandRest" : "rest" }];
 }
+
+const fixedShape = (L: Lowerer, type: IrType): ParamShape => ({ type, mode: slotTakesAbsent(L, type) ? "omittable" : "required" });
 
 /** The arguments of a call through a func VALUE of type `t` — the one
  * completion every callee-as-value site uses. A spelled rest (GH #725)
@@ -163,6 +185,8 @@ export function valueCallArgs(
   blame: ts.Node,
 ): IrExpr[] {
   if (spellsRest(t)) return L.completeArgs(argNodes, valueCallShapes(L, t), loc, blame);
+  // A tuple's items are arguments of their own (tuple-spread.ts).
+  if (t.rest !== true && argNodes.some((a) => ts.isSpreadElement(a))) return L.completeArgs(argNodes, t.params.map((type) => fixedShape(L, type)), loc, blame);
   const params = t.params;
   const args = argNodes.map((a, i) => L.lowerExprExpecting(a, params[i]));
   for (let i = args.length; i < params.length; i++) {

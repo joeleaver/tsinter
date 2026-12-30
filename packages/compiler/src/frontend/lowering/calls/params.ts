@@ -11,6 +11,7 @@ import { undefCallSpreadGuard } from "../exprs/undef-guards.js";
 import { presentIterableObject } from "../exprs/present.js";
 import { v8Source } from "./call-printer.js";
 import { isLengthConstant } from "../tuple-length.js";
+import { ArgumentList, argumentInto } from "./tuple-spread.js";
 
 /** How a parameter participates in CALL-SITE COMPLETION (the frontend
  * completes every call to the one full signature, so the IR and backends
@@ -283,6 +284,18 @@ export function funcTypeOfShapes(
     }
   }
 
+/** A spread landing on FIXED parameter positions would need the source's
+   * length to decide arity at runtime, and the compile-time completion has
+   * no home for that. A tuple's length is known (tuple-spread.ts); any
+   * other spread fills REST slots only. */
+  function refuseFixedSpread(L: Lowerer, spread: ts.SpreadElement): never {
+    return L.unsupported(
+      "SC1090",
+      spread,
+      "spread arguments into fixed parameter positions (only a tuple of fixed length spreads there; an array can fill a rest parameter)",
+    );
+  }
+
 /** CALL-SITE COMPLETION — the frontend half of the one-signature contract
    * (docs/ir.md): every call lowers to exactly the callee's full ABI
    * parameter list, so backends and the validator stay count-exact and no
@@ -301,28 +314,13 @@ export function funcTypeOfShapes(
      * coercion an ordinary argument gets (coerceInto against its shape,
      * DYN conversion in a dyn rest, element coercion in a typed rest). */
     leading?: readonly IrExpr[],): IrExpr[] {
-    type ArgSource = ts.Expression | { ir: IrExpr };
-    const isIr = (s: ArgSource | undefined): s is { ir: IrExpr } =>
-      s !== undefined && !("kind" in s);
-    const sources: readonly ArgSource[] =
-      leading && leading.length > 0 ? [...leading.map((ir) => ({ ir })), ...argNodes] : argNodes;
+    const sources = new ArgumentList(L, leading ?? [], argNodes);
     const restAt = shapes.findIndex((s) => s.mode === "rest" || s.mode === "dynRest" || s.mode === "islandRest");
     const positional = restAt >= 0 ? shapes.slice(0, restAt) : [...shapes];
     const out: IrExpr[] = positional.map((shape, i) => {
-      const src = sources[i];
-      if (isIr(src)) return L.coerceInto(blame, src.ir, shape.type);
-      const arg = src;
-      if (arg && ts.isSpreadElement(arg)) {
-        // A spread landing on FIXED parameter positions would need the
-        // array's length to decide arity at runtime — the compile-time
-        // completion has no home for that. Spreads fill REST slots only.
-        L.unsupported(
-          "SC1090",
-          arg,
-          "spread arguments into fixed parameter positions (a spread can only fill a rest parameter)",
-        );
-      }
-      if (arg) return L.lowerExprExpecting(arg, shape.type);
+      const arg = sources.at(i);
+      if (arg && "spread" in arg) refuseFixedSpread(L, arg.spread);
+      if (arg) return argumentInto(L, arg, shape.type, blame);
       if (shape.mode !== "omittable") {
         // A missing argument for a CHECKED-DYNAMIC param (an implicit-any
         // JS signature called short — `mustCall(fn)` with `expected`
@@ -346,12 +344,9 @@ export function funcTypeOfShapes(
       // The ISLAND variadic pack: surplus arguments marshal into one
       // fresh ENGINE array — exactly what the REST host-call adapter
       // hands the closure for indirect calls.
-      const elems = sources.slice(restAt).map((a): IrExpr => {
-        if (isIr(a)) return L.coerceInto(blame, a.ir, JSVAL);
-        if (ts.isSpreadElement(a)) {
-          L.unsupported("SC1090", a, "spread arguments into an island rest parameter");
-        }
-        return L.lowerExprExpecting(a, JSVAL);
+      const elems = sources.mapFrom(restAt, (a): IrExpr => {
+        if ("spread" in a) L.unsupported("SC1090", a.spread, "spread arguments into an island rest parameter");
+        return argumentInto(L, a, JSVAL, blame);
       });
       out.push({ kind: "jsOp", op: "arrLit", args: elems, type: JSVAL, loc });
     } else if (restAt >= 0 && shapes[restAt]!.mode === "dynRest") {
@@ -359,36 +354,32 @@ export function funcTypeOfShapes(
       // type, or the synthetic `arguments` slot): surplus arguments
       // convert through the dyn boundary into one fresh dyn array —
       // exactly what the boxed call thunk builds for indirect calls.
-      const elems = sources.slice(restAt).map((a): IrExpr => {
-        if (isIr(a)) return L.coerceInto(blame, a.ir, DYN);
-        if (ts.isSpreadElement(a)) {
-          L.unsupported("SC1090", a, "spread arguments into a dynamic rest parameter");
-        }
-        return L.lowerExprExpecting(a, DYN);
+      const elems = sources.mapFrom(restAt, (a): IrExpr => {
+        if ("spread" in a) L.unsupported("SC1090", a.spread, "spread arguments into a dynamic rest parameter");
+        return argumentInto(L, a, DYN, blame);
       });
       out.push({ kind: "dynArrLit", elems, type: DYN, loc });
     } else if (restAt >= 0) {
       const restType = shapes[restAt]!.type;
       // A TUPLE-typed rest (`(...[x, y]: [number, number])` — the pattern
       // rest form): tsc pins the call to exactly the tuple's arity, so
-      // the pack is a positional record literal. Spreads stay fenced —
-      // their length is a runtime fact the fixed shape cannot take.
+      // the pack is a positional record literal. A spread of anything
+      // but a tuple stays fenced: its length is a runtime fact the fixed
+      // shape cannot take.
       if (restType.kind === "record") {
         const tupleShape = L.shapes.get(restType.shapeId);
         if (tupleShape?.tuple) {
-          const rest = sources.slice(restAt);
-          if (rest.some((a) => !isIr(a) && ts.isSpreadElement(a)) || rest.length !== tupleShape.fields.length) {
+          const mismatched = (): never =>
             L.unsupported("SC1090", blame, "spread or arity-mismatched arguments into a tuple-typed rest parameter");
-          }
-          out.push({
-            kind: "recordLit",
-            fields: rest.map((a, i) => {
-              const f = tupleShape.fields.find((x) => x.name === String(i))!;
-              return { name: f.name, value: isIr(a) ? L.coerceInto(blame, a.ir, f.type) : L.lowerExprExpecting(a, f.type) };
-            }),
-            type: restType,
-            loc,
+          const arity = tupleShape.fields.length;
+          if (!argNodes.some((a) => ts.isSpreadElement(a)) && (leading?.length ?? 0) + argNodes.length !== restAt + arity) mismatched();
+          const fields = sources.mapFrom(restAt, (a, i) => {
+            const f = tupleShape.fields.find((x) => x.name === String(i));
+            if (f === undefined || "spread" in a) return mismatched();
+            return { name: f.name, value: argumentInto(L, a, f.type, blame) };
           });
+          if (fields.length !== arity) mismatched();
+          out.push({ kind: "recordLit", fields, type: restType, loc });
           return out;
         }
       }
@@ -397,12 +388,12 @@ export function funcTypeOfShapes(
       // their elements in (JS-exact — `f(a, ...xs, b, ...ys)` packs in
       // order, sources untouched).
       const spreads: number[] = [];
-      const elems = sources.slice(restAt).map((a, i) => {
-        if (isIr(a)) return L.coerceInto(blame, a.ir, restType.elem);
-        if (ts.isSpreadElement(a)) {
+      const elems = sources.mapFrom(restAt, (arg, i) => {
+        if ("spread" in arg) {
+          const a = arg.spread;
           // GH #104 (SEMANTICS.md S119): V8's call-spread TypeError over a
           // slot holding undefined.
-          let src = undefCallSpreadGuard(L, L.lowerExpr(a.expression), a.expression, locOf(a));
+          let src = undefCallSpreadGuard(L, arg.src, a.expression, locOf(a));
           // A same-element Set spread drains first (setIntrinsic toArray).
           if (src.type.kind === "set" && typeEquals(src.type.elem, restType.elem)) {
             src = { kind: "setIntrinsic", method: "toArray", receiver: src, args: [], type: arrayOf(src.type.elem), loc: locOf(a) };
@@ -431,7 +422,7 @@ export function funcTypeOfShapes(
           spreads.push(i);
           return src;
         }
-        return L.lowerExprExpecting(a, restType.elem);
+        return argumentInto(L, arg, restType.elem, blame);
       });
       out.push({ kind: "arrayLit", elems, ...(spreads.length > 0 ? { spreads } : {}), type: restType, loc });
     } else {
@@ -445,28 +436,21 @@ export function funcTypeOfShapes(
       // time, JS-exact; an EFFECTFUL surplus (a call, an await, an
       // assignment) has no evaluation slot in an expression-position
       // completion, so it fences by name rather than silently not running.
-      for (let i = positional.length; i < sources.length; i++) {
-        const a = sources[i]!;
-        if (isIr(a)) continue; // pre-lowered leading values are effect-free
-        if (ts.isSpreadElement(a)) {
-          L.unsupported(
-            "SC1090",
-            a,
-            "spread arguments into fixed parameter positions (a spread can only fill a rest parameter)",
-          );
-        }
-        const v = L.lowerExpr(a);
+      sources.mapFrom(positional.length, (a) => {
+        if ("spread" in a) refuseFixedSpread(L, a.spread);
+        if ("ir" in a && !a.effects) return;
+        const v = "ir" in a ? a.ir : L.lowerExpr(a.node);
         if (
           v.kind !== "unitLit" && v.kind !== "numLit" && v.kind !== "strLit" &&
           v.kind !== "boolLit" && v.kind !== "varRef" && v.kind !== "closure" && !isLengthConstant(v)
         ) {
           L.unsupported(
             "SC1090",
-            a,
+            "ir" in a ? a.from ?? blame : a.node,
             "surplus arguments with side effects (JS evaluates surplus arguments to a function without a rest parameter, then drops them; only effect-free surplus arguments compile)",
           );
         }
-      }
+      });
     }
     return out;
   }
