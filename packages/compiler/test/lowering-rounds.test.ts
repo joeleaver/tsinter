@@ -480,4 +480,31 @@ describe("a build that fails after the lowering", () => {
     expect(await building(5, 9).result).toEqual(refused);
     expect(await building(5, 9, { throws: true }).result).toEqual(refused);
   });
+
+  test("lists under a tuple type: one more build with them, only where one was met and nothing else builds", async () => {
+    /** The first round has a module; with the lists off the one of round 2
+     * builds if `off`, with them on the one of round 3 if `on`. */
+    const run = async (how: { met: boolean; off?: boolean; on?: boolean; throws?: boolean }) => {
+      const tried: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const { fromRound, tupleLists } = addedOptions(added);
+        const round = fromRound ?? 1;
+        tried.push(`${tupleLists.on ? "on" : "off"} ${round}`);
+        if (how.met && !tupleLists.on && round === 1) tupleLists.asked = true;
+        if (how.throws === true && !tupleLists.on) throw new Error("failed off");
+        noteAdded(added, { nextRound: round < 3 ? round + 1 : ROUNDS.length + 1 } as unknown as LowerResult, () => new Map());
+        return says(tupleLists.on ? how.on === true && round === 3 : how.off === true && round === 2, tried.at(-1)!);
+      }).catch((e: unknown) => (e as Error).message);
+      return { tried, result };
+    };
+    const off = ["off 1", "off 2", "off 3"];
+    const on = ["on 1", "on 2", "on 3"];
+    expect(await run({ met: true, off: true, on: true })).toEqual({ tried: ["off 1", "off 2"], result: says(true, "off 2") });
+    expect(await run({ met: false, on: true })).toEqual({ tried: off, result: says(false, "off 1") });
+    expect(await run({ met: true, on: true })).toEqual({ tried: [...off, ...on], result: says(true, "on 3") });
+    expect(await run({ met: true, on: true, throws: true })).toEqual({ tried: ["off 1", ...on], result: says(true, "on 3") });
+    // Neither builds: what the first said.
+    expect(await run({ met: true })).toEqual({ tried: [...off, ...on], result: says(false, "off 1") });
+    expect(await run({ met: true, throws: true })).toEqual({ tried: ["off 1", ...on], result: "failed off" });
+  });
 });

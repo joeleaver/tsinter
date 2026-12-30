@@ -14,6 +14,18 @@
  * rounds and why they are in that order). A program that meets no such use is
  * lowered as if there were no lifts.
  *
+ * ONE LIFT IS ON FOR A WHOLE BUILD OR NOT AT ALL: "list under a tuple type"
+ * (GH #1318). Without it such a use is not always refused. `list[0]` lowers to
+ * IR that is not valid, which only the validator finds, after the lowering;
+ * `list.length` is compiled, to the type's length (GH #1385). So the lowering
+ * goes on as if the use were fine: a walk of the rounds that meets one can still
+ * end in a module, and no later walk would come. Nor can the use be refused
+ * instead: the choices named above treat a refusal and invalid IR differently,
+ * and a program that builds would come out another. So the program is built
+ * without the lift, with every round, walk and fallback there is, and only if
+ * all of that fails and a lowering asked for the lift is it built once more with
+ * it on (driver/kept-defaults-build.ts buildProgram).
+ *
  * TO LIFT ANOTHER REFUSAL: add its name to Lift and to LATER
  * (lowering-rounds.ts says why there), and where the refusal is about to be
  * made, compile the use only `if (L.refusalLifts.takes("name"))`. Ask before
@@ -43,7 +55,11 @@ export type Lift =
   | "search for a dynamic value"
   /** `t.map(f) as T`, T a tuple type of as many positions as `t` has items (GH
    * #1318, containers/map-fills.ts). */
-  | "map result that fills a tuple";
+  | "map result that fills a tuple"
+  /** A list under a tuple type, by a cast or a type guard, read, written or
+   * measured (GH #1318, exprs/narrowing.ts listUnderTupleRecv). No round and no
+   * walk has it: it is on for a whole build (the header). */
+  | "list under a tuple type";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

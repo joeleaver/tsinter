@@ -152,6 +152,15 @@ export interface LowerResult {
   refusedBefore?: ScrDiagnostic[];
 }
 
+/** Lists under a tuple type (refusal-lifts.ts, GH #1318), in one build. */
+export interface TupleLists {
+  /** Are they compiled? */
+  readonly on: boolean;
+  /** Set by a lowering that met one and did not compile it, also by one that
+   * then threw. */
+  asked: boolean;
+}
+
 export interface LowerOptions {
   /** --dynamic: the island engine is linked, so island constructs
    * (__island_eval) may lower. Off by default — without it they produce a
@@ -192,6 +201,8 @@ export interface LowerOptions {
   /** The number of the first round to try (lowering-rounds.ts), for a program
    * whose module of an earlier round failed; left out, 1. */
   fromRound?: number;
+  /** Left out, lists under a tuple type are not compiled. */
+  tupleLists?: TupleLists;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */

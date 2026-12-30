@@ -2,7 +2,7 @@
 import { lowerTupleNumberRead, lowerTupleUnionRead, tupleIndexRefusal, tupleNumberIndices, tupleUnionIndices } from "./tuple-union-index.js";
 import { isArrayNarrowed, lowerReceiver } from "../isarray-narrowing.js";
 import { wideIndex } from "../big-widen.js";
-import { listOrNullishRecv } from "./narrowing.js";
+import { listUnderTupleRecv } from "./narrowing.js";
 import * as ts from "../../ts7/adapter.js";
 import { isGlobalBox } from "../objmodel/builtin-box.js";
 import { symbolKeyOf } from "../objmodel/keys.js";
@@ -265,8 +265,8 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
         }
         // A list under a tuple type, by a cast or a type guard: the list's own
         // element (GH #1318).
-        const list = expr.questionDotToken ? obj : listOrNullishRecv(L, expr.expression, obj);
-        if (list.type.kind === "array") {
+        const list = listUnderTupleRecv(L, expr.expression, obj, expr.questionDotToken !== undefined);
+        if (list !== null) {
           return listElementRead(L, expr, list, listUnderTuple(L, expr, list.type, receiverIr, shape));
         }
         const idx = tupleLiteralIndex(expr.argumentExpression);

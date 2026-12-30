@@ -338,6 +338,25 @@ const [k, v] = "k".split("=") as P2;
 console.log(k, v, "k".split("=") as P2);
 `,
   ),
+  // Compiled, the list would have these two run into the resized tuple, which
+  // stops the program (S115).
+  row(
+    "PWT-F3 a program that builds without a list under a tuple type runs as if it were not compiled (GH #1318)",
+    `const t: [number, number] = [1, 2];
+const xs = ["k", "v"];
+const o: { f: any } = { f: <T,>(q: T) => { const s = (xs as [string, string])[0]; const y: any = t; y.pop(); return s; } };
+if (o.f) o.f(1);
+console.log("end");
+`,
+  ),
+  row(
+    "PWT-F4 the same for the length of a missing list (GH #1318, GH #1385)",
+    `const t: [number, number] = [1, 2];
+const g = (k: number): string[] | undefined => (k ? ["k", "v"] : undefined);
+try { const n: number = (g(0) as [string, string]).length; void n; } catch { const y: any = t; y.pop(); }
+console.log("end");
+`,
+  ),
 ];
 
 const REFUSALS: { row: Row; expected: string }[] = [

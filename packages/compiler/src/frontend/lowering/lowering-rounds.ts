@@ -44,11 +44,28 @@
  * refused (refusal-lifts.ts). Never add a round, and lower no program again from
  * outside this file for it.
  *
+ * THE ONE EXCEPTION: lists under a tuple type (GH #1318, LISTS). Without the
+ * lift such a use lowers to invalid IR, or to an answer, so a walk that meets it
+ * can end in a module, and the next would never be tried. The lift is in no
+ * round and no walk. The driver builds the whole program without it, and once
+ * more with it in every round only if that build failed and a lowering asked for
+ * it (LowerOptions.tupleLists, driver/kept-defaults-build.ts buildProgram). If
+ * both fail, the program says what the first build says.
+ *
+ * THE RULE FOR ANY NEW FORM: one that was refused, or lowered to invalid IR, is
+ * compiled only behind a lift or in such a second build after a failure. With
+ * the lift off, the lowering is to the byte what it was before there was the
+ * lift. A refusal and invalid IR are not interchangeable: the choices around the
+ * place (lowering-choice.ts, arm-rounds.ts, calls/generic-lowering.ts, the walks
+ * here) treat them differently.
+ *
  * COST: with n later lifts asked for, a refused program takes at most n + 1
  * walks of six rounds, one that builds at most 2n: 12 and 12 lowerings for one
  * lift, 24 and 36 for three, 36 and 60 for five. A walk takes nothing over from
  * another: it lowers each of its rounds itself, and stops its first one early
- * itself. Only a program that the first walk refuses pays for any of it.
+ * itself. Only a program that the first walk refuses pays for any of it. One
+ * that asked for the lists and fails without them is built twice, so it can take
+ * that twice.
  *
  * WHAT A ROUND LEAVES FOR THE NEXT. The passes keep some answers in module-level
  * tables (types/pass-memory.ts WalkTable), such as the types too large to map.
@@ -113,6 +130,8 @@ const FIELD: Lift = "field of the records left";
 const GETTER: Lift = "getter for a method";
 const SEARCH: Lift = "search for a dynamic value";
 const MAP_FILL: Lift = "map result that fills a tuple";
+/** On for a whole build, in no round (the header). */
+const LISTS: Lift = "list under a tuple type";
 
 export type Switch = typeof OWN_TYPES | Lift;
 
@@ -399,14 +418,20 @@ export function lowerInRounds(
   lower: (settings: RoundSettings) => LowerResult,
 ): LowerResult {
   const modules = new OwnModules(program, false);
+  const lists = options.tupleLists;
   const settingsOf = (on: readonly Switch[]): RoundSettings => ({
     ownModules: modules.again(on.includes(OWN_TYPES)),
-    refusalLifts: new RefusalLifts(on.filter((s) => s !== OWN_TYPES)),
+    refusalLifts: new RefusalLifts([...on.filter((s) => s !== OWN_TYPES), ...(lists?.on === true ? [LISTS] : [])]),
   });
   const tried = tryWalks(ROUNDS, LATER, options.fromRound ?? 1, (on, mayStop) => {
     const settings = settingsOf(on);
     if (mayStop) settings.ownModules.mayStop = refusalsStand;
-    const result = lower(settings);
+    let result: LowerResult;
+    try {
+      result = lower(settings);
+    } finally {
+      if (lists !== undefined && settings.refusalLifts.asked.has(LISTS)) lists.asked = true;
+    }
     return { result, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
   }, options.dynamic === true);
   // Here every round is refused, and none has run again for what to say.

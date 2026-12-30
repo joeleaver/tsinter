@@ -16086,8 +16086,13 @@ A cast in a union's slot (`c ? (t.map(f) as T) : null`, a field `p?: T`)
 still stops at run time in a program that builds without the fill.
 
 A list that a cast or a type guard puts under a tuple type without a slot in
-between is read, measured and written as the list it is: `(xs as [A, B])[1]`
-past its end is `undefined`, and `(xs as [A, B]).length` is its own length.
+between is read, measured and written as the list it is, in a program that does
+not build without that: `(xs as [A, B])[1]` past its end is `undefined`, and
+`(xs as [A, B]).length` is its own length. **A program that builds without it is
+left as it is, and there `(xs as [A, B]).length` is 2, the type's length,
+whatever the list's is, also where the list is missing and Node throws (GH
+#1385).** An element read or write is only in such a program where the build
+leaves out the code around it.
 Where the list may also be `undefined` or `null`, and the checker has ruled
 that out, reading or measuring what is missing throws Node's TypeError. So
 does writing to `undefined`; a write to `null` stops the program by name, as
