@@ -20,6 +20,7 @@ import {
   type IrType,
 } from "../../../ir/nodes.js";
 import { bindOnce, droppableStatic } from "../exprs/operands.js";
+import { heldFirst } from "../exprs/operand-hold.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import {
   num,
@@ -108,8 +109,9 @@ export function lowerStringMemberExtra(L: Lowerer, call: ts.CallExpression, acce
     const lim = optionalNumber(L, args[1]!, num(4294967295, loc));
     if (!lim) return null;
     const resT = arrayOf(STRING);
-    return bindOnce(L, recv, loc, (r) =>
-      bindOnce(L, sep, loc, (s) =>
+    // The limit can reassign the separator or the string before the split reads either.
+    return heldFirst(L, recv, [sep, lim], "%string", loc, (r) =>
+      heldFirst(L, sep, [lim], "%sep", loc, (s) =>
         bindOnce(L, bin(">>>", lim, num(0, loc), loc), loc, (l) => {
           const limited: IrExpr = {
             kind: "arrIntrinsic",

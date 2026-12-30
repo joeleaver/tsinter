@@ -4,6 +4,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrType, STRING, arrayOf, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { STR_METHODS } from "../surfaces/methods.js";
 import { bindOnce } from "../exprs/operands.js";
+import { heldFirst } from "../exprs/operand-hold.js";
 import {
   undefTextSubject,
   boolToNumber,
@@ -231,7 +232,7 @@ import { withMatchExtras } from "../regex/match-extras.js";
       const loc = locOf(call);
       const idx = L.lowerExpr(call.arguments[0]!);
       if (idx.type.kind === "f64") {
-        return bindOnce(L, lowerMemberRecv(L, access), loc, (recv) =>
+        return heldFirst(L, lowerMemberRecv(L, access), [idx], "%string", loc, (recv) =>
           bindOnce(L, { kind: "libCall", fn: "math.trunc", args: [idx], type: F64, loc }, loc, (t) => {
             const len: IrExpr = { kind: "strIntrinsic", method: "length", receiver: recv, args: [], type: F64, loc };
             const k: IrExpr = {
@@ -314,7 +315,7 @@ import { withMatchExtras } from "../regex/match-extras.js";
     });
     if (m === "split" && mayHoldSlotUndef(args[0]!)) {
       const sep = args[0]!;
-      return bindOnce(L, receiver, sloc, (recv) =>
+      return heldFirst(L, receiver, [sep], "%string", sloc, (recv) =>
         bindOnce(L, sep, sloc, (sp) => ({
           kind: "ternary",
           cond: isUndefExpr(sp, false, sloc),

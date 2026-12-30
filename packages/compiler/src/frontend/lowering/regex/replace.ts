@@ -23,7 +23,8 @@ import {
   typeKey,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { bindOnce } from "../exprs/operands.js";
+import { afterArgs } from "../exprs/operands.js";
+import { holdOperands } from "../exprs/operand-hold.js";
 import { lowerGroupsProjection } from "../exprs/regex-groups.js";
 import { isUndefExpr, mayHoldSlotUndef, undefinedAsText } from "../exprs/undef-values.js";
 import { bodyReadsArguments } from "../calls/lambdas.js";
@@ -175,13 +176,14 @@ function lowerFunctionReplace(L: Lowerer, call: ts.CallExpression, isRegex: bool
   // GH #104 (SEMANTICS.md S119): a replacer slot holding undefined is not
   // callable, so Node replaces with its ToString, "undefined".
   if (fn.kind !== "closure" && mayHoldSlotUndef(fn)) {
-    return bindOnce(L, receiver, loc, (r) => bindOnce(L, pat, loc, (p) => bindOnce(L, fn, loc, (f) => {
-      const text: IrExpr = { kind: "strLit", value: "undefined", type: STRING, loc };
-      const asText: IrExpr = isRegex
-        ? { kind: "regexIntrinsic", method: isAll ? "replaceAll" : "replace", receiver: r, args: [p, text], type: STRING, loc }
-        : { kind: "regexIntrinsic", method: isAll ? "strReplaceAll" : "strReplace", receiver: r, args: [p, text], type: STRING, loc };
-      return { kind: "ternary", cond: isUndefExpr(f, false, loc), then: asText, else_: { kind: "call", callee: name, args: [r, p, f], type: STRING, loc }, type: STRING, loc };
-    })));
+    // Reading the replacer can change either the receiver or the pattern.
+    const { stmts, values: [r, p, f] } = holdOperands(L, [receiver, pat, fn], "%replace", loc);
+    const text: IrExpr = { kind: "strLit", value: "undefined", type: STRING, loc };
+    const asText: IrExpr = isRegex
+      ? { kind: "regexIntrinsic", method: isAll ? "replaceAll" : "replace", receiver: r!, args: [p!, text], type: STRING, loc }
+      : { kind: "regexIntrinsic", method: isAll ? "strReplaceAll" : "strReplace", receiver: r!, args: [p!, text], type: STRING, loc };
+    const asCall: IrExpr = { kind: "call", callee: name, args: [r!, p!, f!], type: STRING, loc };
+    return afterArgs(stmts, { kind: "ternary", cond: isUndefExpr(f!, false, loc), then: asText, else_: asCall, type: STRING, loc }, loc);
   }
   return { kind: "call", callee: name, args: [receiver, pat, fn], type: STRING, loc };
 }
