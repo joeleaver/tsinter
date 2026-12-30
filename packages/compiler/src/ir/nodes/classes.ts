@@ -4,21 +4,6 @@
  * index keys, record order). */
 import type { IrType, SrcLoc } from "./types.js";
 
-/** One property V8 reads off an instance to print it in a message, and the
- * text when the instance has it. */
-export interface IrMessageStep {
-  member: "toString" | "constructor";
-  /** Which instances have it: all, on the class's or a base's "prototype" or
-   * in a field ("always"); "late": only once its assignment or initializer
-   * has run, so while its slot is not undefined; "unsure": the slot can't
-   * tell, or the text is not known. */
-  when: "prototype" | "always" | "late" | "unsure";
-  text: string;
-  /** The text for a value that is no function, where only the value itself
-   * tells (a dynamic `constructor`). */
-  noFunction?: string;
-}
-
 export interface IrClassDef {
   name: string;
   /** The JS-observable `.name` of the class (the runtime class object's
@@ -33,15 +18,6 @@ export interface IrClassDef {
    * declared parameter count, so the wasm backend's dynamic
    * `x.constructor` answer fences instead of naming the class. */
   staticNameOrLength?: true;
-  /** The name of the class's place, where `.name` does not answer it: a
-   * class expression with a static `name` of its own (absent: jsName is
-   * the name). V8's messages name an instance by it, whatever the static
-   * says: messageClassName. */
-  placeName?: string;
-  /** How V8's messages print an instance, in the order V8 asks (frontend
-   * class-message-steps.ts): the first step whose member the instance has
-   * gives the text; with none, its class's name does (messageClassName). */
-  messageSteps?: IrMessageStep[];
   /** What the class's own declaration gives its instances that the dynamic
    * error encoding drops (SEMANTICS.md S138; frontend errorDynLossy).
    * `data`: own properties other than Error's `message` and `name` (fields,
@@ -393,10 +369,3 @@ export function iteratorSlotOf(shape: IrRecordShape): (IrType & { kind: "func" }
 export function shapeHasIteratorSlot(shape: IrRecordShape): boolean {
   return iteratorSlotOf(shape) !== null;
 }
-
-/** The class's name in V8's messages about an instance (`#<C>`), "" when
- * it has none. */
-export const messageClassName = (def: IrClassDef): string => def.placeName ?? def.jsName ?? "";
-
-/** V8's text for an instance of a class with this name. */
-export const messageText = (name: string): string => (name === "" ? "[object Object]" : `#<${name}>`);

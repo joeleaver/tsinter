@@ -25,7 +25,6 @@ import { isTimerHandleTyped } from "../builtins/timers-console.js";
 import { assignsThisMemberConditionally, classInstanceMemberNames } from "../classes/shape.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
 import { holeFencedArray, plainFieldPresent } from "./holes.js";
-import { fieldPresent, lowerKeyInFixedRecord } from "./in-fixed-record.js";
 import { answerClassHasKey } from "./in-class-arm.js";
 import { OBJECT_PROTO_NAMES, protoMissCall, protoInFenceExpr, dynInRecvGuard } from "./in-proto.js";
 import { foldedStringKeyOf } from "./object-literal-keys.js";
@@ -52,8 +51,8 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
    * false here; SEMANTICS.md 55). A program class's instance answers from
    * the class's declaration (in-class-arm.ts), and a union of fixed shapes
    * and such classes by its tag; index-signature keys stay fenced.
-   * A run-time key over a record is compared with the record's own names
-   * (lowerRuntimeKeyIn, in-fixed-record.ts). */
+   * Keys are literal strings — a computed key over a shape would need the
+   * runtime key table. */
   export function lowerInExpression(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr {
     // `#name in obj` — the ergonomic brand check (ES2022) — resolves
     // before any string-key machinery: the left operand is a private
@@ -127,6 +126,18 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
     });
   }
 
+  /** Has the record the field `read` reads? (The answers inWithKey gives a
+   * literal key.) */
+  function fieldPresent(L: Lowerer, read: IrExpr, loc: SrcLoc): IrExpr {
+    if (read.kind !== "recordGet") return { kind: "boolLit", value: true, type: BOOL, loc };
+    const t = read.type;
+    const tag = t.kind === "union" ? L.armTag(t.unionId, UNDEFINED_T) : -1;
+    const has: IrExpr = t.kind === "union" && tag >= 0
+      ? L.markPresence({ kind: "unionIsTag", unionId: t.unionId, tag, negated: true, value: read, type: BOOL, loc }, read.shapeId, read.field)
+      : plainFieldPresent(read, loc) ?? { kind: "boolLit", value: true, type: BOOL, loc };
+    return orderedPresence(L, read.obj, read.shapeId, read.field, has, loc);
+  }
+
   /** The test with its key's spelling, or null for a run-time key. */
   function inWithKey(L: Lowerer, expr: ts.BinaryExpression, key: string | null, loc: SrcLoc): IrExpr {
     // `"unref" in timer` on a Timeout/Immediate handle (paperclip's
@@ -152,9 +163,9 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
       // `names.filter((k) => k in config)` idiom): the interned key-
       // presence helper — declared fields answer statically per name
       // (optional slots per value: the undefined arm reads absent, stance
-      // 55), then the overflow map's live keys. A record without an index
-      // signature is asked last (in-fixed-record.ts); other receivers keep
-      // the fence.
+      // 55), then the overflow map's live keys. Other receivers keep the
+      // fence: fixed shapes want the literal folds above, and there is no
+      // runtime key table to ask.
       const rIn = lowerRuntimeKeyIn(L, expr, loc);
       if (rIn) return rIn;
       // A runtime key over a CHECKED-DYNAMIC receiver (`name in
@@ -195,12 +206,10 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
           }
         }
       }
-      const fixed = lowerKeyInFixedRecord(L, expr, loc);
-      if (fixed) return fixed;
       L.unsupported(
         "SC1090",
         expr.left,
-        "'in' with computed (non-literal) keys (a const whose type is one string literal folds; another key answers over a record receiver, as a string, number or boolean)",
+        "'in' with computed (non-literal) keys (a const whose type is one string literal folds; a string-typed key answers over index-signature record receivers)",
       );
     }
     if (L.isProcessEnv(expr.right)) {
