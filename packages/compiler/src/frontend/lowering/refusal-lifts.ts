@@ -14,18 +14,18 @@
  * rounds and why they are in that order). A program that meets no such use is
  * lowered as if there were no lifts.
  *
- * TO LIFT ANOTHER REFUSAL: add its name to Lift and its rounds to ROUNDS
- * (lowering-rounds.ts says how), and where the refusal is about to be made,
- * compile the use only `if (L.refusalLifts.takes("name"))`. Ask before anything
- * that leaves a trace in the lowering (mapping a type numbers its unions): the
+ * TO LIFT ANOTHER REFUSAL: add its name to Lift and to LATER
+ * (lowering-rounds.ts says why there), and where the refusal is about to be
+ * made, compile the use only `if (L.refusalLifts.takes("name"))`. Ask before
+ * anything that leaves a trace in the lowering (mapping a type numbers its unions): the
  * refusing lowering can be the one that is kept.
  *
  * `takes` or `lifted`? `takes` belongs where the refusal is made: where the
  * answer is no, it notes that the use was met, and only a noted use has the
- * program lowered again. `lifted` notes nothing. It is for code that has to
- * know before the use is met, or without knowing whether there is one (how a
- * type maps, any call). Whoever asks `lifted` must still ask `takes` at the
- * refusal, or the lift is never tried.
+ * program lowered again with the lift. `lifted` notes nothing. It is for code
+ * that has to know before the use is met, or without knowing whether there is
+ * one (how a type maps, any call). Whoever asks `lifted` must still ask `takes`
+ * at the refusal, or the lift is never on.
  *
  * Where a refusal in JavaScript stops only the statement that runs it, the
  * module builds, and so nothing is lifted there. */
@@ -36,7 +36,11 @@ export type Lift =
   | "field of the records left"
   /** `get press() { return f; }` for a declared method `press(): number` (GH
    * #1134, types/dual-members.ts declaredMethod). */
-  | "getter for a method";
+  | "getter for a method"
+  /** `list.includes(x)` and `indexOf(x)` for a dynamic `x` (GH #1321,
+   * containers/dyn-needle-search.ts). It has the items cross into dynamic
+   * code and compares them there, which S125 judges the whole program by. */
+  | "search for a dynamic value";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

@@ -4,6 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, SrcLoc, typeKey } from "../../../ir/nodes.js";
 import { holeFencedCall } from "../exprs/holes.js";
+import { lowerDynNeedleSearch } from "./dyn-needle-search.js";
 import { countedForLoop, getElemExpr, readLenStmt } from "./loop-builders.js";
 
 type UnionT = IrType & { kind: "union" };
@@ -17,8 +18,9 @@ type UnionT = IrType & { kind: "union" };
  * with an arm that has no static equality (dyn, caught, jsval) refuses by
  * name, as `===` on it does. Holes (S119) are fenced: Node's indexOf skips
  * them and includes reads them as undefined, and this tier cannot tell a
- * hole from its slot's undefined. A `fromIndex` call never gets here: the
- * method arity fence refuses it first (SC2020). */
+ * hole from its slot's undefined. A dynamic needle is told apart by kind
+ * first (dyn-needle-search.ts), the only one a `fromIndex` comes with: the
+ * method arity fence refuses any other (SC2020). */
 export function lowerUnionSearch(L: Lowerer, call: ts.CallExpression, name: "indexOf" | "includes", receiver: IrExpr, elem: UnionT, loc: SrcLoc): IrExpr {
   if (!L.eqComparableUnion(elem.unionId)) {
     L.unsupported(
@@ -28,11 +30,19 @@ export function lowerUnionSearch(L: Lowerer, call: ts.CallExpression, name: "ind
     );
   }
   const argNode = call.arguments[0]!;
-  const needle = L.coerceInto(argNode, L.lowerExpr(argNode), elem);
+  const raw = L.lowerExpr(argNode);
+  const dynamic = lowerDynNeedleSearch(L, call, name, receiver, elem, raw, (a, x, missing) => search(L, name, a, elem, x, name === "indexOf" && missing, loc), loc);
+  if (dynamic !== null) return dynamic;
+  const needle = L.coerceInto(argNode, raw, elem);
   if (needle.type.kind !== "union" || needle.type.unionId !== elem.unionId) L.badType(argNode, L.typeOf(argNode));
+  return search(L, name, receiver, elem, needle, true, loc);
+}
+
+/** The search itself; `fenced`: a hole could change its answer. */
+function search(L: Lowerer, name: "indexOf" | "includes", receiver: IrExpr, elem: UnionT, needle: IrExpr, fenced: boolean, loc: SrcLoc): IrExpr {
   const helper = unionSearchHelper(L, name, elem, receiver.type, loc);
   const result: IrExpr = { kind: "call", callee: helper, args: [receiver, needle], type: name === "indexOf" ? F64 : BOOL, loc };
-  return holeFencedCall(L, result, `Array.prototype.${name}`, loc);
+  return !fenced ? result : holeFencedCall(L, result, `Array.prototype.${name}`, loc);
 }
 
 /** The interned loop:
