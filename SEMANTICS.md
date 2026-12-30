@@ -15927,7 +15927,8 @@ lose on the same terms, compared with itself (GH #1387).
 Where the default was lost, later code met undefined, and code behind a test
 of the result (`if (z)`) did not run. Now it meets the default and runs. **It
 does what the same code does with the default written alone, `z = d`: known
-stops and known wrong answers included, in that code or later.** So a program whose left is undefined, and whose output was
+stops, known wrong answers and stack overflows past `catch` included, in that
+code or later.** So a program whose left is undefined, and whose output was
 right all the same, can now
 
 - stop in that code: `z.map(f)` where `d` has holes (S119 (b)), a tuple whose
