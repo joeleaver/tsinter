@@ -67,6 +67,12 @@ export const dynAccessorsPart = {
     return this.deps.accessors !== undefined;
   },
 
+  /** The accessors are those of records that carry them, and no others
+   * (GH #1366, dyn-carried-cells.ts). */
+  get carriedLive(): boolean {
+    return this.deps.accessors?.carried === true;
+  },
+
   get protoLinkLive(): boolean {
     return this.deps.protoLink !== undefined;
   },
@@ -137,6 +143,7 @@ declare module "../dyn.js" {
     readonly protoIc: (typeof dynAccessorsPart)["protoIc"];
     readonly builtinObjsLive: (typeof dynAccessorsPart)["builtinObjsLive"];
     readonly accessorsLive: (typeof dynAccessorsPart)["accessorsLive"];
+    readonly carriedLive: (typeof dynAccessorsPart)["carriedLive"];
     readonly protoLinkLive: (typeof dynAccessorsPart)["protoLinkLive"];
     readonly tplLive: (typeof dynAccessorsPart)["tplLive"];
     readonly regexLive: (typeof dynAccessorsPart)["regexLive"];

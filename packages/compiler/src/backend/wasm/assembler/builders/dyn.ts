@@ -233,6 +233,7 @@ export const buildersDynPart = {
               refuse: (c: Code): void => {
                 this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, ACCESSOR_READ_REFUSAL), null);
               },
+              ...(this.carriedLive ? { carried: true as const } : {}),
             },
           }
         : {}),

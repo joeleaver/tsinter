@@ -5,7 +5,7 @@
  * walker bodies share.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrRecordShape, type IrType, type SrcLoc, typeKey } from "../../../../ir/nodes.js";
+import { type IrRecordShape, type IrType, type SrcLoc, typeKey, valueFields } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND, ENTRY_VALUE } from "../../dynb/layout.js";
 import { typedElemName } from "../../dyn-typed.js";
 import { Code } from "../../code.js";
@@ -102,12 +102,13 @@ export const dynWalkerKitPart = {
    * order instead made a record with two bad fields report a different
    * one here than natively. */
   dynFieldOrder(shape: IrRecordShape): typeof shape.fields {
-    const byName = new Map(shape.fields.map((f) => [f.name, f]));
-    const order = shape.declaredOrder ?? shape.fields.map((f) => f.name);
+    const fields = valueFields(shape);
+    const byName = new Map(fields.map((f) => [f.name, f]));
+    const order = shape.declaredOrder ?? fields.map((f) => f.name);
     const inOrder = new Set(order);
     return [
       ...order.map((n) => byName.get(n)).filter((f): f is (typeof shape.fields)[number] => f !== undefined),
-      ...shape.fields.filter((f) => !inOrder.has(f.name)),
+      ...fields.filter((f) => !inOrder.has(f.name)),
     ];
   },
 
@@ -239,7 +240,7 @@ export const dynWalkerKitPart = {
    * shape's identity) otherwise. See `dynFieldOrder` for why the two
    * directions deliberately disagree. */
   tupleOrCanonical(shape: IrRecordShape): typeof shape.fields {
-    return shape.tuple ? this.tupleFieldOrder(shape) : shape.fields;
+    return shape.tuple ? this.tupleFieldOrder(shape) : valueFields(shape);
   },
 
   /** The undefined arm's tag for a union-typed field, or -1. The

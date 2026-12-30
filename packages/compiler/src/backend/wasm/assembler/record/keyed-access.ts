@@ -3,7 +3,7 @@
  * fixed-shape write's missing key.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrType, type SrcLoc, isUnitType, typeEquals, typeKey } from "../../../../ir/nodes.js";
+import { type IrType, type SrcLoc, isUnitType, typeEquals, typeKey, valueFields } from "../../../../ir/nodes.js";
 import { keyedReadSurface } from "../../../../ir/keyed-read-surface.js";
 import { Code } from "../../code.js";
 import { emitRecordFieldGet, emitRecordFieldSet } from "./fields.js";
@@ -109,7 +109,7 @@ export const recordKeyedAccessPart = {
     };
 
     if (!overflowOnly) {
-      for (const f of shape.fields) {
+      for (const f of valueFields(shape)) {
         c.localGet(K);
         this.pushStrLitInto(c, f.name);
         c.call(this.strEqHelper());
@@ -235,7 +235,7 @@ export const recordKeyedAccessPart = {
     // strictly equals iv by the frontend's guarantee and stores directly.
     const validate = iv.kind === "dyn" && shape.indexValue !== undefined;
 
-    for (const f of shape.fields) {
+    for (const f of valueFields(shape)) {
       c.localGet(K);
       this.pushStrLitInto(c, f.name);
       c.call(this.strEqHelper());

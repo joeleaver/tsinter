@@ -45,7 +45,7 @@ const isUndef = (operand: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "isUndef", op
 const not = (operand: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "unary", op: "!", operand, type: BOOL, loc });
 
 /** The pass's per-run state. */
-interface DualCx {
+export interface DualCx {
   L: Lowerer;
   /** Dual member names by shape id (empty sets cached too). */
   duals: Map<string, Set<string>>;
@@ -71,7 +71,7 @@ function refuse(cx: DualCx, loc: SrcLoc, what: string): void {
 }
 
 /** Interns a helper under `key` (a lifted function named `%dual.<n>`). */
-function lift(L: Lowerer, key: string, params: { id: string; type: IrType }[], retT: IrType, loc: SrcLoc, build: () => IrStmt[]): string {
+export function lift(L: Lowerer, key: string, params: { id: string; type: IrType }[], retT: IrType, loc: SrcLoc, build: () => IrStmt[]): string {
   const hit = L.retagHelpers.get(key);
   if (hit !== undefined) return hit;
   const name = `%dual.${L.retagHelpers.size}`;
@@ -96,7 +96,7 @@ function slotOf(shape: IrRecordShape, name: string): IrType & { kind: "func" } {
 /** `(o) => o.%get:x is set ? o.%get:x() : o.x`. A receiver holding its
  * slot's undefined reads the field itself, which throws Node's TypeError
  * naming `x`. */
-function readHelper(cx: DualCx, shapeId: string, field: string, type: IrType, loc: SrcLoc): string {
+export function readHelper(cx: DualCx, shapeId: string, field: string, type: IrType, loc: SrcLoc): string {
   const shape = cx.L.shapes.get(shapeId)!;
   const recT: IrType = { kind: "record", shapeId };
   return lift(cx.L, `dual.r:${shapeId}:${field}`, [{ id: "o.0", type: recT }], type, loc, () => {
@@ -119,7 +119,7 @@ function readHelper(cx: DualCx, shapeId: string, field: string, type: IrType, lo
 }
 
 /** `(o, v) => setter set ? setter(v) : getter set ? throw : o.x = v`. */
-function writeHelper(cx: DualCx, shapeId: string, field: string, type: IrType, sloppy: boolean, loc: SrcLoc): string {
+export function writeHelper(cx: DualCx, shapeId: string, field: string, type: IrType, sloppy: boolean, loc: SrcLoc): string {
   const shape = cx.L.shapes.get(shapeId)!;
   const recT: IrType = { kind: "record", shapeId };
   const params = [{ id: "o.0", type: recT }, { id: "v.0", type }];
@@ -152,7 +152,7 @@ function writeHelper(cx: DualCx, shapeId: string, field: string, type: IrType, s
 /** The field read under a key-presence test: a test L.markPresence marked,
  * or plainFieldPresent's `undef.fieldAbsent(isUndef(o.x))`. Null for any
  * other node. */
-function presenceRead(cx: DualCx, e: IrExpr): (IrExpr & { kind: "recordGet" }) | null {
+export function presenceRead(cx: DualCx, e: IrExpr): (IrExpr & { kind: "recordGet" }) | null {
   let value: IrExpr | undefined;
   if (e.kind === "unionIsTag" && cx.L.presenceTests.has(e)) value = e.value;
   else if (e.kind === "libCall" && e.fn === "undef.fieldAbsent" && e.args[0]?.kind === "isUndef") value = e.args[0].operand;
@@ -162,7 +162,7 @@ function presenceRead(cx: DualCx, e: IrExpr): (IrExpr & { kind: "recordGet" }) |
 /** `(o) => getter or setter set ? <the key is there> : <test on o.x>`, for
  * the presence test `test` over the field read `read`. The test keeps its
  * mark: resolvePresenceTests still answers it for a required field. */
-function presenceHelper(cx: DualCx, test: IrExpr, read: IrExpr & { kind: "recordGet" }): string {
+export function presenceHelper(cx: DualCx, test: IrExpr, read: IrExpr & { kind: "recordGet" }): string {
   const { shapeId, field, loc } = read;
   const shape = cx.L.shapes.get(shapeId)!;
   const recT: IrType = { kind: "record", shapeId };

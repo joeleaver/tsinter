@@ -4,7 +4,7 @@
  * after the state bases' fields (assembler/fields/) and its own are
  * defined; the statements run in the order they always did, each `this`
  * written `asm`. */
-import { ITER_PROBE, type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
+import { accessorSlotProp, ITER_PROBE, type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
 import { computeMayThrow } from "../../shared/may-throw.js";
 import {
   IMPORT_CHDIR,
@@ -112,7 +112,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
   "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
-  "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
+  "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "carriedLive", "tplLive", "typedDynLive",
   "bytesDyn",
   "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
@@ -458,6 +458,9 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
         (rec["fn"] === "dyn.objCreateNullProto" || rec["fn"].startsWith("http.") || rec["fn"].startsWith("https.")),
     );
   asm.accessorsLive = asm.objModelLive || asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsOp" && rec["op"] === "defineGetter");
+  // GH #1366: records that carry accessors make cells too, where nothing else does.
+  asm.carriedLive = !asm.accessorsLive && (mod.records ?? []).some((r) => r.fields.some((f) => f.internal === true && accessorSlotProp(f.name) !== null));
+  asm.accessorsLive ||= asm.carriedLive;
   asm.tplLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "jsOp" && rec["op"] === "tplStrings") || rec["kind"] === "tplStringsDyn");
   {
     const unionHasBytes = (id: string): boolean => (mod.unions ?? []).some((u) => u.id === id && u.arms.some((arm) => arm.kind === "bytes"));

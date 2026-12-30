@@ -1,4 +1,5 @@
 /* dynV's first step (inspb/dyn-walk.ts runs it first): the kind read and the scalar arms. */
+import { emitCellLabel } from "../../dyn-carried-cells.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
 import type { InspectBuilder } from "../../inspect.js";
@@ -35,6 +36,9 @@ export function emitScalarArms(this: InspectBuilder, f: DynWalkFrame): void {
         // Units U3 + U4: `[Getter/Setter]` / `[Setter]` too.
         c.localGet(D);
         c.call(dyn.om.cellText());
+      } else if (dyn.carriedLive) {
+        c.localGet(D);
+        emitCellLabel(dyn, c);
       } else {
         this.deps.lit(c, "[Getter]");
       }

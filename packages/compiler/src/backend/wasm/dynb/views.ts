@@ -3,6 +3,7 @@
  * length, elements, keys and snapshots.
  *
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
+import { viewCell } from "../dyn-carried-cells.js";
 import { Code } from "../code.js";
 import { VEC_LEN } from "../dyn-array.js";
 import { emitFlatCast } from "../stringsb/flat.js";
@@ -590,7 +591,7 @@ export const dynViewsPart = {
       c.localGet(KX);
       c.localGet(0);
       c.localGet(KX);
-      c.call(this.viewGetK());
+      c.call(this.carriedLive ? viewCell(this) : this.viewGetK());
       c.call(this.objPut());
       c.localGet(I);
       c.i32Const(1);

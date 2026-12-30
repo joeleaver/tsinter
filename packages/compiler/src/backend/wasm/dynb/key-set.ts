@@ -103,7 +103,7 @@ export const dynKeySetPart = {
           c.call(this.om.set());
           c.return_();
         }
-        if (this.accessorsLive) {
+        if (this.accessorsLive && !this.carriedLive) {
           // Unit A2: a write over a getter-only member — own or inherited
           // — throws in Node's strict code and is ignored in its sloppy
           // code; which one the writing code is cannot be told here, so

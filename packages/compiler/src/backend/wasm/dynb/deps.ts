@@ -346,8 +346,9 @@ export interface DynDeps {
    * reader is byte-identical everywhere else. `refuse` is the named
    * run-time refusal an accessor meets at a reader that cannot call it
    * (it fills the exception cell, reports it as uncaught, and never
-   * returns — the nullProtoToStr shape). */
-  accessors?: { refuse: (c: Code) => void };
+   * returns — the nullProtoToStr shape). `carried`: only records that
+   * carry accessors make cells here (dyn-carried-cells.ts). */
+  accessors?: { refuse: (c: Code) => void; carried?: true };
   /** Array-extending interfaces (frontend array-extras/): present only
    * where some core carries an extras table. `of` is `(eqref) → (ref null
    * $dyn)`, the table of the static value a view's token names (null:

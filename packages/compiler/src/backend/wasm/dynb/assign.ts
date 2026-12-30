@@ -160,7 +160,7 @@ export const dynAssignPart = {
             c.refNull(dynT);
             c.return_();
             c.end();
-          } else if (this.accessorsLive) {
+          } else if (this.accessorsLive && !this.carriedLive) {
             // Unit A2: a getter on the TARGET is not overwritten (Node's
             // Object.assign throws over a getter-only member; a literal's
             // spread would redefine it) — refused by name; a getter on the

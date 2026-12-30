@@ -21,6 +21,7 @@ import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js
 import { voidResultsPass } from "../thenables/void-results.js";
 import { tupleOpenPass } from "../tuple-open-pass.js";
 import { widthCopyPass } from "../width-copies.js";
+import { carryAccessors } from "../carried-accessors.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
 import { lowerEmitOverrideSpec } from "../events/emit-overrides.js";
@@ -214,6 +215,12 @@ export const lwLowerProgramPart = {
       completeAddedKeys(this, functions);
       widthCopyPass(this, functions);
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
+      functions.push(...this.liftedFns.slice(liftedBefore));
+    }
+    // GH #1366: a width copy carries its source's accessors.
+    {
+      const liftedBefore = this.liftedFns.length;
+      carryAccessors(this, functions);
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
     // S083: a copy a promise may have to ask points at its original (after
