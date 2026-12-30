@@ -73,6 +73,20 @@ const together = (id: string, programs: Readonly<Record<string, string>>): Row =
 const SPREAD = `const xs: number[] = [1, 2], out: (number | string)[] = ["a"];
 out.push(...xs);`;
 
+/** Reads of the field through a union of records, whose other arms answer
+ * something of their own. */
+const THROUGH_UNIONS = {
+  "narrowed-to-two-arms": `interface A1<V> { readonly kind: "a"; readonly ghost?: V; readonly n: number }
+interface D1<V> { readonly kind: "d"; readonly ghost?: V; readonly s: string }
+type U = A1<number> | D1<number> | { readonly kind: "e"; readonly e: number };
+const u = (t: U): string => { if (t.kind === "e") return "e" + t.e; return t.kind + String(t.ghost === 1); };
+const all: U[] = [{ kind: "a", n: 1 }, { kind: "d", s: "s" }, { kind: "e", e: 4 }];
+for (const t of all) console.log(u(t));`,
+  "beside-an-index-signature": `const pick = (n: number): Tag<number> | Record<string, string> => (n > 1 ? N : { a: "b" });
+const u = pick([1, 2].length);
+console.log(u.ghost === 1, u.kind);`,
+};
+
 const ROWS: Row[] = [
   together("nothing-dynamic", STATIC),
   together("into-dynamic-values-and-back", DYNAMIC),
@@ -96,6 +110,11 @@ const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${SPREAD}
 console.log(N.ghost === 1, B.ghost !== true, B, out.join());`,
   },
+  // As the issue has it, and beside a form that needs no phantom fields.
+  ...Object.entries(THROUGH_UNIONS).flatMap(([id, src]) => [
+    { id, src: `${T}\n${NB}\nconsole.log(f(N), f(B));\n${src}` },
+    { id: `${id}-and-another-form`, src: `${T}\nconst N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };\n${SPREAD}\nconsole.log(out.join(), B.kind);\n${src}` },
+  ]),
   { id: "the-issue-with-dynamic", src: STATIC["01-issue"], dynamic: true },
 ];
 
@@ -176,6 +195,15 @@ console.log(N.ghost ?? 1, out.join());`, false],
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${SPREAD}
 console.log(Object.values(N).length, B, out.join());`, true],
+    // A union read by a key known at run time: its type is joined from the
+    // slots (lowering/phantom-slots.ts).
+    ["read-where-the-slot-gets-out", `${T}
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+${SPREAD}
+interface D<V> { readonly aa: V; readonly ghost?: V }
+interface E<V> { readonly aa: V; readonly ghost?: V; readonly c: V }
+const at = (t: D<number> | E<number>, k: "aa" | keyof D<number>): boolean => t[k] === 1;
+console.log(at({ aa: 1 }, "aa"), at({ aa: 2, c: 1 }, "aa"), N.kind, B.kind, out.join());`, true],
     // `m.get("a")` is a quiet call, and the add that starts with it is none.
     ["out-of-a-set-in-a-map", `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };

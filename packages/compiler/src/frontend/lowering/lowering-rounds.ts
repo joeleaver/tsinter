@@ -47,7 +47,9 @@
  *  - Where the pair gives no module with it on, the pair's rounds are lowered
  *    again as if there were no such form. That is no third pair: a program that
  *    only another form builds is built as it was before this one, and one whose
- *    module the rule for dynamic values refused (types/phantom-crossings.ts)
+ *    module the rule for dynamic values refused (types/phantom-crossings.ts),
+ *    or the look at every place the slot is met (phantom-slots.ts; "that rule"
+ *    is either),
  *    says what it said then. Refused both ways without that rule, it says what
  *    the first try said, like any form.
  * To take it out, the second goes too (`withoutPhantoms`).
