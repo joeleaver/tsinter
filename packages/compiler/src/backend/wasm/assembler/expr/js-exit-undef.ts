@@ -207,7 +207,7 @@ export const exprJsExitUndefPart = {
           e.record,
           () => this.walkExpr(e.value),
           sig,
-          () => (e.labelOf !== undefined ? this.walkExpr(e.labelOf) : this.pushStrLit(e.label)),
+          () => this.pushStrLit(e.label),
           // The accessors in their slots (VIEW_F0..F3), the integrity
           // accessor, when the view has one, in the fifth (VIEW_F4), the
           // inherited keys, when it has them, in the sixth (VIEW_F5).

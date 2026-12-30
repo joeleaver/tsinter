@@ -18,6 +18,13 @@ export interface IrClassDef {
    * declared parameter count, so the wasm backend's dynamic
    * `x.constructor` answer fences instead of naming the class. */
   staticNameOrLength?: true;
+  /** Its instances have a `toString` that is not Object.prototype's, of any
+   * kind, own or inherited (frontend class-to-string-member.ts): V8's
+   * messages then print them as `[object Object]`, not `#<C>`. "late": only
+   * once a JavaScript method has assigned it, so while its slot is not
+   * undefined; "unsure": the slot can't tell (a `declare` field, or one the
+   * program may also set to undefined). */
+  toStringMember?: true | "late" | "unsure";
   /** What the class's own declaration gives its instances that the dynamic
    * error encoding drops (SEMANTICS.md S138; frontend errorDynLossy).
    * `data`: own properties other than Error's `message` and `name` (fields,

@@ -576,7 +576,11 @@ for (const q of keys) try { console.log(q in gone[0]!); } catch (e) { console.lo
 const o = { "a-b": class { n = 1; }, ["c"]: class { n = 1; } }; class S { static name = "Q"; n = 1; } class T { toString() { return "t"; } }
 const gone: { a: number }[] = [];
 const keys: any[] = [new G(1), new G("s"), new Sub(1), new V(), new W(), new o["a-b"](), new o.c(), new S(), new T()];
-for (const q of keys) try { console.log(q in gone[0]!); } catch (e) { console.log((e as Error).message); }` },
+const at = (q: any): void => { try { console.log(q in gone[0]!); } catch (e) { console.log((e as Error).message); } };
+for (const q of keys) at(q);
+function held(x: S): void { at(x); } held(new S());
+const Late = class extends S { m = 2; }; const LateText = class extends S { toString() { return "l"; } }; held(new Late()); held(new LateText());
+console.log((new G(1) as any).constructor === (new G("s") as any).constructor);` },
   { id: "1317-inherited", src: `${K1317}\nconsole.log(isSize("large"));\nconsole.log(isSize("toString"));`,
     fence: { text: /^tsinter: unsupported: 'in' with a key naming an Object\.prototype member the record does not own \(Node answers true .* SEMANTICS\.md S015\) \[SC1090 at [^\]]*main\.ts:2\]$/, stdout: "true\n" } },
   { id: "1317-narrower", src: `const wide = { a: 1, b: 2 }; const has = (r: { a: number }, k: string): boolean => k in r;\nconsole.log(has(wide, "a"));\nconsole.log(has(wide, "b"));`,

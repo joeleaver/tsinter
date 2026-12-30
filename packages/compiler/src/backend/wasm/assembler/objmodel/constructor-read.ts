@@ -4,11 +4,11 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { CONV_FNS } from "../../dynb/conv-fn-members.js";
-import { type IrClassDef, type SrcLoc, RUNTIME_ERROR_CLASSES, typeKey } from "../../../../ir/nodes.js";
+import { type SrcLoc, RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { CI_PRE } from "../../classes.js";
 import type { ClassMeta } from "../../../shared/class-graph.js";
 import { bytesProtoLive, pushHasBytesLink } from "../../dynb/bytes-proto.js";
-import { DK, DYN_KIND, VIEW_F3, VIEW_SIG } from "../../dynb/layout.js";
+import { DK, DYN_KIND, VIEW_F3, VIEW_LABEL } from "../../dynb/layout.js";
 import { I32, type ValType } from "../../module.js";
 import { isJsSourceLoc } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
@@ -16,18 +16,6 @@ import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 /** The key prefix of a primitive's (or an array's) constructor value. */
 const PRIMITIVE_CTOR = "%primitive:";
-
-/** The one JavaScript class an IR class stands for, as a constructor's key:
- * every instantiation of a generic class is that class. */
-const declaredClass = (def: IrClassDef): string => def.genericOf ?? def.name;
-
-/** Without the generic families, which no instance is made of and which
- * have no constructor of their own: their instantiations stand for them. */
-function constructedClasses(metas: Iterable<ClassMeta>): ClassMeta[] {
-  const all = [...metas];
-  const families = new Set(all.map((m) => m.def.genericOf));
-  return all.filter((m) => !families.has(m.def.name));
-}
 
 export const objmodelConstructorReadPart = {
   /** Whether a `constructor` read at `loc` keeps S015's own-members
@@ -171,7 +159,7 @@ export const objmodelConstructorReadPart = {
     c.structGet(exc.errT, 0);
     c.structGet(this.classes.ci(), CI_PRE);
     c.localSet(pre);
-    for (const meta of constructedClasses(this.classes.errorClasses())) {
+    for (const meta of this.classes.errorClasses()) {
       const rt = RUNTIME_ERROR_CLASSES.get(meta.def.name);
       const jsName = rt !== undefined ? rt.lib : meta.def.jsName;
       if (jsName === undefined) continue;
@@ -184,7 +172,7 @@ export const objmodelConstructorReadPart = {
       } else if (meta.def.staticNameOrLength === true) {
         fence("reading 'constructor' of an error whose class declares a static 'name' or 'length' (Node answers the class with them; this tier does not model them — SEMANTICS.md S015)");
       } else {
-        c.call(this.ctorPlaceholderHelper(declaredClass(meta.def), jsName, rt !== undefined ? (rt.lib === "DOMException" ? 0 : 1) : this.ctorLength(meta.def.name), rt === undefined));
+        c.call(this.ctorPlaceholderHelper(meta.def.name, jsName, rt !== undefined ? (rt.lib === "DOMException" ? 0 : 1) : this.ctorLength(meta.def.name), rt === undefined));
         c.return_();
       }
       c.end();
@@ -235,8 +223,9 @@ export const objmodelConstructorReadPart = {
   /** GH #914: the `constructor` a byte array inherits from the error or view
    * in its replaced chain, `(d) -> dyn`: an error's as ctorGetHelper answers
    * it, Object for a typed record, and for a class instance its class, told
-   * by its view's type key (a class is no dynamic value elsewhere). A class
-   * with its own static `name` or `length` ends at a named fence. */
+   * by the label its view carries (a class is no dynamic value elsewhere). A
+   * label two classes share, and a class with its own static `name` or
+   * `length`, end at a named fence. */
   instanceCtorHelper(): number {
     if (this.instanceCtorFn !== null) return this.instanceCtorFn;
     const dynRef = this.dyn.dynRef();
@@ -256,13 +245,19 @@ export const objmodelConstructorReadPart = {
       c.refIsNull();
       c.i32Eqz();
       c.ifVoid();
-      for (const meta of constructedClasses(this.classes.allClasses())) {
-        if (meta.def.jsName === undefined || meta.def.staticNameOrLength === true) continue;
-        this.dyn.viewField(c, (x) => x.localGet(0), VIEW_SIG);
-        c.i32Const(this.viewSigId(typeKey({ kind: "object", className: meta.def.name })));
-        c.i32Eq();
+      const byLabel = new Map<string, ClassMeta[]>();
+      for (const meta of this.classes.allClasses()) {
+        const label = meta.def.name.replace(/^%m\d+\./, "").replace(/^%/, "");
+        byLabel.set(label, [...(byLabel.get(label) ?? []), meta]);
+      }
+      for (const [label, metas] of byLabel) {
+        const meta = metas[0]!;
+        if (metas.length > 1 || meta.def.jsName === undefined || meta.def.staticNameOrLength === true) continue;
+        this.dyn.viewField(c, (x) => x.localGet(0), VIEW_LABEL);
+        this.pushStrLitInto(c, label);
+        c.call(this.strEqHelper());
         c.ifVoid();
-        c.call(this.ctorPlaceholderHelper(declaredClass(meta.def), meta.def.jsName, this.ctorLength(meta.def.name), true));
+        c.call(this.ctorPlaceholderHelper(meta.def.name, meta.def.jsName, this.ctorLength(meta.def.name), true));
         c.return_();
         c.end();
       }
@@ -288,9 +283,8 @@ export const objmodelConstructorReadPart = {
 
   /** The interned function value `ctorGetHelper` answers for one class:
    * built once (a global), its own name string as FN_CLOS (a primitive's
-   * constructor and a class, whose name another can share: its key) so
-   * strictEq's FN_CLOS identity tells two classes apart (the placeholder
-   * discipline above), SIG -2 so a call is callFn's named fence — SIG -3 for a class
+   * constructor: its key) so strictEq's FN_CLOS identity tells two classes
+   * apart (the placeholder discipline above), SIG -2 so a call is callFn's named fence — SIG -3 for a class
    * Node defines in JavaScript (a user class, AssertionError), which
    * util.inspect renders `[class X extends Y]` in Node: inspecting one is
    * a named fence too. */
@@ -321,7 +315,7 @@ export const objmodelConstructorReadPart = {
     c.localSet(nameLocal);
     this.dyn.boxFn(
       c,
-      (x) => (primitive || isClass ? this.pushStrLitInto(x, key) : x.localGet(nameLocal)),
+      (x) => (primitive ? this.pushStrLitInto(x, key) : x.localGet(nameLocal)),
       (x) => (conv !== null ? x.refFunc(conv) : x.refNull(this.dyn.thunkSig())),
       isClass ? -3 : -2,
       (x) => x.localGet(nameLocal),

@@ -22,7 +22,7 @@ import { classValueRef, memberNameGuards } from "./statics.js";
   function namedEvaluationName(expr: ts.ClassExpression): string {
     if (expr.name) return expr.name.text;
     let p: ts.Node = expr.parent;
-    while (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isNonNullExpression(p)) p = p.parent;
+    while (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertion(p) || ts.isNonNullExpression(p)) p = p.parent;
     if (ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isBindingElement(p)) return p.name !== undefined && ts.isIdentifier(p.name) ? p.name.text : "";
     if (ts.isBinaryExpression(p) && NAMING_ASSIGNMENTS.has(p.operatorToken.kind) && ts.isIdentifier(p.left)) return p.left.text;
     if (ts.isShorthandPropertyAssignment(p)) return writtenName(p.name);

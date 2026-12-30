@@ -6,7 +6,6 @@ import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { dataViewPayloadT } from "../dyn-typed-ctor.js";
 import { I32 } from "../module.js";
-import { TO_STRING_SETTER } from "../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, OBJ_PROTO, OBJ_PROTO_NULL, VIEW_F3, VIEW_LABEL } from "./layout.js";
 import { TYPED_ELEMS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
@@ -180,33 +179,34 @@ export const dynV8TextPart = {
       if (this.viewsLive) {
         this.isView(c, (x) => x.localGet(0));
         c.ifVoid();
+        // A class instance: its run-time class tells.
+        this.viewField(c, (x) => x.localGet(0), VIEW_F3);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(0);
+        c.call(this.deps.classViewText!());
+        c.localTee(N);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(N);
+        c.return_();
+        c.end();
+        c.end();
         this.deps.lit(c, "toString");
         c.localSet(N);
         this.viewHasMember(c, 0, N);
         c.ifVoid();
         lit("[object Object]");
         c.end();
-        // A class instance's label is its class's name, empty for a class
-        // without one. (A static `name` changes nothing here, in V8 too.)
+        // A class instance's label is its class's name.
         this.viewField(c, (x) => x.localGet(0), VIEW_F3);
         c.refIsNull();
         c.i32Eqz();
         c.ifVoid();
-        this.deps.lit(c, TO_STRING_SETTER);
-        c.localSet(N);
-        this.classViewHasMember(c, 0, N);
-        c.ifVoid();
-        lit("[object Object]");
-        c.end();
-        this.viewField(c, (x) => x.localGet(0), VIEW_LABEL);
-        c.localTee(N);
-        c.arrayLen();
-        c.i32Eqz();
-        c.ifVoid();
-        lit("[object Object]");
-        c.end();
         this.deps.lit(c, "#<");
-        c.localGet(N);
+        this.viewField(c, (x) => x.localGet(0), VIEW_LABEL);
         c.call(this.deps.concat());
         this.deps.lit(c, ">");
         c.call(this.deps.concat());
