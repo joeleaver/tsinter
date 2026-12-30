@@ -3766,7 +3766,8 @@ does. GH #132's creation-order slot does not reach these records: a shape carryi
 optional member (or an index signature) refuses every key surface by name (SC1090), so no record of
 such a shape answers in an order the slot would have fixed (a width copy that carries accessors, S125's
 GH #1366 amendment, does keep its source's order in the slot). `Object.values` / `Object.entries` over
-accessor records refuse by name (Node calls the getters in key order). **Tested by:** corpus 3102 and
+records of a type that spells accessors refuse by name (Node calls the getters in key order); over a width
+copy that carries them they build and call each getter once, in key order. **Tested by:** corpus 3102 and
 3103, `packages/compiler/test/pw-getters.test.ts`.
 
 ## S042 — Bare `this` in a dyn-called plain function binds only through the MODELED dispatch set *(inherited; newly observable on the wasm tier)*
@@ -12498,15 +12499,20 @@ refused before (K)); `packages/compiler/test/npm-declared-dynamic.test.ts`
 
 **Amendment (GH #1366; wasm and wasm-native): a copy carries its source's accessors.** A copy of a record
 whose member is a get/set accessor, to a type whose data member of that name may be undefined, holds the
-source's getter and setter and runs neither while it is made. A read calls the getter, a write the setter
-(Node's TypeError where there is only a getter), `delete` removes both; `in`, `Object.keys`, `for...in`,
-spread, `JSON.stringify` and `console.log` answer as Node, and so does the copy seen through `unknown`.
-Which copies refuse is unchanged. Still not Node's answer: a write through a live view (`unknown` / `any`)
-or to a dynamic copy lands as a plain value and ends the accessor, where Node calls the setter or throws; a target with an index
-signature (#1375), and one whose member is `unknown` over a setter, still lose the member;
-`JSON.stringify` of a type that reaches itself still leaves it out; a getter whose
-answer would itself need a copy to fit the member is not carried. Two literals of one accessor type that
-spell their members in different orders list them in the type's one order (S041).
+source's getter and setter and runs neither while it is made. One read in the source calls the getter once,
+where the read stands; a write calls the setter (Node's TypeError where there is only a getter); `delete`
+removes both. `in`, `Object.keys` and `for...in` list the member without calling it, in the source's key
+order, `Object.values` and `Object.entries` call each getter once in that order, and `console.log` prints
+`[Getter]`, `[Setter]` or `[Getter/Setter]`. Which copies refuse is unchanged.
+A program carries all of its accessors or none. It carries none, and such a member then reads `undefined` as
+before, where: it is built with `--dynamic`; a record that would carry one can become a dynamic value or
+reaches something not known to keep it typed (`unknown`, `any`, an emitter, a timer's argument, a throw,
+`JSON.stringify`, `Object.assign`, `node:assert`); a literal spreads two values, one of them such a record;
+or one copy could not carry its accessor. That is a copy to a type without the member or with an index
+signature (#1375), a getter whose answer
+would itself need a copy to fit the member, and a setter that does not take every value of the member's type
+(a setter of `number | null` for `v?: number`, or of `number` for `v?: number | string`). Two literals of one
+accessor type that spell their members in different orders list them in the type's one order (S041).
 **Tested by:** `packages/compiler/test/getter-refusals.test.ts` (GRF-1366).
 
 ## S128 — A dynamic value in a contained typed slot is the dynamic value itself, checked only where a value must enter typed storage; a fresh value of exactly the slot's shape is a typed copy *(wasm and wasm-native)*
