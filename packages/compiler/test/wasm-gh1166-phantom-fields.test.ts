@@ -89,6 +89,21 @@ const a: any = rec; const t: Tag<number> = a;
 console.log(f(N), f(B), f(t), t.ghost);`,
   },
   { id: "the-issue-with-dynamic", src: STATIC["01-issue"], dynamic: true },
+  {
+    // The getter that no code reaches must not turn the import into an empty
+    // record (SEMANTICS.md S178, GH #1355).
+    id: "import-beside-an-unused-getter",
+    src: `${T}\n${NB}
+console.log(f(N), f(B), N.ghost === 1);
+const m = await import("./lib.ts");
+console.log(Object.keys(m.api).length, typeof m.api.press);
+export {};`,
+    files: { "lib.ts": `export interface Api { press(): number; readonly at: number }
+export const api: Api = { press() { return 7; }, at: 1 };
+function dead(): Api { return { get press() { return () => 8; }, at: 1 }; }
+` },
+    dynamic: true,
+  },
 ];
 
 describe.each(["wasm", "wasm-native"] as const)("equal Node on %s", (backend) => {

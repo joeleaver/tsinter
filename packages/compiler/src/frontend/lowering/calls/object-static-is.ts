@@ -202,10 +202,10 @@ function unitIs(L: Lowerer, left: IrExpr, lu: Unit | null, right: IrExpr, ru: Un
   return afterArgs(stmts, test, loc);
 }
 
-/** Two operands of disjoint kinds: the one value both can hold is the
- * undefined of a plain slot or a union (SEMANTICS.md S119), as an array
- * read past the end. */
-function slotDisjoint(L: Lowerer, left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr {
+/** Two operands of disjoint kinds, here or beside `===` (exprs/union-equality.ts
+ * strands): the one value both can hold is the undefined of a plain slot or a
+ * union (SEMANTICS.md S119), as an array read past the end. */
+export function slotDisjoint(L: Lowerer, left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr {
   if (!mayHoldSlotUndef(left) || !mayHoldSlotUndef(right)) return objectIsDisjointFalse(left, right, loc);
   const ops = evaluateArgsFirst(L, [left, right], loc, true);
   const [l, r] = ops.values as [IrExpr, IrExpr];

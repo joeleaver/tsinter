@@ -3,7 +3,7 @@
  * A union value is a tag (its arm) and a payload, and `unionEq` compares the
  * tag first; two arms of its own union that can hold one object it compares
  * by reference (ir/tuple-pairs.ts `sharedArms`: a tuple and its array, a
- * class and one below it). Two cases are lowered here:
+ * class and one below it). Three cases are lowered here:
  *
  *   one object under two arms   `B | D` holds a D under either arm, whichever
  *                               type it came in from. The tags differ and the
@@ -16,6 +16,12 @@
  *   two different unions        `R1 | R2` beside `R1 | R2 | undefined`. Both
  *                               operands enter the union of all their arms,
  *                               each under its own arm, and compare there.
+ *   a value with no arm         a number beside the `null | undefined` of a
+ *                               phantom field (types/phantom-fields.ts), which
+ *                               TypeScript calls `number | undefined`. Such a
+ *                               value can't enter the union (coerceInto makes
+ *                               it a stop there), and equals none of its
+ *                               values but undefined (`strands`).
  *
  * Every other comparison is the plain `unionEq`. Its known gaps: one function
  * under two function types (GH #697), a class value beside the record of its
@@ -35,6 +41,7 @@ import * as ts from "../../ts7/adapter.js";
 import { BOOL, typeEquals, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { isOrBelow, PRIMITIVE_ARMS } from "../lower-class-unions.js";
 import type { Lowerer } from "../lowerer.js";
+import { slotDisjoint } from "../calls/object-static-is.js";
 import { unionOf } from "../stream/callbacks.js";
 
 type UnionType = IrType & { kind: "union" };
@@ -97,6 +104,21 @@ function relatedHelper(L: Lowerer, lt: IrType, rt: IrType, loc: SrcLoc, rest: (l
   return name;
 }
 
+/** Has the union `union` no arm that could hold a value of the plain type
+ * `type`, so that the two share no value but a slot's undefined? For the types
+ * that a conversion into the union would stop (strandedCoercionTrap); an object
+ * can be under an arm of another type, so none of its arms may be one. */
+export function strands(L: Lowerer, union: UnionType, type: IrType): boolean {
+  if (type.kind === "f64" || type.kind === "bool" || type.kind === "string") return L.armTag(union.unionId, type) < 0;
+  return (type.kind === "record" || type.kind === "array") && armsOf(L, union).every((a) => PRIMITIVE_ARMS.has(a.kind));
+}
+
+/** `left === right` where one of them `strands`. */
+export function strandedEquality(L: Lowerer, left: IrExpr, right: IrExpr, negated: boolean, loc: SrcLoc): IrExpr {
+  const same = slotDisjoint(L, left, right, loc);
+  return negated ? { kind: "unary", op: "!", operand: same, type: BOOL, loc } : same;
+}
+
 /** `left === right` for two operands `related` says may hold one object
  * under two arms, `rest` for two that can't. */
 function compare(L: Lowerer, left: IrExpr, right: IrExpr, negated: boolean, loc: SrcLoc, rest: (l: IrExpr, r: IrExpr, negated: boolean) => IrExpr): IrExpr {
@@ -146,6 +168,7 @@ export function lowerUnionEquality(
   const [union, other] = left.type.kind === "union" ? [left.type, right.type] : [right.type as UnionType, left.type];
   if (!L.eqComparableUnion(union.unionId)) return null;
   if (other.kind === "union" && !typeEquals(union, other)) return acrossUnions(L, left, right, negated, loc);
+  if (strands(L, union, other)) return strandedEquality(L, left, right, negated, loc);
   // An instance beside a union that lists only classes below its own.
   if (other.kind === "object") {
     const classes = armsOf(L, union).filter((a) => a.kind === "object");

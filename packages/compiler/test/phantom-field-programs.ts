@@ -65,6 +65,19 @@ show(N); show(B);`,
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 const f = (g: Tag): void => { console.log(g.ghost, g.ghost === undefined, g.ghost ?? "none", typeof g.ghost, g === N); if (g.ghost !== undefined) console.log("has", g.ghost); const { ghost, kind } = g; console.log(ghost, kind); };
 f(N); f(B);`,
+  // The slot has no arm for the other side (lowering/exprs/union-equality.ts strands).
+  "10-compared-with-a-value": `${T}
+${NB}
+interface O<V> { readonly k: string; readonly inner?: V }
+type U = Tag<number | boolean> | Record<string, string>;
+const log: string[] = [], pt = { x: 1 }, o: O<{ x: number }> = { k: "o" }, u = ((n: number): U => (n > 0 ? { kind: "u" } : {}))(1);
+const t = (s: string): Tag<number> => { log.push(s); return N; }, v = (s: string): number => { log.push(s); return 1; };
+const holds = <V extends Val>(g: Tag<V>, x: V): boolean => g.ghost === x;
+console.log(f(N), f(B), N.ghost === 1, N.ghost !== 1, true === B.ghost, holds(N, 1), o.inner === pt, u.ghost === 1);
+console.log(t("a").ghost === v("b"), v("c") !== t("d").ghost, log.join());
+const g = N.ghost, lost = g as number; // holds undefined, and its type has no arm for it
+console.log(N.ghost === lost, lost !== N.ghost);
+switch (g) { case 1: console.log("one"); break; default: console.log("other"); }`,
   "25-overload": `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 const on: { t: Tag; f: (v: Val) => void }[] = [];

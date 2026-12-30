@@ -40,7 +40,7 @@
  * theirs that its other rounds leave out silently is compiled there, and can
  * come to a stop of its own at run time (S122).
  *
- * PHANTOM FIELDS (GH #1166) are a form with two rules of its own, as it changes
+ * PHANTOM FIELDS (GH #1166) are a form with three rules of its own, as it changes
  * how types map and not one use, and can refuse what another form builds:
  *  - It is on in a round of the pair only if a lowering before that round asked
  *    for it. A program that needs another form only never meets it.
@@ -50,7 +50,13 @@
  *    module the rule for dynamic values refused (types/phantom-crossings.ts)
  *    says what it said then. Refused both ways without that rule, it says what
  *    the first try said, like any form.
- * To take it out, the second goes too (`withoutPhantoms`).
+ *  - With the engine, a round that has it on is lowered first without the getter
+ *    lift, if no lowering before asked for that. The lift makes a member dual
+ *    for a getter that no code reaches too, and the engine reads a record with
+ *    such a member as an empty one, silently (SEMANTICS.md S178, GH #1355). If
+ *    that gives no module, or asks for the lift, the round is lowered as listed.
+ * To take it out, the second and the third go too (`withoutPhantoms`,
+ * `withoutGetter`).
  *
  * TO TAKE A FORM OUT: its name leaves NEW_FORMS and Lift, and its `takes` and
  * `lifted` calls go. With no name left the pair is not there. It comes back
@@ -239,6 +245,22 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
     const on = rounds[i]!;
     return !withoutPhantoms && (phantomsAsked || askedFor(PHANTOM, i)) ? on : on.filter((s) => s !== PHANTOM);
   };
+  /** The module of the round at place `i`, `on`, without the getter lift, where
+   * that is to be tried first (the header) and is enough. Of a try that is not
+   * enough nothing is kept: the round is lowered as if there had been none. */
+  const withoutGetter = (i: number, on: Round): LowerResult | null => {
+    if (!noTypes || !on.includes(PHANTOM) || !on.includes(GETTER) || askedFor(GETTER, i)) return null;
+    ons[i] = on.filter((s) => s !== GETTER);
+    const module = lowerAgain(() => {
+      const o = attempt(i, false);
+      if ("error" in o || o.result.module === null || o.asked.has(GETTER)) return null;
+      outcomes[i] = o;
+      ran.push(o);
+      return o.result;
+    });
+    if (module === null) ons[i] = on;
+    return module;
+  };
   /** The lifts that came with the pair of the round at place `i`. */
   const broughtBy = (i: number): Round => ons[i]!.filter((s) => s !== OWN_TYPES && !rounds.slice(0, pairOf(i)).some((r) => r.includes(s)));
 
@@ -310,7 +332,7 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
         continue;
       }
       if (phantomsFrom < 0 && on.includes(PHANTOM)) phantomsFrom = i;
-      const module = lowerAgain(() => {
+      const module = withoutGetter(i, on) ?? lowerAgain(() => {
         const o = attempt(i, i === 0);
         if ("error" in o && o.error instanceof RefusedWithoutThem) {
           stopped = true;

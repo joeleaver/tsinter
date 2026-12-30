@@ -470,6 +470,14 @@ describe("the phantom fields", () => {
     expect(all({ asks: [T, N, P], ends: { TFGNP: "ruled out" } })).toEqual({ ran: ["FGNP", "TFGNP", "FGN", "TFGN"], built: false, says: ["TFGN"] });
     expect(said({ rounds: PHANTOMS, asks: [P], ends: { FGNP: "ruled out" } })).toEqual(["-"]);
   });
+  test("with the engine are tried first without a getter lift that nothing asked for", () => {
+    expect(all({ asks: [N, P], noTypes: true, ends: { FNP: "builds", FGNP: "builds" } })).toEqual({ ran: ["FNP"], built: true, says: [] });
+    // Not enough: the round as listed, and its words.
+    expect(all({ asks: [N, P], noTypes: true, ends: { FGNP: "builds" } })).toEqual({ ran: ["FNP", "FGNP"], built: true, says: [] });
+    expect(all({ asks: [P], noTypes: true })).toEqual({ ran: ["FNP", "FGNP"], built: false, says: ["FGNP"] });
+    expect(all({ asks: (on) => (on === "FNP" ? [G] : [N, P]), noTypes: true, ends: { FNP: "builds", FGNP: "builds" } }).ran).toEqual(["FNP", "FGNP"]);
+    expect(all({ asks: [G, P], noTypes: true, ends: { FGNP: "builds" } }).ran).toEqual(["FGNP"]);
+  });
   test("a module with them, if it fails, goes on with them", () => {
     const added = { unions: { allowed: true }, defaults: { allowed: true }, rounds: { from: undefined, next: 0, older: false, phantoms: false, hadPhantoms: false, refused: null } } as unknown as Parameters<typeof noteAdded>[0];
     const { built } = made({ rounds: PHANTOMS, asks: [T, N, P], ends: { FGNP: "builds" } }).tried;
