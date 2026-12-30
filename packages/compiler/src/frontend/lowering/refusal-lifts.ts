@@ -28,7 +28,15 @@
  * at the refusal, or the lift is never on.
  *
  * Where a refusal in JavaScript stops only the statement that runs it, the
- * module builds, and so nothing is lifted there. */
+ * module builds, and so nothing is lifted there.
+ *
+ * A LIFT THAT DEPENDS ON THE WHOLE LOWERING (GH #1330) can turn out not to be
+ * due once the lowering is finished, and the refusal is made after all
+ * (`withhold`). Such a refusal must not make the build keep another lowering:
+ * without the lift the program had none, so what the other one lacks (a generic
+ * function that Node has) would be new and silent. The round is refused. */
+
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 
 export type Lift =
   /** `r.n` on a union the checker narrowed to its records (GH #1133,
@@ -55,6 +63,7 @@ export type Lift =
  * (LowererMode.refusalLifts), and which others it met. */
 export class RefusalLifts {
   private readonly met = new Set<Lift>();
+  private kept: readonly ScrDiagnostic[] | null = null;
 
   /** `on`: the refusals lifted. */
   constructor(private readonly on: readonly Lift[] = []) {}
@@ -70,6 +79,17 @@ export class RefusalLifts {
    * met: ask `takes` too, at the refusal (see above). */
   lifted(lift: Lift): boolean {
     return this.on.includes(lift);
+  }
+
+  /** Refuses the round: a lift that is on was not given to one of its
+   * lowerings, which `refusals` then refused. */
+  withhold(refusals: readonly ScrDiagnostic[]): void {
+    this.kept ??= refusals;
+  }
+
+  /** What the round is refused with whatever it built, or null. */
+  get withheld(): readonly ScrDiagnostic[] | null {
+    return this.kept;
   }
 
   /** The lifts whose use was met and refused. */

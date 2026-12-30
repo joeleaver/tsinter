@@ -20,9 +20,11 @@
  * could have been left out, the lift is asked for (askForLift): the refusal of
  * a finished lowering is made here, so this is the place that asks. Where it is
  * on, it is on for every lowering of the walk alike, the ones with the generic
- * functions of `any` slots (S165) or the crossing of ambient unions included:
- * each is judged by its own nodes, and one that holds something unknown is
- * refused and dropped like one refused for anything else. */
+ * functions of `any` slots (S165) or the crossing of ambient unions included,
+ * and each is judged by its own nodes. Where one holds something unknown and is
+ * refused, the whole round is (RefusalLifts.withhold): dropping that lowering
+ * alone would leave a program without functions Node has. */
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { shapeHasReservedFields, type IrExpr, type IrJsOp, type IrLibFn, type IrStmt, type IrType } from "../../ir/nodes.js";
 import { isComposite, isCopyHelper, isDynType, isScalar, MUTATING_ARR, PASS_THROUGH, READING_ARR, tkey } from "./width-copy-tables.js";
 import type { WidthCx } from "./width-cx.js";
@@ -218,8 +220,11 @@ export function settleUnseen(cx: WidthCx): void {
   for (const args of cx.nullTests) noteDynEquality(cx, args);
 }
 
-/** After the judges, which `refused` a copy or not: asks for the lift where
- * it would have left something out of the count. */
-export function askForLift(cx: WidthCx, refused: boolean): void {
-  if (refused && !cx.unseen && (cx.mergeArgs.length > 0 || cx.nullTests.length > 0)) cx.L.refusalLifts.takes("merges and null tests beside a copy");
+/** After the judges, which made `refusals`: asks for the lift where it would
+ * have left something out of the count. With it on, and both uses counted all
+ * the same, no lowering of the round is an answer. */
+export function askForLift(cx: WidthCx, refusals: readonly ScrDiagnostic[]): void {
+  if (refusals.length === 0 || (cx.mergeArgs.length === 0 && cx.nullTests.length === 0)) return;
+  if (!cx.unseen) cx.L.refusalLifts.takes("merges and null tests beside a copy");
+  else if (cx.lifted) cx.L.refusalLifts.withhold(refusals);
 }

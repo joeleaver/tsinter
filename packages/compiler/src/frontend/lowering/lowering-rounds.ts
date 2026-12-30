@@ -38,7 +38,8 @@
  * the older lifts, for whatever good reason, would break it: a program can be
  * right only because of an older lift that nothing visibly asked for, or
  * because the types came before a lift.
- * A lift that nothing asked for is never on.
+ * A lift that nothing asked for is never on. One that a lowering of the round
+ * could not be given refuses the round (RefusalLifts.withhold).
  *
  * TO ADD A LIFT: append its name to LATER, and ask for it where the use is
  * refused (refusal-lifts.ts). Never add a round, and lower no program again from
@@ -407,7 +408,9 @@ export function lowerInRounds(
   const tried = tryWalks(ROUNDS, LATER, options.fromRound ?? 1, (on, mayStop) => {
     const settings = settingsOf(on);
     if (mayStop) settings.ownModules.mayStop = refusalsStand;
-    const result = lower(settings);
+    const lowered = lower(settings);
+    const { withheld } = settings.refusalLifts;
+    const result = withheld === null || lowered.module === null ? lowered : { ...lowered, module: null, diagnostics: [...withheld] };
     return { result, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
   }, options.dynamic === true);
   // Here every round is refused, and none has run again for what to say.

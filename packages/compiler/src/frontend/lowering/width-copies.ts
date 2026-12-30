@@ -105,5 +105,5 @@ export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   judgeWidthSites(cx);
   judgeDynSites(cx);
   judgeClassRests(cx);
-  askForLift(cx, L.diags.length > before);
+  askForLift(cx, L.diags.slice(before));
 }
