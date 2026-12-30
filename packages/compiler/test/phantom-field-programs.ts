@@ -458,10 +458,6 @@ console.log(f(N), f(B), N.ghost, N);`],
 ${NB}
 const r = N as unknown as Record<string, unknown>; r["gho" + "st"] = 7;
 console.log(f(N), f(B), N.ghost, N);`],
-  ["10-read-number", `${T}
-${NB}
-const v = N.ghost; let w: number = 3; if (v !== undefined) w = v + 1; w += N.ghost ?? 4;
-console.log(f(N), f(B), w, (N.ghost ?? 1) + 1);`],
   ["27-plain-other", `${T}
 interface Plain { readonly kind: string }
 ${NB}
@@ -639,4 +635,42 @@ const g = (k: string): string => {
   try { const l = by.get(k)!; l.push(N, B); let s = ""; for (const t of l) s += f(t); return s + l.length; } catch (e) { return (e as Error).name; }
 };
 console.log(g("m"), g("q"), by);`,
+};
+
+/** What is done with a phantom field's value: the checker calls it `V |
+ * undefined`, and each use answers as for a slot of that type
+ * (lowering/exprs/phantom-read.ts). */
+export const USES: Readonly<Record<string, string>> = {
+  "compared-with-a-value": `${T}
+${NB}
+interface O<V> { readonly k: string; readonly inner?: V }
+const log: string[] = [], pt = { x: 1 }, o: O<{ x: number }> = { k: "o" };
+const t = (s: string): Tag<number> => { log.push(s); return N; }, v = (s: string): number => { log.push(s); return 1; };
+const holds = <V extends Val>(g: Tag<V>, x: V): boolean => g.ghost === x;
+console.log(f(N), f(B), N.ghost === 1, N.ghost !== 1, true === B.ghost, holds(N, 1), o.inner === pt);
+console.log(t("a").ghost === v("b"), v("c") !== t("d").ghost, log.join());
+const g = N.ghost, lost = g as number; // holds undefined, and its type has no arm for it
+console.log(N.ghost === lost, lost !== N.ghost);`,
+  "nullish-default": `${T}
+${NB}
+interface L<V> { readonly k: string; readonly items?: readonly V[] }
+const l: L<number> = { k: "l" }, or = <V extends Val>(t: Tag<V>, d: V): V => t.ghost ?? d;
+console.log(f(N), f(B), N.ghost ?? 1, B.ghost ?? "text", or(N, 3), (l.items ?? [4]).length);`,
+  "10-read-number": `${T}
+${NB}
+const v = N.ghost; let w: number = 3; if (v !== undefined) w = v + 1; w += N.ghost ?? 4;
+console.log(f(N), f(B), w, (N.ghost ?? 1) + 1);`,
+  "optional-chain": `${T}
+${NB}
+interface L<V> { readonly k: string; readonly items?: readonly V[]; readonly inner?: { readonly v: V } }
+const l: L<number> = { k: "l" }, m: L<string> = { k: "m" };
+console.log(f(N), f(B), N.ghost?.toFixed(1), l.items?.length, l.items?.map((x) => x + 1), m.inner?.v ?? "none", m.inner?.v.length);`,
+  "default-in-a-pattern": `${T}
+${NB}
+interface L<V> { readonly k: string; readonly items?: readonly V[] }
+const l: L<number> = { k: "l" }, { ghost: g = 5 } = N, { items: [first] = [8] } = l, neg = ({ ghost: h = true }: Tag<boolean>): boolean => !h;
+console.log(f(N), f(B), g + 1, first, neg(B));`,
+  "logical-operators": `${T}
+${NB}
+console.log(f(N), f(B), N.ghost || 3, N.ghost && 1, N.ghost != null && N.ghost > 2);`,
 };

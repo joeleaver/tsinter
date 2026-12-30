@@ -5,6 +5,14 @@ import { IrExpr, IrStmt, IrType, SrcLoc, isUnitType } from "../../../ir/nodes.js
 import { checksNarrowing } from "../../../ir/class-unions.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
 
+/** The names of the helpers that answer a phantom field's read at the type
+ * the checker believes in (phantom-read.ts). */
+export const PHANTOM_READ = "%phantom.read.";
+
+/** The read in a phantom field's answer, which is all that evaluating the
+ * answer does; null for any other expression. */
+const phantomReadOf = (e: IrExpr): IrExpr | null => (e.kind === "call" && e.callee.startsWith(PHANTOM_READ) ? e.args[0]! : null);
+
   /** A static expression whose evaluation is unobservable — safe to DROP
    * (typeof's constant fold: JS evaluates the operand, but when nothing in
    * it can throw, call, write, or allocate observably, folding it away
@@ -204,6 +212,8 @@ export function mayReachGetter(e: IrExpr): boolean {
     const r = n as Record<string, unknown>;
     if (typeof r["kind"] === "string") {
       if (r["kind"] === "toString") return (r["operand"] as IrExpr).type.kind !== "string" && (r["operand"] as IrExpr).type.kind !== "f64" || reaches(r["operand"]);
+      const phantom = phantomReadOf(n as IrExpr);
+      if (phantom !== null) return reaches(phantom);
       if (!INERT.has(r["kind"] as IrExpr["kind"])) return true;
       if (r["kind"] === "recordGet") {
         const g = n as IrExpr & { kind: "recordGet" };
@@ -271,6 +281,8 @@ export function holdGetterRead<T extends IrExpr | null>(L: Lowerer, e: IrExpr, l
  * may answer (mayRunGetter). */
 export function pureReemittable(e: IrExpr): boolean {
     if (e.kind === "varRef") return true;
+    const phantom = phantomReadOf(e);
+    if (phantom !== null) return pureReemittable(phantom);
     if (e.kind === "recordGet" || e.kind === "fieldGet") return !mayRunGetter(e) && pureReemittable(e.obj);
     // The trust-the-checker narrowing bridges over a pure read: extraction
     // and downcast are reads too (the +1 on ref payloads is RC bookkeeping,

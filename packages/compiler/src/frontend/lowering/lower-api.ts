@@ -160,7 +160,7 @@ export interface LowerResult {
    * (lowering-rounds.ts). */
   newForms?: true;
   /** Set on a module whose round had the phantom fields' lift on
-   * (lowering-rounds.ts, IF_ASKED). */
+   * (lowering-rounds.ts). */
   phantomFields?: true;
 }
 

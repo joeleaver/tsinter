@@ -10,6 +10,7 @@ import { BOOL, DYN, F64, IrExpr, IrRecordShape, IrStmt, IrType, UNDEFINED_T, acc
 import { locOf } from "../../program.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { bindOnce } from "../exprs/operands.js";
+import { phantomRead } from "../exprs/phantom-read.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { patternBindingType, patternKeyNameOf } from "./destructure-common.js";
@@ -64,7 +65,8 @@ import { patternBindingType, patternKeyNameOf } from "./destructure-common.js";
    * reaches here through a temp. `out` is the statement list the pattern
    * lowers into (a default that suspends runs there). */
   export function undefArmDefault(L: Lowerer, blame: ts.Node, init: ts.Expression, value: IrExpr, bodyT: IrType, out: IrStmt[]): IrExpr {
-    return settleDefault(L, init, undefArmValue(L, blame, init, value, bodyT), out);
+    const read = phantomRead(L, value, () => L.withUndefinedArmOf(bodyT));
+    return settleDefault(L, init, undefArmValue(L, blame, init, read, bodyT), out);
   }
 
 /** A default's conditional as the pattern uses it. A default that awaits

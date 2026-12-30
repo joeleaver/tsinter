@@ -12,7 +12,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Lift } from "../src/frontend/lowering/refusal-lifts.js";
 import { compile } from "../src/index.js";
 import { build, nodeRun, outputOf, program, write } from "./implemented-module-programs.js";
-import { AS_BEFORE, BESIDE_SLOTS, BY_RULE, DYNAMIC, EV_DEFINED, EV_FROM_UNKNOWN, EV_GUARD, EV_IMPORT, EV_LIB, EV_MAIN, EV_SAVE, EV_TYPES, EV_TYPES_EXPORTED, GET, NB, NEAR, OTHERS, QUIET, STATIC, T, WAYS } from "./phantom-field-programs.js";
+import { AS_BEFORE, BESIDE_SLOTS, BY_RULE, DYNAMIC, EV_DEFINED, EV_FROM_UNKNOWN, EV_GUARD, EV_IMPORT, EV_LIB, EV_MAIN, EV_SAVE, EV_TYPES, EV_TYPES_EXPORTED, GET, NB, NEAR, OTHERS, QUIET, STATIC, T, USES, WAYS } from "./phantom-field-programs.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 const state = vi.hoisted(() => ({
@@ -77,7 +77,7 @@ const ROWS: Row[] = [
   together("nothing-dynamic", STATIC),
   together("into-dynamic-values-and-back", DYNAMIC),
   together("quiet-collections", QUIET),
-  ...Object.entries({ ...EV_DEFINED, ...BESIDE_SLOTS }).map(([id, src]) => ({ id, src })),
+  ...Object.entries({ ...EV_DEFINED, ...BESIDE_SLOTS, ...USES }).map(([id, src]) => ({ id, src })),
   { id: "events-global", src: EV_MAIN + EV_SAVE, files: { "types.d.ts": EV_TYPES, "events.ts": EV_LIB }, tsconfig: TSCONFIG },
   { id: "events-module", src: EV_IMPORT("./types.d.ts") + EV_MAIN + EV_FROM_UNKNOWN, files: { "types.d.ts": EV_TYPES_EXPORTED, "events.ts": EV_IMPORT("./types.d.ts") + EV_LIB + EV_GUARD }, tsconfig: TSCONFIG },
   { id: "events-declare-module", src: EV_IMPORT("evtypes") + EV_MAIN, files: { "types.d.ts": `declare module "evtypes" {\n${EV_TYPES_EXPORTED}\n}`, "events.ts": EV_IMPORT("evtypes") + EV_LIB }, tsconfig: TSCONFIG },
@@ -87,6 +87,14 @@ const ROWS: Row[] = [
 const rec: Record<string, unknown> = { kind: "n" }; rec["gho" + "st"] = 7;
 const a: any = rec; const t: Tag<number> = a;
 console.log(f(N), f(B), f(t), t.ghost);`,
+  },
+  {
+    // It needs the spread too, and is right without the phantom fields.
+    id: "compared-beside-another-form",
+    src: `${T}
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+${SPREAD}
+console.log(N.ghost === 1, B.ghost !== true, B, out.join());`,
   },
   { id: "the-issue-with-dynamic", src: STATIC["01-issue"], dynamic: true },
 ];
@@ -159,15 +167,15 @@ const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 const t = o as Tag<number>;
 ${SPREAD}
 console.log(t.kind, N.kind, B.kind, out.length);`, true],
-    // The slot of undefined alone has no lowering for this `??`.
     ["n4-never-asked-for", `${T}
 const N: Tag<number> = { kind: "n" };
 ${SPREAD}
 console.log(N.ghost ?? 1, out.join());`, false],
+    // Object.values takes no slot of undefined alone.
     ["n4-asked-for-and-in-the-way", `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${SPREAD}
-console.log(N.ghost ?? 1, B.ghost ?? false, out.join());`, true],
+console.log(Object.values(N).length, B, out.join());`, true],
     // `m.get("a")` is a quiet call, and the add that starts with it is none.
     ["out-of-a-set-in-a-map", `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
@@ -189,7 +197,7 @@ const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${GET}
 ${SPREAD}
 const h = { get, tag: N };
-console.log(h.get("x"), h.tag, N.ghost ?? 1, B.ghost ?? false, out.join());`, true],
+console.log(h.get("x"), h.tag, Object.values(N).length, B, out.join());`, true],
   ];
   for (const [id, src, tried] of spread) {
     test(id, async () => {

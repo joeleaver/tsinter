@@ -9,6 +9,7 @@ import { soleAncestorArm } from "../lower-class-unions.js";
 import { owedCheck } from "../narrowing-owed.js";
 import { checkedRead } from "../record-families.js";
 import { asDynOperand } from "./unary.js";
+import { phantomMemberRead } from "./phantom-read.js";
 
 /** Checker-driven union narrowing. tsc's control-flow analysis narrows a
    * union-typed reference at use sites (`if (r.kind === "ok") { ...r... }`
@@ -20,7 +21,8 @@ import { asDynOperand } from "./unary.js";
    * the same union (unnarrowed use), to a SUB-union (partial narrowing —
    * unrepresentable without a re-tag), or to nothing (`never` in an
    * exhaustive default) leaves the expression union-typed. */
-  export function maybeNarrow(L: Lowerer, value: IrExpr, node: ts.Node): IrExpr {
+  export function maybeNarrow(L: Lowerer, read: IrExpr, node: ts.Node): IrExpr {
+    const value = phantomMemberRead(L, read, node);
     // A read owed a check of its whole type (narrowing-owed.ts).
     const owed = L.narrowingAssert?.owed;
     const expr = owed?.owes(node) === true ? owedCheck(L, owed, node, value) : value;
