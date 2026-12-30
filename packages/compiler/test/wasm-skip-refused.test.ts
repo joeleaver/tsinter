@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { RefusedForSure, type SkipRefused } from "../src/frontend/lowering/final-refusal.js";
-import type { RoundSettings } from "../src/frontend/lowering/lowering-rounds.js";
+import type { RoundSettings, StepLowerings } from "../src/frontend/lowering/lowering-rounds.js";
 import { analyze, compile } from "../src/index.js";
 import { CLASS_OR_RECORD, DIFFERS, filesOf, NAMES, type ProgramName, TOO_BIG } from "./skip-refused-programs.js";
 
@@ -26,6 +26,17 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
   const on = ({ ownModules, refusalLifts }: RoundSettings): string =>
     // (`offers` leaves no note that a form was used.)
     [refusalLifts.offers("in beside a primitive") ? "N" : refusalLifts.offers("getter for a method") ? "G" : refusalLifts.offers("field of the records left") ? "F" : "", ownModules.on ? "T" : "", ownModules.files ? "X" : ""].join("") || "-";
+  /** `go`: which of the two goes of the step it is. */
+  const stepSeen = (go: string, step: StepLowerings): StepLowerings => ({
+    first: (round, as) => {
+      seen.made.push(`${go}step ${on(round)}`);
+      return step.first(round, as);
+    },
+    later: (left, round, as) => {
+      seen.made.push(`${go}later ${on(round)}`);
+      return step.later(left, round, as);
+    },
+  });
   const lowerInRounds: typeof real.lowerInRounds = (program, options, refusalsStand, lower, step) =>
     real.lowerInRounds(program, options, refusalsStand, (round) => {
       const at = seen.made.push(on(round)) - 1;
@@ -38,13 +49,10 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
         if (round.refusalLifts.final) seen.final.push(on(round));
       }
     }, {
-      first: (round, as) => {
-        seen.made.push(`step ${on(round)}`);
-        return step!.first(round, as);
-      },
-      later: (left, round, as) => {
-        seen.made.push(`later ${on(round)}`);
-        return step!.later(left, round, as);
+      ...stepSeen("", step!),
+      withLiterals: () => {
+        const literals = step!.withLiterals!();
+        return literals && stepSeen("literals' ", literals);
       },
     });
   return { ...real, lowerInRounds };
@@ -91,7 +99,8 @@ async function alike(name: string, files: Record<string, string>): Promise<{ off
 /** What is made with nothing put off and with rounds put off, by the switches
  * of each: F and G the lifts (G has F too), N the
  * new forms and those, T the types, X those of modules that a file implements; `final`: the rounds
- * that come to a constant none of their lowerings compiles. */
+ * that come to a constant none of their lowerings compiles. "literals'": the
+ * second go of the step (GH #1138). */
 const MADE: Record<ProgramName, { off: string; on: string; final: string; refused?: true }> = {
   "a slot": { off: "-, step -", on: "-, step -", final: "-" },
   "a lift": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), (N), (NT), (NX), (NTX), (GX), (GTX), step -, F, step F", final: "-, F" },
@@ -126,6 +135,15 @@ const MADE: Record<ProgramName, { off: string; on: string; final: string; refuse
   "a missing value, a crossing without the tests, a lift": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), (N), (NT), (NX), (NTX), (GX), (GTX), step -, F, step F", final: "-, F" },
   "a missing value, two literals, the crossing": { off: "-, step -", on: "-, step -", final: "-", refused: true },
   "develop's newer uses, a missing value, a form": { off: "-, N, step -, step N", on: "-, (N), (NT), (NX), (NTX), step -, N, step N", final: "-, N" },
+  "a literal's member": { off: "-, step -, literals' step -", on: "-, step -, literals' step -", final: "-" },
+  "a literal's member, a lift": { off: "-, F, step -, step F, literals' step -, literals' step F", on: "-, (F), (FT), (G), (GT), (N), (NT), (NX), (NTX), (GX), (GTX), step -, F, step F, literals' step -, literals' step F", final: "-, F" },
+  "a literal's member, a lift asked for, a family": { off: "-, F, step -, step F, literals' step -", on: "-, (F), (FT), (G), (GT), (N), (NT), (NX), (NTX), (GX), (GTX), step -, F, step F, literals' step -", final: "-, F" },
+  "a literal's member, own types, a form": { off: "-, T, N, NT, step -, step T, step N, step NT, literals' step -, literals' step T, literals' step N, literals' step NT", on: "-, (T), (FT), (GT), (N), (NT), (NX), (NTX), (GTX), step -, T, step T, N, step N, NT, step NT, literals' step -, literals' step T, literals' step N, literals' step NT", final: "-, T, N, NT" },
+  "a literal's member, two literals, a lift": { off: "-, F, step -, step F, literals' step -, literals' step F", on: "-, (F), (FT), (G), (GT), (N), (NT), (NX), (NTX), (GX), (GTX), step -, F, step F, literals' step -, literals' step F", final: "-, F", refused: true },
+  "a literal's member, a Proxy, a lift asked for": { off: "-, F, step -, step F, literals' step -, literals' step F", on: "-, (F), (FT), (G), (GT), (N), (NT), (NX), (NTX), (GX), (GTX), step -, F, step F, literals' step -, literals' step F", final: "-, F", refused: true },
+  // (No round meets that module, so none with its types has a step.)
+  "types of a file's module behind the slot, a lift asked for": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), (N), (NT), (NX), (NTX), (GX), (GTX), step -, F, step F", final: "-, F", refused: true },
+  "types of a file's module behind the slot, a literal's member, a lift asked for": { off: "-, F, step -, step F, literals' step -, literals' step F", on: "-, (F), (FT), (G), (GT), (N), (NT), (NX), (NTX), (GX), (GTX), step -, F, step F, literals' step -, literals' step F", final: "-, F", refused: true },
   "two literals": { off: "-, step -", on: "-, step -", final: "-", refused: true },
   "two literals, a lift asked for": { off: "-, F, step -, step F", on: "-, (F), (FT), (G), (GT), (N), (NT), (NX), (NTX), (GX), (GTX), step -, F, step F", final: "-, F", refused: true },
   "a Proxy, everything asked for": { off: "-, F, T, FT, step -, step F, step T, step FT", on: "-, (F), (T), (FT), (G), (GT), (N), (NT), (NX), (NTX), (GX), (GTX), step -, F, step F, T, step T, FT, step FT", final: "-, F, T, FT", refused: true },

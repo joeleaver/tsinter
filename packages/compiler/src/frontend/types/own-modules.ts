@@ -171,13 +171,14 @@ export class OwnModules {
     private readonly known: { readonly answers: Map<string, Whose>; requested: Set<string> | null; unread: boolean | null } = { answers: new Map(), requested: null, unread: null },
   ) {}
 
-  /** The same modules, for another lowering. */
-  again(on: boolean, files: boolean, links?: ReadonlyMap<string, ts.SourceFile>): OwnModules {
-    return new OwnModules(this.program, on, files, links, this.known);
+  /** The same modules, for another lowering. `apart`: what that meets is not
+   * said here (`metFile`). */
+  again(on: boolean, files: boolean, links?: ReadonlyMap<string, ts.SourceFile>, apart = false): OwnModules {
+    return new OwnModules(this.program, on, files, links, apart ? { ...this.known, answers: new Map(this.known.answers) } : this.known);
   }
 
-  /** Has any lowering met a module that a file of the program implements, one
-   * that threw included? */
+  /** Has any lowering but those apart met a module that a file of the program
+   * implements, one that threw included? */
   get metFile(): boolean {
     return [...this.known.answers.values()].includes("file");
   }

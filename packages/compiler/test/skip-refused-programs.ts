@@ -118,6 +118,17 @@ const bag = (members: string, value: string): string =>
   `${TYPES}${F}interface Bag { ${members} }\nexport const bag: Bag = { ${value} };\nconsole.log(bag.a, bag.get("x").blueprint);\n`;
 const GET = "get(n: string): One; get(n: string, r: string): Row";
 
+/** Compiles only in the second go of the step (GH #1138). */
+const LITERAL = `function held(n: "x"): number;
+function held(n: "t"): string;
+function held(n: string): number | string { return n === "x" ? 1 : "s"; }
+const holder = { held };
+console.log(holder.held("x"), holder.held("t"), holder.held === held);
+`;
+/** The type of a file's module, which a lowering meets only once `over` has
+ * its slot. */
+const BEHIND = `console.log(over.get(((p: Pf): string => String(p.x))({ x: 1, y: 2 })).blueprint);\n`;
+
 /** The interface's member J is stored as its class C in the first lowering of a
  * round, where the constant is refused at the method after it, and as its record,
  * which is dynamic, in the second: the constant compiles then (S157). */
@@ -212,6 +223,14 @@ const SOURCES = {
   "a missing value, a crossing without the tests, a lift": OVER + MISSING.replace("g1(); fill", "fill") + UNCHECKED + READ,
   "a missing value, two literals, the crossing": OVER + MISSING + AMBIENT + TWO,
   "develop's newer uses, a missing value, a form": OVER + NEWER + MISSING + IN,
+  "a literal's member": OVER + LITERAL,
+  "a literal's member, a lift": OVER + LITERAL + READ,
+  "a literal's member, a lift asked for, a family": OVER + LITERAL + ASK + FAMILY,
+  "a literal's member, own types, a form": OVER + LITERAL + ADD + IN,
+  "a literal's member, two literals, a lift": OVER + LITERAL + TWO + READ,
+  "a literal's member, a Proxy, a lift asked for": OVER + LITERAL + PROXY + ASK,
+  "types of a file's module behind the slot, a lift asked for": OVER + BEHIND + ASK,
+  "types of a file's module behind the slot, a literal's member, a lift asked for": OVER + BEHIND + LITERAL + ASK,
   "two literals": OVER + TWO,
   "two literals, a lift asked for": OVER + ASK + TWO + FAMILY,
   "a Proxy, everything asked for": OVER + PROXY + ADD + READ + TUPLE + AMBIENT,
