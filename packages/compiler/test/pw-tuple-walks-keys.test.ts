@@ -389,6 +389,8 @@ const REFUSALS: { row: Row; expected: string }[] = [
     ["R6 the tuple is a copy of a list out of an any", "const q = [1, 2, 3];\nconst h = (a: any): P3 => a;\nconst u = h(q).map((x) => { q.pop(); return x; }) as P3;", "where the program also takes"],
     ["R7 a list", "const u = [...t].map((x) => x) as P3;", "SC2002"],
     ["R8 a literal with a spread", "const u = [...[1, 2], 3].map((x) => x) as P3;", "SC2002"],
+    ["R9 the tuple is parsed from JSON, and something else keeps it", "let keep: any;\nconst h = (): P3 => (keep = JSON.parse(\"[1,2,3]\"));\nconst u = h().map((x) => { keep.pop(); return x; }) as P3;", "where the program also takes"],
+    ["R10 a copy of the tuple under another type is resized", "const w: [number | string, number, number] = t;\nconst l: (number | string)[] = w;\nconst u = t.map((x) => { l.pop(); return x; }) as P3;", "where the program also uses"],
   ] as const).map(([id, src, expected]) => ({
     row: row(`PWT-F${id}: a map result cast to a tuple is refused (GH #1318)`, `type P3 = [number, number, number];\nconst t: P3 = [1, 2, 3];\n${src}\nconsole.log(u);\n`),
     expected,

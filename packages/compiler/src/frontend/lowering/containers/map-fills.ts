@@ -4,9 +4,9 @@
  * `map` answers a list, and a list is not a tuple (SEMANTICS.md S164): one
  * whose length is not known stays refused where it meets a tuple's slot. Two
  * receivers have a length nothing can change while `map` runs:
- *   - a tuple. Its positions are fixed as long as no code holds it as a list
- *     it may resize (tuple-as-list.ts), which only the finished program
- *     tells;
+ *   - a tuple. Its positions are fixed as long as no code holds it, or what it
+ *     is a copy of or was copied into, as a list it may resize
+ *     (tuple-as-list.ts), which only the finished program tells;
  *   - an array literal without a spread and without holes. Only the
  *     callback's third argument reaches it, and that one has to be read only
  *     (tuple-arr-param.ts).
@@ -28,7 +28,7 @@ import { isBuiltinCallback } from "../builtins/builtin-callbacks.js";
 import { bodyReadsArguments } from "../calls/lambdas.js";
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { functionBoundTo } from "../island-views/freshness.js";
-import { entersFromDynamic, onlyReadAsLists } from "../tuple-as-list.js";
+import { lengthChanges } from "../tuple-as-list.js";
 import { tupleArrayParamReadOnly } from "./tuple-arr-param.js";
 
 /** A `map` whose result has a certain length. */
@@ -170,12 +170,7 @@ export function settleMapFills(L: Lowerer, functions: IrFunction[]): void {
   const resized = (shapeId: string): string | null => {
     const known = ways.get(shapeId);
     if (known !== undefined) return known;
-    const { opens } = L.shapes.get(shapeId) ?? {};
-    const type = L.fmt({ kind: "record", shapeId });
-    const way =
-      opens !== undefined && !(opens === "tuple" && onlyReadAsLists(functions, shapeId)) ? `uses a '${type}' as an array that may change its length`
-      : entersFromDynamic(L, functions, shapeId) ? `takes a '${type}' out of an 'any', where it is a copy of an array that may change its length`
-      : null;
+    const way = lengthChanges(L, functions, shapeId);
     ways.set(shapeId, way);
     return way;
   };

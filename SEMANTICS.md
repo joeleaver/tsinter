@@ -16061,12 +16061,18 @@ refused by name unless
 - a callback with the list as its third parameter only reads the length or
   elements of it, as GH #122 allows;
 - no code holds a tuple of the receiver's type as an array that could change
-  its length. A type that opens (above) passes where each opened tuple is
-  read in place, or goes to a local or to the parameter of one known function
-  that is only read: by index, `length`, `for...of`, `join`, `slice`,
-  `indexOf` or `includes`, or handed on in the same way;
-- no tuple of the receiver's type comes out of an `any`, where it is a copy
-  (S115), other than straight out of `JSON.parse`.
+  its length. The tuple may be held as an array, itself (above) or as a copy
+  of other elements (S125), where that array is only read, in place, in a
+  local or in the parameter of one known function: by index, `length`, a
+  spread, `for...of`, `join`, `slice`, `indexOf` or `includes`, or handed on
+  in the same way;
+- no tuple of the receiver's type crosses into or out of an `any` as a copy
+  (S115). What `JSON.parse` answers may, where the call is the whole
+  initializer, argument or returned value, so that nothing else holds it;
+- the same holds for every tuple type that a tuple of the receiver's type is
+  copied into or from (`const w: [A | B, A] = t`, by itself or inside a
+  record, a list, a union or a function's parameters and result), and none is
+  copied into a type that is neither a tuple nor an array.
 
 A cast in a union's slot (`c ? (t.map(f) as T) : null`, a field `p?: T`)
 still stops at run time in a program that builds without the fill.
@@ -16074,8 +16080,10 @@ still stops at run time in a program that builds without the fill.
 A list that a cast or a type guard puts under a tuple type without a slot in
 between is read, measured and written as the list it is: `(xs as [A, B])[1]`
 past its end is `undefined`, and `(xs as [A, B]).length` is its own length.
-That holds where the list may also be `undefined` or `null`, and the checker
-has ruled that out. In a union with any other type it is not told apart from
+Where the list may also be `undefined` or `null`, and the checker has ruled
+that out, reading or measuring what is missing throws Node's TypeError. So
+does writing to `undefined`; a write to `null` stops the program by name, as
+`list![1] = v` does (S122). In a union with any other type it is not told apart from
 the tuple.
 
 **Tested by:** `packages/compiler/test/wasm-tuple-open.test.ts` (one
