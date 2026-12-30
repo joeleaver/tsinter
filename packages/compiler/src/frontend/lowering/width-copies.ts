@@ -55,6 +55,8 @@
  *
  *   width-collect.ts      the collection walk over every function body,
  *                         with width-uses.ts's notes and use classifiers;
+ *   width-unseen.ts       the two uses a refusal lift leaves out of the
+ *                         count, and the programs it does so in (#1330);
  *   width-reach.ts        the reach sets, ctor leaks, value functions and
  *                         what a call can run (callReach, pairsOf);
  *   judge-width-sites.ts  S125 (b)'s judgement, asking width-copy-fresh.ts
@@ -79,6 +81,7 @@ import { judgeWidthSites } from "./judge-width-sites.js";
 import { collectUses } from "./width-collect.js";
 import { hasDynCrossing, isCopyHelper } from "./width-copy-tables.js";
 import { newWidthCx } from "./width-cx.js";
+import { askForLift } from "./width-unseen.js";
 import { buildReachSets, collectValueFns, findCtorLeaks, noteFoldedObservers } from "./width-reach.js";
 
 export { isCopyHelper } from "./width-copy-tables.js";
@@ -98,7 +101,9 @@ export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   buildReachSets(cx);
   findCtorLeaks(cx);
   collectValueFns(cx);
+  const before = L.diags.length;
   judgeWidthSites(cx);
   judgeDynSites(cx);
   judgeClassRests(cx);
+  askForLift(cx, L.diags.length > before);
 }

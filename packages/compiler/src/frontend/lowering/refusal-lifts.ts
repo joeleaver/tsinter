@@ -44,7 +44,12 @@ export type Lift =
   /** `c ? { ...v } : {}` in the slot of a map, `v` being `unknown` (GH #1323,
    * exprs/slot-map.ts). Asked for at the slot, before it is known whether the
    * program is refused for it. */
-  | "keys of a spread in a map slot";
+  | "keys of a spread in a map slot"
+  /** `{ ...p }` into a record with an index signature, and `v === null` on a
+   * dynamic `v`, in a program with a copy that S125 judges (GH #1330,
+   * width-unseen.ts). Asked for after the judgement, which is of the finished
+   * lowering. */
+  | "merges and null tests beside a copy";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

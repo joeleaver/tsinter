@@ -92,6 +92,8 @@ const xs: number[] = t;
 const USED = `size(xs), all.length, t[0]`;
 
 const KEPT: Row[] = [
+  // GH #1330: a test against the constant `null` is no identity test.
+  { id: "null-test-beside-a-copy", src: `type Full = { rows: { a: number }; season: number };\nconst v: unknown = JSON.parse("{}");\nconst show = (x: Readonly<Record<string, unknown>>): void => console.log(v !== null, null === v, v !== undefined, JSON.stringify(x));\nconst keep = (p: Partial<Full>): void => show({ ...p });\nconst full: Full = { rows: { a: 1 }, season: 2 };\nkeep(full);\nconsole.log(full.rows.a);` },
   { id: "string-guard-over-a-const-list", src: `${OLD}const KINDS = ["a", "b"] as const;\nconst isKind = (x: unknown): boolean => (KINDS as readonly unknown[]).includes(x);\nconsole.log(isKind("a"), isKind(t), ${USED});` },
   { id: "string-guard-over-a-string-list", src: `${OLD}const KINDS: string[] = ["a", "b"];\nconst isKind = (x: unknown): boolean => (KINDS as unknown[]).includes(x);\nconsole.log(isKind("a"), isKind("c"), ${USED});` },
   { id: "number-guard-over-codes", src: `${OLD}const CODES = [1, 2, 3];\nconst ok = (x: unknown): boolean => (CODES as unknown[]).indexOf(x) >= 0;\nconsole.log(ok(2), ok("2"), ${USED});` },

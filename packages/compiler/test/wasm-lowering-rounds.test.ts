@@ -10,9 +10,9 @@
  * module` blocks off, and the programs built there stop, are refused or answer
  * wrongly with them on.
  *
- * The search for a dynamic value (GH #1321) and the keys of a spread in a map
- * slot (#1323) have no round of their own: each is on in a further walk over the
- * same rounds. */
+ * The search for a dynamic value (GH #1321), the keys of a spread in a map slot
+ * (#1323) and the merges and null tests beside a copy (#1330) have no round of
+ * their own: each is on in a further walk over the same rounds. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,7 +37,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search", refusalLifts.lifted("keys of a spread in a map slot") && "keys"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search", refusalLifts.lifted("keys of a spread in a map slot") && "keys", refusalLifts.lifted("merges and null tests beside a copy") && "merges"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -197,6 +197,21 @@ const KEYS_PROGRAMS: typeof GETTER_PROGRAMS = [
     { id: "five-keys-and-a-getter", src: PRESS + KEYS },
   ]],
 ];
+/** #1330: only a program refused without the lift has it. In the first two the
+ * use is met in a generic function of an `any` slot alone, whose lowering (GH
+ * #870) S125 refuses, and the program is built without the function: with it
+ * the first would stop, and the second print undefined (the default lost). */
+const FULL = `type F = { rows: { a: number }; season: number };\nconst full: F = { rows: { a: 1 }, season: 2 };\n`;
+const IN_ANY = `${FULL}const o: { f: any } = { f: <T,>(q: T) => { const p: Partial<F> = full; const m: Record<string, unknown> = { ...p }; return 0; } };\n`;
+const MERGE_PROGRAMS: typeof GETTER_PROGRAMS = [
+  [1, ["none: built"], [
+    { id: "one-merge-in-any-before-a-stop", src: `${IN_ANY}const bad = (): void => { const a: any = "x"; const n: number = a; };\nif (o.f) bad();\nconsole.log("end");` },
+    { id: "one-merge-in-any-beside-a-default", src: `${IN_ANY}type P = [number, number];\nconst l: P[] = [];\nconst z: P | number = (l[0] as P | undefined) ?? 7;\nconsole.log(z);` },
+  ]],
+  [1, ["none: refused", "merges: built"], [
+    { id: "one-merge-through-optional-members", src: `${FULL}const merge = (p: Partial<F>): Record<string, unknown> => ({ ...p });\nconsole.log(JSON.stringify(merge(full)));` },
+  ]],
+];
 /** The round is the one each has without its search. */
 const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
   [1, ["none: built"], [
@@ -264,7 +279,7 @@ for (const [round, seen, rows] of PROGRAMS) {
   });
 }
 
-for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...SEARCH_PROGRAMS, ...KEYS_PROGRAMS]) {
+for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...SEARCH_PROGRAMS, ...KEYS_PROGRAMS, ...MERGE_PROGRAMS]) {
   describe(`built in round ${round}, ${rows[0]!.id} and the like: ${seen.length} lowerings`, () => {
     for (const row of rows) {
       for (const backend of ["wasm", "wasm-native"] as const) {
