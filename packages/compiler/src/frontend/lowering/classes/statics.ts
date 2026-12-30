@@ -16,6 +16,7 @@ import { propertyAssignedClassInfoOf } from "./class-expressions.js";
 import type { ClassInfo } from "./class-info.js";
 import { lowerClassDecoration, fenceDecorationThrows } from "./decorators.js";
 import { withInstanceBindings } from "./generics.js";
+import { afterClassRead } from "./missing-class.js";
 import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarchy.js";
 
 /** The class's members whose computed name may not hold the name its type
@@ -322,7 +323,10 @@ import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarch
       throughValue = true;
     }
     if (!info) return null;
-    return staticCallOn(L, call, access, info, throughValue);
+    const called = info;
+    return throughValue && direct === undefined && !access.questionDotToken
+      ? afterClassRead(L, access, () => staticCallOn(L, call, access, called, true))
+      : staticCallOn(L, call, access, called, throughValue);
   }
 
 /** True when a class-VALUE receiver can only hold `info`'s own class
@@ -487,10 +491,9 @@ import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarch
       );
     }
     if (found.field !== undefined) {
-      return L.maybeNarrow(
-        { kind: "varRef", localId: found.field.globalId, type: found.field.type, loc },
-        expr,
-      );
+      const read: IrExpr = { kind: "varRef", localId: found.field.globalId, type: found.field.type, loc };
+      return afterClassRead(L, expr, () => L.maybeNarrow(read, expr));
     }
-    return staticMethodValue(L, found.declarer, member, found.method, expr, loc);
+    const { declarer, method } = found;
+    return afterClassRead(L, expr, () => staticMethodValue(L, declarer, member, method, expr, loc));
   }

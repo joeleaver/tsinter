@@ -21,6 +21,7 @@ import { BOOL, F64, JSVAL, STRING, VOID, type IrExpr, type IrStmt, type SrcLoc }
 import type { Lowerer } from "../lowerer.js";
 import { PROTO_NAMES } from "../../types/array-iface.js";
 import { defineMessage, str } from "../integrity-messages.js";
+import { present } from "../exprs/present.js";
 import { at, bindLocal, tableOf, throwType } from "./table.js";
 import { noteExtrasCore } from "./live.js";
 
@@ -187,6 +188,7 @@ export function lowerArrayExtrasDefine(L: Lowerer, call: ts.CallExpression, memb
     stmts.push(d);
     values.push({ key: m.key, v });
   }
+  stmts.push({ kind: "exprStmt", expr: present(L, t(), { text: "Object.defineProperty called on non-object" }), loc });
   // A symbol is never an index or an inherited member's name (S158).
   if (lit === null && !symKey) {
     const line = ts.getLineAndCharacterOfPosition(call.getSourceFile(), call.getStart()).line + 1;

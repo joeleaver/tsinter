@@ -40,6 +40,7 @@ const PROGRAMS: Record<string, string> = {
   "Set iterated": use("Set<string>", `for (const v of x) console.log(v); console.log([...y]); x.forEach((v) => console.log(v));`),
   "string key": use("string", `const m = new Map<string, number>([[x, 1]]); console.log(m.get(y), m.has(x), x === y, x + y, x < y);`),
   "object element": use("{ a: number }", `const s = new Set<{ a: number }>([x]); console.log(s.has(y), x === y, x);`),
+  "promise awaited": use("Promise<number>", `void (async () => { console.log(await x); })();`),
   "bigint as unknown": use("bigint", `const f = (p: unknown): void => console.log(typeof p, p); f(x);`),
 };
 
