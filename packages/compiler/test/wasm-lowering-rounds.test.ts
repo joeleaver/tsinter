@@ -33,7 +33,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("map result that fills a tuple") && "fill"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -206,10 +206,10 @@ describe("with --dynamic the types stay off", () => {
       expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, "field+getter: built"]);
     }, 120_000);
     test(`after rounds that end with ${how}, and none builds`, async () => {
-      lowered.fails = { field: how, "field+getter": how };
+      lowered.fails = { field: how, "field+getter": how, "field+getter+fill": how };
       // The driver reports what a lowering throws, or throws it on.
       await expect(moduleOf(row(`dynamic-all-${how}`), "p")).rejects.toThrow("a test's");
-      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`]);
+      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`, `field+getter+fill: ${how}`]);
     }, 120_000);
   }
 });
