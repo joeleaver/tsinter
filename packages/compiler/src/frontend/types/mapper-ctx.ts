@@ -77,6 +77,9 @@ export interface TypeMapperCtx {
    * pinned instantiation they describe; null when ambiguous or when no
    * part names a mixin class node (lower-mixins.ts). */
   mixinIntersectionInstance?: (widened: ts.Type) => IrType | null;
+  /** A type that is or names a `NoInfer` found no mapping (namesNoInfer in
+   * ts7/no-infer.ts). */
+  noInferRefused?: () => void;
   /** True for the STANDARD LIBRARY's files — the shipped ambient .d.ts or a
    * lib.*.d.ts bundled with typescript (program.isSourceFileDefaultLibrary).
    * Map/RegExp/Promise recognition needs declaration provenance: the name

@@ -2,7 +2,7 @@
  * lowering-rounds.ts), over lowerings made up here. What they do to real
  * programs: wasm-lowering-rounds.test.ts. */
 import { describe, expect, test } from "vitest";
-import { addedOptions, buildProgram, noteAdded } from "../src/driver/kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, buildProgram, noteAdded } from "../src/driver/kept-defaults-build.js";
 import type { CompileResult } from "../src/driver/options.js";
 import { type LibHostState, setLibHost } from "../src/frontend/lib-host.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
@@ -22,7 +22,7 @@ const nameOf = (on: readonly Switch[]): string => on.map((s) => LETTER[s]).join(
 
 test("the rounds: none is added, and none moves", () => {
   expect(ROUNDS).toEqual([[], [F], [T], [T, F], [F, G], [T, F, G]]);
-  expect(LATER).toEqual([S, P]);
+  expect(LATER).toEqual([S, "type inside a NoInfer", P]);
 });
 /** The list with a further lift, or two. */
 const AT = { file: "main.ts", start: 0, end: 1 };
@@ -232,12 +232,15 @@ describe("a later lift is on in all the rounds, walked again in their order", ()
   test("a module says where its walk goes on", () => {
     const goesOn = (how: Walks): unknown[] => {
       const built = walked(how).tried.built!;
-      return [built.nextRound, built.refusedBefore?.map((d) => d.code)];
+      return [built.nextRound, built.lift];
     };
-    expect(goesOn({ needs: [S] })).toEqual([undefined, [S]]);
+    // And how many later lifts there were before the newest that came on.
+    expect(goesOn({ asks: [S] })).toEqual([undefined, undefined]);
+    expect(goesOn({ needs: [S] })).toEqual([undefined, { older: 0, driverSays: false }]);
+    expect(goesOn({ needs: [S], asks: (on) => (on === "S" ? [N] : []), ends: { S: ["refused"], N: ["refused"] } })).toEqual([undefined, { older: 1, driverSays: false }]);
     // Round 6 of the walk with the first lift, of seven numbers a walk.
-    expect(goesOn({ needs: [F, G, S], asks: [T] })).toEqual([13, [S]]);
-    expect(goesOn({ needs: [F, G, S] })).toEqual([14, [S]]);
+    expect(goesOn({ needs: [F, G, S], asks: [T] })).toEqual([13, { older: 0, driverSays: false }]);
+    expect(goesOn({ needs: [F, G, S] })).toEqual([14, { older: 0, driverSays: false }]);
     const from = walked({ from: 13, needs: [S] });
     expect(from.ran).toEqual(["TFGS"]);
   });
@@ -441,7 +444,7 @@ test("asking whether a refusal is lifted does not say its use was met", () => {
 });
 
 describe("a build that fails after the lowering", () => {
-  const says = (ok: boolean, what: string): CompileResult => ({ ok, what }) as unknown as CompileResult;
+  const says = (ok: boolean, what: string): CompileResult => ({ ok, what, diagnostics: [] }) as unknown as CompileResult;
   const REFUSED = [{ code: "SC1090" }] as unknown as LowerResult["diagnostics"];
   /** A program with a module in each round from `at` on, of which the one of
    * round `works` builds; the crossing's module is of the round before the one
@@ -511,5 +514,27 @@ describe("a build that fails after the lowering", () => {
     // Neither builds: what the first said.
     expect(await run({ met: true })).toEqual({ tried: [...off, ...on], result: says(false, "off 1") });
     expect(await run({ met: true, throws: true })).toEqual({ tried: ["off 1", ...on], result: "failed off" });
+  });
+
+  test("the build with the lists: what it gives must load, and it comes after the one without the newest lift", async () => {
+    const loads = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
+    /** Without the lists a later lift gives a module that no engine takes, and
+     * without that lift the program is refused; with them the module is `bytes`. */
+    const run = async (bytes: Uint8Array) => {
+      const tried: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const { laterLifts, tupleLists } = addedOptions(added);
+        tried.push(`${tupleLists.on ? "on" : "off"} ${laterLifts ?? "all"}`);
+        if (!tupleLists.on) tupleLists.asked = true;
+        const lifted = !tupleLists.on && laterLifts === undefined;
+        noteAdded(added, (lifted ? { lift: { older: 1, driverSays: false } } : {}) as unknown as LowerResult, () => new Map());
+        if (!tupleLists.on && !lifted) return says(false, "refused");
+        return says(addedModuleRuns(added, tupleLists.on ? bytes : Uint8Array.of(1)), tried.at(-1)!);
+      });
+      return { tried, result };
+    };
+    const tried = ["off all", "off 1", "on all"];
+    expect(await run(loads)).toEqual({ tried, result: says(true, "on all") });
+    expect(await run(Uint8Array.of(1))).toEqual({ tried, result: says(false, "refused") });
   });
 });

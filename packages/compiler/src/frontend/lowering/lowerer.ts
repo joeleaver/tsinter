@@ -284,6 +284,7 @@ export class Lowerer extends LowererTypeState {
       genericClassInstance: (decl, ref) => withMapperHook(() => this.genericClassInstanceType(decl, ref)),
       mixinClassInstance: (decl) => mixinClassInstanceType(this, decl),
       mixinIntersectionInstance: (widened) => withMapperHook(() => mixinIntersectionInstanceType(this, widened)),
+      noInferRefused: () => void this.refusalLifts.takes("type inside a NoInfer"),
       isStdlibFile: this.isStdlibFile,
       isNpmFile: this.isNpmFile,
       ...(mode.ownModules !== undefined ? { ownModules: mode.ownModules } : {}),

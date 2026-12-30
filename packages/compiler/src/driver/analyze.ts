@@ -15,8 +15,13 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
   const lists: TupleLists = { on: false, asked: false };
   const result = analyzeOnce(entryPath, opts, lists);
   if (result.coverage.diagnostics.length === 0 || !lists.asked) return result;
-  const withLists = analyzeOnce(entryPath, opts, { on: true, asked: false });
-  return withLists.coverage.diagnostics.length === 0 ? withLists : result;
+  try {
+    const withLists = analyzeOnce(entryPath, opts, { on: true, asked: false });
+    return withLists.coverage.diagnostics.length === 0 ? withLists : result;
+  } catch {
+    // It failed with them: the report without them stands.
+    return result;
+  }
 }
 
 function analyzeOnce(entryPath: string, opts: AnalyzeOptions, tupleLists: TupleLists): AnalyzeResult {

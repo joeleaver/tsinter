@@ -53,6 +53,10 @@ export type Lift =
    * containers/dyn-needle-search.ts). It has the items cross into dynamic
    * code and compares them there, which S125 judges the whole program by. */
   | "search for a dynamic value"
+  /** A type with a `NoInfer` in it, which is the type inside (GH #1136,
+   * ts7/no-infer.ts). It is asked where such a type finds no mapping
+   * (types/map-type.ts); a lowering that lifts it never meets one. */
+  | "type inside a NoInfer"
   /** `t.map(f) as T`, T a tuple type of as many positions as `t` has items (GH
    * #1318, containers/map-fills.ts). */
   | "map result that fills a tuple"
