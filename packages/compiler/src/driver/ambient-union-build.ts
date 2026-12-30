@@ -57,7 +57,7 @@ const MAY_GROW: ReadonlySet<string> = new Set([
   // By reading. On with a string or regular expression method that takes a
   // piece. Its readers handle windows on another string's characters; a flat
   // string is the window from 0 to its length. A use that did not flatten one
-  // would be no valid module (crossedModuleRuns), a window being another type.
+  // would be no valid module (engineTakes), a window being another type.
   "strViewsLive",
   // Handled. On with a checked exit into a composite type, a copy that may
   // lack a key, or a function made dynamic (ir-facts.ts moduleCanLackKey). An
@@ -114,8 +114,6 @@ export const emitterTestsMissing = (mod: IrModule): boolean => addPresence(mod) 
 /** Node's own, which the project's libraries (no DOM) do not declare. */
 const engine = globalThis as unknown as { WebAssembly: { validate(bytes: Uint8Array): boolean } };
 
-/** Does an engine take a module with the crossing? One it does not is a
- * failure of the emitter that no check before it reports. */
-export function crossedModuleRuns(unions: AmbientUnionBuild, bytes: Uint8Array): boolean {
-  return !unions.crossed || engine.WebAssembly.validate(bytes);
-}
+/** Does an engine take the module? Which modules are asked about:
+ * kept-defaults-build.ts addedModuleRuns. */
+export const engineTakes = (bytes: Uint8Array): boolean => engine.WebAssembly.validate(bytes);

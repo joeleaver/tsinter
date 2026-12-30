@@ -1,6 +1,6 @@
 /* compile(): an executable build. */
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { emitWasmModule, surveyWasmModule, WasmUnsupportedError } from "../backend/wasm/emitter.js";
 import { EngineFormatError } from "../backend/wasm/engine.js";
@@ -145,7 +145,11 @@ async function buildExecutable(entryPath: string, opts: CompileOptions, lowered:
       ...irField,
     };
   }
-  if (!addedModuleRuns(added, bytes)) return { ok: false, diagnostics: [], sourceTexts };
+  if (!addedModuleRuns(added, bytes)) {
+    // What is built or refused in its place does not leave this one's IR.
+    if (wasmIrPath !== undefined) await rm(wasmIrPath);
+    return { ok: false, diagnostics: [], sourceTexts };
+  }
   await mkdir(dirname(wasmPath), { recursive: true });
   await writeFile(wasmPath, bytes);
   if (opts.backend === "wasm-native") {

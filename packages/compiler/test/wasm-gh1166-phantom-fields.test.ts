@@ -176,6 +176,8 @@ const N = make<number>("n"), B = make<boolean>("b");
 const is = (g: Tag | null): g is Tag => g === N || g === B;
 const t = o as Tag<number>;
 console.log(is(N), is(B), is(t));`);
+    // With the fields it would be a module that no engine takes (GH #1084).
+    same("a-module-that-does-not-load", `${T}\n${NB}\nconsole.log(f(N), f(B));\nnew Promise<void>(async () => {});`);
     // The import would come out empty (SEMANTICS.md S178), for another
     // object's getter too. With a tsconfig.json it is refused for something else.
     same("n7-import-beside-a-getter", `${T}\n${NB}\nconsole.log(f(N), f(B));

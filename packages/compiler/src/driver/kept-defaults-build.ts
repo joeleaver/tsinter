@@ -17,7 +17,9 @@
  * Around all of that go the phantom fields (LowerOptions.phantomFields, GH
  * #1166). Where nothing above gives a program, and a lowering asked for them,
  * all of it is done once more with them on in every lowering. A program that
- * builds without them is so the program it was before there were any.
+ * builds without them is so the program it was before there were any. A module
+ * that only they gave must load, as they can reach a mistake of the emitter's
+ * in lines that have nothing to do with them (GH #1084).
  *
  * The build again without the crossing starts at the first round, and can be
  * refused in every one, while the failed module left a round to go on from.
@@ -26,7 +28,7 @@
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
-import { type AmbientUnionBuild, buildAmbientUnions, crossedModuleRuns } from "./ambient-union-build.js";
+import { type AmbientUnionBuild, buildAmbientUnions, engineTakes } from "./ambient-union-build.js";
 import type { IrModule } from "../ir/nodes.js";
 import type { CompileResult } from "./options.js";
 
@@ -172,6 +174,7 @@ export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: 
  * the program without it, and nothing else. */
 export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.defaults.crossed;
 
-/** Does an engine take the module (crossedModuleRuns)? */
-export const addedModuleRuns = (a: AddedLowerings, bytes: Uint8Array): boolean =>
-  crossedModuleRuns(a.unions, bytes) && crossedModuleRuns(a.defaults, bytes);
+/** May the module go out? One with the crossing, with kept defaults, or that
+ * only the phantom fields gave must be one that an engine takes: where it is
+ * not, that is a failure of the emitter that no check before it reports. */
+export const addedModuleRuns = (a: AddedLowerings, bytes: Uint8Array): boolean => !(hasAdded(a) || a.phantoms.on) || engineTakes(bytes);
