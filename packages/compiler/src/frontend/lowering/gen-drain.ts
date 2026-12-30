@@ -46,7 +46,8 @@ export function genDrainCall(L: Lowerer, gen: IrExpr & { type: GenType }, outEle
   if (!name) {
     name = `%gen.drain.${helpers.size}`;
     helpers.set(key, name);
-    const gRef: IrExpr = { kind: "varRef", localId: "g.0", type: genT, loc };
+    // (Every caller has tested it.)
+    const gRef: IrExpr = { kind: "varRef", localId: "g.0", type: genT, known: true, loc };
     const outRef: IrExpr = { kind: "varRef", localId: "out.0", type: outT, loc };
     const loop: IrStmt[] = [
       { kind: "varDecl", localId: "res.0", init: { kind: "genResume", mode: "next", gen: gRef, arg: null, type: recT, loc }, loc },

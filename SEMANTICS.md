@@ -10844,12 +10844,39 @@ empty, a missing `join` separator is `,` and a missing base of a URL is none.
 The generated code tests such a value only where the program doesn't show it to
 be there, and once for a loop that can't change it: a loop that isn't too
 long is there twice, with the tests and without.
-In library mode a missing one given to a host function, or answered to the host
-where the interface says `list<u8>`, stops by name (S122).
-Still a trap where Node throws, past every `try`/`catch`: a missing generator or
-handle of the library (a timer, a stream), and a missing typed array given to a
-library function other than these (a file, socket or stream that is written,
-`zlib`, `TextDecoder.decode`, `Atomics.wait`).
+A missing generator throws at `g.next()`, `for…of`, `[...g]` and `yield* g`; one
+that a `[Symbol.iterator]()` answers throws `Result of the Symbol.iterator method
+is not an object`. A missing class value throws at `new C()` (`C is not a
+constructor`) and `v instanceof C` once the operands have run, and at a static
+member (`C.s`, `C.m()`, `C.s = v`) or its name (`C.name`). A missing Promise executor, WeakRef,
+TextEncoder, TextDecoder or StringDecoder throws at its use, a missing object
+given to `WeakMap.set`, `WeakSet.add`, `new WeakRef` or
+`FinalizationRegistry.register` as a missing symbol does, and a missing record
+at `r[k]` and `r[k] = v`, naming the key, and at `Object.defineProperty(r, k, …)`
+once the arguments have run. A missing tuple throws at `t.length`, at a method
+(`t.map(f)`, naming it), in a `for…of`, in a spread and in every destructuring,
+the empty pattern included. A missing instance of a class with
+`[Symbol.iterator]()`, or a missing record with one, is not iterable (`x is not
+iterable`); where this tier does not spell the source, the text is V8's for a
+value (`undefined is not iterable (cannot read property
+Symbol(Symbol.iterator))`), and so it is for a tuple's spread. Two texts differ
+from Node's here. Spread into a user function's call as anything but its last
+argument (`f(...i, 3)`), a missing instance reads `i is not iterable (cannot read
+property undefined)`, as in `f(...i)`, where Node has the text for a value, and
+so does a missing array. `const [a, b] = (undefined as unknown as I)` has the
+text for a value, where Node says only `undefined is not iterable`. A missing tuple
+read straight off a cast to an array (`(t as readonly T[]).length`, `[i]`,
+`[...(t as readonly T[])]`), or copied into an array of a wider element type,
+throws where S125 makes the copy and names its first position (`reading '0'`);
+Node throws at the first use and names that. `r[k]` and
+`t.length` in a loop are tested once, like a typed array.
+In library mode a missing string, boolean or typed array given to a host
+function, or a missing typed array answered to the host where the interface says
+`list<u8>`, stops by name (S122).
+Still a trap where Node throws, past every `try`/`catch`: a missing handle of the
+library (a timer, a stream, a readline interface), and a missing typed array
+given to a library function other than these (a file, socket or stream that is
+written, `zlib`, `TextDecoder.decode`, `Atomics.wait`).
 
 **A namespace's exported variable without an initializer** (`namespace M { export let x:
 T; }`) is `undefined` in Node from the moment the namespace's first block runs
@@ -10939,8 +10966,10 @@ one, through one shared cold path per message. What ends the program at a
 named fence instead (S122) is what Node's text cannot be spelled for: a
 `for…of` over an array whose iterable is not a variable/member/literal-index
 read, a spread source V8's spelling does not cover, a call through a callee
-that is not a plain name, member chain or simple element access, and a destructuring of a source V8
-spells some other way. None of them traps bare.
+that is not a plain name, member chain or simple element access, a destructuring of a source V8
+spells some other way, a `yield*` over a generator or an array that is not a plain name or
+`a || b` of names (V8 prints a run of `(intermediate value)`), a `new` whose callee V8 spells
+some other way, and a symbol-keyed member of an array-extending interface. None of them traps bare.
 
 (h) **`+` of a string-typed value holding `undefined` and a non-string.**
 `m[1] + 1`, `xs[3] + true` and `xs[3] + xs[4]` (both undefined) are the
@@ -16596,8 +16625,9 @@ console.log("end");
 ```
 
 Such a program doesn't test for a missing Map, Set, WeakMap, WeakSet, `bigint`,
-`symbol`, Error or RegExp either, nor for a missing array where only GH #1199
-added the test (`a.sort()`, `a.length = n`; S119): a caller wouldn't know of the
+`symbol`, Error, RegExp, generator, class value or codec either, nor for a missing
+array, tuple or record where only GH #1199 added the test (`a.sort()`,
+`a.length = n`, `t.length`, `r[k]`; S119): a caller wouldn't know of the
 TypeError. What reads one behaves as it did before those tests existed (GH #1259):
 the program ends at a null trap, past every `try`/`catch`. (`a.length = -1` throws
 its RangeError first, and `"message" in e` answers `true`.) `BigInt(x)` hands the

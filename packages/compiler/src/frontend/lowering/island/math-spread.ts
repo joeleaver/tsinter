@@ -12,6 +12,7 @@ import { undefFenceGuard, undefIterGuard, undefThrowGuard } from "../exprs/undef
 import { toNumberCanon } from "../exprs/undef-values.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
 import { mathConvert, mathOperand } from "./method-calls.js";
+import { afterStmts, testedNow } from "../exprs/carried-tests.js";
 
 export type MathSpreadName = "max" | "min" | "hypot";
 
@@ -49,7 +50,7 @@ export function lowerMathSpread(L: Lowerer, call: ts.CallExpression, name: MathS
       loc,
     }));
   }
-  return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: F64, loc };
+  return afterStmts(stmts, result, loc);
 }
 
 /** A dynamic argument's conversion can run user code (a valueOf), which
@@ -58,7 +59,7 @@ export function lowerMathSpread(L: Lowerer, call: ts.CallExpression, name: MathS
  * copy. Answers the reads. */
 function evaluateFirst(L: Lowerer, raw: IrExpr[], stmts: IrStmt[]): IrExpr[] {
   return raw.map((e): IrExpr => {
-    if (e.kind === "numLit" || e.kind === "strLit" || e.kind === "boolLit") return e;
+    if (e.kind === "numLit" || e.kind === "strLit" || e.kind === "boolLit") return testedNow(e, stmts);
     if (isLengthConstant(e)) return holdLengths(L, e, stmts, e.loc);
     const init: IrExpr = e.type.kind === "array" ? { kind: "arrayLit", elems: [e], spreads: [0], type: e.type, loc: e.loc } : e;
     const t = L.declareHiddenLocal("%mathArg", e.type);

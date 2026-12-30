@@ -44,7 +44,9 @@
 import * as ts from "../ts7/adapter.js";
 import { F64, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
+import { testedNow, withTest } from "./exprs/carried-tests.js";
 import { listUnderTupleRecv } from "./exprs/narrowing.js";
+import { presentRecv } from "./exprs/present.js";
 import { undefRecvGuardFor } from "./exprs/undef-guards.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -69,11 +71,16 @@ export function tupleCheckStmt(tuple: IrExpr, loc: SrcLoc): IrStmt {
  * where the build compiles those; else it answers the type's (GH #1385). */
 export function lowerTupleLength(L: Lowerer, expr: ts.PropertyAccessExpression, arity: number): IrExpr {
   const loc = locOf(expr);
-  const recv = L.lowerExpr(expr.expression);
-  const list = listUnderTupleRecv(L, expr.expression, recv, expr.questionDotToken !== undefined);
-  if (list !== null) return { kind: "arrIntrinsic", method: "length", receiver: undefRecvGuardFor(L, expr, list), args: [], type: F64, loc };
-  const dropped = plainDataChain(L, expr.expression) && pureRead(recv);
-  return { kind: "tupleLength", tuple: recv, arity, ...(dropped && { dropped }), type: F64, loc };
+  const value = L.lowerExpr(expr.expression);
+  const list = listUnderTupleRecv(L, expr.expression, value, expr.questionDotToken !== undefined);
+  if (list !== null) {
+    const receiver = expr.questionDotToken !== undefined ? list : undefRecvGuardFor(L, expr, list);
+    return { kind: "arrIntrinsic", method: "length", receiver, args: [], type: F64, loc };
+  }
+  const plain = plainDataChain(L, expr.expression) && pureRead(value);
+  const recv = presentRecv(L, expr, value);
+  if (!plain) return { kind: "tupleLength", tuple: recv, arity, type: F64, loc };
+  return withTest({ kind: "tupleLength", tuple: value, arity, dropped: true, type: F64, loc }, recv);
 }
 
 /** The number `e` is if every tuple length in it is its tuple's arity: `e`
@@ -108,12 +115,14 @@ export function readsLength(e: unknown): boolean {
 
 /** `e`, for a place that evaluates it after something with effects: where
  * it reads a tuple's length, evaluated now, into a hidden local declared in
- * `stmts`. An `e` that reads none is itself. */
+ * `stmts`. An `e` that reads none is itself, its tests apart: they run now. */
 export function holdLengths(L: Lowerer, e: IrExpr, stmts: IrStmt[], loc: SrcLoc): IrExpr {
-  if (!readsLength(e)) return e;
+  // (Its tests stay here where the length goes back to its place.)
+  const value = testedNow(e, stmts);
+  if (!readsLength(value)) return value;
   const t = L.declareHiddenLocal("%lenheld", e.type);
-  stmts.push({ kind: "varDecl", localId: t.id, init: e, held: true, loc });
-  return { kind: "lengthHeld", localId: t.id, value: e, type: e.type, loc: e.loc };
+  stmts.push({ kind: "varDecl", localId: t.id, init: value, held: true, loc });
+  return { kind: "lengthHeld", localId: t.id, value, type: e.type, loc: e.loc };
 }
 
 /** What an indexed receiver becomes once its index, made from a tuple's

@@ -21,15 +21,15 @@ const ALWAYS = [
 ];
 /** Counted with the shared checks: a weak collection's refused key, and the
  * tests for a missing value, which a module without them doesn't have. */
-const WITH_CHECKS = ["present", "mapIntrinsic", "setIntrinsic", "bytesSet"];
+const WITH_CHECKS = ["present", "mapIntrinsic", "setIntrinsic", "bytesSet", "newValue", "instanceOfValue", "recordKeyGet"];
 /** Throws nothing itself. */
 const NEVER = [
   "numLit", "strLit", "boolLit", "unitLit", "slotUndef", "isUndef", "arrHasUndef", "bin", "unary", "incDec", "assignExpr", "toBool",
   "logical", "strConcat", "strEq", "strCmp", "ternary", "nullish", "orDefault", "optChain", "chainRecv", "strIntrinsic", "regexLit",
   "templateStrings", "tplStringsDyn", "arrayLit", "arrayNewLen", "mapNew", "setNew", "hostCall", "closure", "callValue", "selfRef",
   "newPromise", "asyncDelegate", "promiseWithResolvers", "tupleOpen", "tupleLength", "lengthHeld", "tupleCheck", "new", "classRef",
-  "newValue", "instanceOfValue", "upcast", "promiseVoidWiden", "arityWiden", "downcast", "instanceOf", "typedIntegrity", "typedLevel",
-  "recordProto", "copyOrigin", "voidResolve", "typedDefined", "arrExtras", "recordLit", "recordKeyGet", "recordOvfKeys", "recordOrder",
+  "upcast", "promiseVoidWiden", "arityWiden", "downcast", "instanceOf", "typedIntegrity", "typedLevel",
+  "recordProto", "copyOrigin", "voidResolve", "typedDefined", "arrExtras", "recordLit", "recordOvfKeys", "recordOrder",
   "dynFrom", "dynFromJsval", "dynArrLit", "dynObjLit", "dynTest", "dynHasKey", "dynScalarEq", "seqExpr", "jsViewOfClass", "jsHoldsPromise",
   "jsFits", "unionWrap", "caughtTest", "caughtNarrow", "caughtToDyn", "unionNarrow", "unionIsTag", "unionEq", "varDecl", "assign",
   "exprStmt", "if", "while", "doWhile", "for", "switch", "arraySet", "forOf", "return", "fieldSet", "recordSet",

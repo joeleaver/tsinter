@@ -25,6 +25,7 @@ import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { isGlobalUndefined, isUndefExpr, mayHoldSlotUndef, undefElse } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
 import { typedNewCrossKind } from "../typed-ctor-value.js";
+import { afterStmts } from "../exprs/carried-tests.js";
 
 /* ── typed arrays / Buffer ─────────────────────────────────────────────── */
 
@@ -203,7 +204,7 @@ export function arrayBufferView(L: Lowerer, args: readonly ts.Expression[], what
     ? { kind: "boolLit", value: ix.hasLen === "present", type: BOOL, loc }
     : ix.hasLen;
   const result = build([abRef, ix.off, hasLen, ix.len]);
-  return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
+  return afterStmts(stmts, result, loc);
 }
 
 /** A view construction's `(byteOffset?, length?)` arguments, evaluated in
@@ -272,7 +273,7 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
     args = [ix.off, ix.len, ix.hasLen];
   }
   const result: IrExpr = { kind: "bytesIntrinsic", method: "dataViewNew", receiver: recv, args, bytesKind: "DataView", type: BYTES_U8, loc };
-  return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BYTES_U8, loc };
+  return afterStmts(stmts, result, loc);
 }
 
 /** `new DataView(x.buffer, byteOffset?, byteLength?)` (stdlib provenance).

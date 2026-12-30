@@ -53,6 +53,7 @@ export function isPresent(e: IrExpr, locals: ReadonlySet<string>, across?: Acros
       // A spread of a missing record gives missing fields.
       return e.known === true || (across?.fields.has(recordKey(e.shapeId, e.field)) === true && (e.spreadCopy !== true || isPresent(e.obj, locals, across)));
     case "arrayGet":
+    case "unionNarrow":
       return e.known === true;
     case "present":
     case "new":

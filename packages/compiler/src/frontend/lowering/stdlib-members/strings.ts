@@ -44,6 +44,7 @@ import {
   stringArg,
   guardedRecv,
 } from "./shared.js";
+import { inPlaceOf } from "../exprs/carried-tests.js";
 
 /* ── strings ─────────────────────────────────────────────────────────── */
 
@@ -138,7 +139,7 @@ export function lowerStringMemberExtra(L: Lowerer, call: ts.CallExpression, acce
     let pos: IrExpr;
     if (posRaw.type.kind === "f64") pos = posRaw;
     else if (isUnitType(posRaw.type) && posRaw.type.kind === "undefinedT") {
-      pos = droppableStatic(posRaw) ? num(NaN, loc) : { kind: "seqExpr", stmts: [exprStmt(posRaw, loc)], result: num(NaN, loc), type: F64, loc };
+      pos = droppableStatic(posRaw) ? inPlaceOf(posRaw, num(NaN, loc)) : { kind: "seqExpr", stmts: [exprStmt(posRaw, loc)], result: num(NaN, loc), type: F64, loc };
     } else return null;
     return bindOnce(L, recv, loc, (r) =>
       bindOnce(L, search, loc, (s) =>

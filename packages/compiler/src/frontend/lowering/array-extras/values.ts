@@ -19,7 +19,7 @@ import { newFnCtx } from "../fn-ctx.js";
 import type { Lowerer } from "../lowerer.js";
 import { crossesAsOwnView, ownViewExit } from "../ambient-own-view.js";
 import { arrayIfaceOfType } from "./members.js";
-import { extrasReceiver } from "./keys.js";
+import { extrasObject } from "./keys.js";
 import { at, tableOf } from "./table.js";
 
 const ref = (localId: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef", localId, type, loc });
@@ -66,7 +66,7 @@ const helpersOf = new WeakMap<Lowerer, Map<string, string>>();
  * keys hook): null when `arg` cannot carry named members. */
 export function lowerArrayExtrasValues(L: Lowerer, call: ts.CallExpression, member: string, arg: ts.Expression): IrExpr | null {
   if (member !== "values" && member !== "entries") return null;
-  const v = extrasReceiver(L, arg, `Object.${member}`);
+  const v = extrasObject(L, arg, `Object.${member}`);
   if (v === null) return null;
   const loc = at(call);
   const resultT = L.irTypeOf(call);

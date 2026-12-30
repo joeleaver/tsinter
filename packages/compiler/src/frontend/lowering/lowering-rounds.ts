@@ -52,6 +52,15 @@
  * it (LowerOptions.tupleLists, driver/kept-defaults-build.ts buildProgram). If
  * both fail, the program says what the first build says.
  *
+ * WHAT THE LATER WALKS AND THE SECOND BUILD MAY CHANGE. In the first build no
+ * later walk runs for a program that the first walk lowers, also where its module
+ * fails afterwards: the driver goes on in the same walk (tryWalks). Where a later
+ * walk is refused as well, it only chooses what the program says (refusalOf), and
+ * all it leaves is TupleLists.asked, which can only start the second build. That
+ * one runs only where the first gave no program at all, so none that is given is
+ * ever replaced, not even one whose module an engine would not load. In it a
+ * later walk can run also where the first build's first walk had a module.
+ *
  * THE RULE FOR ANY NEW FORM: one that was refused, or lowered to invalid IR, is
  * compiled only behind a lift or in such a second build after a failure. With
  * the lift off, the lowering is to the byte what it was before there was the
