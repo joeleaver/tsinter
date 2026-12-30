@@ -106,7 +106,8 @@ describe("which rounds run", () => {
     expect(ranFor({ asks: first, ends: { F: "throws" } })).toEqual(["-", "F", "TF", "FG"]);
     expect(ranFor({ asks: first, ends: { F: ["SC2001", "SC9001"] } })).toEqual(["-", "F", "TF", "FG"]);
     expect(ranFor({ asks: first, ends: { F: "throws", TF: ["SC9001"] } })).toEqual(["-", "F", "TF", "FG"]);
-    expect(ranFor({ asks: first, ends: { F: "throws", TF: ["SC9001"], FG: "throws" } })).toEqual(["-", "F", "TF", "FG", "TFG"]);
+    // The getter's second settles the last, which has the types too; not the one before it.
+    expect(ranFor({ asks: first, ends: { F: "throws", TF: ["SC9001"], FG: "throws" } })).toEqual(["-", "F", "TF", "FG", "TFG", "FGP"]);
     // The first proves nothing, so the types alone are tried; the lift's round settles the two last.
     expect(ranFor({ asks: [], ends: { "-": ["SC9001"] } })).toEqual(["-", "F", "T"]);
     expect(made({ asks: first, ends: { F: "throws", TF: "builds" } }).tried.built?.module).toBe(fibModule);
@@ -175,11 +176,11 @@ describe("what a program refused in every round says", () => {
   test("after a stop the first round runs to its end only where no round with the types can speak", () => {
     const one = made({ asks: OLD, ends: { "-": "stops" } });
     expect([codes(one.tried.refusal()), one.ran]).toEqual([["TF"], ["-", "T", "TF"]]);
-    const two = made({ asks: OLD, ends: { "-": "stops", T: "throws", TF: "throws", TFG: "throws" } });
+    const two = made({ asks: OLD, ends: { "-": "stops", T: "throws", TF: "throws", TFG: "throws", TFGP: "throws" } });
     // Until it is asked, nothing has run again: a caller can go on from here.
-    expect(two.ran).toEqual(["-", "T", "TF", "TFG"]);
+    expect(two.ran).toEqual(["-", "T", "TF", "TFG", "TFGP"]);
     expect(codes(two.tried.refusal())).toEqual(["F"]);
-    expect(two.ran.slice(4)).toEqual(["-", "F"]);
+    expect(two.ran.slice(5)).toEqual(["-", "F"]);
   });
 
   test("the last round that ran to its end is there for a caller to go on from", () => {
@@ -188,7 +189,7 @@ describe("what a program refused in every round says", () => {
       return l && [nameOf(l.on), codes(l.result), [...l.asked]];
     };
     expect(last({})).toEqual(["TFG", ["TFG"], []]);
-    expect(last({ asks: [T, F], ends: { TF: "throws", TFG: "throws" } })).toEqual(["T", ["T"], [F]]);
+    expect(last({ asks: [T, F], ends: { TF: "throws", TFG: "throws", TFGP: "throws" } })).toEqual(["T", ["T"], [F]]);
     // One past the last round: none runs.
     const past = made({ from: ROUNDS.length + 1 });
     expect([past.ran, past.tried.built, past.tried.last]).toEqual([[], null, null]);
@@ -255,19 +256,19 @@ describe("with --dynamic no round has the types", () => {
     expect(dyn({ asks: [] })).toEqual([["-"], ["-"]]);
     expect(dyn({ asks: [T] })).toEqual([["-"], ["-"]]);
     expect(dyn({ asks: [], ends: { "-": broken } })).toEqual([["-", "F"], ["SC9001"]]);
-    expect(dyn({ ends: { "-": broken, F: broken, FG: broken } })).toEqual([["-", "F", "FG"], ["SC9001"]]);
+    expect(dyn({ ends: { "-": broken, F: broken, FG: broken } })).toEqual([["-", "F", "FG", "FGP"], ["SC9001"]]);
     expect(dyn({ ends: { F: broken } })).toEqual([["-", "F", "FG"], ["FG"]]);
     expect(dyn({ ends: { F: "throws" } })).toEqual([["-", "F", "FG"], "died in F"]);
-    expect(dyn({ ends: { FG: "throws" } })).toEqual([["-", "F", "FG"], ["F"]]);
+    expect(dyn({ ends: { FG: "throws" } })).toEqual([["-", "F", "FG", "FGP"], ["F"]]);
     expect(made({ ends: { F: "throws", FG: "builds" }, noTypes: true }).tried.built?.module).toBe(fibModule);
   });
 
-  /** The rounds of a program whose lowerings ask for both lifts and end as said. */
+  /** The rounds of a program whose lowerings ask for the two older lifts and end as said. */
   const lowerings = (dynamic: boolean, ends: Record<string, "throws" | "SC9001">): string[] => {
     const ran: string[] = [];
     const lower = ({ ownModules, refusalLifts }: RoundSettings): LowerResult => {
       const has = (lift: Lift): boolean => refusalLifts.takes(lift);
-      const name = nameOf([...(ownModules.on ? [T] : []), ...([F, G] as const).filter(has)] as Round);
+      const name = nameOf([...(ownModules.on ? [T] : []), ...([F, G] as const).filter(has), ...(refusalLifts.lifted(P) ? [P] : [])] as Round);
       ran.push(name);
       if (ends[name] === "throws") throw new Error("a test's");
       return { module: null, diagnostics: [{ code: ends[name] ?? "SC1090" }] } as unknown as LowerResult;
@@ -283,7 +284,7 @@ describe("with --dynamic no round has the types", () => {
     expect(lowerings(true, {})).toEqual(["-", "F", "FG"]);
     for (const end of ["throws", "SC9001"] as const) {
       expect(lowerings(true, { F: end })).toEqual(["-", "F", "FG"]);
-      expect(lowerings(true, { F: end, FG: end })).toEqual(["-", "F", "FG"]);
+      expect(lowerings(true, { F: end, FG: end })).toEqual(["-", "F", "FG", "FGP"]);
       // Without --dynamic they come on after it.
       expect(lowerings(false, { F: end })).toEqual(["-", "F", "TF", "FG"]);
     }

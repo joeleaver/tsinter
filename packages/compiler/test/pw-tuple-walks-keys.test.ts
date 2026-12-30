@@ -295,7 +295,7 @@ const dbl = (x: number): number => x * 2;
 const at = (d: number): P3 => [d * 1.4, d + 0.6, 2];
 const way = [...Array(3).keys()].map((i) => at(i).map(Math.round) as P3);
 const ret = (p: P3): P3 => p.map((x, i) => x * 10 + i) as P3;
-const pair = <T, U>(p: [T, T], f: (x: T) => U): [U, U] => p.map(f) as [U, U];
+const pair = <T, U>(p: [T, T], f: (x: T) => U): [U, U] => p.map((x) => f(x)) as [U, U];
 const t: P3 = [1, 2, 3];
 const u = t.map(dbl) as P3;
 const box: Box = { min: (u.map(dbl) as P3), max: t.map(dbl) as unknown as P3 };
@@ -383,9 +383,12 @@ const REFUSALS: { row: Row; expected: string }[] = [
   ...([
     ["R1 the program resizes such a tuple through an array", "const l: number[] = t;\nconst u = t.map((x) => { l.length = 1; return x; }) as P3;", "SC1090 a '.map()' result cast to a tuple type where the program also uses"],
     ["R2 the callback gets the array", "const u = t.map((x, i, all) => { all.pop(); return x; }) as P3;", "with a callback that takes the array"],
-    ["R3 the callback takes more than its type says", "const g = (x: number, i = 5): number => x + i;\nconst f: (x: number) => number = g;\nconst u = t.map(f) as P3;", "may be a function that takes more parameters"],
-    ["R4 a list", "const u = [...t].map((x) => x) as P3;", "SC2002"],
-    ["R5 a literal with a spread", "const u = [...[1, 2], 3].map((x) => x) as P3;", "SC2002"],
+    ["R3 the callback takes more than its type says", "const g = (x: number, i = 5): number => x + i;\nconst f: (x: number) => number = g;\nconst u = t.map(f) as P3;", "where the callback is not a function written at the call"],
+    ["R4 the callback is a function out of a list", "const fs: ((x: number) => number)[] = [(x) => x];\nconst u = t.map(fs[0]!) as P3;", "where the callback is not a function written at the call"],
+    ["R5 an unknown function gets the array", "const fs: ((l: number[]) => void)[] = [(l) => { l.pop(); }];\nconst u = t.map((x) => { fs[0]!(t); return x; }) as P3;", "where the program also uses"],
+    ["R6 the tuple is a copy of a list out of an any", "const q = [1, 2, 3];\nconst h = (a: any): P3 => a;\nconst u = h(q).map((x) => { q.pop(); return x; }) as P3;", "where the program also takes"],
+    ["R7 a list", "const u = [...t].map((x) => x) as P3;", "SC2002"],
+    ["R8 a literal with a spread", "const u = [...[1, 2], 3].map((x) => x) as P3;", "SC2002"],
   ] as const).map(([id, src, expected]) => ({
     row: row(`PWT-F${id}: a map result cast to a tuple is refused (GH #1318)`, `type P3 = [number, number, number];\nconst t: P3 = [1, 2, 3];\n${src}\nconsole.log(u);\n`),
     expected,

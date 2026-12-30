@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { locOf } from "../../program.js";
 import { readsWhole } from "./reads-whole.js";
 import { checkedBridge } from "../narrowing-checked.js";
 import { soleAncestorArm } from "../lower-class-unions.js";
@@ -190,6 +191,20 @@ export function assertedRecvGuard(L: Lowerer, node: ts.Expression, inner: IrExpr
   }
   if (member === null) return inner;
   return assertedRecvGuardFor(L, inner, member, loc);
+}
+
+/** `value`, the receiver `node` of a member access typed a tuple (a cast or a
+ * type guard says so, GH #1318): where it is a list or null or undefined, the
+ * list. As an assertion to the list's type would be, checked: a member read of
+ * null or undefined throws Node's TypeError. Anything else is `value` itself. */
+export function listOrNullishRecv(L: Lowerer, node: ts.Expression, value: IrExpr): IrExpr {
+  if (value.type.kind !== "union") return value;
+  const { unionId } = value.type;
+  const present = (L.unions.get(unionId)?.arms ?? []).filter((a) => !isUnitType(a));
+  if (present.length !== 1 || present[0]!.kind !== "array") return value;
+  const loc = locOf(node);
+  const callee = L.narrowedArmHelper(unionId, present[0]!, loc);
+  return callee === null ? value : { kind: "call", callee, args: [assertedRecvGuard(L, node, value, loc)], type: present[0]!, loc };
 }
 
 /** assertedRecvGuard's check for a known member name: Node's TypeError

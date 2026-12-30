@@ -16049,24 +16049,34 @@ Every other list under a tuple type (`s.split("=") as [string, string]`, a
 refused (SC2002), as is a result whose items have another type than the
 positions. In Node `map` leaves holes where the callback shortens the
 receiver, and calls it with the index and the list whatever its type says.
-So a program is refused by name where
+So the callback and the receiver have to be plain to see, and a program is
+refused by name unless
 
-- the callback takes the list as its third parameter, unless it only reads
-  the length or elements of it as GH #122 allows;
-- the receiver's type opens (above), unless each opened tuple is an argument
-  whose parameter is only read by index, `length`, `for...of`, `join`,
-  `slice`, `indexOf` or `includes`, or handed on to such a parameter;
-- the callback is a variable or a parameter that may hold a function with
-  more parameters than its type names (`(x, i = 5) => …` as a
-  `(x: number) => number`), a built-in that takes more than one argument, or
-  a function from dynamic code.
+- the callback is a function written at the call, a name that is bound to one
+  for good (a declaration or a `const`, never assigned), or a built-in that
+  takes no more than the callback's type names (`Math.round`, `String`). It
+  has no parameter beyond that type, no rest parameter and no `arguments`. A
+  function out of a list, a field, a parameter, a call or an `any` may take
+  more than its type says;
+- a callback with the list as its third parameter only reads the length or
+  elements of it, as GH #122 allows;
+- no code holds a tuple of the receiver's type as an array that could change
+  its length. A type that opens (above) passes where each opened tuple is
+  read in place, or goes to a local or to the parameter of one known function
+  that is only read: by index, `length`, `for...of`, `join`, `slice`,
+  `indexOf` or `includes`, or handed on in the same way;
+- no tuple of the receiver's type comes out of an `any`, where it is a copy
+  (S115), other than straight out of `JSON.parse`.
 
 A cast in a union's slot (`c ? (t.map(f) as T) : null`, a field `p?: T`)
 still stops at run time in a program that builds without the fill.
 
 A list that a cast or a type guard puts under a tuple type without a slot in
-between is read and written as the list it is: `(xs as [A, B])[1]` past its
-end is `undefined`, and `(xs as [A, B]).length` is its own length.
+between is read, measured and written as the list it is: `(xs as [A, B])[1]`
+past its end is `undefined`, and `(xs as [A, B]).length` is its own length.
+That holds where the list may also be `undefined` or `null`, and the checker
+has ruled that out. In a union with any other type it is not told apart from
+the tuple.
 
 **Tested by:** `packages/compiler/test/wasm-tuple-open.test.ts` (one
 object through bindings, closures, fields, class members, generics,

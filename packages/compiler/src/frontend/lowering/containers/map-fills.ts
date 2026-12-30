@@ -4,25 +4,31 @@
  * `map` answers a list, and a list is not a tuple (SEMANTICS.md S164): one
  * whose length is not known stays refused where it meets a tuple's slot. Two
  * receivers have a length nothing can change while `map` runs:
- *   - a tuple. Its positions are fixed as long as its shape does not open
- *     (tuple-open-pass.ts), which only the finished program tells:
- *     settleMapFills refuses then, unless nothing the tuple is opened for can
- *     change a length;
+ *   - a tuple. Its positions are fixed as long as no code holds it as a list
+ *     it may resize (tuple-as-list.ts), which only the finished program
+ *     tells;
  *   - an array literal without a spread and without holes. Only the
  *     callback's third argument reaches it, and that one has to be read only
  *     (tuple-arr-param.ts).
  * For both, `map` notes how to call back once per position (noteMapFill), and
  * the cast builds the tuple from those calls (mapIntoTuple), in order. No list
- * is built. What only the finished program tells, settleMapFills refuses. A
- * result of another item type than T's positions is left the list
- * it is, and so refused as ever. */
+ * is built. A result of another item type than T's positions is left the list
+ * it is, and so refused as ever.
+ *
+ * The callback has to be readable at the call (takesNoMore). JavaScript passes
+ * it the index and the list whatever its type says, and a function VALUE can be
+ * one that takes more than its type names; nothing here looks for the functions
+ * a value may be. settleMapFills refuses what is not certain. */
 import * as ts from "../../ts7/adapter.js";
 import { type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, F64, arrayOf, typeEquals } from "../../../ir/nodes.js";
 import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { locOf } from "../../program.js";
 import type { Lowerer } from "../lowerer.js";
-import { FnValueSources } from "../fn-value-sources.js";
-import { onlyReadAsLists } from "../tuple-read-flows.js";
+import { isBuiltinCallback } from "../builtins/builtin-callbacks.js";
+import { bodyReadsArguments } from "../calls/lambdas.js";
+import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
+import { functionBoundTo } from "../island-views/freshness.js";
+import { entersFromDynamic, onlyReadAsLists } from "../tuple-as-list.js";
 import { tupleArrayParamReadOnly } from "./tuple-arr-param.js";
 
 /** A `map` whose result has a certain length. */
@@ -36,14 +42,14 @@ interface MapFill {
   list?: string;
   /** The shape of a tuple receiver, whose length holds while it stays shut. */
   receiver?: string;
-  /** The callback. */
-  callback: IrExpr & { type: IrType & { kind: "func" } };
+  /** The callback: the argument, and its lowered value. */
+  callback: { node: ts.Expression; value: IrExpr };
 }
 
 /** The noted maps of one lowering, and the ones that filled a tuple. */
 export class MapFills {
   readonly noted = new WeakMap<IrExpr, MapFill>();
-  readonly filled: { fill: MapFill; at: SrcLoc }[] = [];
+  readonly filled: { receiver: string | undefined; readable: boolean; at: SrcLoc }[] = [];
 }
 
 /** Notes that `list`, a lowered `map`, answers one item per call `fill` builds. */
@@ -57,6 +63,23 @@ function bare(node: ts.Expression): ts.Expression {
   let e = node;
   while (ts.isParenthesizedExpression(e) || ts.isAssertionExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
   return e;
+}
+
+/** Does the callback take no more than the call passes it? Told from its own
+ * parameters, so it is a built-in or a function literal written at the call, or
+ * a name bound to one function for good. */
+function takesNoMore(L: Lowerer, { node, value }: MapFill["callback"]): boolean {
+  if (isBuiltinCallback(value)) return true;
+  const e = bare(node);
+  const fn = ts.isArrowFunction(e) || ts.isFunctionExpression(e) ? e : ts.isIdentifier(e) ? functionBoundTo(L, e) : null;
+  if (fn === null || value.type.kind !== "func") return false;
+  if (ts.isFunctionDeclaration(fn)) {
+    const sym = L.resolveValueSymbol(e as ts.Identifier);
+    if (!sym || L.checker.declarationsOf(sym).length !== 1 || !bindingNeverReassigned(L, sym, fn)) return false;
+  }
+  if (fn.parameters.length > value.type.params.length || fn.parameters.some((p) => p.dotDotDotToken !== undefined)) return false;
+  // An arrow's `arguments` are those of the function around it.
+  return ts.isArrowFunction(fn) || ![fn.body, ...fn.parameters].some((body) => bodyReadsArguments({ body }));
 }
 
 /** The array literal `node` is, if its length is its number of elements. */
@@ -78,8 +101,7 @@ export function noteLiteralMap(L: Lowerer, call: ts.CallExpression, access: ts.P
   while (recv?.kind === "call" && recv.args.length === 1) recv = recv.args[0];
   const f = list.args[1];
   if (recv?.kind !== "arrayLit" || recv.type.kind !== "array" || !typeEquals(recv.type, checked!.type) || recv.elems.length !== literal.elements.length || f?.type.kind !== "func") return list;
-  const callback = f as MapFill["callback"];
-  const { params, ret } = callback.type;
+  const { params, ret } = f.type;
   if (params.length > 2 && !tupleArrayParamReadOnly(L, call.arguments[0]!, 2)) return list;
   const { elem } = recv.type;
   if (!recv.elems.every((e) => typeEquals(e.type, elem))) return list;
@@ -100,7 +122,7 @@ export function noteLiteralMap(L: Lowerer, call: ts.CallExpression, access: ts.P
     });
     return { before, calls };
   };
-  return noteMapFill(L, list, { count: elems.length, build, callback });
+  return noteMapFill(L, list, { count: elems.length, build, callback: { node: call.arguments[0]!, value: f } });
 }
 
 /** `list as <the type of target>` as the tuple the list's items fill, or null
@@ -116,7 +138,7 @@ export function mapIntoTuple(L: Lowerer, target: ts.TypeNode, list: IrExpr): IrE
   if (at >= 0) L.ctx.locals.splice(at, 1);
   const { before, calls } = fill.build();
   const { loc } = list;
-  L.mapFills.filled.push({ fill, at: locOf(target.parent) });
+  L.mapFills.filled.push({ receiver: fill.receiver, readable: takesNoMore(L, fill.callback), at: locOf(target.parent) });
   const result: IrExpr = { kind: "recordLit", fields: calls.map((value, k) => ({ name: String(k), value })), type, loc };
   return { kind: "seqExpr", stmts: before, result, type, loc };
 }
@@ -139,28 +161,31 @@ function fits(L: Lowerer, fill: MapFill, elem: IrType, type: IrType): boolean {
   return shape?.tuple === true && shape.fields.length === fill.count && shape.fields.every((f) => typeEquals(f.type, elem));
 }
 
-/** Refuses the fills that are not certain in the finished program:
- *   - the receiver may have had another length by then, where the program
- *     shares its tuples of that shape with code that can resize them, or puts
- *     arrays in their place;
- *   - the callback may take more than its type says. Node passes it the list
- *     too, which it could shorten, and here it gets what the type names. */
+/** Refuses the fills that are not certain in the finished program: the receiver
+ * may have had another length by then, or the callback may take more than its
+ * type says. */
 export function settleMapFills(L: Lowerer, functions: IrFunction[]): void {
-  if (L.mapFills.filled.length === 0) return;
-  const sources = new FnValueSources(L, functions);
+  /** By shape: how a tuple of it can come to have another length, or null. */
+  const ways = new Map<string, string | null>();
+  const resized = (shapeId: string): string | null => {
+    const known = ways.get(shapeId);
+    if (known !== undefined) return known;
+    const { opens } = L.shapes.get(shapeId) ?? {};
+    const type = L.fmt({ kind: "record", shapeId });
+    const way =
+      opens !== undefined && !(opens === "tuple" && onlyReadAsLists(functions, shapeId)) ? `uses a '${type}' as an array that may change its length`
+      : entersFromDynamic(L, functions, shapeId) ? `takes a '${type}' out of an 'any', where it is a copy of an array that may change its length`
+      : null;
+    ways.set(shapeId, way);
+    return way;
+  };
   const uncertain = (at: SrcLoc, why: string): void => L.pushDiag(unsupportedDiag("SC1090", at, `a '.map()' result cast to a tuple type ${why}`));
-  for (const { fill: { receiver, callback }, at } of L.mapFills.filled) {
-    const shape = receiver === undefined ? undefined : L.shapes.get(receiver);
-    if (receiver !== undefined && shape?.opens !== undefined && !(shape.opens === "tuple" && onlyReadAsLists(functions, sources, receiver))) {
-      const type = L.fmt({ kind: "record", shapeId: receiver });
-      uncertain(at, `where the program also uses a '${type}' as an array that may change its length (the result may then have fewer items than the tuple type names — write the positions out: '[f(t[0]), f(t[1])]')`);
-    } else if (!writtenFor(functions, callback) && !sources.takesNoMore(callback.type)) {
-      uncertain(at, `where the callback, a '${L.fmt(callback.type)}', may be a function that takes more parameters (JavaScript also passes it the index and the list — pass an arrow function that calls it)`);
+  for (const { receiver, readable, at } of L.mapFills.filled) {
+    const way = receiver === undefined ? null : resized(receiver);
+    if (!readable) {
+      uncertain(at, "where the callback is not a function written at the call, or a name for one, that takes no more than its type says (JavaScript also passes it the index and the list — pass an arrow function that calls it)");
+    } else if (way !== null) {
+      uncertain(at, `where the program also ${way} (the result may then have fewer items than the tuple type names — write the positions out: '[f(t[0]), f(t[1])]')`);
     }
   }
-}
-
-/** Is `callback` one function of the program or a built-in, not an adapter? */
-function writtenFor(functions: IrFunction[], callback: IrExpr): boolean {
-  return callback.kind === "closure" && functions.some((f) => f.name === callback.fnName && f.adapterOf === undefined);
 }

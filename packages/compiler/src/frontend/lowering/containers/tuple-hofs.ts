@@ -173,7 +173,7 @@ export function lowerTupleWalk(L: Lowerer, call: ts.CallExpression, access: ts.P
     build: () => ({ before, calls: results }),
     list: (out as IrExpr & { kind: "varRef" }).localId,
     receiver: s.shapeId,
-    callback: fnArg,
+    callback: { node: argNode, value: fnArg },
   });
 }
 

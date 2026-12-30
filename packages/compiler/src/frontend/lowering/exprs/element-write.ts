@@ -25,6 +25,7 @@ import { THIS_BINDING } from "../fn-ctx.js";
 import { dynKeyWrite } from "../dyn-key-write.js";
 import { listUnderTuple, tupleLiteralIndex } from "./element-access.js";
 import { symbolFieldTarget } from "./field-target.js";
+import { listOrNullishRecv } from "./narrowing.js";
 import { recordKeyLiteralText, recordKeyTypeLiteralText } from "./keyed-reads.js";
 import { keyIs, keyText, lowerKeyValue, provenKey, readableAfter } from "./literal-key.js";
 import { otherKeyWrite } from "./other-key.js";
@@ -211,8 +212,9 @@ export interface ElementWriteSite {
           return { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.keySet", args: [obj, key, value], type: VOID, loc }, loc };
         }
         // A list under a tuple type (GH #1318): the list's own element.
-        if (shape.tuple === true && obj.type.kind === "array") {
-          return listElementWrite(L, expr, target, obj, listUnderTuple(L, target, obj.type, receiverIr, shape));
+        const list = shape.tuple === true ? listOrNullishRecv(L, target.expression, obj) : obj;
+        if (shape.tuple === true && list.type.kind === "array") {
+          return listElementWrite(L, expr, target, list, listUnderTuple(L, target, list.type, receiverIr, shape));
         }
       }
       if (shape?.tuple) {
