@@ -1,12 +1,17 @@
 /* `a ?? b` where the left's type enters the default's array type
  * (exprs/nullish.ts, tuple-arms.ts): the result is the left itself, on both
  * WasmGC lanes. Every row but the last once needed a copy that a program
- * could tell from the left. */
+ * could tell from the left.
+ *
+ * And `m ?? {}` in a slot wider than m's type (exprs/empty-literal.ts, #1313):
+ * the empty literal is built as m's type, a map. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
 const MAKE = `const make = (b: boolean): [number, number] | undefined => b ? [1, 2] : undefined;
 const d: number[] = [3];`;
+
+const NAMES = "const names = (given: Readonly<Record<string, unknown>>): string => Object.keys(given).map((k) => `${k}=${String(given[k])}`).join();";
 
 const ROWS: Row[] = [
   {
@@ -98,6 +103,20 @@ const r = s(1) ?? d;
 console.log(r);`,
     refuses: /SC1090/,
     refusesText: /'\?\?' /,
+  },
+  {
+    id: "empty-literal-default",
+    src: `${NAMES}
+const a = (m?: Readonly<Record<string, string>>): string => names(m ?? {}) + names(m || {}) + names(m ? m : {});
+console.log(a(), a({ to: "Ada" }));`,
+  },
+  {
+    // S125: a number must not get into the map of strings.
+    id: "empty-literal-default-written",
+    src: `const f = (m?: Record<string, string>): void => { const r: Record<string, unknown> = m ?? {}; r["n"] = 5; console.log(r, m); };
+f(); f({ a: "x" });`,
+    refuses: /SC1090/,
+    refusesText: /S125/,
   },
 ];
 
