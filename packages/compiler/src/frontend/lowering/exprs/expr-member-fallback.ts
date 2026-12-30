@@ -26,6 +26,7 @@ import { chainPending } from "./optional-chain.js";
 import { probeLower } from "./probes.js";
 import { undefRecvGuard } from "./undef-guards.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
+import { inPlaceOf } from "./carried-tests.js";
 
 /** A name, `this`, or properties read from one: no cast. */
 function isPlainPath(e: ts.Expression): boolean {
@@ -268,6 +269,7 @@ export function lowerMemberLastResort(L: Lowerer, expr: ts.PropertyAccessExpress
           shapeId: recvLowered.type.shapeId,
           key: { kind: "strLit", value: expr.name.text, type: STRING, loc: locOf(expr.name) },
           overflowOnly: true,
+          written: true,
           type: recvShape.indexValue,
           loc,
         },
@@ -293,7 +295,7 @@ export function lowerMemberLastResort(L: Lowerer, expr: ts.PropertyAccessExpress
       // undefined.
       L.keyObservedTypes.push(recvLowered.type);
       const undef: IrExpr = { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc };
-      if (recvLowered.kind === "varRef" && !mayHoldSlotUndef(recvLowered)) return undef;
+      if (recvLowered.kind === "varRef" && !mayHoldSlotUndef(recvLowered)) return inPlaceOf(recvLowered, undef);
       const checked = undefRecvGuard(L, recvLowered, expr.name.text, loc);
       return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: checked, loc }], result: undef, type: UNDEFINED_T, loc };
     }

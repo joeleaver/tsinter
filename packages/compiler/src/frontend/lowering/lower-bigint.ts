@@ -12,6 +12,7 @@ import { nodeThrowExpr } from "./lower-errors.js";
 import type { CompoundOp } from "./surfaces/syntax.js";
 import { bigLooseEq, bigText } from "./exprs/undef-bigint.js";
 import { present, presentForNumber, presentRecv } from "./exprs/present.js";
+import { carriesTests, inPlaceOf } from "./exprs/carried-tests.js";
 
 export function bigCall(fn: IrLibFn, args: IrExpr[], loc: SrcLoc): IrExpr {
   const type = fn === "big.eq" || fn === "big.cmp" || fn === "big.cmpNum" || fn === "big.numCmp" || fn === "big.eqNum" || fn === "big.truthy"
@@ -203,7 +204,7 @@ export function lowerBigIntCall(L: Lowerer, arg: IrExpr, loc: SrcLoc): IrExpr | 
     case "bigint":
       return present(L, arg, { text: "Cannot convert undefined to a BigInt" });
     case "f64":
-      if (arg.kind === "numLit" && Number.isInteger(arg.value)) return bigLitOf(BigInt(arg.value), loc);
+      if (arg.kind === "numLit" && Number.isInteger(arg.value)) return inPlaceOf(arg, bigLitOf(BigInt(arg.value), loc));
       return bigCall("big.fromNum", [arg], loc); // (a tuple's length: tuple-length-settle.ts folds it)
     case "string":
       return bigCall("big.fromStr", [arg], loc);
@@ -313,7 +314,7 @@ export function lowerBigIntMethodCall(L: Lowerer, call: ts.CallExpression, acces
     }
     const radix = L.lowerExprExpecting(radixNode, F64);
     if (radix.type.kind !== "f64") return L.noLowering(`bigint.toString with a ${L.fmt(radix.type)} radix`, radixNode);
-    if (radix.kind === "numLit" && radix.value === 10) return bigCall("big.toStr", [receiver], loc);
+    if (radix.kind === "numLit" && radix.value === 10 && !carriesTests(radix)) return bigCall("big.toStr", [receiver], loc);
     return bigCall("big.toStrRadix", [receiver, radix], loc);
   }
   if (name === "valueOf" && call.arguments.length === 0) {

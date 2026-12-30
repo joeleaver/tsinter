@@ -33,6 +33,7 @@ import {
   funcOf,
   typeKey,
 } from "../../../ir/nodes.js";
+import { carriesTests, runTests, withTestBehind } from "../exprs/carried-tests.js";
 
 /** Method calls on URL-typed receivers: `u.toString()` is Node's href
    * serialization (the href getter's libCall). Everything else the lib
@@ -114,7 +115,7 @@ import {
     // Statically undefined (the literal, or a variable whose type is
     // `undefined`): the base-less op, the read itself unobservable.
     if ((L.typeOf(baseNode).flags & ts.TypeFlags.Undefined) !== 0 && (read.kind === "unitLit" || read.kind === "varRef")) {
-      return noBase(input);
+      return noBase(carriesTests(read) ? withTestBehind(L, input, () => runTests(read)) : input);
     }
     // A base that may be undefined at run time: test it, then convert.
     let isUndef: IrExpr | null = null;

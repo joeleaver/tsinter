@@ -20,6 +20,7 @@ import type { CallThroughMember } from "../calls/call-callee.js";
 import type { FnSig } from "../calls/params.js";
 import { isObjectStatic, type ProtoLiteral } from "../../types/proto-literal.js";
 import { protoIndex, protoMethodSig, protoRecordType } from "./methods.js";
+import { present, presentRecv } from "../exprs/present.js";
 import { protoCheckedCallee, protoSetCallee } from "./guards.js";
 
 const S161 = "(SEMANTICS.md S161)";
@@ -74,7 +75,7 @@ function lowerProtoMethodCall(L: Lowerer, expr: CallThroughMember, lit: ProtoLit
     L.unsupported("SC1090", expr, `a call of '${lit.iface.name}.${name}', whose signature is not the one its prototype literal's method declares ${S161}`);
   }
   const loc = locOf(expr);
-  const recv = lowerReceiver(L, lit, access.expression, `a call of the prototype-literal method '${name}'`);
+  const recv = presentRecv(L, access, lowerReceiver(L, lit, access.expression, `a call of the prototype-literal method '${name}'`));
   L.noteEdge(sig.name);
   // Another literal whose records share the layout may be x's prototype
   // (I's records are assignable to each other's interfaces): its m runs.
@@ -103,7 +104,7 @@ function lowerSetProto(L: Lowerer, expr: ts.CallExpression, lit: ProtoLiteral): 
     L.unsupported("SC1090", expr, `the result of Object.setPrototypeOf with a prototype literal (use it as a statement) ${S161}`);
   }
   const loc = locOf(expr);
-  const x = lowerReceiver(L, lit, expr.arguments[0]!, "Object.setPrototypeOf with a prototype literal");
+  const x = present(L, lowerReceiver(L, lit, expr.arguments[0]!, "Object.setPrototypeOf with a prototype literal"), { text: "Object.setPrototypeOf called on null or undefined" });
   return { kind: "call", callee: protoSetCallee(L, lit, x.type, loc), args: [x], type: VOID, loc };
 }
 

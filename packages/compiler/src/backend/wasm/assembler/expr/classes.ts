@@ -2,7 +2,7 @@
  * class references, virtual calls and JSON.stringify.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
+import { INSTANCEOF_MSG, RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { CI_POST, CI_PRE, CLASSOBJ_CTOR, CLASS_VT, VTT_SLOT0 } from "../../classes.js";
 import { I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
@@ -147,6 +147,7 @@ export const exprClassesPart = {
         code.localSet(o);
         code.refNull(cv.thunk.clos);
         for (const a of e.args) this.walkExpr(a);
+        if (e.checked !== undefined) this.emitMissingIf(o, e.missing);
         code.localGet(o);
         code.structGet(cv.objT, CLASSOBJ_CTOR);
         code.callRef(cv.thunk.fn);
@@ -188,6 +189,7 @@ export const exprClassesPart = {
         code.localSet(pre);
         this.walkExpr(e.classValue);
         code.localSet(t);
+        if (e.checked !== undefined) this.emitMissingIf(t, { text: INSTANCEOF_MSG });
         code.localGet(pre);
         code.localGet(t);
         code.structGet(cv.objT, CI_PRE);

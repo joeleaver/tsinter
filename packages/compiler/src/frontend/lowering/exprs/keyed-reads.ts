@@ -163,7 +163,7 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
         `dynamic keyed reads of '${L.fmt({ kind: "record", shapeId })}' as '${L.fmt(declared)}' (every declared field must be readable at that type)`,
       );
     }
-    return { kind: "recordKeyGet", obj, shapeId, key: undefinedAsText(key, loc), ...(overflowOnly ? { overflowOnly: true as const } : {}), type: declared, loc };
+    return { kind: "recordKeyGet", obj, shapeId, key: undefinedAsText(key, loc), written: true, ...(overflowOnly ? { overflowOnly: true as const } : {}), type: declared, loc };
   }
 
   /** The compile-time string spelling of a record key literal: a string

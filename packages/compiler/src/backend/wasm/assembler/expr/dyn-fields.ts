@@ -379,7 +379,7 @@ export const exprDynFieldsPart = {
         this.walkExpr(e.value);
         const stop = e.kind === "downcast" ? bridgeStop(e, `class '${to.className}'`) : null;
         if (stop !== null) this.emitCheckedDowncast(fromInfo, toInfo, to.className, e.loc, stop);
-        else if (e.kind === "downcast" && !checksNarrowing(e, (id) => this.unionDef(id).arms)) code.refCast(toInfo.struct);
+        else if (e.kind === "downcast" && !checksNarrowing(e, (id) => this.unionDef(id).arms)) code.refCastNull(toInfo.struct); // (a missing one stays missing)
         else if (e.kind === "downcast") this.emitCheckedDowncast(fromInfo, toInfo, to.className, e.loc);
         return;
       }

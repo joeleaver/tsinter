@@ -12,6 +12,8 @@ import { alreadyMapped } from "../../types/remembered-types.js";
 import type { Lowerer } from "../lowerer.js";
 import { tupleArity } from "../tuple-length.js";
 import { holeFencedArray } from "../exprs/holes.js";
+import { presentObject } from "../exprs/present.js";
+import { emptyArrayOf, undefElse } from "../exprs/undef-values.js";
 import { arrayIfaceOfType } from "./members.js";
 import { at, bindLocal, coreValue, tableOf } from "./table.js";
 
@@ -118,13 +120,9 @@ function keysOf(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr {
 /** The lowered receiver when `node` may hold named members: an
  * array-extending interface's value, or a value of a core that some
  * interface's values share (LowererMode.extrasLive: a plain `number[]` or
- * tuple binding can hold the same value), else null. Every walk of the
- * elements skips holes in Node, and this tier stores a hole as the
- * element's undefined, so an array receiver passes through the hole
- * fence (SEMANTICS.md S119) under `what`: once the program has made a
- * hole and the array holds an undefined element, the walk stops by name
- * instead of listing it. */
-export function extrasReceiver(L: Lowerer, node: ts.Expression, what: string): IrExpr | null {
+ * tuple binding can hold the same value), else null. The value may be
+ * missing. */
+function extrasReceiver(L: Lowerer, node: ts.Expression): IrExpr | null {
   if (!L.sharedDynamic) return null;
   const tsT = L.typeOf(node);
   if (arrayIfaceOfType(L, tsT) === null) {
@@ -132,12 +130,23 @@ export function extrasReceiver(L: Lowerer, node: ts.Expression, what: string): I
     if (t === null || !L.extrasLive.has(t)) return null;
   }
   const v = L.lowerExpr(node);
-  return coreValue(L, v) ? holeFencedArray(L, v, what, at(node)) : null;
+  return coreValue(L, v) ? v : null;
+}
+
+/** The receiver as Object.keys, values and entries read it: a missing one
+ * throws. Every walk of the elements skips holes in Node, and this tier
+ * stores a hole as the element's undefined, so an array passes through the
+ * hole fence (SEMANTICS.md S119) under `what`: once the program has made a
+ * hole and the array holds an undefined element, the walk stops by name
+ * instead of listing it. */
+export function extrasObject(L: Lowerer, node: ts.Expression, what: string): IrExpr | null {
+  const v = extrasReceiver(L, node);
+  return v === null ? null : holeFencedArray(L, presentObject(L, v), what, at(node));
 }
 
 /** `Object.keys(v)` over an array-extending interface's value. */
 export function lowerArrayExtrasKeys(L: Lowerer, arg: ts.Expression): IrExpr | null {
-  const v = extrasReceiver(L, arg, "Object.keys");
+  const v = extrasObject(L, arg, "Object.keys");
   if (v === null) return null;
   const loc = at(arg);
   return keysOf(L, v, loc);
@@ -149,11 +158,12 @@ export function arrayExtrasForIn(
   L: Lowerer,
   stmt: ts.ForInStatement,
 ): { decl: IrStmt; keys: IrExpr; guard: ((k: IrExpr) => IrExpr) | undefined } | null {
-  const v = extrasReceiver(L, stmt.expression, "for-in");
+  const v = extrasReceiver(L, stmt.expression);
   if (v === null) return null;
   const loc = at(stmt);
   const [decl, get] = bindLocal(L, v, "%xkv");
-  const keys = keysOf(L, get(), loc);
+  // (a missing receiver has no keys)
+  const keys = undefElse(L, get(), loc, emptyArrayOf(loc), (read) => keysOf(L, holeFencedArray(L, read, "for-in", at(stmt.expression)), loc));
   if (get().type.kind !== "array") return { decl, keys, guard: undefined };
   // an index at or past the live length was popped: skipped. A named
   // member parses to NaN, which is never >= the length.

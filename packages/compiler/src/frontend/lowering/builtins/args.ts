@@ -11,6 +11,7 @@ import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { BOOL, DYN, F64, IrExpr, STRING, SrcLoc } from "../../../ir/nodes.js";
+import { carriesTests, runTests, untested, withTestBehind } from "../exprs/carried-tests.js";
 
 /** The literal `{ flag: true/false }` options shape: every property a
  * plain assignment with an identifier name from `allowed` and a boolean
@@ -132,6 +133,13 @@ export function optionMember(p: ts.ObjectLiteralElementLike): { name: string; va
   export function deferArgChecks(L: Lowerer, args: IrExpr[], loc: SrcLoc, build: (args: IrExpr[]) => IrExpr): IrExpr {
     const isCheck = (e: IrExpr): e is IrExpr & { kind: "libCall" } => e.kind === "libCall" && e.fn === "dyn.argStr";
     const first = args.findIndex(isCheck);
+    const later = args.slice(first + 1);
+    if (first >= 0 && later.some(carriesTests) && later.every(droppableStatic)) {
+      const check = args[first] as IrExpr & { kind: "libCall" };
+      const [value, ...rest] = check.args;
+      const held = withTestBehind(L, value!, () => later.flatMap(runTests));
+      return build([...args.slice(0, first), { ...check, args: [held, ...rest] }, ...later.map(untested)]);
+    }
     if (first < 0 || args.slice(first + 1).every((a) => isCheck(a) ? droppableStatic(a.args[0]!) : droppableStatic(a))) return build(args);
     const { stmts, values } = holdOperands(L, args.map((a) => (isCheck(a) ? a.args[0]! : a)), "%arg", loc);
     const out = args.map((a, i) => (isCheck(a) ? { ...a, args: [values[i]!, ...a.args.slice(1)] } : values[i]!));

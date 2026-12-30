@@ -75,6 +75,11 @@ export function libFnThrows(fn: IrLibFn, { copied, checked }: CallsRead): boolea
   return "sharedCheck" in entry && (entry.callersKnow || checked);
 }
 
+/** The kinds of a weak collection's key that are tested whatever is proven of
+ * them: a dynamic value may be a primitive, and a union holds a missing one as
+ * a tag. */
+export const TESTED_WEAK_KEYS: ReadonlySet<string> = new Set(["dyn", "jsval", "union"]);
+
 /** Can the runtime call that this node makes itself, not one of its operands,
  * leave an exception pending? */
 export function nodeThrows(node: { kind: string }): boolean {
@@ -84,12 +89,12 @@ export function nodeThrows(node: { kind: string }): boolean {
     case "mapIntrinsic":
     case "setIntrinsic": {
       // A weak collection refuses a key that is no object, which only a key
-      // of a dynamic type can be. Without the shared checks the analysis
+      // of these kinds can be (another's test is in `checked`). Without the shared checks the analysis
       // doesn't ask.
       const n = node as unknown as { method: string; receiver: { type: { kind: string; weak?: true; key?: { kind: string }; elem?: { kind: string } } } };
       const t = n.receiver.type;
       const key = (t.kind === "map" ? t.key : t.elem)?.kind;
-      return t.weak === true && (n.method === "set" || n.method === "add") && (key === "dyn" || key === "jsval");
+      return t.weak === true && (n.method === "set" || n.method === "add") && key !== undefined && TESTED_WEAK_KEYS.has(key);
     }
     default:
       return false;
