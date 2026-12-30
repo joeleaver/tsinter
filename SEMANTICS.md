@@ -17042,8 +17042,10 @@ Read as a value, such a member is that function (`api.blueprint === f`). Read
 as a function of another type it is refused, and so is another function in its
 slot, also an overloaded one of the same signatures. (Where one interface's
 member goes into a union that holds another's, with another function, the
-program builds and ends there by name, SC1090. A literal's is refused there
-too.) So are, as before: a second
+program builds and ends there by name, SC1090. A literal's is refused there,
+and so is an interface's in a program that needs a literal's slot too. That
+holds also where a test before it has shown which of the two the value is, as
+in `if (box.v.k === "a") use({ v: box.v })`.) So are, as before: a second
 literal or a class that implements the interface, and an optional member.
 
 **A function that keeps the interface's type parameters**
