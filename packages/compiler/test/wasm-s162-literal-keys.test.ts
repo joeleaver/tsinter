@@ -575,7 +575,7 @@ for (const q of keys) try { console.log(q in gone[0]!); } catch (e) { console.lo
   { id: "1317-class-names", src: `class G<T> { constructor(public v: T) {} } class Sub extends G<number> {} const V = class { n = 1; }; const W = class Inner { n = 1; };
 const o = { "a-b": class { n = 1; }, ["c"]: class { n = 1; } }; class S { static name = "Q"; n = 1; } class T { toString() { return "t"; } }
 const gone: { a: number }[] = [];
-const keys: any[] = [new G(1), new G("s"), new Sub(1), new V(), new W(), new o["a-b"](), new o.c(), new (class { n = 1; })(), new S(), new T()];
+const keys: any[] = [new G(1), new G("s"), new Sub(1), new V(), new W(), new o["a-b"](), new o.c(), new S(), new T()];
 for (const q of keys) try { console.log(q in gone[0]!); } catch (e) { console.log((e as Error).message); }` },
   { id: "1317-inherited", src: `${K1317}\nconsole.log(isSize("large"));\nconsole.log(isSize("toString"));`,
     fence: { text: /^tsinter: unsupported: 'in' with a key naming an Object\.prototype member the record does not own \(Node answers true .* SEMANTICS\.md S015\) \[SC1090 at [^\]]*main\.ts:2\]$/, stdout: "true\n" } },

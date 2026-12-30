@@ -116,7 +116,7 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   jsMarshal: { value: "unreviewed" },
   jsOp: { args: "scalar" },
   jsExit: { value: "scalar" },
-  jsView: { value: "unreviewed", fns: "unreviewed", integ: "unreviewed", inherited: "unreviewed", labelOf: "unreviewed" },
+  jsView: { value: "unreviewed", fns: "unreviewed", integ: "unreviewed", inherited: "unreviewed", labelOf: "made" },
   jsUnview: { value: "unreviewed" },
   jsViewOfClass: { value: "unreviewed" },
   jsHoldsPromise: { value: "unreviewed" },
