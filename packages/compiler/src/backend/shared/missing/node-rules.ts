@@ -85,7 +85,8 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   instanceOf: { value: "made" },
   virtualCall: { args: (_, i: number) => (i === 0 ? "own" : "moves") },
   typedIntegrity: { value: "unreviewed" },
-  typedLevel: { value: "unreviewed" },
+  // (Every guard, query and helper of ours tests the value ahead of its level.)
+  typedLevel: { value: "made" },
   recordProto: { value: "unreviewed" },
   copyOrigin: { value: "unreviewed", origin: "unreviewed" },
   voidResolve: { fn: "unreviewed", executor: "unreviewed" },

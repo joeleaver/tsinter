@@ -410,7 +410,7 @@ export function lowerYieldStarStatement(L: Lowerer, expr: ts.Expression): IrStmt
   // generator — GetIterator is the method call.
   const arrayDelegation = lowerYieldStarArray(L, expr, delegate) ?? lowerYieldStarDyn(L, expr, delegate);
   if (arrayDelegation) return arrayDelegation;
-  const opened = genIterableOpenCall(L, delegate, loc);
+  const opened = genIterableOpenCall(L, delegate, loc, message);
   if (opened) delegate = presentGenerator(L, opened, { opened: true });
   else if (delegate.type.kind === "generator") delegate = presentGenerator(L, delegate, message);
   if (delegate.type.kind !== "generator") {

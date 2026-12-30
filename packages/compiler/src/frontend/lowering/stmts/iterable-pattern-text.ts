@@ -2,9 +2,9 @@
  * S119 (a); Node v24.18.1, measured). The text depends on where the pattern
  * stands, so it is read off the program's own syntax. */
 import * as ts from "../../ts7/adapter.js";
+import { NOT_ITERABLE_MSG as NO_ITERATOR } from "../../../ir/nodes.js";
 import { DEFAULTED_PARAM_SOURCE, PARAM_SOURCE, renderDestrSource } from "./destructure-nullish.js";
 
-const NO_ITERATOR = "undefined is not iterable (cannot read property Symbol(Symbol.iterator))";
 /** V8's name for the value a `for (… of …)` takes at each step. */
 const LOOP_VALUE = ".for";
 

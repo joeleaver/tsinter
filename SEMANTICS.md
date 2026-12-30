@@ -10848,12 +10848,22 @@ A missing generator throws at `g.next()`, `for…of`, `[...g]` and `yield* g`; o
 that a `[Symbol.iterator]()` answers throws `Result of the Symbol.iterator method
 is not an object`. A missing class value throws at `new C()` (`C is not a
 constructor`) and `v instanceof C` once the operands have run, and at a static
-member (`C.s`, `C.m()`, `C.s = v`). A missing Promise executor, WeakRef,
+member (`C.s`, `C.m()`, `C.s = v`) or its name (`C.name`). A missing Promise executor, WeakRef,
 TextEncoder, TextDecoder or StringDecoder throws at its use, a missing object
 given to `WeakMap.set`, `WeakSet.add`, `new WeakRef` or
 `FinalizationRegistry.register` as a missing symbol does, and a missing record
-at `r[k]` and `r[k] = v`, naming the key. A missing tuple throws at `t.length`,
-in a `for…of` and in every destructuring, the empty pattern included. `r[k]` and
+at `r[k]` and `r[k] = v`, naming the key, and at `Object.defineProperty(r, k, …)`
+once the arguments have run. A missing tuple throws at `t.length`, at a method
+(`t.map(f)`, naming it), in a `for…of`, in a spread and in every destructuring,
+the empty pattern included. A missing instance of a class with
+`[Symbol.iterator]()`, or a missing record with one, is not iterable (`x is not
+iterable`); where this tier does not spell the source, the text is V8's for a
+value (`undefined is not iterable (cannot read property
+Symbol(Symbol.iterator))`), and so it is for a tuple's spread. A missing tuple
+read straight off a cast to an array (`(t as readonly T[]).length`, `[i]`,
+`[...(t as readonly T[])]`), or copied into an array of a wider element type,
+throws where S125 makes the copy and names its first position (`reading '0'`);
+Node throws at the first use and names that. `r[k]` and
 `t.length` in a loop are tested once, like a typed array.
 In library mode a missing string, boolean or typed array given to a host
 function, or a missing typed array answered to the host where the interface says

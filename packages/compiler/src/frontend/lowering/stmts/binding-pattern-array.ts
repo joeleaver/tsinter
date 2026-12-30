@@ -7,7 +7,7 @@ import type { ClassIteratorInfo } from "../classes/iterators.js";
 import { BOOL, DYN, F64, IrExpr, IrRecordShape, IrStmt, IrType, JSVAL, STRING, arrayOf } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { strCharsCall } from "../containers/array-from.js";
-import { presentIterable } from "../exprs/present.js";
+import { present, presentIterable } from "../exprs/present.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { tupleRestValue, applyBindingDefault, arrayPositionDefault } from "./binding-defaults.js";
 import { arrayBindingMessage } from "./iterable-pattern-text.js";
@@ -181,7 +181,7 @@ function lowerClassIterablePositions(
 ): void {
   const loc = locOf(pattern);
   const it = L.declareHiddenLocal("%dit", citPat.iterT);
-  out.push({ kind: "varDecl", localId: it.id, init: L.classIteratorOpenCall(citPat, srcRef(), loc), loc });
+  out.push({ kind: "varDecl", localId: it.id, init: L.classIteratorOpenCall(citPat, present(L, srcRef(), { text: arrayBindingMessage(pattern) }), loc), loc });
   const itRef = (): IrExpr => ({ kind: "varRef", localId: it.id, type: citPat.iterT, loc });
   for (const el of pattern.elements) {
     const stepLoc = locOf(el);

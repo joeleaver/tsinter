@@ -53,6 +53,9 @@ export type IrExprPresent = {
 export const WEAK_MAP_KEY_MSG = "Invalid value used as weak map key";
 export const WEAK_SET_MSG = "Invalid value used in weak set";
 
+/** V8's message for a missing value being iterated, where it does not name the source. */
+export const NOT_ITERABLE_MSG = "undefined is not iterable (cannot read property Symbol(Symbol.iterator))";
+
 /** V8's message for `x instanceof C` with C missing. */
 export const INSTANCEOF_MSG = "Right-hand side of 'instanceof' is not an object";
 

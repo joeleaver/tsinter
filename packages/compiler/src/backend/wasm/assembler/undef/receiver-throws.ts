@@ -7,6 +7,7 @@
 import { presentLocals, provenPresent } from "../../../shared/may-throw.js";
 import { Code } from "../../code.js";
 import { F64 } from "../../module.js";
+import { NOT_ITERABLE_MSG } from "../../../../ir/nodes.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { FnState } from "../state.js";
 import type { Assembler } from "../../emitter.js";
@@ -199,7 +200,11 @@ export const undefReceiverThrowsPart = {
     } else {
       const setter = member.startsWith("set:");
       const name = member.replace(/^[gs]et:/, "");
-      c.call(this.undefThunk(setter ? `Cannot set properties of undefined (setting '${name}')` : `Cannot read properties of undefined (reading '${name}')`, (c2, text) =>
+      // (Only iterating a value calls the method behind `[Symbol.iterator]`.)
+      const said = setter ? `Cannot set properties of undefined (setting '${name}')`
+        : member === "sym:iterator" ? NOT_ITERABLE_MSG
+          : `Cannot read properties of undefined (reading '${name}')`;
+      c.call(this.undefThunk(said, (c2, text) =>
         this.emitSetCellError(c2, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, text), null),
       ));
       this.emitUnwind();

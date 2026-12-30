@@ -121,7 +121,7 @@ export const UNREVIEWED = [
   "fsp.mkdirRecursive", "fsp.mkdirRecursiveMode", "fsp.writeFileMode", "fsp.writeFileExclMode", "fsp.unlink", "fsp.realpath", "fsp.mkdtemp",
   "fsp.copyFile", "fsp.access", "fsp.rmOpts", "fsp.chmod", "fsp.readdir", "fsp.rm", "fsp.stat", "process.envGet", "process.envSet",
   "process.envUnset", "process.kill", "process.stdoutWrite", "process.stderrWrite", "error.new", "error.newCoded", "error.nodeThrow",
-  "global.undefRead", "global.tdzCheck", "class.name", "error.toString",
+  "global.undefRead", "global.tdzCheck", "error.toString",
   "error.domClone", "dyn.errInstanceofClass", "dyn.keyGuard", "dyn.keyText", "error.stackReset", "dyn.hasOwn",
   "dyn.packPushSpread", "om.delete", "om.builtinValue", "console.call", "console.stop", "console.voidResult", "om.dynClass", "regex.new",
   "emitter.ctor", "emitter.on", "emitter.off", "emitter.onDyn", "emitter.offDyn", "emitter.onGen", "emitter.offGen", "emitter.emitGen",
@@ -171,6 +171,7 @@ export const REVIEWED: Record<Reviewed, Rule | readonly Rule[]> = {
   "big.dvSet": [NAMED_BY_THE_CALL, "scalar", "answers", "scalar"],
   "big.bufRead": [NAMED_BY_THE_CALL, "scalar", "made"],
   "big.dvGet": [NAMED_BY_THE_CALL, "scalar", "scalar", "made"],
+  "class.name": { read: "name" },
   "sym.desc": { read: "description" },
   "sym.keyFor": { text: "undefined is not a symbol" },
   // (`x.toString()` in the program is tested by the lowering; inspection

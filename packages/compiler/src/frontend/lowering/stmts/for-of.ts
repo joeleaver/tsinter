@@ -10,7 +10,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { v8ForOfMessage } from "../calls/call-printer.js";
 import { lowerArraySource } from "../isarray-narrowing.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
-import { present, presentGenerator, presentIterable, presentIterated, presentRecv } from "../exprs/present.js";
+import { present, presentGenerator, presentIterable, presentIterableObject, presentIterated, presentRecv } from "../exprs/present.js";
 import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
 import { streamSidesOf } from "../stream/shared.js";
 import { asDynOperand } from "../exprs/unary.js";
@@ -353,14 +353,14 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         // Class iterables ([Symbol.iterator]() + next() — classIteratorOf)
         // drive the same protocol with ordinary method calls.
         const cit = L.classIteratorOf(iterable.type);
-        if (cit) return lowerForOfClassIterator(L, stmt, iterable, cit, labels);
+        if (cit) return lowerForOfClassIterator(L, stmt, presentIterableObject(L, iterable, notIterableText(stmt.expression, "undefined")), cit, labels);
         // A [Symbol.iterator]() answering a GENERATOR (a generator method,
         // or one declared IterableIterator<T>/Generator<T>): GetIterator is
         // the method call, then the generator protocol drives the loop.
         const cgi = classGenIteratorOf(L, iterable.type);
         if (cgi) {
           refuseLabeledExitFromClassIterable(L, stmt, labels);
-          return lowerForOfGenerator(L, stmt, presentGenerator(L, classGenIteratorOpenCall(L, cgi, iterable, locOf(stmt.expression)), { opened: true }), labels);
+          return lowerForOfGenerator(L, stmt, presentGenerator(L, classGenIteratorOpenCall(L, cgi, iterable, locOf(stmt.expression), notIterableText(stmt.expression, "undefined")), { opened: true }), labels);
         }
         // A declared [Symbol.iterator] whose shape neither recognizer took
         // (an `any`-typed iterator or result, a declared return()/throw()):
@@ -380,7 +380,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       if (iterable.type.kind === "record") {
         // An iterable RECORD (`[Symbol.iterator]()` — types/iterator-slot.ts):
         // GetIterator calls its slot, then the generator protocol drives.
-        const opened = genIterableOpenCall(L, iterable, locOf(stmt.expression));
+        const opened = genIterableOpenCall(L, iterable, locOf(stmt.expression), notIterableText(stmt.expression, "undefined"));
         if (opened) {
           refuseLabeledExitFromClassIterable(L, stmt, labels);
           return lowerForOfGenerator(L, stmt, presentGenerator(L, opened, { opened: true }), labels);

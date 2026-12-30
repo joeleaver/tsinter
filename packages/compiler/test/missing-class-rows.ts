@@ -28,7 +28,8 @@ type T = typeof K; const none = (): T => { console.log("class"); return miss<T>(
 const make = (k: T): number => new k(arg("v", 3)).v, is = (k: T, v: K): boolean => v instanceof k;
 const read = (k: T): number => k.s, call = (k: T): number => k.m(arg("x", 2)), held = (k: T): number => k.f(arg("x", 2)), write = (k: T): number => { k.s = arg("w", 7); return K.s; };
 for (const [name, f] of [["new", make], ["read", read], ["call", call], ["held", held], ["write", write]] as [string, (k: T) => number][]) { t(name, () => f(K)); t("missing " + name, () => f(none())); }
-t("instanceof", () => is(K, new K(1))); t("missing instanceof", () => is(none(), new K(1))); class D {} class E extends D {} const kin = (k: typeof E, v: D): boolean => v instanceof k; t("kin", () => [kin(E, new E()), kin(E, new D())]); t("missing kin", () => kin(miss<typeof E>(), new D())); t("untouched", () => K.s);`),
+t("instanceof", () => is(K, new K(1))); t("missing instanceof", () => is(none(), new K(1))); class D {} class E extends D {} const kin = (k: typeof E, v: D): boolean => v instanceof k; t("kin", () => [kin(E, new E()), kin(E, new D())]); t("missing kin", () => kin(miss<typeof E>(), new D())); t("untouched", () => K.s);
+const called = (k: T): string => k.name; t("name", () => called(K)); t("missing name", () => called(none()));`),
   row("record, tuple and list", `type R = Record<string, number>; type P = [number, string]; const u = miss<P>(), k = arg("k", "z");
 const get = (r: R): number => r[arg("key", k)]!, set = (r: R): number => { r[arg("key", k)] = arg("v", 1); return r[k]!; }, dot = (r: R): number => { r.a = arg("v", 2); return r.a; };
 t("read", () => get({ z: 4 })); t("missing read", () => get(miss<R>())); t("write", () => set({})); t("missing write", () => set(miss<R>())); t("missing dot write", () => dot(miss<R>()));
@@ -41,6 +42,8 @@ t("for", () => { for (const v of u) console.log(v); return 0; });
 const list = miss<number[]>(), s = miss<string>(); t("unshift", () => { const a = [1]; a.unshift(...list); return a; }); t("lastIndexOf", () => "an undefined".lastIndexOf(s));`),
   row("record whose writes keep order or attributes", `interface M { a: number; [k: string]: number } interface O { a?: number; b?: number } type R = Record<string, number>;
 const fixed: R = { q: 1 }; Object.defineProperty(fixed, "q", { value: 2, writable: false });
+const define = (r: R): number => { Object.defineProperty(r, arg("k", "h"), { value: arg("v", 1), writable: arg("w", true) }); return r.h!; };
+t("define", () => define({})); t("missing define", () => define(miss<R>()));
 const key = (r: R): number => { r[arg("k", "q")] = arg("v", 1); return r.q!; }, dot = (r: R): number => { r.q = arg("v", 1); return r.q; };
 const keys = (m: M): string => Object.keys(m).join() + m.a;
 const mixedKey = (m: M): string => { m[arg("k", "z")] = arg("v", 1); return keys(m); }, mixedDot = (m: M): string => { m.z = arg("v", 2); return keys(m); }, field = (m: M): string => { m["a"] = arg("v", 3); return keys(m); }, optional = (o: O): number => { o["a"] = arg("v", 4); return o.a; };

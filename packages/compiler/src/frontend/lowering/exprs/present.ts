@@ -3,7 +3,7 @@
  * which also drops one of these around a value it can prove. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { NUMBER_STOP, type IrExpr, type IrType, type Missing } from "../../../ir/nodes.js";
+import { NOT_ITERABLE_MSG, NUMBER_STOP, type IrExpr, type IrType, type Missing } from "../../../ir/nodes.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
 
 /** May a test for a missing value of the kinds S119 lists be added here? Not in a
@@ -40,7 +40,7 @@ export function presentRecv(L: Lowerer, access: ts.PropertyAccessExpression, rec
 export function presentIterated(L: Lowerer, node: ts.Expression, e: IrExpr): IrExpr {
   if (e.type.kind !== "array" && e.type.kind !== "bytes") return e;
   const access = node.parent;
-  return present(L, e, ts.isPropertyAccessExpression(access) ? { read: access.name.text } : { text: "undefined is not iterable (cannot read property Symbol(Symbol.iterator))" });
+  return present(L, e, ts.isPropertyAccessExpression(access) ? { read: access.name.text } : { text: NOT_ITERABLE_MSG });
 }
 
 /** `x in e` with `e` missing: V8's TypeError. */
@@ -57,6 +57,10 @@ const ITERATING = "iterating a value holding undefined (Node throws a catchable 
 export function presentIterable(L: Lowerer, e: IrExpr, message: string | null): IrExpr {
   return present(L, e, message === null ? { stop: ITERATING } : { text: message });
 }
+
+/** A tuple, class instance or record being iterated: V8's `message`, or the
+ * one that names no source where its spelling is not rendered (null). */
+export const presentIterableObject = (L: Lowerer, e: IrExpr, message: string | null): IrExpr => present(L, e, { text: message ?? NOT_ITERABLE_MSG });
 
 /** The generator a loop drives: one that a `[Symbol.iterator]()` answered is
  * no iterator; one the source names is not iterable (`message`, as
