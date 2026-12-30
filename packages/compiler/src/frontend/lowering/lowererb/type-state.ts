@@ -70,7 +70,7 @@ export class LowererTypeState extends LowererClassFnState {
    * (exprs/other-key.ts): the interned helpers (key → fn name), and by
    * name what settleOtherKeys needs to finish them. */
   readonly otherKeyHelpers = new Map<string, string>();
-  readonly otherKeys = new Map<string, { shapeId: string; what: string; anyKey: boolean }>();
+  readonly otherKeys = new Map<string, { shapeId: string; what: string }>();
   /** Did a write of another key get lowered (its blocks: otherKeyWrite)? */
   otherKeyStores = false;
   /** The stops that took the place of such writes, and all such writes
