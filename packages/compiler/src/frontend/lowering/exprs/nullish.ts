@@ -18,7 +18,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
 import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
 import { noteLostDefault } from "../keep-default.js";
-import { defaultInSlotMap } from "./slot-map.js";
+import { defaultInSlotMap, fillsMapSlot } from "./slot-map.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
    * default (0, "", and false do not), and the right side evaluates lazily.
@@ -105,7 +105,7 @@ import { defaultInSlotMap } from "./slot-map.js";
         : L.irTypeOf(expr);
     // A literal on either side is built as the map the slot wants (#1323).
     let built: IrExpr | null = null;
-    if (rest.length === 1 && rest[0]!.kind === "record" && (type.kind === "record" || type.kind === "union") && !typeEquals(type, left.type)) {
+    if (rest.length === 1 && rest[0]!.kind === "record" && (type.kind === "record" || type.kind === "union") && !typeEquals(type, left.type) && fillsMapSlot(L, expr)) {
       built = L.lowerExprExpecting(expr.right, undefined);
       const inMap = defaultInSlotMap(L, expr, type, left, built, loc);
       if (inMap !== null) return inMap;

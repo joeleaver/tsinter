@@ -43,6 +43,7 @@ import { captureValue } from "../exprs/assign-capture.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { emptyLiteralAs } from "../exprs/empty-literal.js";
 import { maybeNarrow } from "../exprs/narrowing.js";
+import { inSlot } from "../exprs/slot-map.js";
 import { intoNullSlot } from "../exprs/non-null.js";
 import { lowerUnitComparison } from "../exprs/comparisons.js";
 import { lowerNullishCoalesce } from "../exprs/nullish.js";
@@ -330,7 +331,7 @@ export const lwExpectingPart = {
         }
       }
     }
-    const e0 = this.lowerExpr(node);
+    const e0 = inSlot(this, node, expected, () => this.lowerExpr(node));
     // S125 A4 extension: a const-bound function literal crossing into a
     // dynamic slot crosses as its own closure (its dynamic-arm parameters).
     const e = (expected?.kind === "dyn" || expected?.kind === "jsval") ? (this.constLambdaClosure(e0, node) ?? e0) : e0;
@@ -411,7 +412,7 @@ export const lwExpectingPart = {
    * nothing evaluates; unit-typed non-literals keep the fences. */
   lowerReturnValue(node: ts.Expression): IrExpr | null {
     const expected = this.ctx.returnType;
-    const e = ownResult(this, node, returnedEmptyLists(this, node, expected) ?? this.lowerExpr(node), expected);
+    const e = ownResult(this, node, returnedEmptyLists(this, node, expected) ?? inSlot(this, node, expected, () => this.lowerExpr(node)), expected);
     if (expected.kind === "void" && e.kind === "unitLit") return null;
     const delegated = this.resolvedByThenable(node, e);
     if (delegated !== null) return delegated;

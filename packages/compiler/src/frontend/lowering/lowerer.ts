@@ -81,6 +81,7 @@ import { adoptRestKeys } from "./rest-keys.js";
 import { stdlibFilesOf } from "./stdlib-files.js";
 import { buildVoidPlaces } from "./thenables/void-places.js";
 import type { VoidPlaces } from "../types/thenable-slot.js";
+import type { Slot } from "./exprs/slot-map.js";
 
 /* ── the island boundary, in one voice ────────────────────────────────
  * Whether a value can cross between the static world and the island is
@@ -113,6 +114,8 @@ export class Lowerer extends LowererTypeState {
   readonly keptDefaults: KeptDefaults;
   readonly lostDefaults = new WeakMap<IrExpr, ts.BinaryExpression | null>();
   keepsDefault = false;
+  /** The slots being filled, by the expression whose value goes in (exprs/slot-map.ts). */
+  readonly slots = new Map<ts.Expression, Slot>();
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
   /** LowererMode.generics, and the generic functions this pass gave an
