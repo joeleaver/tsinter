@@ -41,6 +41,7 @@ import { islandFuncValueFence } from "../island/marshal-in.js";
 import { classUnionInto } from "../lower-class-unions.js";
 import { captureValue } from "../exprs/assign-capture.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
+import { emptyLiteralAs } from "../exprs/empty-literal.js";
 import { maybeNarrow } from "../exprs/narrowing.js";
 import { intoNullSlot } from "../exprs/non-null.js";
 import { lowerUnitComparison } from "../exprs/comparisons.js";
@@ -171,6 +172,8 @@ export const lwExpectingPart = {
     }
     // GH #171: what is left to refuse may be a class union.
     e = classUnionInto(this, node, e, expected) ?? e;
+    // #1313: an empty literal is built as its slot's type.
+    if (!typeEquals(e.type, expected)) e = emptyLiteralAs(this, node, e, expected) ?? e;
     this.requireExactShape(node, e.type, expected);
     return e;
   },
