@@ -182,8 +182,9 @@ export interface H { x: number; big?: L0 }
 const KEYS_PROGRAMS: typeof GETTER_PROGRAMS = [
   [1, ["none: refused", "keys: built"], [
     // With the getter lifted, the record would come out empty (S178, #1355).
+    // (--dynamic has no spread of an `object` into a map, but one of a map.)
     { id: "one-keys-beside-a-getter-never-called", dynamic: true, files: { "lib.ts": API + PLAIN + NEVER },
-      src: `export {};\n${KEYS}const m = await import("./lib.ts");\nconsole.log(Object.keys(m.api).length, typeof m.api.press, JSON.stringify(m.api.at));` },
+      src: `export {};\n${KEYS.replace("v: object", "v: Record<string, unknown>").replace("as object", "as Record<string, unknown>")}const m = await import("./lib.ts");\nconsole.log(Object.keys(m.api).length, typeof m.api.press, JSON.stringify(m.api.at));` },
   ]],
   // The round with the types finds one of them too large. Without them it is no
   // type of the program's, in the second walk as in the first.
