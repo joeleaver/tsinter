@@ -6,6 +6,7 @@ import { locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { asDynOperand } from "./unary.js";
 import { undefElse, undefinedAsText } from "./undef-values.js";
+import { slotOfAnswer } from "./phantom-read.js";
 import { unionArmsToString } from "./union-to-string.js";
 import { fenceUnknownU8Text } from "../u8-view-text.js";
 
@@ -151,6 +152,8 @@ function ensureStringOf(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
       // fence), the arms the checker narrowed away skipped.
       const perArm = unionArmsToString(L, e, node, (arm) => armHasText(L, arm), (arm) => ensureStringOf(L, arm, node));
       if (perArm !== null) return perArm;
+      const slot = slotOfAnswer(e);
+      if (slot !== null) return ensureStringOf(L, slot, node);
       L.unsupported("SC1090", node, `string conversions of unions with object arms (${NARROW_FIRST})`);
     }
     if (e.type.kind === "symbol") {

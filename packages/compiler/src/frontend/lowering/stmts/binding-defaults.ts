@@ -64,7 +64,7 @@ import { patternBindingType } from "./destructure-common.js";
    * reaches here through a temp. `out` is the statement list the pattern
    * lowers into (a default that suspends runs there). */
   export function undefArmDefault(L: Lowerer, blame: ts.Node, init: ts.Expression, value: IrExpr, bodyT: IrType, out: IrStmt[]): IrExpr {
-    const read = phantomRead(L, value, () => L.withUndefinedArmOf(bodyT));
+    const read = phantomRead(L, value, blame, () => L.withUndefinedArmOf(bodyT));
     return settleDefault(L, init, undefArmValue(L, blame, init, read, bodyT), out);
   }
 

@@ -81,7 +81,7 @@ export function lowerRecordUnionRead(L: Lowerer, expr: ts.ElementAccessExpressio
   return receiverThenKey(L, expr, obj, key, (o, k) => {
     const field = (j: number): IrExpr => {
       const f = shape.fields.find((x) => x.name === keys.names[j])!;
-      const read = phantomRead(L, { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc }, () => resultT);
+      const read = phantomRead(L, { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc }, expr);
       return L.coerceInto(expr, read, resultT);
     };
     let chain = otherKeyRead(L, o, shape, keyText(L, k, expr.argumentExpression, loc), resultT, loc);
