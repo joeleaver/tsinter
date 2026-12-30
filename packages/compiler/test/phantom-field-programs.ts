@@ -607,3 +607,36 @@ export const EV_FROM_UNKNOWN = `
 import { isDefined } from "./events.ts";
 const any: unknown[] = [hit, "hit", 4, { event: "hit" }, die];
 for (const x of any) console.log(isDefined(x) ? x.event + String(x === hit) : "no");`;
+
+/** An overloaded function, for a member of a literal built for no declared
+ * type (GH #1138, SEMANTICS.md S173). */
+export const GET = `function get(f: "x"): number;
+function get(f: "t"): string;
+function get(f: string): number | string { return f === "x" ? 1 : "s"; }`;
+
+/** Beside what only a refused program gets after the last round (closed slots,
+ * lowering/last-step.ts), and beside a value that is missing (S119). */
+export const BESIDE_SLOTS: Readonly<Record<string, string>> = {
+  // GH #1214: a list built as the member's function takes it.
+  "a-list-in-a-generic-slot": `${T}
+${NB}
+interface Lib { on<H extends Tag | "q" = never>(name: string, decl: { readonly events?: readonly H[] }): number; readonly v: number }
+interface Given { readonly events?: readonly (Tag | "q")[] }
+const kept: Given[] = [];
+const lib: Lib = { on(name: string, d: Given) { kept.push(d); return kept.length; }, v: 1 };
+lib.on("a", { events: [N] }); lib.on("b", { events: [B, "q"] });
+console.log(kept.map((d) => (d.events ?? []).map((e) => e === "q" ? e : e.kind + f(e)).join()).join("/"), kept[0]!.events![0] === N);`,
+  "an-overloaded-function-in-a-literal": `${T}
+${NB}
+${GET}
+const a = { get, tag: N }, b = { get, tag: B };
+const use = (o: { get: typeof get; tag: Tag }): string => o.get("t") + f(o.tag);
+console.log(use(a), use(b), a.get === b.get);`,
+  "a-list-that-is-missing": `${T}
+${NB}
+const by = new Map<string, Tag[]>([["m", []]]);
+const g = (k: string): string => {
+  try { const l = by.get(k)!; l.push(N, B); let s = ""; for (const t of l) s += f(t); return s + l.length; } catch (e) { return (e as Error).name; }
+};
+console.log(g("m"), g("q"), by);`,
+};

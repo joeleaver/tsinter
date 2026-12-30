@@ -12,7 +12,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Lift } from "../src/frontend/lowering/refusal-lifts.js";
 import { compile } from "../src/index.js";
 import { build, nodeRun, outputOf, program, write } from "./implemented-module-programs.js";
-import { AS_BEFORE, BY_RULE, DYNAMIC, EV_DEFINED, EV_FROM_UNKNOWN, EV_GUARD, EV_IMPORT, EV_LIB, EV_MAIN, EV_SAVE, EV_TYPES, EV_TYPES_EXPORTED, NB, NEAR, OTHERS, QUIET, STATIC, T, WAYS } from "./phantom-field-programs.js";
+import { AS_BEFORE, BESIDE_SLOTS, BY_RULE, DYNAMIC, EV_DEFINED, EV_FROM_UNKNOWN, EV_GUARD, EV_IMPORT, EV_LIB, EV_MAIN, EV_SAVE, EV_TYPES, EV_TYPES_EXPORTED, GET, NB, NEAR, OTHERS, QUIET, STATIC, T, WAYS } from "./phantom-field-programs.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 const state = vi.hoisted(() => ({
@@ -77,7 +77,7 @@ const ROWS: Row[] = [
   together("nothing-dynamic", STATIC),
   together("into-dynamic-values-and-back", DYNAMIC),
   together("quiet-collections", QUIET),
-  ...Object.entries(EV_DEFINED).map(([id, src]) => ({ id, src })),
+  ...Object.entries({ ...EV_DEFINED, ...BESIDE_SLOTS }).map(([id, src]) => ({ id, src })),
   { id: "events-global", src: EV_MAIN + EV_SAVE, files: { "types.d.ts": EV_TYPES, "events.ts": EV_LIB }, tsconfig: TSCONFIG },
   { id: "events-module", src: EV_IMPORT("./types.d.ts") + EV_MAIN + EV_FROM_UNKNOWN, files: { "types.d.ts": EV_TYPES_EXPORTED, "events.ts": EV_IMPORT("./types.d.ts") + EV_LIB + EV_GUARD }, tsconfig: TSCONFIG },
   { id: "events-declare-module", src: EV_IMPORT("evtypes") + EV_MAIN, files: { "types.d.ts": `declare module "evtypes" {\n${EV_TYPES_EXPORTED}\n}`, "events.ts": EV_IMPORT("evtypes") + EV_LIB }, tsconfig: TSCONFIG },
@@ -151,7 +151,7 @@ describe("builds without the form, and is that build to the byte", () => {
 });
 
 describe("beside another form", () => {
-  /** Built by the spread alone. `tried`: were the phantom fields? */
+  /** Built without the phantom fields. `tried`: were they? */
   const spread: [id: string, src: string, tried: boolean][] = [
     ["n2-the-rule-refuses-the-lift", `${T}
 const o: any = JSON.parse('{"kind":"n","gho":1}');
@@ -183,6 +183,13 @@ interface Real { kind: string; ghost: number }
 const r = JSON.parse('{"kind":"r","gho' + 'st":7}') as Real;
 const t: Tag<number> | undefined = r;
 console.log(t?.ghost, t, B, out.join());`, false],
+    // Built after the last round only, and with the phantom fields not there.
+    ["in-the-way-in-the-last-step", `${T}
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+${GET}
+${SPREAD}
+const h = { get, tag: N };
+console.log(h.get("x"), h.tag, N.ghost ?? 1, B.ghost ?? false, out.join());`, true],
   ];
   for (const [id, src, tried] of spread) {
     test(id, async () => {
