@@ -138,6 +138,11 @@ export interface LowerResult {
    * (keep-default.ts). One that fails after the lowering is built again
    * without (LowerOptions.keptDefaults). */
   keptDefaults?: boolean;
+  /** Set beside keptDefaults: the lowering this one was compared with, which
+   * loses those defaults. */
+  withoutKeptDefaults?: LowerResult;
+  /** The lowering loses a default that keep-default.ts looked at keeping. */
+  lostDefaults?: boolean;
   /** Set on the module of a program that is refused with its tuples as
    * copies and was lowered again with them shared (tuple-arms.ts): the
    * first lowering's diagnostics, for a module refused after the lowering. */
