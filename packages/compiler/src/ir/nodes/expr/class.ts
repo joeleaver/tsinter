@@ -5,6 +5,7 @@
  * the family's name is not part of the public `ir` namespace. */
 import type { CheckedNarrowing } from "../../checked-narrowing.js";
 import type { IrType, SrcLoc } from "../types.js";
+import type { Missing } from "./present.js";
 import type { NarrowingAssertMark, IrExpr } from "../expr.js";
 
 export type IrExprClass =
@@ -52,8 +53,9 @@ export type IrExprClass =
    * and follow `call`'s ownership (callee owns, +1 in). `type` is
    * `object:<callee.className>` (a runtime descendant rides the ordinary
    * upcast story); result owned (+1). May throw whenever constructors may
-   * (backends treat it like an indirect call). */
-  | { kind: "newValue"; callee: IrExpr; args: IrExpr[]; type: IrType; loc: SrcLoc }
+   * (backends treat it like an indirect call). `missing`: what it does
+   * where the class value is missing, once the arguments have run. */
+  | { kind: "newValue"; callee: IrExpr; args: IrExpr[]; missing: Extract<Missing, { text: string } | { stop: string }>; checked?: number[]; type: IrType; loc: SrcLoc }
   /** `x instanceof X` with a DYNAMIC right-hand side (a classval-typed
    * value): the preorder-interval check with the interval loaded from the
    * class object — `vt(x)->pre` within `[X->pre, X->post]`. The frontend
@@ -61,7 +63,7 @@ export type IrExprClass =
    * classval's class are both hierarchy members (the operand carries a
    * vt; a standalone target has exactly one possible runtime value and
    * folds statically instead). Operands borrowed; result bool. */
-  | { kind: "instanceOfValue"; value: IrExpr; classValue: IrExpr; type: IrType; loc: SrcLoc }
+  | { kind: "instanceOfValue"; value: IrExpr; classValue: IrExpr; checked?: number[]; type: IrType; loc: SrcLoc }
   /** Implicit widening of a derived-class value into a base-class slot
    * (`type` is the base; the operand's class is a strict descendant).
    * Prefix layout makes this a pointer reinterpret: SAME object, no RC
@@ -265,5 +267,7 @@ export type IrExprClass =
    * The key and object are borrowed; refcounted results are owned (+1).
    * `overflowOnly` (set when the key is a LITERAL that names no declared
    * field): the read touches only the overflow map — declared fields need
-   * not surface as `type`, and the emitted helper skips the string-switch. */
-  | { kind: "recordKeyGet"; obj: IrExpr; shapeId: string; key: IrExpr; overflowOnly?: true; type: IrType; loc: SrcLoc };
+   * not surface as `type`, and the emitted helper skips the string-switch.
+   * `written`: the program wrote this access, so a missing record is Node's
+   * TypeError. */
+  | { kind: "recordKeyGet"; obj: IrExpr; shapeId: string; key: IrExpr; overflowOnly?: true; written?: true; checked?: number[]; type: IrType; loc: SrcLoc };

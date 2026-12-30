@@ -4,6 +4,9 @@
  * a loop test any other place nothing in it can change: that is read once,
  * into a local.
  *
+ * The values are typed arrays and their like, tuples whose length is read and
+ * records accessed by a key.
+ *
  * A loop whose condition reads it first (`i < b.length`) gets the test in
  * front, where nothing Node does before it could be seen or throw. Any other
  * loop is there twice: without the tests for a value that is there when the
@@ -14,7 +17,7 @@
 import type { IrExpr, IrFunction, IrLocal, IrStmt } from "../../../ir/nodes.js";
 import { HOIST_SLOTS, STMT_HOIST_SLOTS, type HoistSlot } from "../../wasm/smb/hoist-slots.js";
 import type { ModuleProof } from "./across.js";
-import { each, mayBeUnset, placeOf, readKnown, stillLoop, testedValue, type Node, type Place } from "./places.js";
+import { each, mayBeUnset, placeOf, readKnown, stillLoop, testedSlot, testedValue, type Node, type Place } from "./places.js";
 
 /** The places known to hold a value, by key. */
 type Facts = ReadonlySet<string>;
@@ -91,6 +94,7 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
       if (isKnown(at, after)) out = withoutTest(out, at);
       else if (at.lasts) after = new Set([...after, at.key]);
     }
+    out = withoutEmpty(node, out);
     if (node.kind === "varDecl") after = without(after, [node["localId"] as string]);
     // A labelled block may be left before its end.
     return [out, node.kind === "block" && (node["labels"] as unknown[] | undefined)?.length ? known : after];
@@ -189,7 +193,7 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
       if (now !== out[key]) out = { ...out, [key]: now };
     }
     const at = typeof out.kind === "string" ? place(out) : null;
-    return at !== null && isKnown(at, known) ? withoutTest(out, at) : out;
+    return at !== null && isKnown(at, known) ? withoutTest(out, at) : withoutEmpty(n as Node, out);
   };
 
   /** The loop once more, its own locals under names of their own. */
@@ -238,11 +242,19 @@ const without = (facts: Facts, ids: Iterable<string>): Facts => {
 /** A test of `value`, known to be there: the value, or the access without it. */
 function untested(n: Node, value: Node): Node {
   if (n.kind === "present") return { ...value, known: true };
-  const slot = n.kind === "bytesSet" ? "arr" : "receiver";
-  const out: Node = { ...n, [slot]: { ...value, known: true } };
+  const out: Node = { ...n, [testedSlot(n)]: { ...value, known: true } };
   delete out["checked"];
   return out;
 }
+
+/** The tests of a tuple that stand ahead of its length, a number, and of
+ * nothing else. */
+const testsAhead = (n: Node): boolean =>
+  n.kind === "seqExpr" && (n["stmts"] as Node[]).every((s) => s.kind === "exprStmt" && (s["expr"] as Node).kind === "present" && (s["expr"] as Node)["only"] !== undefined);
+
+/** `now`, made of `was`: the number alone where no test ahead of it is left. */
+const withoutEmpty = (was: Node, now: Node): Node =>
+  now !== was && testsAhead(was) && (now["stmts"] as Node[]).every((s) => (s["expr"] as Node).kind !== "present") ? (now["result"] as Node) : now;
 
 /** Does a loop's start only set one variable, to a plain value? */
 const plainInit = (init: Node | null | undefined, fn: IrFunction): boolean =>
@@ -269,6 +281,8 @@ function firstTests(cond: Node | null, fn: IrFunction): Node[] {
     if (e.kind === "present" && testedValue(e) !== null) return out.push(e) > 0;
     if (e.kind === "bin") return go(e["left"] as Node) && go(e["right"] as Node);
     if (e.kind === "logical") return go(e["left"] as Node) && false;
+    // A tuple's length: the test, then the number.
+    if (testsAhead(e)) return (e["stmts"] as Node[]).every((s) => go(s["expr"] as Node)) && go(e["result"] as Node);
     return isLength(e) && go(e["receiver"] as Node);
   };
   if (cond !== null) go(cond);

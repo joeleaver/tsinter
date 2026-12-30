@@ -202,7 +202,12 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           // reentrancy TypeError throws here too.
           f.throws = true;
           break;
+        case "recordKeyGet":
+        case "instanceOfValue":
+          if (rec["checked"] !== undefined) f.throws = true;
+          break;
         case "recordKeySet": {
+          if (rec["checked"] !== undefined) f.throws = true;
           // A dynamic-keyed write can collide with a DECLARED field, where
           // a dyn value validates against the field's type (dynCheck) —
           // that path throws the catchable TypeError. A SIGNATURE-FREE
@@ -315,6 +320,7 @@ export function computeMayThrow(mod: IrModule, how: CallsRead = { copied: false,
           f.callees.push(`%${rec["className"] as string}.constructor`);
           break;
         case "newValue": {
+          if (rec["checked"] !== undefined) f.throws = true;
           // Construction through a class VALUE reaches the static class's
           // constructor or any strict descendant's — a sound (slightly
           // wide) cover is every constructor of the named class's
