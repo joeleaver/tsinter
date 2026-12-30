@@ -36,6 +36,7 @@ import { lowerArrayHofCall } from "./hof.js";
 import { lowerArrayAtCall } from "./indexed-reads.js";
 import { noteLiteralMap } from "./map-fills.js";
 import { lowerArraySortCall } from "./sort.js";
+import { lowerDynNeedleSearch, mayTakeFromIndex, refuseFromIndex } from "./dyn-needle-search.js";
 import { lowerUnionSearch } from "./union-search.js";
 import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-receivers.js";
 
@@ -259,18 +260,17 @@ import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-rec
         | "push" | "pop" | "concat" | "indexOf" | "includes" | "join" | "slice" | "shift" | "splice" | "at" | "map" | "filter"
         | "forEach" | "find" | "findIndex" | "findLast" | "findLastIndex" | "some" | "every" | "flatMap" | "reduce" | "reduceRight"
     ];
-    if (call.arguments.length < arity[0]! || call.arguments.length > arity[1]!) {
+    if ((call.arguments.length < arity[0]! || call.arguments.length > arity[1]!) && !mayTakeFromIndex(L, call, name)) {
+      if ((name === "indexOf" || name === "includes") && call.arguments.length > 1) refuseFromIndex(L, call, name);
       const hint =
         name === "splice"
           ? "the removal forms lower — splice(start, deleteCount?); to insert, build a new array with slice and push"
           : name === "join"
             ? 'pass the separator explicitly: join(",")'
-            : name === "indexOf" || name === "includes"
-              ? "the fromIndex parameter has no lowering — slice first, or loop"
-              : name === "map" || name === "filter" || name === "forEach" ||
+            : name === "map" || name === "filter" || name === "forEach" ||
                   name === "find" || name === "some" || name === "every" || name === "flatMap"
-                ? "the thisArg parameter has no lowering — use an arrow function"
-                : undefined;
+              ? "the thisArg parameter has no lowering — use an arrow function"
+              : undefined;
       L.noLowering(
         `.${name} with ${call.arguments.length} argument${call.arguments.length === 1 ? "" : "s"}`,
         call,
@@ -325,6 +325,19 @@ import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-rec
       if (elem.kind === "union") return lowerUnionSearch(L, call, name, lowerMemberRecv(L, access), elem, locOf(call));
       const receiver = lowerMemberRecv(L, access);
       let needle = L.lowerExpr(call.arguments[0]!);
+      const search = (recv: IrExpr, x: IrExpr, missing: boolean): IrExpr => {
+        // Unit U (SEMANTICS.md S119): indexOf skips holes in Node (includes
+        // reads them as undefined) — fenced once the program made one.
+        if (name === "indexOf" && missing && ["f64", "string", "bool", "record", "object", "array"].includes(x.type.kind)) {
+          // (a helper call shape, so holeFencedCall can guard the receiver;
+          // only an undefined needle can tell a hole from undefined)
+          const helper = indexOfHelper(L, elem, receiverIr, loc);
+          return holeFencedCall(L, { kind: "call", callee: helper, args: [recv, x], type: F64, loc }, "Array.prototype.indexOf", loc);
+        }
+        return { kind: "arrIntrinsic", method: name, receiver: recv, args: [x], type: name === "indexOf" ? F64 : BOOL, loc };
+      };
+      const dynamic = lowerDynNeedleSearch(L, call, name, receiver, elem, needle, search, loc);
+      if (dynamic !== null) return dynamic;
       // A derived CLASS VALUE against a base-classval element widens (the
       // same pointer — identity search is exact); the coercion path owns
       // the ABI gate and its pointed fences.
@@ -334,23 +347,7 @@ import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-rec
       if (!typeEquals(needle.type, elem)) {
         L.badType(call.arguments[0]!, L.typeOf(call.arguments[0]!));
       }
-      const search = (recv: IrExpr): IrExpr => ({
-        kind: "arrIntrinsic",
-        method: name,
-        receiver: recv,
-        args: [needle],
-        type: name === "indexOf" ? F64 : BOOL,
-        loc,
-      });
-      // Unit U (SEMANTICS.md S119): indexOf skips holes in Node (includes
-      // reads them as undefined) — fenced once the program made one.
-      if (name === "indexOf" && mayHoldSlotUndef(needle) && ["f64", "string", "bool", "record", "object", "array"].includes(needle.type.kind)) {
-        // (a helper call shape, so holeFencedCall can guard the receiver;
-        // only an undefined needle can tell a hole from undefined)
-        const helper = indexOfHelper(L, elem, receiverIr, loc);
-        return holeFencedCall(L, { kind: "call", callee: helper, args: [receiver, needle], type: F64, loc }, "Array.prototype.indexOf", loc);
-      }
-      return search(receiver);
+      return search(receiver, needle, mayHoldSlotUndef(needle));
     }
     if (name === "concat") {
       // `a.concat(x, ys, ...)` — a fresh array of a's elements followed by

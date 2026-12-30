@@ -5,7 +5,7 @@
  * conversion to a slot of another type builds a new value (SEMANTICS.md S125),
  * and so does a crossing into or out of an `any` (S115). What changes the
  * length of one of them in Node changes all, and here only the one. So the
- * question is asked of the array, not of the shape: `lengthChanges` follows
+ * question is asked of the array, not of the shape: `mayChangeLength` follows
  * every conversion of the finished program that takes or gives a tuple, all of
  * which are a call of a width helper (width-copy-tables.ts) or a node between
  * typed and dynamic, wherever they stand (in a helper that converts a record,
@@ -291,15 +291,11 @@ function parsedHere(e: IrExpr): boolean {
   return at.kind === "libCall" && at.fn === "json.parse";
 }
 
-/** How the array a tuple of shape `shapeId` is in Node may come to have another
- * length than the tuple's type says, for a message; null where it cannot. */
-export function lengthChanges(L: Lowerer, functions: IrFunction[], shapeId: string): string | null {
-  const type = L.fmt({ kind: "record", shapeId });
+/** May the array a tuple of shape `shapeId` is in Node come to have another
+ * length than the tuple's type says? */
+export function mayChangeLength(L: Lowerer, functions: IrFunction[], shapeId: string): boolean {
   const group = copyGroup(L, functions, shapeId);
-  if (group === null) return `copies a '${type}' into or from a type that is not a tuple`;
+  if (group === null) return true;
   // ("either": arrays of any length stand in slots of the tuple type, too)
-  if ([...group].some((id) => L.shapes.get(id)?.opens === "either") || !onlyReadAsLists(functions, group)) {
-    return `uses a '${type}' as an array that may change its length`;
-  }
-  return crosses(L, functions, group) ? `takes a '${type}' out of an 'any' or into one as a copy, and the array it is a copy of may change its length` : null;
+  return [...group].some((id) => L.shapes.get(id)?.opens === "either") || !onlyReadAsLists(functions, group) || crosses(L, functions, group);
 }

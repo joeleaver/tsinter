@@ -24,12 +24,15 @@ import { type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, F6
 import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { locOf } from "../../program.js";
 import type { Lowerer } from "../lowerer.js";
+import type { Lift } from "../refusal-lifts.js";
 import { isBuiltinCallback } from "../builtins/builtin-callbacks.js";
 import { bodyReadsArguments } from "../calls/lambdas.js";
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { functionBoundTo } from "../island-views/freshness.js";
-import { lengthChanges } from "../tuple-as-list.js";
+import { mayChangeLength } from "../tuple-as-list.js";
 import { tupleArrayParamReadOnly } from "./tuple-arr-param.js";
+
+const LIFT: Lift = "map result that fills a tuple";
 
 /** A `map` whose result has a certain length. */
 interface MapFill {
@@ -125,14 +128,25 @@ export function noteLiteralMap(L: Lowerer, call: ts.CallExpression, access: ts.P
   return noteMapFill(L, list, { count: elems.length, build, callback: { node: call.arguments[0]!, value: f } });
 }
 
+/** Can `t` be a tuple type of `count` positions? Told without mapping it, which
+ * would leave a trace in a lowering that goes on without the lift. Yes also for
+ * a type that only its mapping tells, such as a type parameter. */
+function mayHavePositions(L: Lowerer, t: ts.Type, count: number): boolean {
+  if (L.checker.isTupleType(t)) return L.checker.getTypeArguments(t as ts.TypeReference).length === count;
+  const no = ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Never | ts.TypeFlags.NonPrimitive;
+  return (t.flags & no) === 0 && !L.checker.isArrayType(t);
+}
+
 /** `list as <the type of target>` as the tuple the list's items fill, or null
  * where it is not one: `list` is no noted `map`, or the type is no tuple of as
  * many positions of the items' own type. */
 export function mapIntoTuple(L: Lowerer, target: ts.TypeNode, list: IrExpr): IrExpr | null {
   const fill = L.mapFills.noted.get(list);
-  if (fill === undefined || list.type.kind !== "array" || !L.refusalLifts.takes("map result that fills a tuple")) return null;
-  const type = L.mapTypeOf(L.checker.getTypeFromTypeNode(target));
-  if (type === null || !fits(L, fill, list.type.elem, type)) return null;
+  if (fill === undefined || list.type.kind !== "array") return null;
+  const targetTs = L.checker.getTypeFromTypeNode(target);
+  if (!mayHavePositions(L, targetTs, fill.count) || !L.refusalLifts.takes(LIFT)) return null;
+  const type = L.mapTypeOf(targetTs);
+  if (type === null || !fits(L, fill.count, list.type.elem, type)) return null;
   // The calls take the place of the list.
   const at = L.ctx.locals.findIndex((l) => l.id === fill.list);
   if (at >= 0) L.ctx.locals.splice(at, 1);
@@ -144,43 +158,46 @@ export function mapIntoTuple(L: Lowerer, target: ts.TypeNode, list: IrExpr): IrE
 }
 
 /** Is `inner` in `inner as T`, T being `target`, a `map` under casts of its own
- * (`t.map(f) as unknown as T`)? Those are erased, so no dynamic value is bound
- * there (dyn-arm-spec.ts). */
+ * (`t.map(f) as unknown as T`) that fills T? Those are erased, so no dynamic
+ * value is bound there (dyn-arm-spec.ts). */
 export function castsMapToTuple(L: Lowerer, inner: ts.Expression, target: IrType): boolean {
-  if (target.kind !== "record" || L.shapes.get(target.shapeId)?.tuple !== true) return false;
-  const list = bare(inner);
-  const isMap = list !== inner && ts.isCallExpression(list) && ts.isPropertyAccessExpression(list.expression) && list.expression.name.text === "map" &&
-    (L.typeOf(list).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0;
-  return isMap && L.refusalLifts.takes("map result that fills a tuple");
+  const count = tuplePositions(L, target)?.length;
+  const call = bare(inner);
+  if (count === undefined || call === inner || !ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression) || call.expression.name.text !== "map") return false;
+  const recv = call.expression.expression;
+  const literal = plainLiteral(recv);
+  if (literal !== null ? literal.elements.length !== count : !mayHavePositions(L, L.typeOf(recv), count)) return false;
+  if (!L.refusalLifts.takes(LIFT)) return false;
+  const list = L.mapTypeOf(L.typeOf(call));
+  return list?.kind === "array" && fits(L, count, list.elem, target);
 }
 
-/** Is `type` a tuple of as many positions as `fill` has items, each of the
- * items' type? */
-function fits(L: Lowerer, fill: MapFill, elem: IrType, type: IrType): boolean {
+/** The positions of the tuple type `type`; undefined for any other. */
+function tuplePositions(L: Lowerer, type: IrType): readonly { type: IrType }[] | undefined {
   const shape = type.kind === "record" ? L.shapes.get(type.shapeId) : undefined;
-  return shape?.tuple === true && shape.fields.length === fill.count && shape.fields.every((f) => typeEquals(f.type, elem));
+  return shape?.tuple === true ? shape.fields : undefined;
+}
+
+/** Is `type` a tuple of `count` positions, each of type `elem`? */
+function fits(L: Lowerer, count: number, elem: IrType, type: IrType): boolean {
+  const positions = tuplePositions(L, type);
+  return positions?.length === count && positions.every((f) => typeEquals(f.type, elem));
 }
 
 /** Refuses the fills that are not certain in the finished program: the receiver
  * may have had another length by then, or the callback may take more than its
- * type says. */
+ * type says. The program then says what it says without the lift
+ * (lowering-rounds.ts), so one text does for both. */
 export function settleMapFills(L: Lowerer, functions: IrFunction[]): void {
-  /** By shape: how a tuple of it can come to have another length, or null. */
-  const ways = new Map<string, string | null>();
-  const resized = (shapeId: string): string | null => {
-    const known = ways.get(shapeId);
-    if (known !== undefined) return known;
-    const way = lengthChanges(L, functions, shapeId);
-    ways.set(shapeId, way);
-    return way;
+  /** By shape: may a tuple of it come to have another length? */
+  const known = new Map<string, boolean>();
+  const resized = (shapeId: string): boolean => {
+    const may = known.get(shapeId) ?? mayChangeLength(L, functions, shapeId);
+    known.set(shapeId, may);
+    return may;
   };
-  const uncertain = (at: SrcLoc, why: string): void => L.pushDiag(unsupportedDiag("SC1090", at, `a '.map()' result cast to a tuple type ${why}`));
   for (const { receiver, readable, at } of L.mapFills.filled) {
-    const way = receiver === undefined ? null : resized(receiver);
-    if (!readable) {
-      uncertain(at, "where the callback is not a function written at the call, or a name for one, that takes no more than its type says (JavaScript also passes it the index and the list — pass an arrow function that calls it)");
-    } else if (way !== null) {
-      uncertain(at, `where the program also ${way} (the result may then have fewer items than the tuple type names — write the positions out: '[f(t[0]), f(t[1])]')`);
-    }
+    if (readable && (receiver === undefined || !resized(receiver))) continue;
+    L.pushDiag(unsupportedDiag("SC1090", at, "a '.map()' result cast to a tuple type it may not fill"));
   }
 }

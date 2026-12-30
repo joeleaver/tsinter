@@ -179,6 +179,21 @@ export const dynV8TextPart = {
       if (this.viewsLive) {
         this.isView(c, (x) => x.localGet(0));
         c.ifVoid();
+        // A class instance: its run-time class tells.
+        this.viewField(c, (x) => x.localGet(0), VIEW_F3);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(0);
+        c.call(this.deps.classViewText!());
+        c.localTee(N);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(N);
+        c.return_();
+        c.end();
+        c.end();
         this.deps.lit(c, "toString");
         c.localSet(N);
         this.viewHasMember(c, 0, N);

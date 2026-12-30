@@ -15330,6 +15330,13 @@ the key the program really holds decides, as in Node:
 - dynamic values (patterns over `any`, `in` on `unknown`) use the key as
   it is.
 
+**`k in m` for a key whose type names no literal** (GH #1317; a string,
+number, boolean, a union of those, or `any`) over a record without an index
+signature answers from the record's own fields in the same way, and stops by
+name in the two cases below that apply to `in`: a name of `Object.prototype`
+the record does not own (S015), and a key the record may have lost in a copy
+(S125).
+
 **Any number indexes a tuple whose positions share one type** (GH #1174):
 `v[i]`, `v[i] = x`, `v[i] += x` and `v[i]++` on a `[number, number, number]`
 or a `readonly` one. The read has the type of an element, as an array's has,
@@ -16049,8 +16056,8 @@ Every other list under a tuple type (`s.split("=") as [string, string]`, a
 refused (SC2002), as is a result whose items have another type than the
 positions. In Node `map` leaves holes where the callback shortens the
 receiver, and calls it with the index and the list whatever its type says.
-So the callback and the receiver have to be plain to see, and a program is
-refused by name unless
+So the callback and the receiver have to be plain to see, and the cast is
+refused like any other list there (SC2002) unless
 
 - the callback is a function written at the call, a name that is bound to one
   for good (a declaration or a `const`, never assigned), or a built-in that
@@ -16063,9 +16070,9 @@ refused by name unless
 - no code holds a tuple of the receiver's type as an array that could change
   its length. The tuple may be held as an array, itself (above) or as a copy
   of other elements (S125), where that array is only read, in place, in a
-  local or in the parameter of one known function: by index, `length`, a
-  spread, `for...of`, `join`, `slice`, `indexOf` or `includes`, or handed on
-  in the same way;
+  local or in the parameter of one known function (a constructor, `new X(t)`,
+  is not one): by index, `length`, a spread, `for...of`, `join`, `slice`,
+  `indexOf` or `includes`, or handed on in the same way;
 - no tuple of the receiver's type crosses into or out of an `any` as a copy
   (S115). What `JSON.parse` answers may, where the call is the whole
   initializer, argument or returned value, so that nothing else holds it;

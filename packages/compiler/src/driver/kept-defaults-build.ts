@@ -11,7 +11,7 @@
  * while there is such a round, the program is built again from it on. */
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
-import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
+import { leavesRound } from "../frontend/lowering/lowering-rounds.js";
 import { type AmbientUnionBuild, buildAmbientUnions, crossedModuleRuns } from "./ambient-union-build.js";
 import type { IrModule } from "../ir/nodes.js";
 import type { CompileResult } from "./options.js";
@@ -66,7 +66,7 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
   let rounds: RoundsBuild = { from: undefined, next: 0, refused: null };
   const first = await buildFrom(rounds);
   let end = first;
-  while (!succeeded(end) && rounds.next > 0 && rounds.next <= ROUNDS.length) {
+  while (!succeeded(end) && rounds.next > 0 && leavesRound(rounds.next)) {
     rounds = { from: rounds.next, next: 0, refused: null };
     end = await buildFrom(rounds);
   }
