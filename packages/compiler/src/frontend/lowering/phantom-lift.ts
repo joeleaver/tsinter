@@ -7,12 +7,18 @@ import { phantomSlotGetsOut } from "./phantom-slots.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** The module of a lowering with the lift on was refused: by the rule for
- * dynamic values (../types/phantom-crossings.ts), or because the slot is met
- * where that is not known to be safe (phantom-slots.ts).
+ * dynamic values (../types/phantom-crossings.ts), because the slot is met at a
+ * place that is not on its lists (phantom-slots.ts), or by emptyOnImport.
  * RefusalLifts.ruledOut says so too, where something on the way catches this. */
 export class PhantomsRuledOut extends Error {}
 
-/** Applies the two to the module, or, where the program is refused, asks for
+/** With the engine, a record with a dual member read through a dynamic import()
+ * comes out empty, and nothing says so (SEMANTICS.md S178, GH #1148 and #1355).
+ * A program refused without the phantom fields must not become one that does
+ * that, so they are not for a program with both. */
+const emptyOnImport = (L: Lowerer): string | null => (L.engine && L.typeCtx.dualMembers?.any === true ? "a member that a literal gives a getter, beside the engine" : null);
+
+/** Applies the three to the module, or, where the program is refused, asks for
  * the lift: if two shapes differ in nothing but phantom fields. There are too
  * many places that refuse such a pair to ask at each. */
 export function settlePhantoms(L: Lowerer, module: IrModule | null): void {
@@ -20,7 +26,7 @@ export function settlePhantoms(L: Lowerer, module: IrModule | null): void {
   const phantoms = L.typeCtx.phantoms;
   if (phantoms !== undefined) {
     if (module === null || phantoms.size === 0 || lifts.phantoms === null) return;
-    const why = phantomMayArrive(module, phantoms, L.engine, lifts.phantoms.quietCalls) ?? phantomSlotGetsOut(module, phantoms);
+    const why = emptyOnImport(L) ?? phantomMayArrive(module, phantoms, L.engine, lifts.phantoms.quietCalls) ?? phantomSlotGetsOut(module, phantoms);
     if (why === null) return;
     lifts.ruledOut = true;
     throw new PhantomsRuledOut(why);

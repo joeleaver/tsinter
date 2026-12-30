@@ -66,12 +66,12 @@
  *  - Where a pair gives no module with it on, the pair's rounds are lowered
  *    again as if there were no such form, before the next pair has its turn.
  *    That is no pair of its own: a program that only another form builds is
- *    built as it was before this one. Refused both ways, it says what the first
- *    try said, like any form. But once the rule for dynamic values has refused a
- *    module (types/phantom-crossings.ts), or the look at every place the slot is
- *    met has (phantom-slots.ts; "the rule" below is either), here or in the last
- *    step, there is no such form in any lowering after, and the program says
- *    what it said then.
+ *    built as it was before this one. Refused both ways, it says what it said
+ *    without the form, word for word, and not what is left with it, as for the
+ *    other forms. Once the rule for dynamic values has refused a module
+ *    (types/phantom-crossings.ts), or one of the two others of phantom-lift.ts
+ *    has ("the rule" below is any of the three), here or in the last step,
+ *    there is no such form in any lowering after.
  * The last step has both, each pair's rounds with it before those without
  * (Tried.steps). To take it out, the second rule goes too.
  *
@@ -286,9 +286,8 @@ export interface Tried {
    * phantom fields is there with them and without (the header). */
   readonly steps: { readonly on: readonly Round[]; readonly ended: readonly (Ended | undefined)[] };
   /** What a program refused in every round says; it can throw. The first round
-   * may have to run once more for it. `ruledOut`: the rule for dynamic values
-   * refused a module after these rounds. */
-  readonly refusal: (ruledOut?: boolean) => LowerResult;
+   * may have to run once more for it. */
+  readonly refusal: () => LowerResult;
 }
 
 /** Does the lowering hold an internal error? */
@@ -316,10 +315,8 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
   const had: boolean[] = [];
   /** Has the rule for dynamic values refused a module? */
   let ruledOut = false;
-  /** What is said of the round at place `i`: its first try, unless ruled out. */
-  const first = (i: number): boolean => !ruledOut && had[i] === true;
-  const heard = (i: number): Outcome | undefined => (first(i) ? lifted : outcomes)[i];
-  const onOf = (i: number): Round => (first(i) ? rounds : plain)[i]!;
+  /** What the round at place `i` came to: its first try, unless ruled out. */
+  const heard = (i: number): Outcome | undefined => (!ruledOut && had[i] === true ? lifted : outcomes)[i];
   let stopped = false;
 
   const attempt = (on: Round, mayStop: boolean): Outcome => {
@@ -336,28 +333,28 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
    * earlier one did? */
   const settled = (on: Round): Ended | "left out" | undefined => (leftOut(on) ? "left out" : ran.find((r) => repeats(r, on)));
   /** Did a lowering of a round before place `before` ask for the switch? The
-   * first asks for the types by its stop. */
-  const askedFor = (s: Switch, before: number): boolean =>
+   * first asks for the types by its stop. `of`: what a round came to. */
+  const askedFor = (s: Switch, before: number, of = heard): boolean =>
     (stopped && s === OWN_TYPES) || rounds.slice(0, before).some((_, i) => {
-      const o = heard(i);
+      const o = of(i);
       return o !== undefined && "asked" in o && o.asked.has(s);
     });
   /** The lifts that came with the pair of the round at place `i`, of the rounds
    * this program has. */
-  const broughtBy = (i: number): Round => onOf(i).filter((s) => s !== OWN_TYPES && !rounds.slice(0, pairOf(i)).some((r, j) => !withForm(r) && onOf(j).includes(s)));
+  const broughtBy = (i: number): Round => plain[i]!.filter((s) => s !== OWN_TYPES && !plain.slice(0, pairOf(i)).some((r) => !withForm(r) && r.includes(s)));
   /** Are the phantom fields on in the round at place `i`, all before it done? */
   const withPhantoms = (i: number): boolean => !ruledOut && rounds[i]!.includes(PHANTOM) && (phantomsAsked || askedFor(PHANTOM, i));
 
   /** What the program says that is refused in every round before place
-   * `before`. */
+   * `before`: what it says without the phantom fields (the header). */
   const refusal = (before: number): LowerResult => {
     const [one, two] = outcomes;
     if (one !== undefined && "result" in one && one.asked.has(FIELD) && two !== undefined && "error" in two) throw two.error;
     for (let i = before - 1; i >= OLDEST; i--) {
-      const o = heard(i);
-      const on = onOf(i);
+      const o = outcomes[i];
+      const on = plain[i]!;
       // No newer pair has a say in what this one does.
-      const asks = (s: Switch): boolean => askedFor(s, pairOf(i) + 2);
+      const asks = (s: Switch): boolean => askedFor(s, pairOf(i) + 2, (j) => outcomes[j]);
       const asked = broughtBy(i).some(asks) && (!on.includes(OWN_TYPES) || asks(OWN_TYPES));
       if (asked && o !== undefined && "result" in o && o.on === on && !broken(o.result)) return o.result;
     }
@@ -418,10 +415,7 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
     ended: rounds.map((_, i) => endedIn(heard(i))),
     steps: steps(),
     // From a later round on the driver has the first build's failure to report.
-    refusal: (out = false) => {
-      ruledOut ||= out;
-      return from > 1 && ran.length > 0 ? ran.at(-1)!.result : refusal(rounds.length);
-    },
+    refusal: () => (from > 1 && ran.length > 0 ? ran.at(-1)!.result : refusal(rounds.length)),
   });
   /** The first module of the places from `start` up to `to`, `again`: without
    * the phantom fields, after a try with them. */
@@ -662,7 +656,7 @@ export function lowerInRounds(
   if (withLiterals !== null) made.push(make(withLiterals));
   const built = made.at(-1)!.built;
   if (built === null) {
-    const refused = tried.refusal(ruledOut);
+    const refused = tried.refusal();
     const hint = toldOf(made, refused);
     return hint === null ? refused : withHint(refused, hint);
   }
@@ -670,7 +664,7 @@ export function lowerInRounds(
   // Null: the host imports stay those of the module.
   lowerAgain(() => {
     try {
-      said = tried.refusal(ruledOut).diagnostics;
+      said = tried.refusal().diagnostics;
     } catch {
       // The refusal its own round gave will do.
     }

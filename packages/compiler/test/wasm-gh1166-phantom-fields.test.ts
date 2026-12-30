@@ -42,10 +42,12 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const TSCONFIG = JSON.stringify({ compilerOptions: { strict: true, skipLibCheck: true, target: "es2022", module: "nodenext", allowImportingTsExtensions: true, noEmit: true }, include: ["*.ts"] });
 
 /** What the build of the program says or gives: its refusal in full, or its
- * bytes. Every build of an id is at the same path, which a module holds. */
-async function outcome(id: string, src: string, more: { files?: Record<string, string>; dynamic?: true } = {}): Promise<{ said: string } | { bytes: Buffer }> {
+ * bytes. Every build of an id is at the same path, which a module holds. A file
+ * that is null is not written. */
+async function outcome(id: string, src: string, more: { files?: Record<string, string | null>; dynamic?: true } = {}): Promise<{ said: string } | { bytes: Buffer }> {
   const dir = join(scratch, id);
   for (const [name, text] of Object.entries({ "main.ts": `${src}\nexport {};\n`, "tsconfig.json": TSCONFIG, ...more.files })) {
+    if (text === null) continue;
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), text);
   }
@@ -184,6 +186,20 @@ const N = make<number>("n"), B = make<boolean>("b");
 const is = (g: Tag | null): g is Tag => g === N || g === B;
 const t = o as Tag<number>;
 console.log(is(N), is(B), is(t));`);
+    // The import would come out empty (SEMANTICS.md S178), for a getter that no
+    // code reaches too. With a tsconfig.json it is refused for something else.
+    same("n7-import-beside-a-getter", `${T}\n${NB}\nconsole.log(f(N), f(B));
+const m = await import("./lib.ts");
+console.log(Object.keys(m.api).length, typeof m.api.press);`, {
+      dynamic: true,
+      files: {
+        "tsconfig.json": null,
+        "lib.ts": `export interface Api { press(): number; readonly at: number }
+export const api: Api = { press() { return 7; }, at: 1 };
+function dead(): Api { return { get press() { return () => 8; }, at: 1 }; }
+`,
+      },
+    });
   });
   describe("a record that gets out of its Set or Map", () => {
     for (const [id, src] of WAYS) same(id, src);
@@ -195,13 +211,15 @@ console.log(is(N), is(B), is(t));`);
   });
 });
 
-describe("refused for another reason too", () => {
+describe("refused for another reason too, with the words it has without the form", () => {
   // The number would have to go into a type with no place for it.
   const compared: [id: string, src: string] = ["a-type-with-no-representation-compared-through-a-union", `${T}\n${NB}\n${NO_TYPE}\nconsole.log(f(N), f(B), q.ghost === 1);`];
   for (const [id, src] of [...OTHERS, compared]) {
     test(id, async () => {
-      expect(await outcome(id, src)).toHaveProperty("said");
+      const now = await outcome(id, src);
+      expect(now).toHaveProperty("said");
       expect(state.seen).toContain(true);
+      expect(now).toEqual(await without("phantom field", () => outcome(id, src)));
     }, 120_000);
   }
 });

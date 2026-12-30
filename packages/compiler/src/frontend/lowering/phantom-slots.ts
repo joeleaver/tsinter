@@ -7,16 +7,21 @@
  * at the checker's type (exprs/phantom-read.ts). That they are all, and that
  * the type each answers at has a place for what the field is declared as, is
  * not assumed but looked up here, in the finished module: a place where the
- * slot is met and that is not KNOWN TO BE SAFE rules the form out, and the
- * program gets what it gets without it.
+ * slot is met and that is not on the lists below rules the form out, and the
+ * program gets what it gets without it. That a place on a list does no harm is
+ * judged by hand, with the reason beside it; no search proves it.
  *
  * Where a type the field is declared as has no representation, the read is
  * MARKED, by the slot it reads or by its call, and its value is held to the
  * places a slot's value may be in: it is only asked about, printed, tested,
  * made a dynamic value or compared (isComparable). The mark goes with the value
- * through locals, conditionals, `||` and into a wider union. It ends at the left
- * side of an `&&` that is converted to the type of the whole, if that type has a
- * place for all that can come there (keepsAll).
+ * through locals, conditionals, `||` and into a wider union. It ends in two
+ * places. One is the left side of an `&&` that is converted to the type of the
+ * whole, if that type has a place for all that can come there (keepsAll). The
+ * other is where the program casts a local that holds it to one text or boolean
+ * type of its union, or puts a `!` on it (NARROW): what comes out is a value of
+ * that type, and if the cast was wrong, undefined rides on in its slot as in
+ * every program (S119).
  *
  * It is enough to look where a record's fields are read or written: nothing
  * else brings a slot out, and in a module that phantomMayArrive lets pass every
@@ -86,7 +91,7 @@ const listed = (all: readonly Kind[] & ([Unlisted] extends [never] ? unknown : U
 const KNOWN = listed([...FIELDS, ...WHOLE, ...HANDS_ON]);
 
 /** The first place of the module where the slot of one of `phantoms` is met and
- * that is not known to be safe, or null. */
+ * that is not on the lists, or null. */
 export function phantomSlotGetsOut(mod: IrModule, phantoms: ReadonlySet<string>): string | null {
   const records = new Map((mod.records ?? []).map((r) => [r.id, r]));
   const unions = new Map((mod.unions ?? []).map((u) => [u.id, u]));

@@ -26,10 +26,13 @@ describe("the phantom fields", () => {
   });
   test("are left out again where no round builds with them", () => {
     expect(all({ asks: [T, N, P], ends: { FGN: "builds" } })).toEqual({ ran: ["FGNP", "TFGNP", "FGN"], built: true, says: [] });
-    expect(all({ asks: [T, N, P] })).toEqual({ ran: ["FGNP", "TFGNP", "FGN", "TFGN"], built: false, says: ["TFGNP"] });
-    // Nothing else was asked for: no lowering is repeated.
+    expect(all({ asks: [T, N, P] })).toEqual({ ran: ["FGNP", "TFGNP", "FGN", "TFGN"], built: false, says: ["TFGN"] });
+    // Nothing else was asked for: no lowering is repeated, and it says what it
+    // says without them.
     expect(ranFor({ rounds: PHANTOMS, asks: [P] })).toEqual(["-", "FGNP"]);
-    expect(said({ rounds: PHANTOMS, asks: [P] })).toEqual(["FGNP"]);
+    expect(said({ rounds: PHANTOMS, asks: [P] })).toEqual(["-"]);
+    // What only a lowering with them asked for has no say either.
+    expect(said({ rounds: PHANTOMS, asks: (on) => (on === "FGNP" ? [T, N] : [P]) })).toEqual(["-"]);
   });
   test("a module that the rule refuses is as if there were no such form", () => {
     expect(all({ asks: [T, N, P], ends: { FGNP: "ruled out", FGN: "builds" } })).toEqual({ ran: ["FGNP", "FGN"], built: true, says: [] });
@@ -74,10 +77,6 @@ describe("the phantom fields in the last step", () => {
   test("a pair without a module goes without them before the next pair", () => {
     const { ran } = made({ rounds: WITH_PHANTOMS_AND_FILES, asks: [T, N, P, X] });
     expect(ran.slice(ran.indexOf("FGNP"))).toEqual(["FGNP", "TFGNP", "FGN", "TFGN", "FGNPX", "TFGNPX", "FGNX", "TFGNX", "FGX", "TFGX"]);
-  });
-  test("ruled out in a step, the program says what it says without them", () => {
-    const { tried } = made({ rounds: PHANTOMS, asks: [N, P] });
-    expect([codes(tried.refusal()), codes(tried.refusal(true))]).toEqual([["FGNP"], ["FGN"]]);
   });
   /** Through lowerInRounds, the rule refusing what the step makes with them. */
   test("the rule is asked in the step too", () => {
