@@ -21,17 +21,15 @@ type TypedSearch = (a: IrExpr, x: IrExpr, missing: boolean) => IrExpr;
 /** An item as the dynamic value it is to dynamic code: a class instance or a
  * regex as `x === item` boxes it, a record, array, function, typed array or
  * bigint as it crosses anywhere (one view per typed value, SEMANTICS.md
- * S115), and a union of those records and arrays with plain values. Null for
- * other items; a union with another arm is left to the caller, which checks
- * the value into the union. */
+ * S115). Null for other items. A union with such an arm is one of them: the
+ * caller checks the value into the union, and a view here would be an
+ * identity comparison that can refuse the program's copies (S125). */
 function boxedItem(L: Lowerer, v: IrExpr, node: ts.Node): IrExpr | null {
   const t = v.type;
   const box = boxedForEquality(L, v);
   if (box !== null) return box;
   if (!L.sharedDynamic) return null;
-  const crosses = t.kind === "union"
-    ? (L.unions.get(t.unionId)?.arms ?? []).every((a) => TESTS[a.kind] !== undefined || a.kind === "record" || a.kind === "array") && L.jsvalLiftable(t)
-    : t.kind === "bigint" || (["record", "array", "func", "bytes"].includes(t.kind) && L.jsvalLiftable(t));
+  const crosses = t.kind === "bigint" || (["record", "array", "func", "bytes"].includes(t.kind) && L.jsvalLiftable(t));
   return crosses ? asDynOperand(L.jsvalIn(v, node)) : null;
 }
 
@@ -42,7 +40,8 @@ function boxedItem(L: Lowerer, v: IrExpr, node: ts.Node): IrExpr | null {
  * included, are the typed searches' own. One helper per element type, passed
  * the operands: each is evaluated once, in Node's order. Items that may be
  * objects are compared as `x === item` compares them (boxedSearch). Null
- * where an item has no dynamic value to compare (boxedItem). */
+ * where an item has no dynamic value to compare (boxedItem), and the caller
+ * goes on as for any other needle. */
 function dynNeedleSearch(L: Lowerer, name: Search, receiver: IrExpr, elem: IrType, needle: IrExpr, from: IrExpr | null,
   typed: TypedSearch, node: ts.Node, loc: SrcLoc): IrExpr | null {
   const arms = elem.kind === "union" ? L.unions.get(elem.unionId)?.arms ?? [] : [elem];
@@ -66,7 +65,7 @@ function dynNeedleSearch(L: Lowerer, name: Search, receiver: IrExpr, elem: IrTyp
       return L.coerceToExpected(arm.kind === "nullT" ? { kind: "unitLit", unit: "null", type: arm, loc } : { kind: "dynCheck", value: x, type: arm, loc }, elem);
     };
     const tests = [...arms.filter((arm) => arm.kind !== "undefinedT"), { kind: "undefinedT" } as IrType];
-    const body: IrStmt[] = item !== null ? boxedSearch(name, items, elem, item, x, arms.some((a) => a.kind === "f64"), loc) : tests.map((arm) => ({
+    const body: IrStmt[] = item !== null ? boxedSearch(name, items, elem, item, x, loc) : tests.map((arm) => ({
       kind: "if", cond: { kind: "dynTest", test: TESTS[arm.kind]!, value: x, type: BOOL, loc },
       then: [{ kind: "return", value: typed(items, at(arm), arm.kind === "undefinedT"), loc }], else_: null, loc,
     }));
@@ -79,7 +78,7 @@ function dynNeedleSearch(L: Lowerer, name: Search, receiver: IrExpr, elem: IrTyp
         ...(item !== null ? [
           { id: "l.0", name: "l", type: receiver.type, mutable: false }, { id: "n.0", name: "n", type: F64, mutable: false },
           { id: "i.0", name: "i", type: F64, mutable: true }, { id: "v.0", name: "v", type: elem, mutable: false },
-          { id: "d.0", name: "d", type: DYN, mutable: false }, { id: "nan.0", name: "nan", type: BOOL, mutable: false },
+          { id: "d.0", name: "d", type: DYN, mutable: false },
         ] : []),
       ],
       body, loc,
@@ -88,29 +87,25 @@ function dynNeedleSearch(L: Lowerer, name: Search, receiver: IrExpr, elem: IrTyp
   return { kind: "call", callee, args, type, loc };
 }
 
-/** The loop over items the dynamic value is compared with whole, by strict
- * equality. includes is SameValueZero, so where an item may be a number a NaN
- * finds a NaN. Node's indexOf skips holes, which only an undefined can tell
- * from an item (SEMANTICS.md S119). */
-function boxedSearch(name: Search, items: IrExpr, elem: IrType, item: IrExpr, x: IrExpr, numbers: boolean, loc: SrcLoc): IrStmt[] {
-  const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
-  const test = (value: IrExpr, of: "number" | "undefined"): IrExpr => ({ kind: "dynTest", test: of, value, type: BOOL, loc });
-  const both = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "logical", op: "&&", left, right, type: BOOL, loc });
-  const l = ref("l.0", items.type), i = ref("i.0", F64), d = ref("d.0", DYN);
-  const isNaN = (v: IrExpr): IrExpr => both(test(v, "number"), { kind: "dynScalarEq", left: v, right: v, negated: true, type: BOOL, loc });
-  const nan = name === "includes" && numbers;
-  const same: IrExpr = { kind: "dynScalarEq", left: d, right: x, type: BOOL, loc };
-  const hit: IrExpr = nan ? { kind: "logical", op: "||", left: same, right: both(ref("nan.0", BOOL), isNaN(d)), type: BOOL, loc } : same;
+/** The loop over items the dynamic value is compared with whole. None is a
+ * number, so includes' SameValueZero is strict equality too. Node's indexOf
+ * skips holes, which only an undefined can tell from an item (SEMANTICS.md
+ * S119). */
+function boxedSearch(name: Search, items: IrExpr, elem: IrType, item: IrExpr, x: IrExpr, loc: SrcLoc): IrStmt[] {
+  const l: IrExpr = { kind: "varRef", localId: "l.0", type: items.type, loc };
+  const i: IrExpr = { kind: "varRef", localId: "i.0", type: F64, loc };
+  const d: IrExpr = { kind: "varRef", localId: "d.0", type: DYN, loc };
   const found: IrExpr = name === "indexOf" ? i : { kind: "boolLit", value: true, type: BOOL, loc };
   return [
     { kind: "varDecl", localId: "l.0", init: items, loc },
-    { kind: "varDecl", localId: "nan.0", init: nan ? isNaN(x) : { kind: "boolLit", value: false, type: BOOL, loc }, loc },
-    ...(name === "indexOf" ? [{ kind: "if", cond: test(x, "undefined"), then: [holeFenceStmt(l, "Array.prototype.indexOf", loc)], else_: null, loc } as IrStmt] : []),
+    ...(name === "indexOf" ? [{
+      kind: "if", cond: { kind: "dynTest", test: "undefined", value: x, type: BOOL, loc }, then: [holeFenceStmt(l, "Array.prototype.indexOf", loc)], else_: null, loc,
+    } as IrStmt] : []),
     { kind: "varDecl", localId: "n.0", init: { kind: "arrIntrinsic", method: "length", receiver: l, args: [], type: F64, loc }, loc },
     countedForLoop(loc, [
       { kind: "varDecl", localId: "v.0", init: { kind: "arrayGet", arr: l, index: i, type: elem, loc }, loc },
       { kind: "varDecl", localId: "d.0", init: item, loc },
-      { kind: "if", cond: hit, then: [{ kind: "return", value: found, loc }], else_: null, loc },
+      { kind: "if", cond: { kind: "dynScalarEq", left: d, right: x, type: BOOL, loc }, then: [{ kind: "return", value: found, loc }], else_: null, loc },
     ]),
   ];
 }
