@@ -2,9 +2,10 @@
  * that backend/shared/missing/add-presence.ts and the lowering put in.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { goesOn, NUMBER_STOP, type Missing, type SrcLoc } from "../../../../ir/nodes.js";
+import { goesOn, NUMBER_STOP, type IrType, type Missing, type SrcLoc } from "../../../../ir/nodes.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
+import { setMissingHelper, writeMissingHelper } from "../../typed/missing-source.js";
 import { MIXED_BIGINT_MSG } from "../../bigintb/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -93,6 +94,56 @@ export const presentPart = {
     this.releaseScratch(t, held);
   },
 
+  /** The test of what `d.set(source, offset)` takes from, both on the stack
+   * and left there. */
+  emitSetCheck(source: IrType, loc: SrcLoc): void {
+    const code = this.fn.code;
+    const t = this.mapType(source, loc)!;
+    const [held, offset] = [this.acquireScratch(t), this.acquireScratch(F64)];
+    code.localSet(offset);
+    code.localTee(held);
+    code.refIsNull();
+    this.openIf();
+    code.localGet(offset);
+    code.call(setMissingHelper(this.bytesB));
+    this.emitUnwind();
+    this.close();
+    code.localGet(held);
+    code.localGet(offset);
+    this.releaseScratch(F64, offset);
+    this.releaseScratch(t, held);
+  },
+
+  /** The test of the string of `buf.write(string, offset, length)`, the four
+   * on the stack and left there. */
+  emitWriteCheck(): void {
+    const code = this.fn.code;
+    const [b, t] = [this.bytesB.bytesRef(), this.bytesB.strRefN()];
+    const [buffer, held] = [this.acquireScratch(b), this.acquireScratch(t)];
+    const [offset, length] = [this.acquireScratch(F64), this.acquireScratch(F64)];
+    code.localSet(length);
+    code.localSet(offset);
+    code.localSet(held);
+    code.localSet(buffer);
+    code.localGet(held);
+    code.refIsNull();
+    this.openIf();
+    code.localGet(buffer);
+    code.localGet(offset);
+    code.localGet(length);
+    code.call(writeMissingHelper(this.bytesB));
+    this.emitUnwind();
+    this.close();
+    code.localGet(buffer);
+    code.localGet(held);
+    code.localGet(offset);
+    code.localGet(length);
+    this.releaseScratch(F64, length);
+    this.releaseScratch(F64, offset);
+    this.releaseScratch(t, held);
+    this.releaseScratch(b, buffer);
+  },
+
   /** The test of `new T(buffer, offset, length)`, its four operands on the
    * stack and left there: without a buffer, those of an empty one. */
   emitViewCheck(loc: SrcLoc): void {
@@ -166,6 +217,8 @@ declare module "../../emitter.js" {
     emitPresent: (typeof presentPart)["emitPresent"];
     emitMissing: (typeof presentPart)["emitMissing"];
     emitElementCheck: (typeof presentPart)["emitElementCheck"];
+    emitSetCheck: (typeof presentPart)["emitSetCheck"];
+    emitWriteCheck: (typeof presentPart)["emitWriteCheck"];
     emitViewCheck: (typeof presentPart)["emitViewCheck"];
     emitMixedCheck: (typeof presentPart)["emitMixedCheck"];
   }

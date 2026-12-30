@@ -5,16 +5,16 @@
  * into a local.
  *
  * A loop whose condition reads it first (`i < b.length`) gets the test in
- * front. Any other loop is there twice: without the tests for a value that is
- * there when the loop begins, and as it was, with them, for one that is
- * missing (so that the error comes where Node throws it, or never). The first
- * comes first: V8, where it has no call counts to go by, inlines calls in the
- * order they stand until its budget is spent, and the second is full of calls
- * that throw. */
+ * front, where nothing Node does before it could be seen or throw. Any other
+ * loop is there twice: without the tests for a value that is there when the
+ * loop begins, and as it was, with them, for one that is missing (so that the
+ * error comes where Node throws it, or never). The first comes first: V8,
+ * where it has no call counts to go by, inlines calls in the order they stand
+ * until its budget is spent, and the second is full of calls that throw. */
 import type { IrExpr, IrFunction, IrLocal, IrStmt } from "../../../ir/nodes.js";
 import { HOIST_SLOTS, STMT_HOIST_SLOTS, type HoistSlot } from "../../wasm/smb/hoist-slots.js";
 import type { ModuleProof } from "./across.js";
-import { each, placeOf, readKnown, stillLoop, testedValue, type Node, type Place } from "./places.js";
+import { each, mayBeUnset, placeOf, readKnown, stillLoop, testedValue, type Node, type Place } from "./places.js";
 
 /** The places known to hold a value, by key. */
 type Facts = ReadonlySet<string>;
@@ -124,8 +124,8 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
     const addedBefore = added.length;
     const front: IrStmt[] = [];
     let entry = known;
-    if ((node.kind === "while" || node.kind === "for") && plainInit(node["init"] as Node | null | undefined)) {
-      for (const test of firstTests(node["cond"] as Node | null)) {
+    if ((node.kind === "while" || node.kind === "for") && plainInit(node["init"] as Node | null | undefined, fn)) {
+      for (const test of firstTests(node["cond"] as Node | null, fn)) {
         const at = place(test);
         if (at === null || !holds(at)) break;
         if (isKnown(at, entry)) continue;
@@ -133,14 +133,20 @@ export function testOnce(fn: IrFunction, proof: ModuleProof): IrFunction {
         entry = new Set([...entry, at.lasts ? at.key : HERE + at.key]);
       }
     }
+    // A start that sets a variable from outside the loop (`i = 0`, `var i = 0`)
+    // is seen where the test throws: it stays before it.
+    const init = node["init"] as Node | null | undefined;
+    const startsFirst = front.length > 0 && init?.kind === "assign";
+    if (startsFirst) front.unshift(init as unknown as IrStmt);
+    const rest = startsFirst ? { ...node, init: null } : node;
     const inside = without(entry, declared);
-    const left = whole ? testedIn(node, inside, holds) : new Map<string, Place>();
+    const left = whole ? testedIn(rest, inside, holds) : new Map<string, Place>();
     // What holds through this loop alone is not known after it, unless a loop
     // around it knew it.
     entry = new Set([...entry].filter((key) => !key.startsWith(HERE) || known.has(key)));
-    const slow = left.size === 0 ? null : copy(knownOnly(node, inside) as Node, declared);
+    const slow = left.size === 0 ? null : copy(knownOnly(rest, inside) as Node, declared);
     const holding = [...left.values()].filter(same).map((at) => hold(at, { ...readKnown(at.value), known: true }));
-    const fast = loopParts(node, new Set([...inside, ...left.keys()]));
+    const fast = loopParts(rest, new Set([...inside, ...left.keys()]));
     held = heldBefore;
     if (slow !== null && sizeOf(slow) + sizeOf(fast) > MOST_NODES) {
       tooBig.add(node);
@@ -238,28 +244,32 @@ function untested(n: Node, value: Node): Node {
   return out;
 }
 
-/** Nothing a loop's start does can be told from a test before it. */
-const plainInit = (init: Node | null | undefined): boolean =>
-  init === null || init === undefined || ((init.kind === "varDecl" || init.kind === "assign") && (init["init"] ?? init["value"]) !== null && plain((init["init"] ?? init["value"]) as Node));
+/** Does a loop's start only set one variable, to a plain value? */
+const plainInit = (init: Node | null | undefined, fn: IrFunction): boolean =>
+  init === null || init === undefined || ((init.kind === "varDecl" || init.kind === "assign") && plain((init["init"] ?? init["value"]) as Node | null | undefined, fn));
 
-const plain = (e: Node | undefined): boolean => {
-  if (e === undefined) return false;
-  if (e.kind === "numLit" || e.kind === "boolLit" || e.kind === "varRef") return true;
-  if (e.kind === "bin") return plain(e["left"] as Node) && plain(e["right"] as Node);
-  return e.kind === "bytesIntrinsic" && (e["method"] === "length" || e["method"] === "byteLength") && plain(e["receiver"] as Node);
+/** Can `e` neither throw nor print nor change anything? */
+const plain = (e: Node | null | undefined, fn: IrFunction): boolean => {
+  if (e === null || e === undefined) return false;
+  if (e.kind === "numLit" || e.kind === "boolLit") return true;
+  if (e.kind === "varRef") return !mayBeUnset(fn, e["localId"] as string);
+  if (e.kind === "bin") return plain(e["left"] as Node, fn) && plain(e["right"] as Node, fn);
+  return isLength(e) && plain(e["receiver"] as Node, fn);
 };
+
+const isLength = (e: Node): boolean => e.kind === "bytesIntrinsic" && (e["method"] === "length" || e["method"] === "byteLength");
 
 /** The tests a condition surely makes, in order, with nothing before them
  * that could be seen or throw. */
-function firstTests(cond: Node | null): Node[] {
+function firstTests(cond: Node | null, fn: IrFunction): Node[] {
   const out: Node[] = [];
   /** Does the walk go on after `e`? */
   const go = (e: Node): boolean => {
-    if (plain(e)) return true;
+    if (plain(e, fn)) return true;
     if (e.kind === "present" && testedValue(e) !== null) return out.push(e) > 0;
     if (e.kind === "bin") return go(e["left"] as Node) && go(e["right"] as Node);
     if (e.kind === "logical") return go(e["left"] as Node) && false;
-    return e.kind === "bytesIntrinsic" && (e["method"] === "length" || e["method"] === "byteLength") && go(e["receiver"] as Node);
+    return isLength(e) && go(e["receiver"] as Node);
   };
   if (cond !== null) go(cond);
   return out;

@@ -7,7 +7,7 @@
  * local holds that the whole program only ever writes a value to (across.ts
  * `kept`). Any other place holds a value through a loop only where nothing
  * in the loop can change what is read on the way (`stillLoop`). */
-import type { IrFunction, IrType } from "../../../ir/nodes.js";
+import { goesOn, type IrFunction, type IrType, type Missing } from "../../../ir/nodes.js";
 import { JUDGED_ACROSS, type ModuleProof } from "./across.js";
 
 export type Node = Record<string, unknown> & { kind: string };
@@ -36,19 +36,27 @@ export const each = (n: unknown, f: (node: Node) => void): void => {
 
 const kindOf = (n: Node): string | undefined => (n["type"] as IrType | undefined)?.kind;
 
-/** The value a missing-value test looks at: `present` around it, or a typed
- * array's element access that lists it (`checked`). */
+/** The value a missing-value test looks at, which is there wherever the
+ * program goes on after it: `present` around it, or a typed array's element
+ * access that lists it (`checked`). A `present` that puts something in a
+ * missing value's place goes on without one, so it is no such test. */
 export function testedValue(n: Node): Node | null {
-  const value = (n.kind === "present" ? n["value"] : n["checked"] === undefined ? undefined : n.kind === "bytesSet" ? n["arr"] : n.kind === "bytesIntrinsic" ? n["receiver"] : undefined) as Node | undefined;
+  let value: Node | undefined;
+  if (n.kind === "present") value = goesOn(n["why"] as Missing) ? undefined : (n["value"] as Node);
+  else if (n["checked"] === undefined) return null;
+  else if (n.kind === "bytesSet") value = n["arr"] as Node;
+  else if (n.kind === "bytesIntrinsic" && n["method"] === "get") value = n["receiver"] as Node;
   return value !== undefined && JUDGED_ACROSS.has(kindOf(value) as IrType["kind"]) ? value : null;
 }
+
+/** Does a read of the local throw before its declaration has run? */
+export const mayBeUnset = (fn: IrFunction, id: string): boolean => fn.locals.some((l) => l.id === id && l.tdz === true);
 
 /** The place `e` reads, or null where it does anything else. */
 export function placeOf(e: Node, fn: IrFunction, proof: ModuleProof): Place | null {
   if (e.kind === "varRef") {
     const id = e["localId"] as string;
-    // A read before the declaration throws.
-    if (fn.locals.some((l) => l.id === id && l.tdz === true)) return null;
+    if (mayBeUnset(fn, id)) return null;
     return { key: id, roots: [id], through: [], value: e, lasts: proof.once(fn, id) };
   }
   if (isDeferredRead(e)) {

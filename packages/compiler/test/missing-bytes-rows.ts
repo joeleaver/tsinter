@@ -84,6 +84,24 @@ const mk = (n: number, v: number): Uint8Array => { const b = new Uint8Array(n); 
 const rows = [mk(3, 1), mk(3, 2)]; const f = (n: number, how: (x: number) => void): number => { let q = 0; for (let x = 0; x < n; x++) { q += rows[1]![x]!; console.log(q); how(x); } return q; }; t('a', () => f(3, () => {})); t('b', () => f(3, (x) => { if (x === 1) rows.pop(); })); rows.push(mk(3, 4));
 t('c', () => { let q = 0; for (let x = 0; x < 3; x++) { q += rows[1]![x]!; if (x === 0) rows.length = 1; } return q; }); rows.push(mk(3, 4)); t('d', () => { let q = 0; for (let x = 0; x < 3; x++) { q += rows[1]![x]!; if (x === 0) rows[1] = l[0]!; } return q; }); rows[1] = mk(3, 4); t('e', () => { let q = 0; let y = 0; for (let x = 0; x < 3; x++) { q += rows[y]![x]!; y++; } return q; });`,
   },
+  {
+    id: "before-loop: what Node does before the loop first reads the value",
+    src: `export {};
+const none: Uint8Array[] = []; const A = new Uint8Array([1, 2, 3]);
+const t = (n: string, f: () => unknown): void => { try { console.log(n, f()); } catch (e) { console.log(n, (e as Error).name, (e as Error).message); } };
+const early = (b: Uint8Array): number => { const g = (): number => { let s = 0; for (let i = k; i < b.length; i++) s++; return s; }; if (b !== A) return g(); const k = Number("1"); return g(); };
+t('a', () => early(A)); t('b', () => early(none[0]!));
+const start = (b: Uint8Array): string => { let i = 7; try { for (i = 0; i < b.length; i++) if (b[i] === 2) break; } catch { return "caught at " + i; } return "at " + i; };
+t('c', () => start(A)); t('d', () => start(none[0]!));`,
+  },
+  {
+    id: "goes-on: a use that takes a missing value says nothing about the next",
+    src: `export {};
+const none: Uint8Array[] = []; const t = (n: string, f: () => unknown): void => { try { console.log(n, f()); } catch (e) { console.log(n, (e as Error).name, (e as Error).message); } };
+const read = (u: Uint8Array): number => { console.log(new Uint8Array(u).length); return u.length; };
+const loop = (u: Uint8Array): number => { console.log(new Uint8Array(u).length); let s = 0; for (let i = 0; i < 2; i++) s += u[i]!; return s; };
+for (const u of [new Uint8Array([4, 5]), none[0]!]) { t('a', () => read(u)); t('b', () => loop(u)); }`,
+  },
 ];
 
 export const METHODS: readonly Row[] = [
@@ -113,11 +131,13 @@ export const METHODS: readonly Row[] = [
     `Buffer.concat([ok, u8]).length`,
     `Buffer.from(un[0]!)`,
     `ok.write(sn[0]!)`,
+    `ok.write(sn[0]!, L("b", 99))`,
   ]),
   row("typed-array: a typed array", [
     `un[0]!.subarray(L("a", 1))`,
     `un[0]!.set(L("a", u8), L("b", 1))`,
     `u8.set(un[0]!, L("b", 0))`,
+    `u8.set(un[0]!, L("b", -1))`,
     `un[0]!.slice(L("a", 1))`,
     `un[0]!.join(L("a", "-"))`,
     `u8.join("-")`,

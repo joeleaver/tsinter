@@ -123,14 +123,13 @@ export const BYTES_RULES: Record<IrBytesIntrinsicMethod, Rule> = {
 
 /** The arguments of the typed array methods that take a reference. */
 const BYTES_ARGUMENTS: ReadonlyMap<string, Rule> = new Map(Object.entries({
-  ...every({ after: "Cannot convert undefined or null to object" }, ["setFrom", "setFromArray"]),
+  ...every("source", ["setFrom", "setFromArray", "writeStr"]),
   equals: argOf("otherBuffer", "an instance of Buffer or Uint8Array"),
   ...every(argOf("target", "an instance of Buffer or Uint8Array"), ["compareBuf", "copy"]),
   ...every(NEEDLE, ["indexOf", "lastIndexOf", "includes"]),
   // undefined fills with zeros.
   fill: { zeros: 1 },
   fillStr: { str: "\0" },
-  writeStr: { arg: "argument must be a string" },
   join: { str: "," },
 } satisfies { [M in IrBytesIntrinsicMethod]?: Rule | (() => string) }));
 

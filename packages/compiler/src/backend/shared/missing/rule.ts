@@ -30,6 +30,10 @@ export type Rule =
   /** The ArrayBuffer of a view: without one the view is a new empty typed
    * array, whatever the offset and the length say (`checked`). */
   | "view"
+  /** What `d.set(source, offset)` and `buf.write(string, offset, length)` take
+   * from: Node looks at the numbers first, then throws for a missing one
+   * (`checked`). */
+  | "source"
   /** The list of Buffer.concat: Node's TypeError where it, or an element of
    * it, is missing (`checked`). */
   | "list"
@@ -40,9 +44,9 @@ export type Rule =
 
 /** The rules tested once every operand has run: the operation's node lists
  * such operands (`checked`), and the operation tests them itself. */
-export type LateRule = "mixed" | "view" | "list" | "pairs" | { late: string } | { element: "read" | "set" };
+export type LateRule = "mixed" | "view" | "source" | "list" | "pairs" | { late: string } | { element: "read" | "set" };
 
-const LATE: ReadonlySet<Rule> = new Set<LateRule>(["mixed", "view", "list", "pairs"]);
+const LATE: ReadonlySet<Rule> = new Set<LateRule>(["mixed", "view", "source", "list", "pairs"]);
 
 export const isLate = (rule: LateRule | Missing): rule is LateRule => typeof rule === "string" || "late" in rule || "element" in rule;
 
