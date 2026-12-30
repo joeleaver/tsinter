@@ -34,9 +34,11 @@ const TYPED: ReadonlySet<string> = new Set<Kind>([
 const KEYED: ReadonlySet<string> = new Set<Kind>(["recordKeyGet", "unionKeyGet"]);
 
 /** Compiler-made functions whose bodies are made of the kinds above, or that
- * print a record from its fields (carried-uses.ts labels the accessors). A
- * view (`%view.*`) reads a record for dynamic code, so it is not here. */
-const TYPED_FNS = /^%(dual|rec\.(width|other|merge)|arr\.width|fn\.width|obj\.(keys|values|entries)|union\.narrow|undef\.(recv|iter|fence)|ord|ordsnap|ti|xkeys|xvals|narrow\.owed|util\.insp)\./;
+ * print a record from its fields (carried-uses.ts labels the accessors).
+ * Their bodies are walked like any other: `%arr.map` into an engine list
+ * still counts. A view (`%view.*`) reads a record for dynamic code, so it is
+ * not here. */
+const TYPED_FNS = /^%(dual|rec\.(width|other|merge)|arr\.(width|map)|fn\.width|obj\.(keys|values|entries|forInLive)|union\.(narrow|recv)|undef\.(recv|iter|fence)|ord|ordsnap|ti|xkeys|xvals|narrow\.owed|util\.insp)\./;
 
 /** Answers whether a value of a type may hold a record of a shape in
  * `shapes`: in a part, a class's or its relatives' fields, or what a

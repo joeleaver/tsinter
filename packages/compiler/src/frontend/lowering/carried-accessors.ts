@@ -23,9 +23,10 @@
  *
  * All or nothing: where one copy of the program would still lose an
  * accessor, a carrying record can become a dynamic value (carried-reach.ts)
- * or a literal merges two spreads of one (carried-reads.ts), no copy carries any. Two copies that both lost a
- * member agree about it; were only one mended, a program comparing them
- * would change its answer to a new wrong one. */
+ * or a literal merges two spreads of one (carried-reads.ts), no copy
+ * carries any. Two copies that both lost a member agree about it; were only
+ * one mended, a program comparing them would change its answer to a new
+ * wrong one. */
 import {
   UNDEFINED_T, VOID, accessorSlotProp, isArrayIndexKey, isReservedField, typeEquals, typeKey,
   type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
