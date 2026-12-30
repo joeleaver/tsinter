@@ -4,14 +4,14 @@
  * PromiseLike declaration its parameters are contextually typed by, bound
  * to void. */
 import * as ts from "../../ts7/adapter.js";
-import { notePassMemory } from "../../types/pass-memory.js";
+import { RoundTable } from "../../types/pass-memory.js";
 import type { Lowerer } from "../lowerer.js";
 import { type IrExpr, type IrType, VOID } from "../../../ir/nodes.js";
 import { type ThenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
 
 type ThenFn = ts.MethodDeclaration | ts.FunctionExpression | ts.ArrowFunction;
 
-const thenMethods = new WeakSet<ts.Node>();
+const thenMethods = new RoundTable<ts.Node>("thenable's then");
 
 /** A generic method lowered as a thenable's `then` (lambdaSignature refuses
  * every other generic lambda). */
@@ -83,8 +83,7 @@ export function lowerThenMember(L: Lowerer, prop: ts.ObjectLiteralElementLike, l
     L.unsupported("SC1090", prop, "this form of a thenable's 'then' (write a method)");
   }
   return withVoidResults(L, fn, literalType, () => {
-    if (!thenMethods.has(fn)) notePassMemory("thenable's then");
-    thenMethods.add(fn);
+    thenMethods.set(fn, true);
     const isAsync = fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true;
     if (!isAsync) L.lambdaRetOverrides.set(fn, slot.then.ret);
     return L.coerceInto(prop, L.lowerLambda(fn), slot.then);

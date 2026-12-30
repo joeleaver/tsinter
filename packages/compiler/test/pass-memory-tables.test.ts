@@ -82,7 +82,6 @@ const TABLES: Record<string, keyof typeof REASONS> = {
   "types/map-type.ts contextResolutions": "request",
   "types/map-type.ts discoverState": "scoped",
   "types/map-type.ts mapRecordBackRefs": "request",
-  // Told by mapType: the question that fills it always ends as "exhausted type".
   "types/map-type.ts mapRecordExhausted": "told",
   "types/map-type.ts mapRecordMemo": "request",
   "types/map-type.ts mapRecordStack": "scoped",
@@ -94,6 +93,7 @@ const TABLES: Record<string, keyof typeof REASONS> = {
   "types/map-type.ts recursiveGroupsOn": "request",
   "types/pass-memory.ts entries": "check",
   "types/pass-memory.ts last": "check",
+  "types/pass-memory.ts round": "check",
   "types/program-dts.ts ownedFileCache": "source",
   "types/record-groups.ts frameHookDepth": "scoped",
   "types/record-groups.ts groupFallback": "told",

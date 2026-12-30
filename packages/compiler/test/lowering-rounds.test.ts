@@ -186,24 +186,27 @@ describe("a later lift is on in all the rounds, walked again in their order", ()
   test("without the later lifts every lowering is one of the rounds, each walk in their order", () => {
     const { sets } = walked({ asks: [T, F, G, S, N, M], says: (on) => [on] });
     const places = sets.map((on) => ROUNDS.findIndex((r) => nameOf(r) === nameOf(on.filter((s) => !LIFTS.includes(s as Lift)))));
-    // Eight sets of three lifts, none lowered twice.
-    expect(places).toEqual(Array.from({ length: 8 }, () => [0, 1, 2, 3, 4, 5]).flat());
-    expect(new Set(sets.map(nameOf)).size).toBe(48);
+    // None of three lifts, one, two and all three: no lowering twice.
+    expect(places).toEqual(Array.from({ length: 4 }, () => [0, 1, 2, 3, 4, 5]).flat());
+    expect(new Set(sets.map(nameOf)).size).toBe(24);
   });
 
   test("another lift met on the way comes on too", () => {
     expect(walked({ needs: [S], asks: (on) => (on === "S" ? [N] : []), ends: { S: ["refused"] } }).ran).toEqual(["-", "S", "SN"]);
   });
 
-  test("of several, those that nothing needs stay off", () => {
-    // All of them reported: no smaller set is lowered.
-    expect(walked({ needs: [S, N, M] }).ran).toEqual(["-", "SNM"]);
+  test("of several, the oldest comes on first, and those that nothing needs go off again", () => {
+    // All of them reported: none is tried without.
+    expect(walked({ needs: [S, N, M] }).ran).toEqual(["-", "S", "SN", "SNM"]);
     // The use of the other is one that refuses nothing.
-    expect(walked({ needs: [N], asks: [S] }).ran).toEqual(["-", "SN", "N"]);
-    expect(walked({ needs: [N], asks: [S], ends: { SN: ["S125"] } }).ran).toEqual(["-", "SN", "N"]);
-    expect(walked({ needs: [N, G], asks: [S] }).ran).toEqual(["-", "FG", "SN", "FGSN", "FGN"]);
+    expect(walked({ needs: [N], asks: [S] }).ran).toEqual(["-", "S", "SN", "N"]);
+    expect(walked({ needs: [N, G], asks: [S] }).ran).toEqual(["-", "FG", "S", "FGS", "SN", "FGSN", "N", "FGN"]);
+    // Refused with all of them on, it stays refused.
+    expect(walked({ needs: [N], asks: [S], ends: { SN: ["S125"] } }).ran).toEqual(["-", "S", "SN"]);
+    // What builds with the older ones never meets a newer one.
+    expect(walked({ needs: [S], asks: [N, M] }).ran).toEqual(["-", "S"]);
     // A mistake that no lift takes away.
-    expect(walked({ says: () => ["mistake"], asks: [S, N, M] }).ran).toEqual(["-", "SNM"]);
+    expect(walked({ says: () => ["mistake"], asks: [S, N, M] }).ran).toEqual(["-", "S", "SN", "SNM"]);
   });
 
   test("the stop is that of every walk, and what the first round throws ends a later one", () => {

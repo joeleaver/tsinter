@@ -165,6 +165,14 @@ const neverSearched = (id: string, list: string, src: string): Row => ({
   files: { "m.js": `const L = ${list};\n/** @param {any} x */\nexport function never(x) { return L.includes(x); }\n` },
 });
 const HAS = `const L = ["a", "b"];\nconst has = (x: any): boolean => L.includes(x);\nconsole.log(has("a"), has(1));\n`;
+/** A `declare module` block with a type too large to map (types/map-type.ts):
+ * 2^19 paths, and each ends in a record that reaches the first again. */
+const HUGE = `declare module "@x/h" {
+${Array.from({ length: 19 }, (_, i) => `type L${i} = { a?: L${i + 1}; b?: L${i + 1} };`).join("\n")}
+type L19 = { first?: L0 };
+export interface H { x: number; big?: L0 }
+}
+`;
 /** The round is the one each has without its search. */
 const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
   [1, ["none: built"], [
@@ -179,6 +187,13 @@ const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
   ]],
   [2, ["none: refused", "field: refused", "search: refused", "field+search: built"], [
     { id: "two-search-and-read", src: READ + HAS },
+  ]],
+  // The round with the types finds one of them too large. Without them it is no
+  // type of the program's, in the second walk as in the first.
+  [1, ["none: refused", "types: refused", "search: built"], [
+    { id: "one-search-beside-a-huge-type", entry: "main.js",
+      files: { "s.ts": `${HAS}export {};\n`, "t.ts": `/// <reference path="./h.d.ts" />\nexport {};\n`, "h.d.ts": HUGE },
+      src: `import "./s.ts";\nimport "./t.ts";\n/** @param {import("@x/h").H} h */\nfunction f(h) { return h.x; }\ntry { console.log(f({ x: 1 })); } catch (e) { console.log("caught"); }` },
   ]],
   // The types alone do for the getter. With its lift, Object.values would stop.
   [3, ["none: refused", "types: refused", "field+getter: refused", "search: refused", "types+search: built"], [

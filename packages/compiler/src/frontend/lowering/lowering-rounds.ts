@@ -17,15 +17,19 @@
  * it is on in a WALK, all of the list's rounds from the first to the last with
  * that lift on in each (tryWalks).
  *   1. The first walk has no later lift on. What it builds is the answer.
- *   2. If it builds nothing, the next has on every later lift the program asked
- *      for: `takes` said no in some lowering. If that builds nothing and asks
- *      for another, one more walk has that on too, and so on.
- *   3. Only with two or more later lifts on by then: the sets of fewer of them
- *      are walked too, the smallest first and each from the first round. One
- *      that builds is the answer in place of 2's. For the program may have asked
- *      for a lift at a use that refuses nothing: JavaScript defers the refusal,
- *      or another choice within the lowering avoids it. Compiled, that use runs
- *      code it would not have run.
+ *   2. If it builds nothing, the next has one later lift on: the oldest the
+ *      program asked for (`takes` said no in some lowering). If that builds
+ *      nothing, one more walk has the next oldest on too that any lowering asked
+ *      for, and so on.
+ *   3. When one builds, each lift that came on before the last one is left out
+ *      once, the oldest first, and stays out where the walk without it builds
+ *      too. For the program may have asked for it at a use that refuses nothing:
+ *      JavaScript defers the refusal, or another choice within the lowering
+ *      avoids it. Compiled, that use runs code it would not have run.
+ * A lift appended to LATER changes no program that built without it: no walk has
+ * it on before every older lift asked for is on and builds nothing.
+ * The price of 3: a program that asks for an older lift, does not need it and is
+ * refused with it on stays refused.
  * So with the later lifts taken away a walk's rounds are the list's, in its
  * order. The yardstick this gives: a program that needs a later lift gets the
  * round it would get without the line that needs it, and behaves as it does
@@ -41,14 +45,17 @@
  *
  * WHAT A WALK DOES NOT LOWER AGAIN. A round is refused as in an earlier walk
  * that had some of the same later lifts on in it, and was asked for none of the
- * others: that lowering is the same. In step 3 also where that walk reported the
- * refusal of a lift this one leaves out, and where it reported something that a
- * walk with more lifts than this one reported too. These two are no proof, but
- * a program they are wrong about stays refused, or gets a lift for a use whose
- * refusal it was told.
- * One of n later lifts asked for costs a refused program at most the six rounds
- * once more, n of them at most the six rounds for each set of them (2^n sets).
- * Refusals that are all reported cost one walk, however many lifts they are of.
+ * others: that lowering is the same. In step 3 also where an earlier walk
+ * reported the refusal of the very lift that is left out. That is no proof, but
+ * a program it is wrong about gets a lift for a use whose refusal it was told.
+ * COST: with n later lifts asked for, a refused program takes at most n + 1
+ * walks of six rounds, one that builds at most 2n: 12 and 12 lowerings for one
+ * lift, 24 and 36 for three, 36 and 60 for five.
+ *
+ * A LOWERING KNOWS NOTHING OF THE ONES BEFORE IT, whatever they had on: what the
+ * passes of one keep in module-level tables is gone in the next
+ * (types/pass-memory.ts RoundTable). A type too large to map with the types on,
+ * say, may be no type of the program's without them.
  *
  * WITH --dynamic no round has the types: they are the engine's there. The
  * rounds that have them are left out, whatever another came to.
@@ -86,12 +93,12 @@
  * the program lowered again stays in its walk. What a later walk's module says
  * if it fails is the refusal of the first walk.
  *
- * Within a round nothing is known of the others: its lowering makes all of its
- * own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
+ * Within a round the lowering makes all of its own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
 import type * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { lowerAgain } from "../lib-host.js";
 import { OwnModules } from "../types/own-modules.js";
+import { startRoundMemory } from "../types/pass-memory.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { RefusedWithoutThem } from "./own-module-types.js";
 import { type Lift, RefusalLifts } from "./refusal-lifts.js";
@@ -288,15 +295,6 @@ export type Lower = (on: readonly Switch[], mayStop: boolean) => ReturnType<RunR
 
 const within = (some: number, all: number): boolean => (some & ~all) === 0;
 
-/** The sets of fewer lifts than `lifts` has, but not of none: the smallest
- * first, and of one size those with the older lifts. */
-function fewer(lifts: number): number[] {
-  const sizeOf = (set: number): number => (set === 0 ? 0 : 1 + sizeOf(set & (set - 1)));
-  return Array.from({ length: lifts }, (_, set) => set)
-    .filter((set) => set !== 0 && within(set, lifts))
-    .sort((a, b) => sizeOf(a) - sizeOf(b) || a - b);
-}
-
 const saidIn = (r: LowerResult): Set<string> => new Set(r.diagnostics.map((d) => JSON.stringify([d.code, d.loc, d.message])));
 
 /** Does a number that says where to go on (LowerResult.nextRound) name a round,
@@ -313,24 +311,23 @@ export function tryWalks(rounds: readonly Round[], later: readonly Lift[], from:
   const ran: Walked[] = [];
   let stopped = false;
 
-  /** What the round comes to with `lifts`, by the walks before (the header). */
-  const known = (round: Round, lifts: number): ReturnType<RunRound> | undefined => {
+  /** What the round comes to with `lifts`, by the walks before (the header).
+   * `leftOut`: the lift that step 3 tries to do without. */
+  const known = (round: Round, lifts: number, leftOut: number): ReturnType<RunRound> | undefined => {
     const all = ran.filter((r) => r.round === round);
-    const refused = all.filter((r) => r.result.module === null && !broken(r.result));
-    const less = refused.filter((r) => within(r.lifts, lifts));
+    const less = all.filter((r) => r.result.module === null && !broken(r.result) && within(r.lifts, lifts));
     const same = less.find((r) => (bitsOf(r.asked) & lifts & ~r.lifts) === 0);
     if (same !== undefined) return same;
-    const more = refused.filter((r) => within(lifts, r.lifts)).map((r) => saidIn(r.result));
-    const still = less.find((r) => !within(r.reported, lifts) || [...saidIn(r.result)].some((d) => more.some((said) => said.has(d))));
+    const still = less.find((r) => (r.reported & leftOut) !== 0);
     // It did not run: any switch asked for in this round may be one it asks for.
     return still && { result: still.result, asked: new Set(all.flatMap((r) => [...r.asked])) };
   };
-  const walk = (lifts: number, first: number): Tried => {
+  const walk = (lifts: number, first: number, leftOut = 0): Tried => {
     const on = later.filter((_, i) => within(1 << i, lifts));
     const tried = tryRounds(rounds, first, (round, mayStop) => {
       // It stops at the same place whatever is on (own-module-types.ts).
       if (mayStop && stopped) throw new RefusedWithoutThem();
-      const before = known(round, lifts);
+      const before = known(round, lifts, leftOut);
       if (before !== undefined) return before;
       try {
         const { reported, ...end } = lower([...round, ...on], mayStop);
@@ -349,12 +346,12 @@ export function tryWalks(rounds: readonly Round[], later: readonly Lift[], from:
   const first = walk(0, 1);
   const others: Tried[] = [];
   /** The walk with `lifts`, or null where its first round throws. */
-  const again = (lifts: number): Tried | null => {
+  const again = (lifts: number, leftOut = 0): Tried | null => {
     let tried: Tried | null = null;
     // Null: the host imports stay those of the module there is.
     lowerAgain(() => {
       try {
-        others.push((tried = walk(lifts, 1)));
+        others.push((tried = walk(lifts, 1, leftOut)));
         return tried.built;
       } catch {
         return null;
@@ -363,18 +360,22 @@ export function tryWalks(rounds: readonly Round[], later: readonly Lift[], from:
     return tried;
   };
   let best = first;
-  let all = 0;
+  let on = 0;
+  let last = 0;
   while (best.built === null) {
-    const asked = ran.reduce((bits, r) => bits | bitsOf(r.asked), all);
-    if (asked === all) break;
-    all = asked;
-    best = again(all) ?? best;
+    const asked = ran.reduce((bits, r) => bits | bitsOf(r.asked), 0) & ~on;
+    if (asked === 0) break;
+    // The lowest bit: the oldest.
+    last = asked & -asked;
+    on |= last;
+    best = again(on) ?? best;
   }
-  for (const lifts of fewer(all)) {
-    const tried = again(lifts);
-    if (tried === null || tried.built === null) continue;
-    best = tried;
-    break;
+  for (let lift = 1; best.built !== null && lift <= on; lift <<= 1) {
+    if (lift === last || !within(lift, on)) continue;
+    const without = again(on & ~lift, lift);
+    if (without === null || without.built === null) continue;
+    best = without;
+    on &= ~lift;
   }
   if (best.built === null) return { ...best, refusal: () => refusalOf(first, others) };
   if (best === first) return first;
@@ -415,6 +416,7 @@ export function lowerInRounds(
   const tried = tryWalks(ROUNDS, LATER, options.fromRound ?? 1, (on, mayStop) => {
     const settings = settingsOf(on);
     if (mayStop) settings.ownModules.mayStop = refusalsStand;
+    startRoundMemory();
     const result = lower(settings);
     const reported = settings.refusalLifts.reported(result.diagnostics);
     return { result, reported, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
