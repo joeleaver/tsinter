@@ -125,8 +125,9 @@ export type IrStmt =
    * validate (the emitted helper is in the may-throw seed set then).
    * `overflowOnly` (a LITERAL key naming no declared field): a pure
    * overflow insert — no declared collision exists, so no validation, no
-   * throw, and declared fields need not take the index-value type. */
-  | { kind: "recordKeySet"; obj: IrExpr; shapeId: string; key: IrExpr; value: IrExpr; overflowOnly?: true; loc: SrcLoc }
+   * throw, and declared fields need not take the index-value type.
+   * `written`: `recordKeyGet`'s. */
+  | { kind: "recordKeySet"; obj: IrExpr; shapeId: string; key: IrExpr; value: IrExpr; overflowOnly?: true; written?: true; checked?: number[]; loc: SrcLoc }
   /** Statement-position `delete obj[k]` on a PURE index-signature shape
    * (no declared fields — the frontend fences hybrids: a struct slot
    * cannot be removed): drop the overflow entry, releasing its key and

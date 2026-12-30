@@ -5,6 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, SrcLoc, arrayOf, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { afterArgs, bindOnce } from "../exprs/operands.js";
+import { presentRecv } from "../exprs/present.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { isTupleWalkMethod, lowerTupleWalk } from "./tuple-hofs.js";
@@ -157,7 +158,7 @@ export function tupleAsArray(L: Lowerer, receiver: IrExpr, loc: SrcLoc, elem?: I
     if (receiverIr?.kind !== "record") return null;
     const shape = L.shapes.get(receiverIr.shapeId);
     if (!shape?.tuple) return null;
-    const receiver = lowerMemberRecv(L, access);
+    const receiver = presentRecv(L, access, lowerMemberRecv(L, access));
     if (receiver.type.kind !== "record") return null;
     const loc = locOf(call);
     const byIndex = [...shape.fields].sort((a, b) => Number(a.name) - Number(b.name));

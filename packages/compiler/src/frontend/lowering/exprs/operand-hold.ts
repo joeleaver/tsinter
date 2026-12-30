@@ -20,7 +20,7 @@ import type { IrExpr, IrStmt, SrcLoc } from "../../../ir/nodes.js";
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { THIS_BINDING } from "../fn-ctx.js";
 import { holdLengths, readsLength } from "../tuple-length.js";
-import { droppableStatic, mayReachGetter, pureReemittable } from "./operands.js";
+import { droppableStatic, mayRunCode, pureReemittable } from "./operands.js";
 
 /** May `e`, already lowered, be read after Node's place for it, with no
  * hidden local? Only where evaluating it has no effect (droppableStatic)
@@ -72,18 +72,25 @@ export function heldFirst(L: Lowerer, e: IrExpr, later: readonly IrExpr[] | unde
 /** The operands of one WRITE (receiver, key, value), lowered, in Node's
  * order, for a rewrite that reads each more than once or after a check:
  * `stmts` takes the locals that hold them. One that is not a pure read
- * is held; so is a pure read whose value a getter among the later operands
- * may change. (A call or an assignment there has the receiver and the key
- * bound before the write lowers: GH #194, bindAssignTargetParts.) A
- * binding that keeps its value stays unheld: S125 counts a local as one
- * more holder of the record (readableAfter, literal-key.ts). */
+ * is held; so is a pure read whose value code a later operand runs may
+ * change: `r[k()] = v` writes the record `r` held before `k` ran. (Code the
+ * right-hand side runs has the receiver and the key bound before the write
+ * lowers: GH #194, bindAssignTargetParts.) A binding that keeps its value
+ * stays unheld: S125 counts a local as one more holder of the record
+ * (readableAfter, literal-key.ts). */
 export function holdWriteOperands(L: Lowerer, operands: readonly IrExpr[], label: string, loc: SrcLoc, stmts: IrStmt[]): IrExpr[] {
   return operands.map((e, i): IrExpr => {
-    if (pureReemittable(e) && (!operands.slice(i + 1).some(mayReachGetter) || fixedValue(L, e))) return e;
+    if (staysInWrite(L, e, operands.slice(i + 1))) return e;
     const t = L.declareHiddenLocal(label, e.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };
   });
+}
+
+/** Is `e`, an operand of a write, the same read after `later`, the operands
+ * that follow it? */
+export function staysInWrite(L: Lowerer, e: IrExpr, later: readonly IrExpr[]): boolean {
+  return pureReemittable(e) && (!later.some(mayRunCode) || fixedValue(L, e));
 }
 
 /** Does the droppable `e` give one value whenever it is read, its tuple

@@ -39,7 +39,7 @@ import type { Lowerer } from "./lowerer.js";
 import { deepFresh, destBinding } from "./width-copy-fresh.js";
 import { isCopyHelper, isScalar, tkey } from "./width-copy-tables.js";
 import type { Binding, Site, UseSite, WidthCx } from "./width-cx.js";
-import { bkey } from "./width-uses.js";
+import { bkey, testsLength } from "./width-uses.js";
 
 /** Array methods that read the receiver's spine and hand on no reference
  * to it (their results are scalars or fresh arrays of its scalars). */
@@ -92,7 +92,7 @@ function usesLeaveIt(cx: WidthCx, b: Binding, seen: Set<string>, depth: number):
 function useLeavesIt(cx: WidthCx, u: UseSite, seen: Set<string>, depth: number): boolean {
   const pk = u.up["kind"] as string;
   // The tuple a constant's length was read from (tuple-length.ts).
-  if (u.key === "tupleOf") return true;
+  if (u.key === "tupleOf" || testsLength(u.up)) return true;
   switch (pk) {
     case "recordGet":
       return u.key === "obj" && !u.up["spreadCopy"];
