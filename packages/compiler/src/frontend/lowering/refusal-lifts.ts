@@ -36,7 +36,11 @@ export type Lift =
   | "field of the records left"
   /** `get press() { return f; }` for a declared method `press(): number` (GH
    * #1134, types/dual-members.ts declaredMethod). */
-  | "getter for a method";
+  | "getter for a method"
+  /** `list.includes(x)` and `indexOf(x)` for a dynamic `x` (GH #1321,
+   * containers/dyn-needle-search.ts). It has the items cross into dynamic
+   * code and compares them there, which S125 judges the whole program by. */
+  | "search for a dynamic value";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

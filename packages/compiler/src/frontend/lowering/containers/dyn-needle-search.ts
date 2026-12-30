@@ -1,5 +1,11 @@
 /* `list.includes(x)` / `list.indexOf(x)` where `x` is a dynamic value
- * (`any`, `unknown`, an item of an unknown list): GH #1321. */
+ * (`any`, `unknown`, an item of an unknown list): GH #1321.
+ *
+ * A search that was refused before is compiled only in a program refused
+ * without it (refusal-lifts.ts): it hands the list to a helper, and may
+ * compare its items as dynamic values, and S125 refuses copies elsewhere in
+ * the program for either. A union's items without a `fromIndex` were never
+ * refused; they are searched in every round. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { boxedForEquality } from "../exprs/binary-dynamic.js";
@@ -7,9 +13,11 @@ import { holeFenceStmt } from "../exprs/holes.js";
 import { undefinedAsAbsent } from "../exprs/undef-values.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { countedForLoop } from "./loop-builders.js";
-import { BOOL, DYN, F64, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, typeKey } from "../../../ir/nodes.js";
+import type { Lift } from "../refusal-lifts.js";
+import { BOOL, DYN, F64, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, typeEquals, typeKey } from "../../../ir/nodes.js";
 
 type Search = "indexOf" | "includes";
+const LIFT: Lift = "search for a dynamic value";
 /** The kinds a run-time test tells apart and a checked extraction gives back. */
 const TESTS: Partial<Record<IrType["kind"], "string" | "number" | "boolean" | "null" | "undefined">> =
   { string: "string", f64: "number", bool: "boolean", nullT: "null", undefinedT: "undefined" };
@@ -110,11 +118,17 @@ function boxedSearch(name: Search, items: IrExpr, elem: IrType, item: IrExpr, x:
   ];
 }
 
+/** A type no dynamic value has. */
+const PRIMITIVE = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.ESSymbolLike;
+
 /** May this call carry includes' second argument? Only beside a needle whose
- * type is dynamic; lowerDynNeedleSearch refuses what it then cannot do. */
+ * type is dynamic; lowerDynNeedleSearch refuses what it then cannot do. The
+ * lift is asked for before the type is mapped, which leaves a trace. */
 export function mayTakeFromIndex(L: Lowerer, call: ts.CallExpression, name: string): boolean {
   if (name !== "includes" || call.arguments.length !== 2) return false;
-  const t = L.mapTypeOf(L.typeOf(call.arguments[0]!));
+  const needle = L.typeOf(call.arguments[0]!);
+  if ((needle.flags & PRIMITIVE) !== 0 || !L.refusalLifts.takes(LIFT)) return false;
+  const t = L.mapTypeOf(needle);
   return t?.kind === "dyn" || t?.kind === "jsval";
 }
 
@@ -129,6 +143,8 @@ export function lowerDynNeedleSearch(L: Lowerer, call: ts.CallExpression, name: 
   typed: TypedSearch, loc: SrcLoc): IrExpr | null {
   const x = asDynOperand(needle);
   const fromNode = call.arguments[1];
+  // (With a `fromIndex` the call has the lift: mayTakeFromIndex.)
+  if (fromNode === undefined && elem.kind !== "union" && (x.type.kind !== "dyn" || typeEquals(needle.type, elem) || !L.refusalLifts.takes(LIFT))) return null;
   let from: IrExpr | null = null;
   if (fromNode !== undefined) {
     from = undefinedAsAbsent(L, L.lowerExpr(fromNode), { kind: "numLit", value: 0, type: F64, loc });

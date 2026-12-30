@@ -159,7 +159,7 @@ describe("a rejection no counted statement answers for", () => {
   // second, uncounted copy (the dynamic arm) fails.
   test("a statement only its dynamic arm fails", () => {
     const file = join(scratch, "dyn-arm.js");
-    const src = `function go() {\n  /** @type {{items: {n: number}[], k: string}} */\n  const v = JSON.parse('{"items":[{"n":1}],"k":"a"}');\n  console.log("xa".split(v.k));\n}\ngo();\n`;
+    const src = `function go() {\n  /** @type {{items: {n: number}[], k: string}} */\n  const v = JSON.parse('{"items":[{"n":1}],"k":"a"}');\n  console.log(["x"].includes(v.k));\n}\ngo();\n`;
     writeFileSync(file, src);
     const coverage = coverageOf(file);
     expect(count(file)).toEqual({ stats: [3, 0, 1], fences: [4] });

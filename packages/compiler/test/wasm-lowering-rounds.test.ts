@@ -8,7 +8,9 @@
  *
  * The getter's own two rounds: the first leaves the types of own `declare
  * module` blocks off, and the programs built there stop, are refused or answer
- * wrongly with them on. */
+ * wrongly with them on.
+ *
+ * The search for a dynamic value (GH #1321) has two rounds after those. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +35,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -153,6 +155,24 @@ const GETTER_PROGRAMS: [round: number, seen: string[], rows: Row[]][] = [
   ]],
 ];
 
+/** GH #1321: JavaScript whose search for a dynamic value never runs, beside a
+ * copy of a dynamic value. Compiled, the search would have the copy refused
+ * (S125): it hands on a `number[]`, or compares a `{ b: number }`. */
+const neverSearched = (id: string, list: string, src: string): Row => ({
+  id,
+  src: `import { never } from "./m.js";\n${src}\nif (process.argv.length > 99) console.log(never(1));`,
+  files: { "m.js": `const L = ${list};\n/** @param {any} x */\nexport function never(x) { return L.includes(x); }\n` },
+});
+const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
+  [1, ["none: built"], [
+    neverSearched("one-search-list", "[1, 2]", `const u: any = JSON.parse("[1,2]");\nconst l = u as number[];\nconst keep: number[][] = [l];\nconsole.log(keep.length, l[1], u.length);`),
+    neverSearched("one-search-record", "[{ b: 1 }]", `const u: any = JSON.parse('{"b":5}');\nconst ps: { b: number }[] = [];\nps.push(u as { b: number });\nconsole.log(ps[0]!.b, u.b);`),
+  ]],
+  [7, ["none: refused", "field+getter+search: built"], [
+    { id: "seven-search", src: `const L = ["a", "b"];\nconst has = (x: unknown): boolean => L.includes(x as any);\nconsole.log(has("a"), has(1), L.indexOf(JSON.parse('"b"')));` },
+  ]],
+];
+
 /** The module of `row`, and the lowerings it took. */
 async function moduleOf(row: Row, which: string): Promise<{ bytes: Buffer; seen: string[] }> {
   const dir = join(scratch, `${row.id}-${which}`);
@@ -184,8 +204,8 @@ for (const [round, seen, rows] of PROGRAMS) {
   });
 }
 
-for (const [round, seen, rows] of GETTER_PROGRAMS) {
-  describe(`built in round ${round}, one of the getter's: ${seen.length} lowerings`, () => {
+for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...SEARCH_PROGRAMS]) {
+  describe(`built in round ${round}, ${rows[0]!.id} and the like: ${seen.length} lowerings`, () => {
     for (const row of rows) {
       for (const backend of ["wasm", "wasm-native"] as const) {
         test(`${row.id} (${backend})`, async () => {
@@ -206,10 +226,10 @@ describe("with --dynamic the types stay off", () => {
       expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, "field+getter: built"]);
     }, 120_000);
     test(`after rounds that end with ${how}, and none builds`, async () => {
-      lowered.fails = { field: how, "field+getter": how };
+      lowered.fails = { field: how, "field+getter": how, "field+getter+search": how };
       // The driver reports what a lowering throws, or throws it on.
       await expect(moduleOf(row(`dynamic-all-${how}`), "p")).rejects.toThrow("a test's");
-      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`]);
+      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`, `field+getter+search: ${how}`]);
     }, 120_000);
   }
 });
