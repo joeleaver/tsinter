@@ -16,7 +16,7 @@ import type { CompileResult } from "./options.js";
 export interface AmbientUnionBuild {
   /** May the program's ambient unions cross? */
   readonly allowed: boolean;
-  /** Set once the lowering answers: its module has the crossing. */
+  /** Set once the lowering answers: the module being built has the crossing. */
   crossed: boolean;
 }
 
