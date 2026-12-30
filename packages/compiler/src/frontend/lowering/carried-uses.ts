@@ -6,17 +6,16 @@
  *   write         the setter; with a getter alone Node's TypeError
  *   delete        the member and both slots go
  *   console.log   [Getter], [Setter] or [Getter/Setter], nothing called
- *   JSON          the value's dynamic copy, whose getters the serializer
- *                 calls where it reaches them (depth first, in key order)
- *   dynamic view  reads call the getter; a write lands in the record and ends
- *                 the accessor (a view's write does not run a setter)
+ *
+ * A program where such a record can become a dynamic value has none
+ * (carried-reach.ts).
  *
  * The integrity pass has run: a write it guards keeps its guard, and the
  * accessor is asked before it (a setter runs on a frozen value too). */
-import { BOOL, DYN, STRING, VOID, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { BOOL, STRING, VOID, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { getSlot, setSlot, widened, type Carried } from "./carried-accessors.js";
+import { readOnce } from "./carried-reads.js";
 import { lift, presenceHelper, presenceRead, readHelper, writeHelper, type DualCx } from "./dual-pass.js";
-import { liftOut } from "./island-views/slots.js";
 import { str, boolLit, inspectKey } from "./inspect/shared.js";
 import { strictAt } from "./integrity-writes.js";
 import type { Lowerer } from "./lowerer.js";
@@ -27,12 +26,10 @@ type Get = IrExpr & { kind: "recordGet" };
 type RecordSet = IrStmt & { kind: "recordSet" };
 
 /** Bodies that read the data field itself: the dispatch helpers, the copies
- * (which move the slots) and the order helpers and views' key lists (a
- * carrying record stores its order, so none asks the field). */
-const RAW = /^%(dual|rec\.width|ord|ti)\.|^%view\.\d+\.keys$/;
+ * (which move the slots) and the order helpers (a carrying record stores its
+ * order, so none asks the field). */
+const RAW = /^%(dual|rec\.width|ord|ti)\./;
 const INSPECT = /^%util\.insp\./;
-const VIEW_GET = /^%view\.\d+\.get$/;
-const VIEW_SET = /^%view\.\d+\.set$/;
 
 interface Cx {
   L: Lowerer;
@@ -147,20 +144,6 @@ function unionKeyed(cx: Cx, e: IrExpr & { kind: "unionKeyGet" }): IrExpr | null 
   return { kind: "call", callee, args: [e.value, e.key], type, loc };
 }
 
-/** Does a value of type `t` hold a carrying record, through records, lists
- * and unions? "itself": a type on the way reaches itself. */
-function reaches(cx: Cx, t: IrType, on: ReadonlySet<string>): boolean | "itself" {
-  const key = typeKey(t);
-  if (on.has(key)) return "itself";
-  const parts = t.kind === "array" ? [t.elem]
-    : t.kind === "union" ? cx.L.unions.get(t.unionId)?.arms ?? []
-      : t.kind === "record" ? (cx.L.shapes.get(t.shapeId)?.fields ?? []).filter((f) => f.internal !== true).map((f) => f.type).concat(cx.L.shapes.get(t.shapeId)?.indexValue ?? [])
-        : [];
-  const inner = parts.map((p) => reaches(cx, p, new Set([...on, key])));
-  if (inner.includes("itself")) return "itself";
-  return inner.includes(true) || (t.kind === "record" && cx.carried.has(t.shapeId));
-}
-
 function rewriteExpr(cx: Cx, r: Node): IrExpr | null {
   const e = r as unknown as IrExpr;
   switch (e.kind) {
@@ -176,9 +159,6 @@ function rewriteExpr(cx: Cx, r: Node): IrExpr | null {
       return keyed(cx, r as never);
     case "unionKeyGet":
       return unionKeyed(cx, e);
-    case "jsonStringify":
-      if (e.value.type.kind === "dyn" || reaches(cx, e.value.type, new Set()) !== true || !cx.L.dynConvertible(e.value.type)) return null;
-      return { ...e, value: { kind: "dynFrom", value: e.value, type: DYN, loc: e.loc } };
     default:
       return null;
   }
@@ -219,30 +199,6 @@ function labelled(cx: Cx, r: Node): IrStmt[] | null {
     [ifThen(has(setSlot(at.field)), [entry("Setter")], loc, [s])])];
 }
 
-/** A view's write: the record's own field, and the accessor ends. */
-function viewWrite(cx: Cx, r: Node): IrStmt[] | null {
-  const s = r as unknown as IrStmt;
-  if (s.kind !== "recordSet" || !carries(cx, s.shapeId, s.field)) return null;
-  return [callStmt(dropHelper(cx, s), [s.obj, s.value], s.loc)];
-}
-
-/** A view's reads of a carried member's halves, by the hidden keys the entry
- * table asks for (backend/wasm/dyn-carried-cells.ts). */
-function viewHalves(cx: Cx, fn: IrFunction): IrStmt[] {
-  const t = fn.captures?.[0]?.type;
-  const members = t?.kind === "record" ? cx.carried.get(t.shapeId) : undefined;
-  if (t?.kind !== "record" || members === undefined) return [];
-  const { loc } = fn;
-  const x = ref(fn.captures![0]!.localId, t, loc);
-  const k = ref(fn.params[0]!.localId, STRING, loc);
-  return [...members].flatMap((m) => [["\0get:", getSlot(m)], ["\0set:", setSlot(m)]].map(([prefix, slot]) => {
-    const type = cx.L.shapes.get(t.shapeId)!.fields.find((f) => f.name === slot)!.type;
-    const half: IrExpr = { kind: "recordGet", obj: x, shapeId: t.shapeId, field: slot!, type, loc };
-    const asked: IrExpr = { kind: "strEq", negated: false, left: k, right: str(prefix + m, loc), type: BOOL, loc };
-    return ifThen({ kind: "logical", op: "&&", left: asked, right: holds(cx, x, t.shapeId, slot!, loc), type: BOOL, loc }, [ret(liftOut(cx.L, half, loc), loc)], loc);
-  }));
-}
-
 /** The field reads an order note makes to ask whether the key is new. */
 function noteReads(cx: Cx, functions: readonly IrFunction[]): void {
   const notes = new Set([...cx.carried.keys()].flatMap((id) => cx.L.retagHelpers.get(`ord.w:${id}`) ?? []));
@@ -254,78 +210,11 @@ function noteReads(cx: Cx, functions: readonly IrFunction[]): void {
   });
 }
 
-/** What names one read of the program: its node's place, record and key. */
-function sourceRead(cx: Cx, n: Node): string | null {
-  const kind = n["kind"];
-  if (kind !== "recordGet" && kind !== "recordKeyGet" && kind !== "unionKeyGet") return null;
-  if (kind === "recordGet" && !carries(cx, n["shapeId"] as string, n["field"] as string)) return null;
-  const loc = n["loc"] as SrcLoc;
-  return `${kind}:${loc.file}:${loc.start}:${loc.end}:${String(n["shapeId"] ?? n["unionId"])}:${String(n["field"])}:${typeKey(n["type"] as IrType)}`;
-}
-
-type Place = readonly [owner: Node, key: string];
-
-/** Every node under `at`, parents first; `visit` answers whether to go on
- * below. */
-function each(at: unknown, visit: (owner: Node, key: string, child: Node) => boolean): void {
-  if (at === null || typeof at !== "object") return;
-  for (const [key, child] of Object.entries(at)) {
-    if (key === "type" || key === "loc") continue;
-    if (!isNode(child) || visit(at as Node, key, child)) each(child, visit);
-  }
-}
-
-/** A read the lowering repeats (a default or a coalescing tests the field
- * and then reads it again, free for a plain field) runs its getter once:
- * the first keeps the answer, the others take it. Only the lowering puts
- * two reads at one place of the source. */
-function readOnce(cx: Cx, fn: IrFunction): void {
-  let n = 0;
-  const share = (first: Place, rest: readonly Place[]): void => {
-    /** Visits the node at a place and those under it. */
-    const under = ([owner, key]: Place, visit: (at: Place, child: Node) => boolean): void => {
-      const top = owner[key];
-      if (isNode(top) ? visit([owner, key], top) : true) each(top, (o, k, c) => visit([o, k], c));
-    };
-    under(first, ([owner, key], test) => {
-      if (cx.fieldOnly.has(test)) return false;
-      const at = sourceRead(cx, test);
-      if (at === null) return true;
-      const again: Place[] = [];
-      for (const part of rest) under(part, (place, c) => {
-        if (cx.fieldOnly.has(c)) return false;
-        if (sourceRead(cx, c) !== at) return true;
-        again.push(place);
-        return false;
-      });
-      if (again.length === 0) return true;
-      const e = test as unknown as IrExpr;
-      const id = `%car${n++}`;
-      fn.locals.push({ id, name: id, type: e.type, mutable: true });
-      const kept = ref(id, e.type, e.loc);
-      for (const [o, k] of again) o[k] = kept;
-      owner[key] = { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: id, init: e, loc: e.loc }], result: kept, type: e.type, loc: e.loc };
-      return true;
-    });
-  };
-  const visit = (owner: Node, key: string, node: Node): boolean => {
-    const on = (...keys: string[]): Place[] => keys.map((k) => [node, k]);
-    if (node["kind"] === "ternary" || node["kind"] === "if") share([node, "cond"], on("then", "else_"));
-    else if (node["kind"] === "logical") share([node, "left"], on("right"));
-    else if (node["kind"] === "strConcat" && node["undefNaN"] !== undefined) for (const side of on("left", "right")) share(side, on("undefNaN"));
-    // A loop's test that there is something to walk stands before it.
-    if (node["kind"] === "if" && Array.isArray(owner)) share([node, "cond"], [[owner, String(Number(key) + 1)]]);
-    return true;
-  };
-  each({ body: fn.body }, visit);
-}
-
 type Rules = { stmt: (cx: Cx, r: Node) => IrStmt[] | null; expr: ((cx: Cx, r: Node) => IrExpr | null) | null };
 
 function rulesOf(name: string): Rules | null {
   if (RAW.test(name)) return null;
   if (INSPECT.test(name)) return { stmt: labelled, expr: null };
-  if (VIEW_SET.test(name)) return { stmt: viewWrite, expr: null };
   return { stmt: rewriteStmt, expr: rewriteExpr };
 }
 
@@ -354,8 +243,11 @@ export function rewriteCarriedUses(L: Lowerer, functions: readonly IrFunction[],
   };
   for (const fn of functions) {
     const rules = rulesOf(fn.name);
-    if (rules?.expr === rewriteExpr) readOnce(cx, fn);
+    if (rules?.expr === rewriteExpr) readOnce(fn, (n) => {
+      if (n["kind"] === "recordGet") return carries(cx, n["shapeId"] as string, n["field"] as string);
+      if (n["kind"] === "recordKeyGet") return cx.carried.has(n["shapeId"] as string);
+      return n["kind"] === "unionKeyGet" && (L.unions.get(n["unionId"] as string)?.arms ?? []).some((a) => a.kind === "record" && cx.carried.has(a.shapeId));
+    }, (n) => cx.fieldOnly.has(n) || presenceRead(cx.dual, n as unknown as IrExpr) !== null);
     if (rules !== null) visit(fn.body, rules);
-    if (VIEW_GET.test(fn.name)) fn.body.unshift(...viewHalves(cx, fn));
   }
 }

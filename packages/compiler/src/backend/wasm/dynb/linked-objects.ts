@@ -8,7 +8,6 @@ import { Code } from "../code.js";
 import { F64, I32, type FieldType } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, OBJ_PROTO, OBJ_PROTO_PLAIN, EQ_HEAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import { emitCarriedAnswer } from "../dyn-carried-cells.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynLinkedObjectsPart = {
@@ -366,14 +365,12 @@ export const dynLinkedObjectsPart = {
   /** With a raw entry VALUE on the stack: where accessors are live, the
    * named uncaught refusal when it is an accessor cell (a reader that
    * cannot run a getter — the typed conversion walkers, option records,
-   * the assert renderer), else the value itself; a carried accessor (GH
-   * #1366) answers what its getter does. Nothing elsewhere. */
+   * the assert renderer), else the value itself. Nothing elsewhere. */
   guardCell(c: Code): void {
     if (!this.accessorsLive) return;
     c.call(
       this.cached("cellGuard", [this.dynRef()], [this.dynRef()], (idx) => {
         const x = new Code();
-        if (this.objModelLive) emitCarriedAnswer(this, x, 1);
         x.localGet(0);
         this.isAccessorCell(x);
         x.ifVoid();
@@ -381,7 +378,7 @@ export const dynLinkedObjectsPart = {
         x.unreachable();
         x.end();
         x.localGet(0);
-        this.mb.setBody(idx, this.objModelLive ? [this.dynRef()] : [], x.bytes());
+        this.mb.setBody(idx, [], x.bytes());
       }),
     );
   },

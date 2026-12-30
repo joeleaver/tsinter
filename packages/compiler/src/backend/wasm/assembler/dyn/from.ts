@@ -4,8 +4,6 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrRecordShape, type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
-import type { Code } from "../../code.js";
-import { emitCarriedCell } from "../../dyn-carried-cells.js";
 import { DK } from "../../dynb/layout.js";
 import { PROM_CONV } from "../../promisesb/fields.js";
 import { I32 } from "../../module.js";
@@ -17,26 +15,6 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const dynFromPart = {
-  /** With member `name`'s box on the stack: the accessor cell instead where
-   * the record in local 0 carries an accessor for it (GH #1366). */
-  carriedDynMember(c: Code, shape: IrRecordShape, name: string, loc: SrcLoc | undefined): void {
-    const halves = [`%get:${name}`, `%set:${name}`].flatMap((at) => shape.fields.find((f) => f.internal === true && f.name === at) ?? []);
-    const info = this.recordInfo(shape.id, loc, false);
-    if (halves.length !== 2 || info === null || info.tuple) return;
-    const boxes = halves.map((f) => (f.type.kind === "func" ? this.dynFnBox(f.type, loc) : null));
-    if (boxes.includes(null)) return;
-    halves.forEach((f, i) => {
-      c.localGet(0);
-      c.structGet(info.struct, info.fieldIndex.get(f.name)!);
-      this.pushStrLitInto(c, name);
-      c.refNull(this.strType);
-      c.i32Const(0);
-      c.i32Const(i);
-      c.call(boxes[i]!);
-    });
-    emitCarriedCell(this.dyn, c);
-  },
-
   emitDynFromBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined): boolean {
     const c = w.c;
     const dyn = this.dyn;
@@ -215,7 +193,6 @@ export const dynFromPart = {
             c.i32Const(this.declaredArity(f.type));
             c.call(box);
           } else c.call(inner);
-          this.carriedDynMember(c, shape, f.name, loc);
           c.call(dyn.objPut());
           if (absentWhenUndef || plain) c.end();
         }
@@ -230,7 +207,6 @@ export const dynFromPart = {
           c.localGet(0);
           c.structGet(info.struct, slot);
           c.call(inner);
-          this.carriedDynMember(c, shape, f.name, loc);
           c.call(dyn.objPut());
           return true;
         };
@@ -487,7 +463,6 @@ export const dynFromPart = {
 
 declare module "../../emitter.js" {
   interface Assembler {
-    carriedDynMember: (typeof dynFromPart)["carriedDynMember"];
     emitDynFromBody: (typeof dynFromPart)["emitDynFromBody"];
   }
 }

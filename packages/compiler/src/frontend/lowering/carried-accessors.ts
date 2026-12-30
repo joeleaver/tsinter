@@ -19,12 +19,20 @@
  * before resolvePresenceTests. A member is left as it was where the slot
  * could not answer as Node does: a getter whose result would itself be
  * copied into the target's type at every read, or a setter the target's
- * type could hand a value its own type does not take. */
+ * type could hand a value its own type does not take.
+ *
+ * All or nothing: where one copy of the program would still lose an
+ * accessor, a carrying record can become a dynamic value (carried-reach.ts)
+ * or a literal merges two spreads of one (carried-reads.ts), no copy carries any. Two copies that both lost a
+ * member agree about it; were only one mended, a program comparing them
+ * would change its answer to a new wrong one. */
 import {
-  UNDEFINED_T, VOID, isArrayIndexKey, isReservedField, typeEquals, typeKey,
+  UNDEFINED_T, VOID, accessorSlotProp, isArrayIndexKey, isReservedField, typeEquals, typeKey,
   type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
 import { accessorMemberOrder } from "./accessor-members.js";
+import { mayTurnDynamic } from "./carried-reach.js";
+import { mergesSpreads } from "./carried-reads.js";
 import { rewriteCarriedUses } from "./carried-uses.js";
 import { lift } from "./dual-pass.js";
 import type { Lowerer } from "./lowerer.js";
@@ -114,11 +122,13 @@ function settable(L: Lowerer, v: IrExpr, to: IrType, loc: SrcLoc): IrExpr {
 
 interface Copy { fn: IrFunction; from: IrRecordShape; to: IrRecordShape }
 
+/** The compiler's copies of a record into another type. `%rec.capture` makes
+ * one of an index signature's type, where an entry holds no accessor. */
 function widthCopies(L: Lowerer, functions: readonly IrFunction[]): Copy[] {
   const out: Copy[] = [];
   for (const fn of functions) {
     const p = fn.params[0]?.type;
-    if (!fn.name.startsWith("%rec.width.") || p?.kind !== "record" || fn.returnType.kind !== "record") continue;
+    if (!/^%rec\.(width|capture)\./.test(fn.name) || p?.kind !== "record" || fn.returnType.kind !== "record") continue;
     const from = L.shapes.get(p.shapeId);
     const to = L.shapes.get(fn.returnType.shapeId);
     if (from !== undefined && to !== undefined && to.tuple !== true) out.push({ fn, from, to });
@@ -148,6 +158,18 @@ function carries(L: Lowerer, c: Copy, m: string, carried: Map<string, Set<string
   if (acc === null) return false;
   if (acc.get !== undefined && !getterFits(L, acc.get.ret, field.type)) return false;
   return acc.set === undefined || setterFits(L, field.type, acc.set.params[0]!);
+}
+
+/** Does the copy `c` lose an accessor its source offers? */
+function loses(L: Lowerer, c: Copy, carried: Map<string, Set<string>>): boolean {
+  const own = c.from.fields.map((f) => accessorSlotProp(f.name)?.prop).filter((m) => m !== undefined);
+  return [...own, ...(carried.get(c.from.id) ?? [])].some((m) => {
+    if (offered(c.from, m, carried) === null) return false;
+    // (A type without the member: the copy's list of keys lacks it.)
+    if (fieldOf(c.to, m) === undefined) return fieldOf(c.to, getSlot(m)) === undefined && fieldOf(c.to, setSlot(m)) === undefined;
+    const dual = carried.get(c.to.id)?.has(m) !== true && (fieldOf(c.to, getSlot(m)) ?? fieldOf(c.to, setSlot(m))) !== undefined;
+    return !dual && !carries(L, c, m, carried);
+  });
 }
 
 function plan(L: Lowerer, copies: readonly Copy[]): Map<string, Set<string>> {
@@ -248,10 +270,12 @@ function adaptHeld(L: Lowerer, held: IrExpr, to: FuncT, maybeEmpty: boolean, loc
 /** Applies the pass to `functions`; the helpers it lifts land in
  * `L.liftedFns` (the caller appends them). */
 export function carryAccessors(L: Lowerer, functions: IrFunction[]): void {
+  // --dynamic: the engine's code may be handed any value.
+  if (L.engine) return;
   const copies = widthCopies(L, functions);
   if (copies.length === 0) return;
   const carried = plan(L, copies);
-  if (carried.size === 0) return;
+  if (carried.size === 0 || copies.some((c) => loses(L, c, carried)) || mayTurnDynamic(L, functions, carried) || functions.some((f) => mergesSpreads(f, carried))) return;
   for (const [id, members] of carried) {
     const shape = L.shapes.get(id)!;
     for (const m of members) {

@@ -3,7 +3,7 @@
  * types and their recursion budget, the dyn handle kinds, which typed
  * values convert to dyn, which dyn values check back to a type, and
  * function boxing and adaptation across it. */
-import { type IrRecordShape, isNodeClassShape, valueFields } from "./classes.js";
+import { type IrRecordShape, isNodeClassShape } from "./classes.js";
 import type { IrUnionDef } from "./module.js";
 import type { IrType } from "./types.js";
 
@@ -104,7 +104,7 @@ function isJsonSafeAt(
       // TUPLE positions are array slots, not droppable object keys: an
       // undefined-armed position would stringify as `null` in JS (not
       // drop), so tuples keep the array rule for their fields.
-      if (!valueFields(shape).every((f) => isJsonSafeAt(f.type, getRecord, getUnion, !shape.tuple, visiting, depth + 1, allowDyn))) {
+      if (!shape.fields.every((f) => isJsonSafeAt(f.type, getRecord, getUnion, !shape.tuple, visiting, depth + 1, allowDyn))) {
         return false;
       }
       // Overflow values sit in record-key position too: dyn is JSON-safe
@@ -337,7 +337,7 @@ function canBoxBytesComposite(
       // Recursive shapes answer coinductively, like isJsonSafeType.
       if (visiting.has(t.shapeId)) return true;
       visiting.add(t.shapeId);
-      if (!valueFields(shape).every((f) => canBoxBytesComposite(f.type, getRecord, getUnion, oneWorld, visiting))) return false;
+      if (!shape.fields.every((f) => canBoxBytesComposite(f.type, getRecord, getUnion, oneWorld, visiting))) return false;
       return !shape.indexValue || canBoxBytesComposite(shape.indexValue, getRecord, getUnion, oneWorld, visiting);
     }
     case "union": {
