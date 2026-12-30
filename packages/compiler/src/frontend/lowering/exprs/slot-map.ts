@@ -124,6 +124,19 @@ export function slotMapType(L: Lowerer, expr: ts.Expression, own: IrType | null,
   return arms.length === 1 ? arms[0]! : { kind: "union", unionId: L.unions.intern(arms) };
 }
 
+/** Does `context`, the checker's contextual type of the `?:` `expr` in the slot
+ * of a map, lack a null or undefined that `expr` may answer? The operators
+ * around `expr` drop it: `a || (c ? { ...v } : b) || {}`, `b` of type
+ * `R | null`. Then `expr` has its own type: `withMap` (slotMapType), or `own`
+ * where that one needs no map put in and is `context` but for the null. */
+export function unitBesideMap(L: Lowerer, expr: ts.ConditionalExpression, withMap: IrType | null, own: IrType | null, context: IrType | null): boolean {
+  const type = withMap ?? own;
+  if (type === null || context === null || !fillsMapSlot(L, expr)) return false;
+  const arms = armsOf(L, type);
+  const known = armsOf(L, context);
+  return arms.some((arm) => isUnitType(arm) && !includes(known, arm)) && (withMap !== null || arms.every((arm) => isUnitType(arm) || includes(known, arm)));
+}
+
 /** `left ?? right`, or `left || right`, where `left` is one record or a unit and
  * a literal on either side is built for the map the slot wants: a value of that
  * type (slotMapType). `right` is lowered, `own` is the checker's type. Null when

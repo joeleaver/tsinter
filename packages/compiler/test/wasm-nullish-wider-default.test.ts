@@ -152,6 +152,14 @@ const f = (c: boolean, v: object): R => (c ? { ...v, k: 1 } : null) || { q: 2 };
 console.log(f(true, vs[0] as object), f(false, {}));`,
   },
   {
+    // The slot has no null, but `b` may be one: the second `||` drops it.
+    id: "null-beside-a-spread-between-two-ors",
+    src: `${SPREAD}
+const need = (c: boolean, v: object): R => (c ? { ...v, k: 1 } : { k: 2 });
+const g = (a: R | undefined, b: R | null, c: boolean, v: object): R => a || (c ? { ...v, k: 1 } : b) || { k: 2 };
+console.log(need(true, {}), g({ x: 1 }, null, true, {}), g(undefined, { y: 1 }, false, {}), g(undefined, null, true, vs[0] as object), g(undefined, null, false, {}));`,
+  },
+  {
     id: "spread-after-and-in-a-map-slot",
     src: `${SPREAD}
 const f = (c: boolean, d: boolean, v: object): R | false => c && (d ? { ...v, k: 1 } : { q: 2 });

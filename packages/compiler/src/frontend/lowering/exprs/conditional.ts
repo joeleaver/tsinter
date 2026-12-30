@@ -12,7 +12,7 @@ import { decidedKeeping } from "../lower-class-unions.js";
 import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";
 import { isArrayKind } from "../isarray-narrowing.js";
-import { slotMapType } from "./slot-map.js";
+import { slotMapType, unitBesideMap } from "./slot-map.js";
 
 /** `c ? a : b` — see the inline comments. `expected` plays the contextual
    * array type's role when the caller knows the slot's array type and tsc's
@@ -201,9 +201,7 @@ import { slotMapType } from "./slot-map.js";
       // tagged element type the checker's own type doesn't spell).
       const own = L.mapTypeOf(L.typeOf(expr));
       const withMap = slotMapType(L, expr, own, [{ node: expr.whenTrue, value: thenRaw }, { node: expr.whenFalse, value: elseRaw }]);
-      // (`a ?? (c ? { ...v } : null) ?? {}`: the context has no null.)
-      const nullBesideMap = withMap?.kind === "union" && ctxMapped?.kind === "record" && (L.unions.get(withMap.unionId)?.arms.some(isUnitType) ?? false);
-      const useCtx = !nullBesideMap &&
+      const useCtx = !unitBesideMap(L, expr, withMap, own, ctxMapped) &&
         (ctxMapped?.kind === "record" || ctxMapped?.kind === "union" || ctxMapped?.kind === "object") &&
         (own === null ||
           (own.kind === "union" && !typeEquals(own, ctxMapped) && !L.inLogicalLeftPosition(expr)));
