@@ -12502,9 +12502,9 @@ source's getter and setter and runs neither while it is made. A read calls the g
 (Node's TypeError where there is only a getter), `delete` removes both; `in`, `Object.keys`, `for...in`,
 spread, `JSON.stringify` and `console.log` answer as Node, and so does the copy seen through `unknown`.
 Which copies refuse is unchanged. Still not Node's answer: a write through a live view (`unknown` / `any`)
-lands in the copy and ends the accessor, where Node calls the setter or throws; a target with an index
+or to a dynamic copy lands as a plain value and ends the accessor, where Node calls the setter or throws; a target with an index
 signature (#1375), and one whose member is `unknown` over a setter, still lose the member;
-`JSON.stringify` of a type that reaches itself and `structuredClone` still leave it out; a getter whose
+`JSON.stringify` of a type that reaches itself still leaves it out; a getter whose
 answer would itself need a copy to fit the member is not carried. Two literals of one accessor type that
 spell their members in different orders list them in the type's one order (S041).
 **Tested by:** `packages/compiler/test/getter-refusals.test.ts` (GRF-1366).

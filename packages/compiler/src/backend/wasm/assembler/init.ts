@@ -440,12 +440,12 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
     (asm.irNodeReachable(mod, isConvFnClosure) && asm.irNodeReachable(mod, isDynPrototypeRead));
   const adapters = new Set(mod.functions.filter((f) => f.adapterOf !== undefined).map((f) => f.name));
   asm.fnAdaptersLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "closure" && adapters.has(rec["fnName"] as string)) || rec["kind"] === "arityWiden");
-  // Units U3 + U4 (review): globalThis taken as a dynamic value — every
-  // reflection helper stops on its box (dyn.globalReflectGuard).
   // GH #1366: a record that carries accessors crosses with accessor cells.
   if (!asm.objModelLive && (mod.records ?? []).some((r) => r.fields.some((f) => f.internal === true && accessorSlotProp(f.name) !== null))) {
     asm.objModelLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "dynFrom");
   }
+  // Units U3 + U4 (review): globalThis taken as a dynamic value — every
+  // reflection helper stops on its box (dyn.globalReflectGuard).
   asm.globalBoxLive = asm.objModelLive && asm.irNodeReachable(mod, (rec) => {
     if (rec["kind"] !== "libCall" || rec["fn"] !== "om.builtinValue") return false;
     const a = (rec["args"] as { kind?: string; value?: unknown }[] | undefined)?.[0];

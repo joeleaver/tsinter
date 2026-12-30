@@ -6,7 +6,7 @@
  * Counting neither lets a program build whose copies no write and no
  * identity test the analysis knows can tell apart. But some operations on a
  * copy are not counted as the writes and tests they are: a `delete` through
- * a cast (#1367), a getter a width copy leaves behind (#1366), what
+ * a cast (#1367), a class getter an instance's copy leaves behind, what
  * `Object.assign` hands on (#1368), a search of a dynamic list (#672), and
  * maybe some nobody has found. So both uses are left out only where EVERY
  * node of the program is known (KNOWN): counted by width-collect.ts, or
@@ -138,7 +138,7 @@ const KNOWN: Record<Kind, boolean | ((r: Node, cx: WidthCx) => boolean)> = {
   tupleOpen: false,
   // Calls: a body the walk visits is judged by its own nodes. Not known:
   // `Object.assign`, which hands its sources' parts on (#1368), and an
-  // instance copied to a record, whose class getters stay behind (#1366).
+  // instance copied to a record, whose class getters stay behind.
   call: (r, cx) => {
     const callee = r["callee"] as string;
     return !/^%(obj\.(assign|width)|cls\.width)\./.test(callee) && (cx.byName.has(callee) || isCopyHelper(callee) || PASS_THROUGH.test(callee));
@@ -164,7 +164,8 @@ const KNOWN: Record<Kind, boolean | ((r: Node, cx: WidthCx) => boolean)> = {
   switch: false,
 };
 
-/** Does the value of `r` have a getter or setter a copy could lose (#1366)? */
+/** Does the value of `r` have a getter or setter? A copy carries it only
+ * where its slot can hold it (carried-accessors.ts, GH #1366). */
 function hasAccessors(cx: WidthCx, r: Node): boolean {
   const t = r["type"] as IrType | undefined;
   const shape = t?.kind === "record" ? cx.L.shapes.get(t.shapeId) : undefined;
