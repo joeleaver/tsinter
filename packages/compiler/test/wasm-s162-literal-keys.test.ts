@@ -568,7 +568,9 @@ const key: any = { toString() { console.log("text"); return "a"; } };
 console.log(say("key", key) in say("record", { a: 1 }), say("key", "z") in say("record", { a: 1 }));
 let k = "a"; const move = (): { a: number } => { k = "z"; return { a: 1 }; }; console.log(k in move(), k in move());
 const gone: { a: number }[] = [];
-for (const q of ["a", "toString"]) try { console.log(q in gone[0]!); } catch (e) { console.log(String(e)); }` },
+for (const q of ["a", "toString"]) try { console.log(q in gone[0]!); } catch (e) { console.log(String(e)); }
+class C { n = 1; } const keys: any[] = [1.5, null, undefined, key, {}, [1], new C(), new RangeError("r")];
+for (const q of keys) try { console.log(q in gone[0]!); } catch (e) { console.log(String(e)); }` },
   { id: "1317-inherited", src: `${K1317}\nconsole.log(isSize("large"));\nconsole.log(isSize("toString"));`,
     fence: { text: /^tsinter: unsupported: 'in' with a key naming an Object\.prototype member the record does not own \(Node answers true .* SEMANTICS\.md S015\) \[SC1090 at [^\]]*main\.ts:2\]$/, stdout: "true\n" } },
   { id: "1317-narrower", src: `const wide = { a: 1, b: 2 }; const has = (r: { a: number }, k: string): boolean => k in r;\nconsole.log(has(wide, "a"));\nconsole.log(has(wide, "b"));`,

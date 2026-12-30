@@ -2,11 +2,11 @@
  * its fields and has no index signature (GH #1317). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, type IrExpr, type IrType, type SrcLoc, UNDEFINED_T, isUnitType } from "../../../ir/nodes.js";
+import { BOOL, DYN, type IrExpr, type IrStmt, type IrType, STRING, type SrcLoc, UNDEFINED_T, isUnitType } from "../../../ir/nodes.js";
 import { programUsesSymbols } from "../objmodel/keys.js";
 import { orderedPresence } from "../record-order/key-walk.js";
 import { plainFieldPresent } from "./holes.js";
-import { elseStop, keyText } from "./literal-key.js";
+import { keyText } from "./literal-key.js";
 import { heldFirst } from "./operand-hold.js";
 import { otherKeyIn } from "./other-key.js";
 import { asDynOperand } from "./unary.js";
@@ -33,6 +33,25 @@ function spellsName(L: Lowerer, t: IrType): boolean {
   return scalar(t) || (t.kind === "dyn" && !programUsesSymbols(L));
 }
 
+/** `%in.undefrecv.any(k)`: Node's `Cannot use 'in' operator to search for
+ * '<k>' in undefined`, for a dynamic key. */
+function missingRecordThrower(L: Lowerer, loc: SrcLoc): string {
+  const known = L.retagHelpers.get("in:undefrecv:any");
+  if (known !== undefined) return known;
+  const name = `%in.undefrecv.any.${L.retagHelpers.size}`;
+  L.retagHelpers.set("in:undefrecv:any", name);
+  const lit = (value: string): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
+  const cat = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "strConcat", left, right, type: STRING, loc });
+  const text: IrExpr = { kind: "toString", operand: { kind: "varRef", localId: "k.0", type: DYN, loc }, hint: "message", type: STRING, loc };
+  L.liftedFns.push({
+    name, params: [{ localId: "k.0", name: "k", type: DYN }], returnType: BOOL,
+    locals: [{ id: "k.0", name: "k", type: DYN, mutable: false }],
+    body: [{ kind: "throw", value: { kind: "libCall", fn: "error.new", args: [cat(cat(lit("Cannot use 'in' operator to search for '"), text), lit("' in undefined"))], type: { kind: "object", className: "%TypeError" }, loc }, loc }],
+    loc,
+  });
+  return name;
+}
+
 /** `k in r`: the record's fields answer (other-key.ts), after the key and
  * the record are evaluated, in Node's order; the key becomes a property name
  * last. Null for another receiver or key: the caller refuses it by name. */
@@ -50,18 +69,14 @@ export function lowerKeyInFixedRecord(L: Lowerer, expr: ts.BinaryExpression, loc
   const has = (r: IrExpr, k: IrExpr): IrExpr => otherKeyIn(L, r, shape, keyText(L, k, expr.left, loc), (read) => fieldPresent(L, read, loc), loc, true);
   return heldFirst(L, key, [recv], "%rkk", loc, (k) => {
     if (k.type.kind !== "dyn" || !mayHoldSlotUndef(recv)) return has(recv, k);
-    // Node's TypeError for a missing record names an object key in V8's own
-    // spelling, before the key's toString runs: a stop by name.
+    // Node's TypeError for a missing record comes before the key's own
+    // toString runs, and writes an object key in V8's way.
     const r = L.declareHiddenLocal("%rko", recv.type);
     const at: IrExpr = { kind: "varRef", localId: r.id, type: recv.type, loc };
-    const is = (test: "null" | "object" | "function", negated: boolean): IrExpr => ({ kind: "dynTest", test, ...(negated ? { negated: true as const } : {}), value: k, type: BOOL, loc });
-    const or = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "logical", op: "||", left, right, type: BOOL, loc });
-    const and = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "logical", op: "&&", left, right, type: BOOL, loc });
-    const spelled = or(isUndefExpr(at, true, loc), or(is("null", false), and(is("object", true), is("function", true))));
-    const check = elseStop(L, spelled, "'in' with an object as the key on a missing record", loc, "(Node's TypeError spells the key in its own way)");
+    const check: IrStmt = { kind: "if", cond: isUndefExpr(at, false, loc), then: [{ kind: "exprStmt", expr: { kind: "call", callee: missingRecordThrower(L, loc), args: [k], type: BOOL, loc }, loc }], else_: null, loc };
     return {
       kind: "seqExpr",
-      stmts: [{ kind: "varDecl", localId: r.id, init: recv, loc }, { kind: "exprStmt", expr: check, loc }],
+      stmts: [{ kind: "varDecl", localId: r.id, init: recv, loc }, check],
       result: has(at, k), type: BOOL, loc,
     };
   });
