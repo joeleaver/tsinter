@@ -1,0 +1,46 @@
+/* GH #1199 (SEMANTICS.md S119): a missing generator, class value, record,
+ * tuple, codec and weak target. Each row is a rule: Node's text, the operands
+ * that run before it, and that a value which is there still works. */
+import type { Row } from "./two-lane-rows.js";
+
+const HEAD = `const arg = <T>(s: string, v: T): T => { console.log("arg " + s); return v; };
+const miss = <T>(): T => { const l: T[] = []; return l[0]!; };
+const t = (name: string, f: () => unknown): void => { try { console.log(name, f()); } catch (e) { console.log(name, String(e)); } finally { console.log("fin"); } };
+`;
+const row = (id: string, src: string, more: Partial<Row> = {}): Row => ({ id, src: HEAD + src, ...more });
+
+export const CLASSES: Row[] = [
+  row("generator", `type G = Generator<number, number, number>; type I = Generator<number, void, void>; let g0: G, i0: I; const noG = (): G => g0, noI = (): I => i0;
+function* gen(): G { const a = yield 1; console.log("sent", a); return 9; }
+function* count(): I { yield 1; yield 2; }
+const next = (g: G): unknown => { g.next(0); return g.next(arg("n", 5)).value; }, all = (g: I): number => { let n = 0; for (const v of g) n += v; return n; };
+function* over(g: I, a: number[]): I { try { yield 0; yield* a; yield* g; } finally { console.log("inner fin"); } }
+class C { constructor(private g: I) {} [Symbol.iterator](): I { console.log("open"); return this.g; } }
+t("next", () => next(gen())); t("missing next", () => next(noG())); t("return", () => noG().return(arg("r", 1)));
+t("for", () => all(count())); t("missing for", () => all(noI())); t("spread", () => { const g = noI(); return [arg("a", 0), ...g].length; });
+t("yield*", () => all(over(count(), [2, 3]))); t("missing yield*", () => all(over(noI(), [2]))); t("missing list", () => all(over(count(), miss<number[]>())));
+t("iterator", () => { for (const v of new C(noI())) console.log(v); return 0; });
+t("zero times", () => { const g = noG(); for (let i = 0; i < 0; i++) g.next(i); return "none"; });
+t("reassigned", () => { let g: G = gen(); for (let i = 0; i < 3; i++) { console.log(g.next(i).value); if (i === 1) g = noG(); } return 0; });`),
+  row("class value", `class K { static s = 1; static f = (x: number): number => x + 1; static m(x: number): number { return x * 2; } v: number; constructor(v: number) { this.v = v; } }
+type T = typeof K; const none = (): T => { console.log("class"); return miss<T>(); };
+const make = (k: T): number => new k(arg("v", 3)).v, is = (k: T, v: K): boolean => v instanceof k;
+const read = (k: T): number => k.s, call = (k: T): number => k.m(arg("x", 2)), held = (k: T): number => k.f(arg("x", 2)), write = (k: T): number => { k.s = arg("w", 7); return K.s; };
+for (const [name, f] of [["new", make], ["read", read], ["call", call], ["held", held], ["write", write]] as [string, (k: T) => number][]) { t(name, () => f(K)); t("missing " + name, () => f(none())); }
+t("instanceof", () => is(K, new K(1))); t("missing instanceof", () => is(none(), new K(1))); class D {} class E extends D {} const kin = (k: typeof E, v: D): boolean => v instanceof k; t("kin", () => [kin(E, new E()), kin(E, new D())]); t("missing kin", () => kin(miss<typeof E>(), new D())); t("untouched", () => K.s);`),
+  row("record, tuple and list", `type R = Record<string, number>; type P = [number, string]; const u = miss<P>(), k = arg("k", "z");
+const get = (r: R): number => r[arg("key", k)]!, set = (r: R): number => { r[arg("key", k)] = arg("v", 1); return r[k]!; }, dot = (r: R): number => { r.a = arg("v", 2); return r.a; };
+t("read", () => get({ z: 4 })); t("missing read", () => get(miss<R>())); t("write", () => set({})); t("missing write", () => set(miss<R>())); t("missing dot write", () => dot(miss<R>()));
+const len = (p: P): number => { let n = 0; for (let i = 0; i < p.length; i++) n += i; return n + p.length; };
+t("length", () => len([1, "a"])); t("missing length", () => len(u)); const o: { p: P } = { p: u }, f = (): P => u; let x = 0;
+t("name", () => { const [a] = u; return a; }); t("call", () => { const [a] = f(); return a; }); t("field", () => { const [a] = o.p; return a; }); t("empty", () => { const [] = u; return 0; });
+t("nested", () => { const { p: [a] } = o; return a; }); t("parameter", () => (([a]: P): number => a)(u)); t("assigned", () => { [x] = u; return x; });
+t("for head", () => { for (const [a] of [u]) console.log(a); return 0; }); let xs = 0; t("list assigned", () => { [xs] = list; return xs; });
+t("for", () => { for (const v of u) console.log(v); return 0; });
+const list = miss<number[]>(), s = miss<string>(); t("unshift", () => { const a = [1]; a.unshift(...list); return a; }); t("lastIndexOf", () => "an undefined".lastIndexOf(s));`),
+  row("codec, promise and weak", `interface O { a: number } const o: O = { a: 1 }; const wm = new WeakMap<O, number>(), either = new WeakMap<O | symbol, number>(), ws = new WeakSet<O>(), fr = new FinalizationRegistry<{ n: number }>(() => {});
+t("encode", () => miss<TextEncoder>().encode(arg("s", "x"))); t("decode", () => miss<TextDecoder>().decode(arg("b", new Uint8Array(1)))); t("decode nothing", () => miss<TextDecoder>().decode()); t("text", () => new TextDecoder().decode(new TextEncoder().encode("h\\u00e9")));
+t("promise", () => { void new Promise<number>(miss<(r: (v: number) => void) => void>()); return 0; });
+t("map", () => wm.set(miss<O>(), arg("v", 1)).get(o)); t("symbol or object", () => either.set(miss<O | symbol>(), arg("v", 1)).get(o)); t("set", () => ws.add(miss<O>()).has(o)); t("there", () => wm.set(o, 2).get(o));
+t("weak ref", () => new WeakRef<O>(miss<O>())); t("deref", () => miss<WeakRef<O>>().deref()); t("register", () => { fr.register(miss<O>(), { n: arg("held", 2) }); return 0; });`),
+];
