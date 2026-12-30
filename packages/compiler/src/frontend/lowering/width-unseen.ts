@@ -222,7 +222,7 @@ export function settleUnseen(cx: WidthCx): void {
 
 /** After the judges, which made `refusals`: asks for the lift where it would
  * have left something out of the count. With it on, and both uses counted all
- * the same, no lowering of the round is an answer. */
+ * the same, a lowering that ends so is no reason to keep another. */
 export function askForLift(cx: WidthCx, refusals: readonly ScrDiagnostic[]): void {
   if (refusals.length === 0 || (cx.mergeArgs.length === 0 && cx.nullTests.length === 0)) return;
   if (!cx.unseen) cx.L.refusalLifts.takes("merges and null tests beside a copy");
