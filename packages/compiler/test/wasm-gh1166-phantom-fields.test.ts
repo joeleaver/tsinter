@@ -87,6 +87,14 @@ const u = pick([1, 2].length);
 console.log(u.ghost === 1, u.kind);`,
 };
 
+/** A type the field is declared as that has no representation, so no read can
+ * answer at it. */
+const NO_TYPE = `type Q = number | Map<string, number>;
+interface Any<V> { readonly kind: string; readonly ghost?: V }
+const M: Any<Q> = { kind: "m" };
+const pickQ = (n: number): Any<Q> | Record<string, string> => (n > 1 ? M : { a: "b" });
+const q = pickQ([1, 2].length);`;
+
 const ROWS: Row[] = [
   together("nothing-dynamic", STATIC),
   together("into-dynamic-values-and-back", DYNAMIC),
@@ -115,6 +123,36 @@ console.log(N.ghost === 1, B.ghost !== true, B, out.join());`,
     { id, src: `${T}\n${NB}\nconsole.log(f(N), f(B));\n${src}` },
     { id: `${id}-and-another-form`, src: `${T}\nconst N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };\n${SPREAD}\nconsole.log(out.join(), B.kind);\n${src}` },
   ]),
+  {
+    id: "a-type-with-no-representation-only-asked-about",
+    src: `${T}\n${NB}\n${NO_TYPE}
+console.log(f(N), f(B), M.ghost === undefined, typeof M.ghost, String(M.ghost), M.ghost, q.ghost === undefined, typeof q.ghost, q.kind);
+if (M.ghost) console.log("yes"); else console.log("no");
+if (q.ghost) console.log("yes"); else console.log("no");
+const w = M.ghost && 5;
+console.log(w);`,
+  },
+  {
+    // The left side of `&&` can be falsy in the other arm too, and either side
+    // of `===` can have that arm's value.
+    id: "a-type-with-no-representation-beside-a-real-falsy-value",
+    src: `${T}\n${NB}\n${NO_TYPE}
+type Texts = Record<string, string | boolean | null>;
+type Numbers = Record<string, number>;
+const text = (v: string | boolean | null): Any<Q> | Texts => { const r: Texts = {}; r["gho" + "st"] = v; return r; };
+const num = (v: number): Any<Q> | Numbers => { const r: Numbers = {}; r["gho" + "st"] = v; return r; };
+const five = (r: Any<Q> | Texts) => r.ghost && 5;
+const x = (r: Any<Q> | Numbers) => r.ghost && "x";
+console.log(f(N), f(B));
+for (const r of [M, text(""), text(false), text(null), text("b")]) {
+  const kept = { v: five(r) };
+  console.log(kept, five(r), r.ghost === r.ghost, r.ghost === M.ghost, r.ghost === "");
+}
+for (const r of [M, num(0), num(NaN), num(1)]) {
+  const kept = { v: x(r) };
+  console.log(kept, x(r), r.ghost === r.ghost, r.ghost === M.ghost, r.ghost === 0);
+}`,
+  },
   { id: "the-issue-with-dynamic", src: STATIC["01-issue"], dynamic: true },
 ];
 
@@ -158,7 +196,9 @@ console.log(is(N), is(B), is(t));`);
 });
 
 describe("refused for another reason too", () => {
-  for (const [id, src] of OTHERS) {
+  // The number would have to go into a type with no place for it.
+  const compared: [id: string, src: string] = ["a-type-with-no-representation-compared-through-a-union", `${T}\n${NB}\n${NO_TYPE}\nconsole.log(f(N), f(B), q.ghost === 1);`];
+  for (const [id, src] of [...OTHERS, compared]) {
     test(id, async () => {
       expect(await outcome(id, src)).toHaveProperty("said");
       expect(state.seen).toContain(true);

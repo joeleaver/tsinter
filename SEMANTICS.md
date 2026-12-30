@@ -11689,6 +11689,16 @@ known to be safe is refused as before too (frontend/lowering/phantom-slots.ts):
 `Object.entries` and `Object.values` of such a record, or a read by a key known
 at run time through a union of such records. So is `!` on the field
 (`t.ghost!.length`), where Node throws S119's TypeError.
+Where a type the field is declared as cannot be compiled
+(`number | Map<string, number>`), no read can answer at it. Such a field can be
+compared with `undefined` or `null`, asked for its `typeof`, made a text,
+printed, tested for truth, or given to an `any` or `unknown`. It can be the left
+side of `&&`, whose value can then be used like any other, if the type of the
+whole has a place for `undefined` and for each falsy value that another arm of a
+union can give there. It can be compared by `===` with a value, if both sides
+fit the type they are compared at. A conditional or `||` that may give the
+field's value is held to the same uses. With any other use the program is
+refused as before.
 
 (b) **Every other flow copies, and a copy the program could observe is
 refused at compile time** (SC1090, "the slot would hold a COPY where

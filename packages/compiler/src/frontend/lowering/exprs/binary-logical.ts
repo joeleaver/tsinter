@@ -16,6 +16,7 @@ import { provablyPresentOperand } from "./comparisons.js";
 import { boolArmOnlyFalse } from "./conditional.js";
 import { dynamicArms } from "./object-literal-generic.js";
 import { bindOnce } from "./operands.js";
+import { answeredAt, slotOfAnswer } from "./phantom-read.js";
 import { andOfUnion } from "./logical-union.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { isUnitSeq, unitEffects } from "../unit-values.js";
@@ -32,8 +33,10 @@ export function lowerLogicalAndOr(
   // an operand value, so both operands must share one IR kind (which is
   // also what tsc's type says, modulo literal-union collapsing that
   // mapType already handles). Mixed kinds (`n && s`) stay rejected.
-  const dynamic = dynamicArms(L, expr);
-  const left = L.lowerExpr(expr.left);
+  return logicalAndOr(L, expr, op, loc, dynamicArms(L, expr), L.lowerExpr(expr.left));
+}
+
+function logicalAndOr(L: Lowerer, expr: ts.BinaryExpression, op: ts.SyntaxKind, loc: SrcLoc, dynamic: boolean, left: IrExpr): IrExpr {
   // An OBJECT left operand (an array, record, class instance, map, ...
   // — REF_TRUTHY_KINDS). An object is always truthy, but a plain-typed
   // READ can still hold undefined at run time (S119: `m["x"]`, `arr[5]`,
@@ -182,7 +185,7 @@ export function lowerLogicalAndOr(
       return {
         kind: "logical",
         op: op === ts.SyntaxKind.AmpersandAmpersandToken ? "&&" : "||",
-        left: L.coerceInto(expr.left, left, target),
+        left: op === ts.SyntaxKind.AmpersandAmpersandToken ? answeredAt(L, L.coerceInto(expr.left, left, target), target) : L.coerceInto(expr.left, left, target),
         right: L.coerceInto(expr.right, right, target),
         type: target, loc,
       };
@@ -239,6 +242,8 @@ export function lowerLogicalAndOr(
         };
       }
     }
+    const slot = slotOfAnswer(left);
+    if (slot !== null) return logicalAndOr(L, expr, op, loc, dynamic, slot);
     L.unsupported(
       "SC1090",
       expr,

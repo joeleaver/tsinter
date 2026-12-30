@@ -10,7 +10,7 @@ import { classUnionReceiver, lowerClassReceiver } from "../lower-class-unions.js
 import { bigArith, bigLitOf, bigStep } from "../lower-bigint.js";
 import { keySetReceiver, orderedRecordWrite, undefWriteGuard } from "./element-write.js";
 import { checkedDynKeyGet } from "./keyed-reads.js";
-import { phantomMemberRead } from "./phantom-read.js";
+import { phantomRead } from "./phantom-read.js";
 import { probeLowerDyn } from "./probes.js";
 import { ensureConcatString } from "./to-string.js";
 import { anyIncDecSteps, asDynOperand } from "./unary.js";
@@ -349,7 +349,7 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
       }
       return read;
     }
-    return phantomMemberRead(L, { kind: "recordGet", obj: target.obj, shapeId: target.shapeId, field: target.field, type: target.fieldType, loc }, blame);
+    return phantomRead(L, { kind: "recordGet", obj: target.obj, shapeId: target.shapeId, field: target.field, type: target.fieldType, loc }, blame);
   }
 
 /** The write statement for a field target (fieldSet / recordSet / setter

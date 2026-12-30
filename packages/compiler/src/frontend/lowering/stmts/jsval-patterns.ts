@@ -319,7 +319,7 @@ import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
     read: IrExpr,
     isLet: boolean,
     out: IrStmt[],): void {
-    const value = ts.isIdentifier(name) ? phantomRead(L, read, () => L.mapTypeOf(L.typeOf(name))) : read;
+    const value = ts.isIdentifier(name) ? phantomRead(L, read, name.parent) : read;
     const loc = value.loc;
     if (ts.isIdentifier(name)) {
       // S125 / (K): a for-of loop binding or a `const` pattern's name on

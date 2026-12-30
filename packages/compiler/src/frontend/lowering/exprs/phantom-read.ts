@@ -9,12 +9,20 @@
  * does not come by here is found in the finished module (../phantom-slots.ts),
  * and the program is built without the form.
  *
+ * What the field was declared as is one question (phantomDeclared), with three
+ * answers. A read answered at a type carries what the field was declared as,
+ * and the search looks whether the type has a place for it. Where a declared
+ * type has no representation there is no such type: the slot's value goes on
+ * as it is, or, through a union with other arms, as a call that says so. The
+ * search lets either only be asked about, printed, tested, made a dynamic value
+ * or compared, or be the left side of an `&&` (answeredAt).
+ *
  * The read still runs (a receiver that is missing throws), as the argument of
  * a helper whose name says that evaluating it is evaluating that read
  * (operands.ts phantomReadOf). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, NULL_T, UNDEFINED_T, isUnitType, typeKey, type IrExpr, type IrStmt, type IrType } from "../../../ir/nodes.js";
+import { BOOL, NULL_T, UNDEFINED_T, isUnitType, typeEquals, typeKey, type IrExpr, type IrStmt, type IrType } from "../../../ir/nodes.js";
 import { undefinedIn } from "./other-key.js";
 import { unitIn } from "./other-key-answer.js";
 import { PHANTOM_READ } from "./operands.js";
@@ -35,13 +43,95 @@ function readsSlot(L: Lowerer, e: IrExpr): "alone" | "mixed" | null {
   return fields.every((f) => names.has(f.name)) ? "alone" : "mixed";
 }
 
-/** The read `e` at the type `believed` answers; `e` itself where it reads no
- * phantom field, or where that type has no representation. */
-export function phantomRead(L: Lowerer, e: IrExpr, believed: () => IrType | null): IrExpr {
+/** What a phantom field is declared as, by the checker. */
+export type PhantomDeclared =
+  | { readonly kind: "no phantom" }
+  /** These, with `undefined` where the field is optional. Where a cast says it
+   * is not (`Required<Tag<number>>`), undefined is held in the slot of the
+   * type, as in every program (SEMANTICS.md S119). `whole`: the one type of the
+   * read. */
+  | { readonly kind: "types"; readonly types: readonly IrType[]; readonly whole: () => IrType | null }
+  /** A phantom, and a type it is declared as has no representation, or the
+   * checker does not tell. */
+  | { readonly kind: "no type" };
+
+/** The type `t` of a field; `void` alone, which has no slot, is undefined. */
+function declaredAs(L: Lowerer, t: ts.Type): IrType | null {
+  const none = ts.TypeFlags.Void | ts.TypeFlags.Undefined | ts.TypeFlags.Never;
+  return (t.isUnionType() ? t.getTypes() : [t]).every((p) => (p.flags & none) !== 0) ? UNDEFINED_T : L.mapTypeOf(t);
+}
+
+/** What the fields `fields` are declared as where `at` reads one of them: a
+ * member access, or an element of an object pattern. It is the declaration
+ * that counts, whatever the checker narrowed this use to. More than one field:
+ * the key is known at run time only. */
+export function phantomDeclared(L: Lowerer, at: ts.Node, fields: readonly string[]): PhantomDeclared {
+  const phantoms = fields.filter((f) => L.typeCtx.phantoms?.has(f) === true);
+  if (phantoms.length === 0) return { kind: "no phantom" };
+  const access = ts.isPropertyAccessExpression(at) || ts.isElementAccessExpression(at);
+  const source = access ? at.expression : ts.isBindingElement(at) && ts.isObjectBindingPattern(at.parent) ? at.parent : null;
+  if (source === null) return { kind: "no type" };
+  const receiver = L.checker.getNonNullableType(L.typeOf(source));
+  const types: IrType[] = [];
+  for (const part of receiver.isUnionType() ? receiver.getTypes() : [receiver]) {
+    for (const field of phantoms) {
+      const member = L.checker.getPropertyOfType(part, field);
+      if (member === undefined) continue;
+      if ((member.flags & ts.SymbolFlags.Optional) !== 0) types.push(UNDEFINED_T);
+      const type = declaredAs(L, L.checker.getTypeOfSymbol(member));
+      if (type === null) return { kind: "no type" };
+      types.push(type);
+    }
+  }
+  const member = fields.length === 1 ? L.checker.getPropertyOfType(receiver, fields[0]!) : undefined;
+  const read = access ? at : (at as ts.BindingElement).name;
+  const whole = member !== undefined ? L.checker.getTypeOfSymbol(member) : read !== undefined && (access || ts.isIdentifier(read)) ? L.typeOf(read) : null;
+  // No part of the receiver tells: the read's own type does.
+  if (types.length === 0) {
+    const type = whole === null ? null : declaredAs(L, whole);
+    if (type === null) return { kind: "no type" };
+    types.push(type);
+  }
+  return { kind: "types", types, whole: () => (whole === null ? null : L.mapTypeOf(whole)) };
+}
+
+/** The read `e` of a phantom field in the node `at`, answered at the type the
+ * field is declared with, or at the one `into` gives: a default can make it
+ * wider. `e` itself where it reads no phantom field, and where there is no
+ * type to answer at: then its slot is the mark. */
+export function phantomRead(L: Lowerer, e: IrExpr, at: ts.Node, into?: () => IrType | null): IrExpr {
   const reads = readsSlot(L, e);
   if (reads === null) return e;
-  const type = believed();
-  if (type === null || type.kind === "void" || unitsOnly(L, type)) return e;
+  const fields = e.kind === "recordKeyGet" ? (L.shapes.get(e.shapeId)?.fields ?? []).map((f) => f.name) : [(e as IrExpr & { kind: "recordGet" | "unionDisc" }).field];
+  const declared = phantomDeclared(L, at, fields);
+  const type = declared.kind !== "types" ? null : into === undefined ? declared.whole() : into();
+  return type === null || type.kind === "void" || unitsOnly(L, type) ? e : answerAt(L, e, reads, type, declared);
+}
+
+/** The read `e` of an arm of a union, answered at the type `type` that all the
+ * arms' reads have. With no declared type to answer for, the call is marked. */
+export function phantomArmRead(L: Lowerer, e: IrExpr, declared: PhantomDeclared, type: IrType): IrExpr {
+  const reads = declared.kind === "no phantom" ? null : readsSlot(L, e);
+  return reads === null || typeEquals(e.type, type) ? e : answerAt(L, e, reads, type, declared);
+}
+
+/** The slot's own read in a phantom's answer `e`, for a use that takes no value
+ * of the declared type (a text of a Map, a Map as `unknown`) and does take
+ * undefined. Null for any other expression. What becomes of the slot's value is
+ * then for the search. */
+export const slotOfAnswer = (e: IrExpr): IrExpr | null => (e.kind === "call" && e.phantom !== undefined ? e.args[0]! : null);
+
+/** The left side `e` of an `&&`, given the type `type` of its value. That is the
+ * checker's type of the whole: from here on it is a value like any other, if
+ * that type has a place for undefined and for every falsy value of the other
+ * arms, which the search looks up (../phantom-slots.ts keepsAll). A left side
+ * that comes here by no such call stays marked, and the whole with it. */
+export const answeredAt = (L: Lowerer, e: IrExpr, type: IrType): IrExpr =>
+  (L.typeCtx.phantoms?.size ?? 0) > 0 && e.kind === "call" && e.callee.startsWith("%union.retag.") ? { ...e, phantom: { declared: [type] } } : e;
+
+/** The one place that makes such a call, and it says what the field is
+ * declared as. */
+function answerAt(L: Lowerer, e: IrExpr, reads: "alone" | "mixed", type: IrType, declared: PhantomDeclared): IrExpr {
   const { loc } = e;
   const v: IrExpr = { kind: "varRef", localId: "v.0", type: e.type, loc };
   const body: IrStmt[] = [{ kind: "return", value: undefinedIn(L, type, loc), loc }];
@@ -67,35 +157,5 @@ export function phantomRead(L: Lowerer, e: IrExpr, believed: () => IrType | null
       loc,
     });
   }
-  return { kind: "call", callee, args: [e], type, loc };
-}
-
-/** phantomRead for the member access `node`: the type its member is declared
- * with there, whatever the checker narrowed this use to. */
-export function phantomMemberRead(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
-  return phantomRead(L, e, () => {
-    if (ts.isPropertyAccessExpression(node)) {
-      const member = L.checker.getPropertyOfType(L.checker.getNonNullableType(L.typeOf(node.expression)), node.name.text);
-      if (member !== undefined) return L.mapTypeOf(L.checker.getTypeOfSymbol(member));
-    }
-    return ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node) ? L.mapTypeOf(L.typeOf(node)) : null;
-  });
-}
-
-/** What the member access `expr` answers, by the checker, in the arms of its
- * receiver's union that hold the phantom field `field` in a slot: the types it
- * is declared with there, and undefined. Null where `field` is no phantom, or
- * where the checker does not tell. */
-export function phantomAnswers(L: Lowerer, expr: ts.Node, field: string): readonly IrType[] | null {
-  if (L.typeCtx.phantoms?.has(field) !== true || !ts.isPropertyAccessExpression(expr)) return null;
-  const receiver = L.checker.getNonNullableType(L.typeOf(expr.expression));
-  const types: IrType[] = [UNDEFINED_T];
-  for (const part of receiver.isUnionType() ? receiver.getTypes() : [receiver]) {
-    const member = L.checker.getPropertyOfType(part, field);
-    if (member === undefined) continue;
-    const type = L.mapTypeOf(L.checker.getTypeOfSymbol(member));
-    if (type === null) return null;
-    types.push(type);
-  }
-  return types;
+  return { kind: "call", callee, args: [e], type, phantom: { declared: declared.kind === "types" ? declared.types : "no type" }, loc };
 }
