@@ -128,11 +128,11 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
   const mod = lowered.module!;
   await mkdir(opts.outDir, { recursive: true });
   const wasmPath = opts.outPath.endsWith(".wasm") ? opts.outPath : `${opts.outPath.replace(/\.exe$/i, "")}.wasm`;
-  /** The bytes of `m`, or why it has none. */
-  const emit = (m: IrModule): Uint8Array | CompileResult => {
+  /** The bytes of `m`, or why it has none. `trial`: addedModuleRuns. */
+  const emit = (m: IrModule, trial = false): Uint8Array | CompileResult => {
     try {
       const bytes = emitWasmModule(m, sourceTexts);
-      return addedModuleRuns(added, bytes) ? bytes : { ok: false, diagnostics: [], sourceTexts };
+      return addedModuleRuns(added, bytes, trial) ? bytes : { ok: false, diagnostics: [], sourceTexts };
     } catch (err) {
       if (!(err instanceof WasmUnsupportedError)) throw err;
       const needs = WASMLIB_KIND_RE.exec(err.kind ?? "");
@@ -148,7 +148,7 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
   };
   if (plain !== null) {
     added.defaults.crossed = false;
-    const without = emit(plain.module!);
+    const without = emit(plain.module!, true);
     if (!(without instanceof Uint8Array)) return without;
     added.defaults.crossed = true;
   }
