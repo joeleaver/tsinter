@@ -11698,10 +11698,11 @@ printed, tested for truth, or given to an `any` or `unknown`. It can be the left
 side of `&&`, whose value can then be used like any other, if the type of the
 whole has a place for `undefined` and for each falsy value that another arm of a
 union can give there. It can be compared by `===` with a value, if both sides
-fit the type they are compared at. Where a cast or a `!` on a local that holds it
-takes it as a `string` or a `boolean`, it is a value of that type from there on;
-if the cast was wrong, `undefined` is held in that slot, as in every program
-(S119). A conditional or `||` that may give the field's value is held to the same uses.
+fit the type they are compared at. Where a cast takes
+an `||`, an `&&` or a sequence with it as a `string` or a `boolean`, as in
+`(t.ghost || other) as string`, it is a value of that type from there on; if the
+cast was wrong, `undefined` is held in that slot, as in every program (S119). A
+conditional or `||` that may give the field's value is held to the same uses.
 With any other use the program is refused as before.
 
 (b) **Every other flow copies, and a copy the program could observe is

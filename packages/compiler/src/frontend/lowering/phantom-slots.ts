@@ -18,9 +18,9 @@
  * through locals, conditionals, `||` and into a wider union. It ends in two
  * places. One is the left side of an `&&` that is converted to the type of the
  * whole, if that type has a place for all that can come there (keepsAll). The
- * other is where the program casts a local that holds it to one text or boolean
- * type of its union, or puts a `!` on it (NARROW): what comes out is a value of
- * that type, and if the cast was wrong, undefined rides on in its slot as in
+ * other is where the program casts an `||`, an `&&` or a sequence that gives it
+ * to one text or boolean type of its union (NARROW): what comes out is a value
+ * of that type, and if the cast was wrong, undefined rides on in its slot as in
  * every program (S119).
  *
  * It is enough to look where a record's fields are read or written: nothing
