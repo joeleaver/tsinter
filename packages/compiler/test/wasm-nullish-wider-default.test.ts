@@ -8,8 +8,9 @@
  *
  * And `c ? { ...v } : {}`, `(c ? { ...v } : null) ?? {}`, `m ?? { ...v }` in the
  * slot of a map (exprs/slot-map.ts, #1323): the object keeps the keys the
- * checker's type `{}` does not name. Under `satisfies` a map is no slot: the
- * value keeps its own type. */
+ * checker's type `{}` does not name. Under `satisfies` a map is no slot, and in
+ * the slot `R | K` a value of type K is a K: it keeps its own type. So does an
+ * object with a `then` to call. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -164,7 +165,14 @@ const f = (c: boolean, m: { k: number } | undefined, v: object) => {
   const u = g();
   return s.k + t.o.k * 10 + (u ? u.k * 100 : 0);
 };
-console.log(f(true, undefined, {}), f(false, { k: 7 }, {}), f(true, { k: 7 }, {}));`,
+console.log(f(true, undefined, {}), f(false, { k: 7 }, {}), f(true, { k: 7 }, {}));
+interface K { k: number }
+const either = (m: K | undefined, v: object) => { const r: R | K = m ?? { ...v, k: 2 }; return r.k + 1; };
+const cast = async (c: boolean, v: object): Promise<R | K> => (c ? { ...v, k: 1 } : { ...v, k: 2 });
+console.log(either({ k: 1 }, vs[0] as object), either(undefined, vs[0] as object), ((await cast(true, vs[0] as object)) as K).k);
+const g = async (c: boolean, v: object): Promise<R> => (c ? { ...v } : {});
+console.log(Object.keys(await g(true, { then: (done: (x: object) => void) => done({}) })).length);
+export {};`,
   },
 ];
 

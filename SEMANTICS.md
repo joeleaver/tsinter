@@ -8126,6 +8126,12 @@ given its own promise. Given any other value it fulfils with undefined where Nod
 value, which only code reading the promise through `any` can see: a known bug (#767), not a chosen
 difference; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
 `wasm-thenable-stops.test.ts` and `wasm-void-places.test.ts`.)
+An object spread that enters the slot of a map through a `?:`, `??`, `||` or `&&` whose type names not all its
+keys (`(c, v: object): Record<string, unknown> => c ? { ...v } : {}`) keeps only the named ones when `v` has a
+callable `then`, and is no thenable: a silent wrong answer, a known gap (#1323). Every other such object keeps all
+its keys; with its `then` this one would stop programs that never read the lost keys. (A program that is refused
+with that conversion keeps the `then`, and the stop above applies. Row `a-map-that-only-checks` of
+`wasm-nullish-wider-default.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
 register the typed adoption cells. Node adopts a promise resolved with a promise through the spec's thenable

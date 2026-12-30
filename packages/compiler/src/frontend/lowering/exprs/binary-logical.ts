@@ -17,7 +17,7 @@ import { boolArmOnlyFalse } from "./conditional.js";
 import { dynamicArms } from "./object-literal-generic.js";
 import { bindOnce } from "./operands.js";
 import { andOfUnion } from "./logical-union.js";
-import { defaultInSlotMap, slotMapType } from "./slot-map.js";
+import { defaultInSlotMap, intoSlotMap, slotMapType, throughOwnType } from "./slot-map.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { isUnitSeq, unitEffects } from "../unit-values.js";
 
@@ -85,7 +85,7 @@ export function lowerLogicalAndOr(
       }
     }
   }
-  const right = L.lowerExpr(expr.right);
+  let right = L.lowerExpr(expr.right);
   // A LITERAL-unit left operand (a compile-time undefined/null — the
   // capability-probe members: `process.features.inspector ||
   // !flag.startsWith('--inspect')` reads undefined in a compiled
@@ -139,7 +139,12 @@ export function lowerLogicalAndOr(
   // default of `(c ? { ...v } : null) || {}`, the right of `s && (c ? { ...v } : {})`.
   const inMap = op === ts.SyntaxKind.BarBarToken ? defaultInSlotMap(L, expr, own, left, right, loc) : null;
   if (inMap !== null) return inMap;
-  const target = (op === ts.SyntaxKind.AmpersandAmpersandToken ? slotMapType(L, expr, own, [{ node: expr.right, value: right }]) : null) ?? own;
+  const withMap = op === ts.SyntaxKind.AmpersandAmpersandToken ? slotMapType(L, expr, own, [{ node: expr.right, value: right }]) : null;
+  if (withMap !== null && own !== null) {
+    throughOwnType(L, expr, own);
+    right = intoSlotMap(L, expr.right, right, own, withMap);
+  }
+  const target = withMap ?? own;
   if (left.type.kind === "union" || right.type.kind === "union") {
     // JS value semantics over a union: the deciding test is the ARM
     // value's ToBoolean (a per-union helper), and the result is the

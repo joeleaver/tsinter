@@ -333,7 +333,7 @@ function collectRecordRest(cx: WidthCx, r: Record<string, unknown>): void {
  * literal — directly or through a `?:`/`&&`/`||` arm — into a closed
  * record type, or a union with one, that may lack some of its keys. */
 function noteSpreadExit(cx: WidthCx, r: Record<string, unknown>, parent: Record<string, unknown> | null, pkey: string, loc: SrcLoc): void {
-  const spreads = spreadsIn(r["value"]);
+  const spreads = spreadsIn(cx.L.heldLiterals.get(r["value"] as object) ?? r["value"]);
   if (spreads.length === 0) return;
   const beside = spreads.map((s) => cx.L.besideRecord.get(s)).find((type) => type !== undefined);
   const t = beside ?? (r["type"] as IrType);

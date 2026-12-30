@@ -36,7 +36,10 @@ export type Lift =
   | "field of the records left"
   /** `get press() { return f; }` for a declared method `press(): number` (GH
    * #1134, types/dual-members.ts declaredMethod). */
-  | "getter for a method";
+  | "getter for a method"
+  /** `c ? { ...v, k: 1 } : { k: 2 }` in the slot of a map, whose keys the
+   * checker's type does not name (#1323, exprs/slot-map.ts). */
+  | "keys of a spread in a map slot";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

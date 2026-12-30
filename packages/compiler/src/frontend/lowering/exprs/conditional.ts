@@ -12,7 +12,7 @@ import { decidedKeeping } from "../lower-class-unions.js";
 import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";
 import { isArrayKind } from "../isarray-narrowing.js";
-import { slotMapType } from "./slot-map.js";
+import { intoSlotMap, slotMapType, throughOwnType } from "./slot-map.js";
 
 /** `c ? a : b` — see the inline comments. `expected` plays the contextual
    * array type's role when the caller knows the slot's array type and tsc's
@@ -203,10 +203,11 @@ import { slotMapType } from "./slot-map.js";
       const withMap = slotMapType(L, expr, own, [{ node: expr.whenTrue, value: thenRaw }, { node: expr.whenFalse, value: elseRaw }]);
       // (`a ?? (c ? { ...v } : null) ?? {}`: the context has no null.)
       const nullBesideMap = withMap?.kind === "union" && ctxMapped?.kind === "record" && (L.unions.get(withMap.unionId)?.arms.some(isUnitType) ?? false);
-      const useCtx = !nullBesideMap &&
+      const ctxWins =
         (ctxMapped?.kind === "record" || ctxMapped?.kind === "union" || ctxMapped?.kind === "object") &&
         (own === null ||
           (own.kind === "union" && !typeEquals(own, ctxMapped) && !L.inLogicalLeftPosition(expr)));
+      const useCtx = ctxWins && !nullBesideMap;
       // Mixed dyn/unit arms under an unmappable own type (`typeof pkg.name
       // === "string" ? pkg.name : null` — the lowering world types the
       // unknown-receiver read `any`, which a static build cannot hold):
@@ -272,8 +273,15 @@ import { slotMapType } from "./slot-map.js";
       // inert when the types already agree.
       const intoDyn = (e: IrExpr): IrExpr =>
         e.type.kind === "dyn" ? e : { kind: "dynFrom", value: e, type: DYN, loc: e.loc };
-      const then = dynJoin ? intoDyn(thenRaw) : L.coerceInto(expr.whenTrue, thenRaw, type);
-      const else_ = dynJoin ? intoDyn(elseRaw) : L.coerceInto(expr.whenFalse, elseRaw, type);
+      // (What the type would be, did the slot's map not take its place.)
+      const instead = ctxWins ? ctxMapped : own;
+      const inMap = !dynJoin && withMap !== null && instead && typeEquals(type, withMap) ? instead : null;
+      if (inMap !== null) L.replacedTypes.set(expr, inMap);
+      if (inMap !== null && !ctxWins) throughOwnType(L, expr, inMap);
+      const into = (arm: ts.Expression, raw: IrExpr): IrExpr =>
+        dynJoin ? intoDyn(raw) : inMap !== null ? intoSlotMap(L, arm, raw, inMap, type) : L.coerceInto(arm, raw, type);
+      const then = into(expr.whenTrue, thenRaw);
+      const else_ = into(expr.whenFalse, elseRaw);
       if (then.type.kind !== type.kind || else_.type.kind !== type.kind) {
         L.badType(expr, L.typeOf(expr));
       }

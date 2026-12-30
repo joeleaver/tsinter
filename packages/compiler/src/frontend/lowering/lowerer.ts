@@ -119,6 +119,11 @@ export class Lowerer extends LowererTypeState {
   /** The spreads built for a map beside a typed record, and the type they are
    * judged by (exprs/slot-map.ts entersMap, width-collect.ts noteSpreadExit). */
   readonly besideRecord = new WeakMap<object, IrType>();
+  /** The expressions built as a slot's map, and the type each had else (exprs/slot-map.ts). */
+  readonly replacedTypes = new WeakMap<ts.Expression, IrType>();
+  /** The object literals held in a local, by the read of it (exprs/slot-map.ts
+   * intoSlotMap): what an exit of the read is judged by. */
+  readonly heldLiterals = new WeakMap<object, IrExpr>();
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
   /** LowererMode.generics, and the generic functions this pass gave an
