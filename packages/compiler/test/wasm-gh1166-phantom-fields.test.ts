@@ -114,11 +114,7 @@ const rec: Record<string, unknown> = { kind: "n" }; rec["gho" + "st"] = 7;
 const a: any = rec; const t: Tag<number> = a;
 console.log(f(N), f(B), f(t), t.ghost);`,
   },
-  // As the issue has it, and beside a form that needs no phantom fields.
-  ...Object.entries(THROUGH_UNIONS).flatMap(([id, src]) => [
-    { id, src: `${T}\n${NB}\nconsole.log(f(N), f(B));\n${src}` },
-    { id: `${id}-and-another-form`, src: `${T}\nconst N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };\n${SPREAD}\nconsole.log(out.join(), B.kind);\n${src}` },
-  ]),
+  ...Object.entries(THROUGH_UNIONS).map(([id, src]) => ({ id, src: `${T}\n${NB}\nconsole.log(f(N), f(B));\n${src}` })),
   {
     id: "a-type-with-no-representation-only-asked-about",
     src: `${T}\n${NB}\n${NO_TYPE}
@@ -180,8 +176,8 @@ const N = make<number>("n"), B = make<boolean>("b");
 const is = (g: Tag | null): g is Tag => g === N || g === B;
 const t = o as Tag<number>;
 console.log(is(N), is(B), is(t));`);
-    // The import would come out empty (SEMANTICS.md S178), for a getter that no
-    // code reaches too. With a tsconfig.json it is refused for something else.
+    // The import would come out empty (SEMANTICS.md S178), for another
+    // object's getter too. With a tsconfig.json it is refused for something else.
     same("n7-import-beside-a-getter", `${T}\n${NB}\nconsole.log(f(N), f(B));
 const m = await import("./lib.ts");
 console.log(Object.keys(m.api).length, typeof m.api.press);`, {
@@ -190,7 +186,7 @@ console.log(Object.keys(m.api).length, typeof m.api.press);`, {
         "tsconfig.json": null,
         "lib.ts": `export interface Api { press(): number; readonly at: number }
 export const api: Api = { press() { return 7; }, at: 1 };
-function dead(): Api { return { get press() { return () => 8; }, at: 1 }; }
+export const real: Api = { get press() { return () => 8; }, at: 1 };
 `,
       },
     });
@@ -233,6 +229,7 @@ describe("beside another form", () => {
   /** Another form alone builds them, or the last step: no lowering has the
    * phantom fields, whatever asked for them. */
   const spread: [id: string, src: string][] = [
+    ...Object.entries(THROUGH_UNIONS).map(([id, src]): [string, string] => [`${id}-and-another-form`, `${T}\nconst N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };\n${SPREAD}\nconsole.log(out.join(), B.kind);\n${src}`]),
     ["compared-beside-another-form", `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${SPREAD}

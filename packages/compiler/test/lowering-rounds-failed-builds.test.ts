@@ -49,7 +49,8 @@ describe("a build that fails after the lowering", () => {
         const at = `${phantomFields === true ? "with " : ""}${ambientUnions ? "crossed" : (fromRound ?? 1)}${lastStep === false ? ", no step" : ""}`;
         seen.push(at);
         // The crossing's module fails and leaves the last round; the rest is refused.
-        noteAdded(added, { module: ambientUnions && fromRound === undefined ? fibModule : null, ambientUnions, ...(ambientUnions ? { nextRound: ROUNDS.length } : {}), ...(asks ? { asksPhantoms: true } : {}) } as unknown as LowerResult, () => new Map());
+        const fails = ambientUnions && fromRound === undefined;
+        noteAdded(added, { module: fails ? fibModule : null, ambientUnions, ...(fails ? { nextRound: ROUNDS.length } : {}), ...(asks ? { asksPhantoms: true } : {}) } as unknown as LowerResult, () => new Map());
         return says(at === works, at);
       });
       return { seen, says: (result as unknown as { what: string }).what };
