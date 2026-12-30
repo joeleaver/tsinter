@@ -44,6 +44,7 @@
 import * as ts from "../ts7/adapter.js";
 import { F64, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
+import { undefRecvGuardFor } from "./exprs/undef-guards.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** The length of the tuple `tuple` (a pure read) for code the lowering
@@ -62,11 +63,12 @@ export function tupleCheckStmt(tuple: IrExpr, loc: SrcLoc): IrStmt {
   return { kind: "exprStmt", expr: { kind: "tupleCheck", tuple, type: tuple.type, loc }, loc };
 }
 
-/** The value of `expr` (`<recv>.length`) when `recv` is a tuple of
- * `arity` elements. */
+/** The value of `expr` (`<recv>.length`) when `recv` is typed a tuple of
+ * `arity` elements. A list under that type has the length it has (GH #1318). */
 export function lowerTupleLength(L: Lowerer, expr: ts.PropertyAccessExpression, arity: number): IrExpr {
   const loc = locOf(expr);
   const recv = L.lowerExpr(expr.expression);
+  if (recv.type.kind === "array") return { kind: "arrIntrinsic", method: "length", receiver: undefRecvGuardFor(L, expr, recv), args: [], type: F64, loc };
   const dropped = plainDataChain(L, expr.expression) && pureRead(recv);
   return { kind: "tupleLength", tuple: recv, arity, ...(dropped && { dropped }), type: F64, loc };
 }

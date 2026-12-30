@@ -66,6 +66,7 @@ import { type Lift, RefusalLifts } from "./refusal-lifts.js";
 const OWN_TYPES = "types of own modules";
 const FIELD: Lift = "field of the records left";
 const GETTER: Lift = "getter for a method";
+const MAP_FILL: Lift = "map result that fills a tuple";
 
 export type Switch = typeof OWN_TYPES | Lift;
 
@@ -81,6 +82,8 @@ export const ROUNDS: readonly Round[] = [
   [OWN_TYPES, FIELD],
   [FIELD, GETTER],
   [OWN_TYPES, FIELD, GETTER],
+  [FIELD, GETTER, MAP_FILL],
+  [OWN_TYPES, FIELD, GETTER, MAP_FILL],
 ];
 
 /** The rounds there were before this list, the first four. `refusal` knows them

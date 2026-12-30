@@ -16040,6 +16040,34 @@ elements, shared or a copy, the check that `t` is initialized runs ahead of
 `x`: read before `t`'s declaration, the ReferenceError comes before what `x`
 does, or although `x` awaits past the declaration (#1020).
 
+**A `map` result under a tuple type is a tuple only where its length is
+certain (GH #1318).** `t.map(f) as T` fills a `T` of n positions with the
+results, in order, where the receiver certainly has n items: a tuple of n
+positions, or an array literal of n elements without a spread or a hole.
+Every other list under a tuple type (`s.split("=") as [string, string]`, a
+`filter`, a `map` of a list) still has no way into a tuple's slot and is
+refused (SC2002), as is a result whose items have another type than the
+positions. In Node `map` leaves holes where the callback shortens the
+receiver, and calls it with the index and the list whatever its type says.
+So a program is refused by name where
+
+- the callback takes the list as its third parameter, unless it only reads
+  the length or elements of it as GH #122 allows;
+- the receiver's type opens (above), unless each opened tuple is an argument
+  whose parameter is only read by index, `length`, `for...of`, `join`,
+  `slice`, `indexOf` or `includes`, or handed on to such a parameter;
+- the callback is a variable or a parameter that may hold a function with
+  more parameters than its type names (`(x, i = 5) => …` as a
+  `(x: number) => number`), a built-in that takes more than one argument, or
+  a function from dynamic code.
+
+A cast in a union's slot (`c ? (t.map(f) as T) : null`, a field `p?: T`)
+still stops at run time in a program that builds without the fill.
+
+A list that a cast or a type guard puts under a tuple type without a slot in
+between is read and written as the list it is: `(xs as [A, B])[1]` past its
+end is `undefined`, and `(xs as [A, B]).length` is its own length.
+
 **Tested by:** `packages/compiler/test/wasm-tuple-open.test.ts` (one
 object through bindings, closures, fields, class members, generics,
 callbacks, Maps, generators and dynamic views; freezes, seals and named
@@ -16059,7 +16087,8 @@ that is left out); `wasm-tuple-arms.test.ts` (unions and `??`),
 second compilation);
 `wasm-nullish-wider-default.test.ts`
 and `wasm-s125-dyn-identity.test.ts` (writes to and identity tests on what a
-`??` gives); corpus 3278.
+`??` gives); `pw-tuple-walks-keys.test.ts` (PWT-F: `map` results and lists
+under a tuple type); corpus 3278.
 
 ## S165 — A generic function in an `any` or `unknown` field of an object literal is one instance over dynamic values, in a program that holds every such function or none *(wasm and wasm-native)*
 

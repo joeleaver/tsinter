@@ -36,7 +36,10 @@ export type Lift =
   | "field of the records left"
   /** `get press() { return f; }` for a declared method `press(): number` (GH
    * #1134, types/dual-members.ts declaredMethod). */
-  | "getter for a method";
+  | "getter for a method"
+  /** `t.map(f) as T`, T a tuple type of as many positions as `t` has items (GH
+   * #1318, containers/map-fills.ts). */
+  | "map result that fills a tuple";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

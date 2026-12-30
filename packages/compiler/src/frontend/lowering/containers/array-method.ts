@@ -34,6 +34,7 @@ import { lowerArrayFindLikeCall } from "./find.js";
 import { lowerArrayFlatMapCall, lowerArrayReduceCall } from "./flat-map-reduce.js";
 import { lowerArrayHofCall } from "./hof.js";
 import { lowerArrayAtCall } from "./indexed-reads.js";
+import { noteLiteralMap } from "./map-fills.js";
 import { lowerArraySortCall } from "./sort.js";
 import { lowerUnionSearch } from "./union-search.js";
 import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-receivers.js";
@@ -495,7 +496,8 @@ import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-rec
     // Unit U (SEMANTICS.md S119): the callbacks that SKIP holes in Node
     // fence an array that may hold one (holeFencedCall).
     if (name === "map" || name === "filter" || name === "forEach") {
-      return holeFencedCall(L, lowerArrayHofCall(L, call, access, name, elem), `Array.prototype.${name}`, loc);
+      const walked = holeFencedCall(L, lowerArrayHofCall(L, call, access, name, elem), `Array.prototype.${name}`, loc);
+      return name === "map" ? noteLiteralMap(L, call, access, walked) : walked;
     }
     if (
       name === "find" || name === "findIndex" || name === "findLast" ||

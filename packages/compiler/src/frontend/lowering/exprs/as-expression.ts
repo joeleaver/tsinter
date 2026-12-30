@@ -19,6 +19,7 @@ import { PoisonError } from "../lower-errors.js";
 import { isDynArmSite } from "../dyn-arm.js";
 import { armCast, armRetCast } from "../dyn-arm-rooted.js";
 import { noteDynArmExit } from "../dyn-arm-exits.js";
+import { mapIntoTuple } from "../containers/map-fills.js";
 import { tupleCastToArray } from "../tuple-array-casts.js";
 import { exitIsConsumedCopy, judgedExit, exitIsOwnView, exitRefusal, s115Diag, unviewWhat } from "../island-views/exits.js";
 import { exitIsFresh } from "../island-views/freshness.js";
@@ -221,6 +222,8 @@ export function jsonDocCopyDrops(L: Lowerer, value: ts.Expression, target: IrTyp
       if (!bridged) L.unsupported("SC1063", expr);
     }
     const inner = L.lowerExpr(expr.expression);
+    const filled = mapIntoTuple(L, expr.type, inner);
+    if (filled !== null) return filled;
     if (inner.type.kind !== "dyn" && inner.type.kind !== "jsval") {
       // A STATIC value cast `as any` is the explicit island entrance.
       const targetTs0 = L.checker.getTypeFromTypeNode(expr.type);

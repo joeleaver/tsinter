@@ -10,6 +10,7 @@ import {
   DYN,
   F64,
   IrExpr,
+  type IrRecordShape,
   IrType,
   JSVAL,
   STRING,
@@ -261,6 +262,11 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
                 : null;
           if (key) return checkedDynKeyGet(L, { kind: "dynKeyGet", key, value: obj, type: DYN, loc: locOf(expr) });
         }
+        // A list under a tuple type, by a cast or a type guard: the list's own
+        // element (GH #1318).
+        if (obj.type.kind === "array") {
+          return listElementRead(L, expr, obj, listUnderTuple(L, expr, obj.type, receiverIr, shape));
+        }
         const idx = tupleLiteralIndex(expr.argumentExpression);
         const union = idx === null ? tupleUnionIndices(L, expr.argumentExpression, shape) : null;
         if (union !== null) return lowerTupleUnionRead(L, expr, obj, shape, union);
@@ -473,6 +479,12 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
         );
       }
     }
+    return listElementRead(L, expr, arr, receiverIr.elem);
+  }
+
+/** `arr[i]`, `arr` the lowered receiver of `expr` and `declared` the element
+   * type the checker gives it. */
+  function listElementRead(L: Lowerer, expr: ts.ElementAccessExpression, arr: IrExpr, declared: IrType): IrExpr {
     let index = wideIndex(L, L.lowerExpr(expr.argumentExpression));
     if (index.type.kind === "string" && forInArrayKey(L, expr.argumentExpression)) {
       index = { kind: "libCall", fn: "num.fromString", args: [index], type: F64, loc: index.loc };
@@ -485,7 +497,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
     // declared surface (emitter.listeners() answers the event's tuple
     // signature where the .d.ts says Function[], which would flatten the
     // element to a zero-parameter closure).
-    const elemT = arr.type.kind === "array" ? arr.type.elem : receiverIr.elem;
+    const elemT = arr.type.kind === "array" ? arr.type.elem : declared;
     // --npm-static package files: the OOB-SAFE read (elem | undefined)
     // for the LAST-ELEMENT idiom — indexing a fresh slice() result
     // (commander's `registeredArguments.slice(-1)[0]` probe), where the
@@ -550,6 +562,17 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
       }
     }
     return read;
+  }
+
+/** The element type of a list whose type says a tuple in `at`, an element read
+   * or write of it. Refused by name unless each position the index may name has
+   * that type. */
+  export function listUnderTuple(L: Lowerer, at: ts.ElementAccessExpression, list: IrType & { kind: "array" }, tuple: IrType, shape: IrRecordShape): IrType {
+    const idx = tupleLiteralIndex(at.argumentExpression);
+    const named = idx === null ? shape.fields : shape.fields.filter((f) => f.name === String(idx));
+    if (named.length === 0) L.badType(at, L.typeOf(at)); // OOB smuggled past tsc
+    if (!named.every((f) => typeEquals(f.type, list.elem))) L.requireExactShape(at.expression, list, tuple);
+    return list.elem;
   }
 
 /** The literal index of a tuple access, or null when the expression isn't

@@ -15,11 +15,12 @@ import { fibModule } from "./fixtures/fib-ir.js";
 const T = "types of own modules";
 const F = "field of the records left";
 const G = "getter for a method";
-const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", newer: "N", newest: "M" };
+const P = "map result that fills a tuple";
+const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [P]: "P", newer: "N", newest: "M" };
 const nameOf = (on: Round): string => on.map((s) => LETTER[s]).join("") || "-";
 
 test("the rounds: a new lift appends two, without the types and with them, and none moves", () => {
-  expect(ROUNDS).toEqual([[], [F], [T], [T, F], [F, G], [T, F, G]]);
+  expect(ROUNDS).toEqual([[], [F], [T], [T, F], [F, G], [T, F, G], [F, G, P], [T, F, G, P]]);
 });
 /** The list with a further lift, or two. */
 const NEWER: readonly Round[] = [...ROUNDS, [F, G, "newer" as Switch], [T, F, G, "newer" as Switch]];

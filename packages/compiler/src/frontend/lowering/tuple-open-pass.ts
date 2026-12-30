@@ -30,6 +30,7 @@
  * integrity pass and S125's judgement read the shapes' `opens`. */
 import { type IrExpr, type IrFunction, type IrRecordShape, type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
+import { settleMapFills } from "./containers/map-fills.js";
 import { comparesDeepByArm } from "./tuple-arm-compares.js";
 import { become, eachNode, settleTupleLengths } from "./tuple-length-settle.js";
 import { tupleOverArray } from "./tuple-pairs.js";
@@ -54,6 +55,7 @@ export function tupleOpenPass(L: Lowerer, functions: IrFunction[]): void {
   if (!L.losesEffects) openTuples(L, functions);
   else if (L.tupleArms.share) L.tupleArms.lost = true;
   if (L.tupleArms.share && comparesDeepByArm(L, functions)) L.tupleArms.lost = true;
+  settleMapFills(L, functions);
   settleTupleLengths(L, functions);
 }
 
