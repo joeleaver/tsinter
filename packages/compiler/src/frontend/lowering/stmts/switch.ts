@@ -6,7 +6,7 @@ import { boundIdentifiersOf } from "../fn-ctx.js";
 import { BOOL, DYN, F64, IrExpr, IrLocal, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { mayRunGetter, pureReemittable } from "../exprs/operands.js";
-import { sameUnionEquality } from "../exprs/union-equality.js";
+import { sameUnionEquality, strandedEquality, strands } from "../exprs/union-equality.js";
 import { isLengthConstant } from "../tuple-length.js";
 
 /** JS-exact switch (see docs/ir.md): one shared lexical scope for all case
@@ -410,7 +410,7 @@ import { isLengthConstant } from "../tuple-length.js";
 /** Switch on a UNION-typed discriminant (`switch (m.type)` over
    * `string | undefined`): desugared to an if/else-if chain of per-union
    * strict-equality tests (exprs/union-equality.ts — the case value wraps
-   * into the union, exactly `disc === test`), because the backend switch compares plain
+   * into the union if that has an arm for it, exactly `disc === test`), because the backend switch compares plain
    * primitives only. The desugar is JS-exact for the shape it accepts and
    * fences everything it cannot reproduce:
    * - the discriminant rides every test, so it must be a plain
@@ -525,7 +525,9 @@ import { isLengthConstant } from "../tuple-length.js";
           testSlots[i] = { tests: pendingTests, at: pendingTests.length };
           pendingTests.push(
             unitTest ??
-              sameUnionEquality(L, unionType, disc, L.coerceInto(clause.expression, test, unionType), test.type.kind === "union" ? null : test.type, false, locOf(clause.expression)),
+              (strands(L, unionType, test.type)
+                ? strandedEquality(L, disc, test, false, locOf(clause.expression))
+                : sameUnionEquality(L, unionType, disc, L.coerceInto(clause.expression, test, unionType), test.type.kind === "union" ? null : test.type, false, locOf(clause.expression))),
           );
         }
         const isDefault = ts.isDefaultClause(clause);

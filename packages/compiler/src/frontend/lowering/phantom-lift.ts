@@ -3,16 +3,14 @@
 import type { IrModule } from "../../ir/nodes.js";
 import { typeKey } from "../../ir/nodes.js";
 import { phantomMayArrive } from "../types/phantom-crossings.js";
-import { phantomSlotGetsOut } from "./phantom-slots.js";
 import type { Lowerer } from "./lowerer.js";
 
-/** The module of a lowering with the lift on was refused: by the rule for
- * dynamic values (../types/phantom-crossings.ts), or because the slot is met
- * where that is not known to be safe (phantom-slots.ts).
- * RefusalLifts.ruledOut says so too, where something on the way catches this. */
+/** The rule for dynamic values refused the module of a lowering with the lift
+ * on (../types/phantom-crossings.ts). RefusalLifts.ruledOut says so too, where
+ * something on the way catches this. */
 export class PhantomsRuledOut extends Error {}
 
-/** Applies the two to the module, or, where the program is refused, asks for
+/** Applies the rule to the module, or, where the program is refused, asks for
  * the lift: if two shapes differ in nothing but phantom fields. There are too
  * many places that refuse such a pair to ask at each. */
 export function settlePhantoms(L: Lowerer, module: IrModule | null): void {
@@ -20,7 +18,7 @@ export function settlePhantoms(L: Lowerer, module: IrModule | null): void {
   const phantoms = L.typeCtx.phantoms;
   if (phantoms !== undefined) {
     if (module === null || phantoms.size === 0 || lifts.phantoms === null) return;
-    const why = phantomMayArrive(module, phantoms, L.engine, lifts.phantoms.quietCalls) ?? phantomSlotGetsOut(module, phantoms);
+    const why = phantomMayArrive(module, phantoms, L.engine, lifts.phantoms.quietCalls);
     if (why === null) return;
     lifts.ruledOut = true;
     throw new PhantomsRuledOut(why);

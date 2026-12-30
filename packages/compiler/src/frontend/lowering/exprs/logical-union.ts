@@ -11,7 +11,6 @@
 import type * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { type IrExpr, type IrType, type SrcLoc, BOOL, REF_TRUTHY_KINDS, isUnitType } from "../../../ir/nodes.js";
-import { answeredAt } from "./phantom-read.js";
 import { bindOnce } from "./operands.js";
 import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
 
@@ -53,7 +52,7 @@ export function andOfUnion(L: Lowerer, expr: ts.BinaryExpression, left: IrExpr, 
     kind: "ternary",
     cond: { kind: "toBool", operand: read, type: BOOL, loc },
     then,
-    else_: answeredAt(L, falsy(read), target),
+    else_: falsy(read),
     type: target,
     loc,
   }));

@@ -10,11 +10,8 @@ import type { IrStmt } from "../stmts.js";
 
 export type IrExprCall =
   /** Call of a user function declared in this module, by name. */
-  /** `keepThis`: callValue's flag of that name (an async body's start).
-   * `phantom`: the call answers the read of a phantom field (GH #1166,
-   * frontend/lowering/exprs/phantom-read.ts), which is declared as these
-   * types, or as one that has no representation. No emitter looks at it. */
-  | { kind: "call"; callee: string; args: IrExpr[]; type: IrType; keepThis?: true; phantom?: { declared: readonly IrType[] | "no type" }; loc: SrcLoc }
+  /** `keepThis`: callValue's flag of that name (an async body's start). */
+  | { kind: "call"; callee: string; args: IrExpr[]; type: IrType; keepThis?: true; loc: SrcLoc }
   /** Library mode (WasmGC): a call of a host import, `module`.`name`, one
    * of IrModule.wasmLib.imports. The arguments are TS values in the IR
    * types of the import's classes (wasmLibClassType); the backend applies

@@ -18,7 +18,6 @@ import { BOOL, F64, type IrExpr, type IrRecordShape, type IrStmt, STRING, type S
 import { keySetReceiver, keyWriteGuard, orderedRecordWrite, type ElementWriteSite } from "./element-write.js";
 import { keyText, receiverThenKey } from "./literal-key.js";
 import { otherKeyRead, otherKeyWrite } from "./other-key.js";
-import { phantomRead } from "./phantom-read.js";
 
 /** The keys a union-of-literals key names, all of them declared data
  * fields of `shape`, and whether they are numbers (else strings). */
@@ -81,8 +80,7 @@ export function lowerRecordUnionRead(L: Lowerer, expr: ts.ElementAccessExpressio
   return receiverThenKey(L, expr, obj, key, (o, k) => {
     const field = (j: number): IrExpr => {
       const f = shape.fields.find((x) => x.name === keys.names[j])!;
-      const read = phantomRead(L, { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc }, expr);
-      return L.coerceInto(expr, read, resultT);
+      return L.coerceInto(expr, { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc }, resultT);
     };
     let chain = otherKeyRead(L, o, shape, keyText(L, k, expr.argumentExpression, loc), resultT, loc);
     for (let j = keys.names.length - 1; j >= 0; j--) {

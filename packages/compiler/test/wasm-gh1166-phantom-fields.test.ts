@@ -12,7 +12,7 @@ import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Lift } from "../src/frontend/lowering/refusal-lifts.js";
 import { compile } from "../src/index.js";
 import { build, nodeRun, outputOf, program, write } from "./implemented-module-programs.js";
-import { AS_BEFORE, BY_RULE, DYNAMIC, EV_DEFINED, EV_FROM_UNKNOWN, EV_GUARD, EV_IMPORT, EV_LIB, EV_MAIN, EV_SAVE, EV_TYPES, EV_TYPES_EXPORTED, NB, NEAR, OTHERS, QUIET, STATIC, T, USES, WAYS } from "./phantom-field-programs.js";
+import { AS_BEFORE, BY_RULE, DYNAMIC, EV_DEFINED, EV_FROM_UNKNOWN, EV_GUARD, EV_IMPORT, EV_LIB, EV_MAIN, EV_SAVE, EV_TYPES, EV_TYPES_EXPORTED, NB, NEAR, OTHERS, QUIET, STATIC, T, WAYS } from "./phantom-field-programs.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 const state = vi.hoisted(() => ({
@@ -73,33 +73,11 @@ const together = (id: string, programs: Readonly<Record<string, string>>): Row =
 const SPREAD = `const xs: number[] = [1, 2], out: (number | string)[] = ["a"];
 out.push(...xs);`;
 
-/** Reads of the field through a union of records, whose other arms answer
- * something of their own. */
-const THROUGH_UNIONS = {
-  "narrowed-to-two-arms": `interface A1<V> { readonly kind: "a"; readonly ghost?: V; readonly n: number }
-interface D1<V> { readonly kind: "d"; readonly ghost?: V; readonly s: string }
-type U = A1<number> | D1<number> | { readonly kind: "e"; readonly e: number };
-const u = (t: U): string => { if (t.kind === "e") return "e" + t.e; return t.kind + String(t.ghost === 1); };
-const all: U[] = [{ kind: "a", n: 1 }, { kind: "d", s: "s" }, { kind: "e", e: 4 }];
-for (const t of all) console.log(u(t));`,
-  "beside-an-index-signature": `const pick = (n: number): Tag<number> | Record<string, string> => (n > 1 ? N : { a: "b" });
-const u = pick([1, 2].length);
-console.log(u.ghost === 1, u.kind);`,
-};
-
-/** A type the field is declared as that has no representation, so no read can
- * answer at it. */
-const NO_TYPE = `type Q = number | Map<string, number>;
-interface Any<V> { readonly kind: string; readonly ghost?: V }
-const M: Any<Q> = { kind: "m" };
-const pickQ = (n: number): Any<Q> | Record<string, string> => (n > 1 ? M : { a: "b" });
-const q = pickQ([1, 2].length);`;
-
 const ROWS: Row[] = [
   together("nothing-dynamic", STATIC),
   together("into-dynamic-values-and-back", DYNAMIC),
   together("quiet-collections", QUIET),
-  ...Object.entries({ ...EV_DEFINED, ...USES }).map(([id, src]) => ({ id, src })),
+  ...Object.entries(EV_DEFINED).map(([id, src]) => ({ id, src })),
   { id: "events-global", src: EV_MAIN + EV_SAVE, files: { "types.d.ts": EV_TYPES, "events.ts": EV_LIB }, tsconfig: TSCONFIG },
   { id: "events-module", src: EV_IMPORT("./types.d.ts") + EV_MAIN + EV_FROM_UNKNOWN, files: { "types.d.ts": EV_TYPES_EXPORTED, "events.ts": EV_IMPORT("./types.d.ts") + EV_LIB + EV_GUARD }, tsconfig: TSCONFIG },
   { id: "events-declare-module", src: EV_IMPORT("evtypes") + EV_MAIN, files: { "types.d.ts": `declare module "evtypes" {\n${EV_TYPES_EXPORTED}\n}`, "events.ts": EV_IMPORT("evtypes") + EV_LIB }, tsconfig: TSCONFIG },
@@ -110,50 +88,22 @@ const rec: Record<string, unknown> = { kind: "n" }; rec["gho" + "st"] = 7;
 const a: any = rec; const t: Tag<number> = a;
 console.log(f(N), f(B), f(t), t.ghost);`,
   },
-  {
-    // It needs the spread too, and is right without the phantom fields.
-    id: "compared-beside-another-form",
-    src: `${T}
-const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
-${SPREAD}
-console.log(N.ghost === 1, B.ghost !== true, B, out.join());`,
-  },
-  // As the issue has it, and beside a form that needs no phantom fields.
-  ...Object.entries(THROUGH_UNIONS).flatMap(([id, src]) => [
-    { id, src: `${T}\n${NB}\nconsole.log(f(N), f(B));\n${src}` },
-    { id: `${id}-and-another-form`, src: `${T}\nconst N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };\n${SPREAD}\nconsole.log(out.join(), B.kind);\n${src}` },
-  ]),
-  {
-    id: "a-type-with-no-representation-only-asked-about",
-    src: `${T}\n${NB}\n${NO_TYPE}
-console.log(f(N), f(B), M.ghost === undefined, typeof M.ghost, String(M.ghost), M.ghost, q.ghost === undefined, typeof q.ghost, q.kind);
-if (M.ghost) console.log("yes"); else console.log("no");
-if (q.ghost) console.log("yes"); else console.log("no");
-const w = M.ghost && 5;
-console.log(w);`,
-  },
-  {
-    // The left side of `&&` can be falsy in the other arm too, and either side
-    // of `===` can have that arm's value.
-    id: "a-type-with-no-representation-beside-a-real-falsy-value",
-    src: `${T}\n${NB}\n${NO_TYPE}
-type Texts = Record<string, string | boolean | null>;
-type Numbers = Record<string, number>;
-const text = (v: string | boolean | null): Any<Q> | Texts => { const r: Texts = {}; r["gho" + "st"] = v; return r; };
-const num = (v: number): Any<Q> | Numbers => { const r: Numbers = {}; r["gho" + "st"] = v; return r; };
-const five = (r: Any<Q> | Texts) => r.ghost && 5;
-const x = (r: Any<Q> | Numbers) => r.ghost && "x";
-console.log(f(N), f(B));
-for (const r of [M, text(""), text(false), text(null), text("b")]) {
-  const kept = { v: five(r) };
-  console.log(kept, five(r), r.ghost === r.ghost, r.ghost === M.ghost, r.ghost === "");
-}
-for (const r of [M, num(0), num(NaN), num(1)]) {
-  const kept = { v: x(r) };
-  console.log(kept, x(r), r.ghost === r.ghost, r.ghost === M.ghost, r.ghost === 0);
-}`,
-  },
   { id: "the-issue-with-dynamic", src: STATIC["01-issue"], dynamic: true },
+  {
+    // The getter that no code reaches must not turn the import into an empty
+    // record (SEMANTICS.md S178, GH #1355).
+    id: "import-beside-an-unused-getter",
+    src: `${T}\n${NB}
+console.log(f(N), f(B), N.ghost === 1);
+const m = await import("./lib.ts");
+console.log(Object.keys(m.api).length, typeof m.api.press);
+export {};`,
+    files: { "lib.ts": `export interface Api { press(): number; readonly at: number }
+export const api: Api = { press() { return 7; }, at: 1 };
+function dead(): Api { return { get press() { return () => 8; }, at: 1 }; }
+` },
+    dynamic: true,
+  },
 ];
 
 describe.each(["wasm", "wasm-native"] as const)("equal Node on %s", (backend) => {
@@ -196,9 +146,7 @@ console.log(is(N), is(B), is(t));`);
 });
 
 describe("refused for another reason too", () => {
-  // The number would have to go into a type with no place for it.
-  const compared: [id: string, src: string] = ["a-type-with-no-representation-compared-through-a-union", `${T}\n${NB}\n${NO_TYPE}\nconsole.log(f(N), f(B), q.ghost === 1);`];
-  for (const [id, src] of [...OTHERS, compared]) {
+  for (const [id, src] of OTHERS) {
     test(id, async () => {
       expect(await outcome(id, src)).toHaveProperty("said");
       expect(state.seen).toContain(true);
@@ -226,24 +174,15 @@ const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 const t = o as Tag<number>;
 ${SPREAD}
 console.log(t.kind, N.kind, B.kind, out.length);`, true],
+    // The slot of undefined alone has no lowering for this `??`.
     ["n4-never-asked-for", `${T}
 const N: Tag<number> = { kind: "n" };
 ${SPREAD}
 console.log(N.ghost ?? 1, out.join());`, false],
-    // Object.values takes no slot of undefined alone.
     ["n4-asked-for-and-in-the-way", `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${SPREAD}
-console.log(Object.values(N).length, B, out.join());`, true],
-    // A union read by a key known at run time: its type is joined from the
-    // slots (lowering/phantom-slots.ts).
-    ["read-where-the-slot-gets-out", `${T}
-const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
-${SPREAD}
-interface D<V> { readonly aa: V; readonly ghost?: V }
-interface E<V> { readonly aa: V; readonly ghost?: V; readonly c: V }
-const at = (t: D<number> | E<number>, k: "aa" | keyof D<number>): boolean => t[k] === 1;
-console.log(at({ aa: 1 }, "aa"), at({ aa: 2, c: 1 }, "aa"), N.kind, B.kind, out.join());`, true],
+console.log(N.ghost ?? 1, B.ghost ?? false, out.join());`, true],
     // `m.get("a")` is a quiet call, and the add that starts with it is none.
     ["out-of-a-set-in-a-map", `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };

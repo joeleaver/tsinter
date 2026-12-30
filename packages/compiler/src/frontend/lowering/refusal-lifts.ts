@@ -77,7 +77,7 @@ export type Lift =
 export class RefusalLifts {
   private readonly met = new Set<Lift>();
 
-  /** A module of this lowering was refused for its phantom fields
+  /** The rule for dynamic values refused a module of this lowering
    * (phantom-lift.ts). */
   ruledOut = false;
 
