@@ -15873,20 +15873,27 @@ const z: number[] = (list[0] as T | undefined) ?? d; // d, as in Node
 `z` is `d` itself (GH #1026). This holds where the value enters an array the
 tuple can be, or a union with that tuple in it, and the default is `null`,
 another literal, or the name of a variable or parameter. The program is
-compiled without that first and, where it has such a `??`, once more with it.
-The second is used only if it builds and compiles nothing another way but such
-a `??` and the variable it reads: the rest of the code must be the same, the
-same functions must be able to throw, and each function must have as many
-tests for a pending exception (that number is not compared in a library). Where
-the emitter refuses the first, there is no program to compare these last two
-with, and the second is used without them. Else the default is lost as before. One such case is a closure that keeps the default of a
-variable declared after it: that variable is then checked for initialization
-at each read, and a function that could throw nothing before can throw for the
-check. The default is lost too where it is an expression (`?? [0]`, `?? f()`)
-or a narrowed variable, where the value enters nothing of a known type (a
-template, `any`), and in a program that is compiled again to share its tuples,
-for an ambient union (S115), or for a generic function in an `any` slot
-(S165).
+compiled without that first and, where it has such a `??`, once more with it
+and all else the same: its ambient unions (S115) and the generic functions in
+its `any` slots (S165) compiled as in the first. The second is used only if it
+builds and compiles nothing another way but such a `??` and the variable it
+reads: the rest of the code must be the same, the same functions must be able to
+throw, and each function must have as many tests for a pending exception (that
+number is not compared in a library). Else the default is lost as before. One
+such case is a closure that keeps the default of a variable declared after it:
+that variable is then checked for initialization at each read, and a function
+that could throw nothing before can throw for the check. The default is lost too
+where it is an expression (`?? [0]`, `?? f()`) or a narrowed variable, where the
+value enters nothing of a known type (a template, `any`), and in a program that
+is compiled again to share its tuples.
+
+Where the emitter refuses the first, there is no program to compare what can
+throw with, and the second is used without that. A program with an ambient
+union that crosses, or with a generic function in an `any` slot, is another
+matter: if its first fails, the program without the crossing or without those
+functions takes its place (S115, S165). There the second is used only if the
+first builds, and the program that takes its place keeps the defaults it would
+lose on the same terms, compared with itself (GH #1387).
 
 Where the default was lost, later code met undefined, and code behind a test
 of the result (`if (z)`) did not run. Now it meets the default and runs. **It
@@ -15904,6 +15911,9 @@ right all the same, can now
   `d` is a regular expression's match (GH #1038), and throws for a tuple and
   an array of equal contents in a union (GH #1064); a `??` in that code can
   lose its own default, where its left is no tuple (the rest of GH #1026).
+
+This goes for a program with such an ambient union or generic function too; it
+lost its default until GH #1387.
 
 A program that was refused without the default, for an `await` on the left of
 such a `??`, can build now. It has the known gaps of any program that builds,
