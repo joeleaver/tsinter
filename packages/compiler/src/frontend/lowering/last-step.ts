@@ -30,10 +30,19 @@
  * build keeps its lowering, whatever 9 could build (GH #1221). Within 9 the
  * rounds come in their order, each with all its levels.
  *
+ * OVERLOADED MEMBERS OF LITERALS. Once 1 to 9 are refused in every round, the
+ * step is made once more, all of it, in a program where an object literal built
+ * for no declared type holds an overloaded function (ClosedSlots.literals; GH
+ * #1138). Then every level but "generic" covers those members too. They are no
+ * part of 3 to 9 themselves: a program that one of those builds can hold such a
+ * literal in code that is never lowered, and a slot for its function changes
+ * how the function is read elsewhere.
+ *
  * WHAT A ROUND'S REFUSAL SAYS BESIDES. The first value that one of the round's
  * lowerings here, else whole, would lose, in the order they are made. Only where
  * none loses one: the function literal that kept a covered member from being
- * lowered.
+ * lowered, and what the last lowering with closed slots and no families was
+ * refused for. The program's own diagnostics tell of the member alone.
  *
  * Of a pair, the one without the crossing is lowered first and is the baseline
  * of the other. Where it is refused, the one with the crossing only has to be
@@ -78,6 +87,8 @@ export interface Stepped {
   readonly hint: string | null;
   /** Is `hint` a value that a lowering would lose? */
   readonly lost: boolean;
+  /** What the last lowering with closed slots was refused for. */
+  readonly refusal?: string | null;
   /** What 9 of the header has left to do in this round, if anything. */
   readonly later: FamilyChoice | null;
 }
@@ -128,7 +139,7 @@ export function lastStep(
   if (built !== null) return { built, hint: null, lost: false, later: null };
   // (A slot's own loss comes first: what it needs is without families.)
   const loss = slots.find((s) => s.loss !== null)?.loss ?? families.loss;
-  return { built: null, later: families.hasLater ? families : null, lost: loss !== null, hint: loss ?? (slots.find((s) => s.needed) ?? slots[0])?.hint() ?? null };
+  return { built: null, later: families.hasLater ? families : null, lost: loss !== null, refusal: slots.findLast((s) => (s.refusal ?? null) !== null)?.refusal ?? null, hint: loss ?? (slots.find((s) => s.needed) ?? slots[0])?.hint() ?? null };
 
   /** 1 and 2 at one level: the one to keep, or null where neither is whole. */
   function withSlots(level: ClosedSlotChoice): LowerResult | null {
@@ -136,11 +147,11 @@ export function lastStep(
     const closed = (ambientUnions: AmbientUnions, base: LowerResult, untested = false): LowerResult | null => {
       // (One without the tests for missing values is only compared: it notes
       // nothing, in the record pairs or in the level.)
-      const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(level.level), recordFamilies: untested ? new RecordFamilies(null) : noted, missingTests: new MissingTests(!untested) };
+      const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(level.level, level.literals), recordFamilies: untested ? new RecordFamilies(null) : noted, missingTests: new MissingTests(!untested) };
       const result = lower(settings);
-      const loss = level.loss;
+      const { loss, refusal } = level;
       const whole = level.isWhole(result, settings, base);
-      if (untested) level.loss = loss;
+      if (untested) Object.assign(level, { loss, refusal });
       return whole ? { ...result, refusedAs: plain.diagnostics } : null;
     };
     const uncrossed = level.mayBuild(false) ? lowerAgain(() => closed(off, plain)) : null;

@@ -140,7 +140,7 @@ export class FamilyChoice {
         const settings: LowerSettings = {
           ambientUnions: crossing || untested ? new AmbientUnions(crossing) : off,
           tupleArms: new TupleArms(share || !open),
-          closedSlots: new ClosedSlots(level?.level ?? "none"),
+          closedSlots: new ClosedSlots(level?.level ?? "none", level?.literals),
           recordFamilies: families,
           missingTests: new MissingTests(!untested),
         };

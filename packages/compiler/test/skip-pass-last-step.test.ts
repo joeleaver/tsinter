@@ -91,17 +91,33 @@ async function build(row: Row, to: PassCheck | null): Promise<unknown> {
   }
 }
 
+/** Counts, and apart from that the passes left out of the last step's own
+ * lowerings: each row leaves one out of an ordinary lowering too. */
+class StepCount extends PassCheck {
+  leftOutOfStep = 0;
+
+  constructor() {
+    super("count");
+  }
+
+  override leavesOut(why: MadeAgain | null, kept: LoweredPass, again: () => LoweredPass): boolean {
+    const { typeCtx, shapes } = kept.emit;
+    if (why === null && (typeCtx.soleLiterals !== undefined || shapes.families !== null)) this.leftOutOfStep++;
+    return super.leavesOut(why, kept, again);
+  }
+}
+
 describe("a pass left out of a lowering of the last step", () => {
   for (const row of ROWS) {
     test(`SL-${row.id}: the same bytes with it`, async () => {
-      const never = new PassCheck("never"), count = new PassCheck("count");
+      const never = new PassCheck("never"), count = new StepCount();
       const before = await build(row, never);
       expect(typeof before).toBe("string");
       expect(await build(row, count)).toBe(before);
       const compare = new PassCheck("compare");
       expect(await build(row, compare)).toBe(before);
       expect(compare.differs).toEqual([]);
-      expect(count.leftOut).toBeGreaterThan(0);
+      expect(count.leftOutOfStep).toBeGreaterThan(0);
       expect(never.passes).toBe(count.passes + count.leftOut);
     }, 240_000);
     for (const backend of ["wasm", "wasm-native"] as const) test(`SL-${row.id} on ${backend}`, () => check(row, backend), 240_000);

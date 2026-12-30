@@ -23,7 +23,10 @@
  * ones too, "forwarded" all (sole-member.ts). "member" or "kept" is tried
  * after "generic", so a program that "generic" builds keeps its code; "kept"
  * only where the program needs it, so one that "member" builds keeps its code
- * as well. "forwarded" is tried last, where all of them refuse. */
+ * as well. "forwarded" is tried last, where all of them refuse.
+ *
+ * `literals`: each level but "generic" also covers an overloaded member of a
+ * literal that is built for no declared type (`const lib = { f }`). */
 import * as ts from "../ts7/adapter.js";
 import { walkPreorder } from "../ts7/ast.js";
 import { DYN, JSVAL, type IrType } from "../../ir/nodes.js";
@@ -37,7 +40,7 @@ import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isGenericCallableMemberType } from "./record-type.js";
 import type { OwnershipCtx } from "./program-dts.js";
 import { buildStaticAliasIndex } from "./static-alias.js";
-import { inPlainInterface, memberDeclaration, memberOf, readsItsCall, type SoleMember, SoleMembers, soleName } from "./sole-member.js";
+import { inPlainInterface, literalMember, memberDeclaration, memberOf, readsItsCall, type SoleMember, SoleMembers, soleName } from "./sole-member.js";
 
 /** Which interface members have a closed slot (see the file comment). */
 export type SlotLevel = "none" | "generic" | "member" | "kept" | "forwarded";
@@ -127,7 +130,7 @@ function spelledName(p: ts.ObjectLiteralElementLike): string | null | undefined 
   return n !== undefined && (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isNumericLiteral(n)) ? n.text : undefined;
 }
 
-export function buildSoleLiteralIndex(checker: ts.TypeChecker, owns: OwnershipCtx, files: readonly ts.SourceFile[], level: ClosedLevel): SoleLiteralIndex {
+export function buildSoleLiteralIndex(checker: ts.TypeChecker, owns: OwnershipCtx, files: readonly ts.SourceFile[], level: ClosedLevel, literals = false): SoleLiteralIndex {
   const aliases = buildStaticAliasIndex(checker, owns.isStdlibFile, files);
   // Each coverable member something implements: its one function, or null
   // when the rule cannot use what implements it, or two things do.
@@ -161,7 +164,13 @@ export function buildSoleLiteralIndex(checker: ts.TypeChecker, owns: OwnershipCt
       }
       if (!ts.isObjectLiteralExpression(n)) return;
       const target = freshLiteralSlotType(checker, owns.isStdlibFile, aliases, n) ?? checker.getContextualType(n);
-      if (target === undefined) return;
+      if (target === undefined) {
+        for (const p of literals && level !== "generic" ? n.properties : []) {
+          const member = literalMember(checker, p);
+          if (member !== null) foundOwn.set(p, member);
+        }
+        return;
+      }
       const members = new Map(objectParts(target).flatMap(candidates).map((c) => [c.d, c]));
       if (members.size === 0) return;
       for (const p of n.properties) {

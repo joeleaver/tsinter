@@ -148,6 +148,8 @@
  * for the lowerings with families that it left (last-step.ts 9), by the same
  * rules: a round that repeated an earlier one is taken now if those ask for
  * its switches.
+ * If that builds nothing either, all of the step is made again with the
+ * overloaded members of literals, in a program that has one (last-step.ts).
  * The step never comes before a round: a module that fails after the lowering
  * is followed by the other round of its pair, if that is left, and by nothing
  * else. So the step is
@@ -156,7 +158,7 @@
  * (driver/kept-defaults-build.ts). If every round refuses that one, the step is
  * next, but only after the rounds the failed module left
  * (LowerOptions.lastStep). So 11 and 12 don't help a program for which a round
- * from 7 to 10 gives a module that then fails.
+ * from 5 to 10 gives a module that then fails.
  * KNOWN LIMIT: a program that closed slots or record families would build, but
  * for which one of the rounds after the first gives a module that then fails,
  * is refused where the other round of its pair does not build. (Unless only the
@@ -412,15 +414,37 @@ export type RunStep = (on: Round, as: Ended) => Stepped & Pick<Ended, "asked" | 
  * module, or null. */
 export type RunLater = (later: FamilyChoice, on: Round, as: Ended) => { readonly built: LowerResult | null } & Pick<Ended, "asked" | "idle">;
 
+/** What the steps came to. */
+export interface StepsMade {
+  readonly built: LowerResult | null;
+  /** By the round's refusal, what the step adds to it (Stepped.hint), and what
+   * its last lowering with closed slots was refused for (Stepped.refusal). */
+  readonly hints: ReadonlyMap<LowerResult, string>;
+  readonly refusals: ReadonlyMap<LowerResult, string>;
+  /** The refusals whose hint is a value lost. */
+  readonly lost: ReadonlySet<LowerResult>;
+}
+
+/** What `made`, the steps in the order they were made, all refused, add to the
+ * refusal `r`: the first hint, and the first value lost, or else what the last
+ * step was refused for. (The lowering that loses a value is refused for nothing
+ * else.) */
+export function toldOf(made: readonly StepsMade[], r: LowerResult): string | null {
+  const loses = made.find((m) => m.lost.has(r))?.hints.get(r);
+  const told = [made.find((m) => m.hints.has(r))?.hints.get(r), loses ?? made.findLast((m) => m.refusals.has(r))?.refusals.get(r)];
+  return [...new Set(told)].filter((s) => s !== undefined).join("; ") || null;
+}
+
 /** The step after the last round (the header). `ended`: Tried.ended. The first
  * module, or, by the round's refusal, what the step adds to it, or what is
  * left of it where that alone loses a value. */
-export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: RunStep, runLater: RunLater): { built: LowerResult | null; hints: ReadonlyMap<LowerResult, string> } {
+export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: RunStep, runLater: RunLater): StepsMade {
   const made: (Ended & { readonly later: FamilyChoice | null })[] = [];
   const askedIn = (on: Round, ...sets: readonly ReadonlySet<Switch>[]): Set<Switch> => new Set(sets.flatMap((s) => [...s]).filter((s) => !on.includes(s)));
   /** What was idle in both. */
   const idleIn = (a: Pick<Ended, "idle">, b: Pick<Ended, "idle">): Set<Switch> => new Set([...(a.idle ?? [])].filter((s) => b.idle?.has(s) === true));
   const hints = new Map<LowerResult, string>();
+  const refusals = new Map<LowerResult, string>();
   /** The refusals for which a step lost a value. */
   const lost = new Set<LowerResult>();
   for (const [i, on] of rounds.entries()) {
@@ -436,9 +460,10 @@ export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: 
       made.push({ on, result: as.result, asked: askedIn(on, as.asked, step.asked), idle: idleIn(as, step), later: step.later });
       if (step.hint !== null && !hints.has(as.result)) hints.set(as.result, step.hint);
       if (step.lost) lost.add(as.result);
+      if (step.refusal != null) refusals.set(as.result, step.refusal);
       return step.built;
     });
-    if (built !== null) return { built, hints };
+    if (built !== null) return { built, hints, refusals, lost };
   }
   const again: Ended[] = [];
   for (const [i, on] of rounds.entries()) {
@@ -462,9 +487,15 @@ export function stepAfter(rounds: readonly Round[], ended: Tried["ended"], run: 
       }
       return step?.built ?? null;
     });
-    if (built !== null) return { built, hints };
+    if (built !== null) return { built, hints, refusals, lost };
   }
-  return { built: null, hints };
+  return { built: null, hints, refusals, lost };
+}
+
+/** The step in one round, and what that left for later. */
+export interface StepLowerings {
+  readonly first: (settings: RoundSettings, as: RoundSettings) => Stepped;
+  readonly later: (later: FamilyChoice, settings: RoundSettings, as: RoundSettings) => LowerResult | null;
 }
 
 /** The program as the first of its rounds lowers it that gives a module, of
@@ -478,9 +509,9 @@ export function lowerInRounds(
   options: LowerOptions,
   refusalsStand: () => boolean,
   lower: (settings: RoundSettings) => LowerResult,
-  step?: {
-    readonly first: (settings: RoundSettings, as: RoundSettings) => Stepped;
-    readonly later: (later: FamilyChoice, settings: RoundSettings, as: RoundSettings) => LowerResult | null;
+  step?: StepLowerings & {
+    /** The step with the overloaded members of literals, or null: there are none. */
+    readonly withLiterals?: () => StepLowerings | null;
   },
   rounds: readonly Round[] = ROUNDS,
 ): LowerResult {
@@ -528,17 +559,21 @@ export function lowerInRounds(
     const own = settingsBy.get(as.result)!;
     return [on === as.on ? own : settingsOf(on), own];
   };
-  const { built, hints } = stepAfter(rounds, tried.ended, (on, as) => {
+  const make = (of: StepLowerings): StepsMade => stepAfter(rounds, tried.ended, (on, as) => {
     const [settings, own] = inStep(on, as);
-    return { ...linked(settings, () => step.first(settings, own)), ...noted(on, settings) };
+    return { ...linked(settings, () => of.first(settings, own)), ...noted(on, settings) };
   }, (later, on, as) => {
     const [settings, own] = inStep(on, as);
-    return { built: linked(settings, () => step.later(later, settings, own)), ...noted(on, settings) };
+    return { built: linked(settings, () => of.later(later, settings, own)), ...noted(on, settings) };
   });
+  const made = [make(step)];
+  const withLiterals = made[0]!.built === null ? (step.withLiterals?.() ?? null) : null;
+  if (withLiterals !== null) made.push(make(withLiterals));
+  const built = made.at(-1)!.built;
   if (built === null) {
     const refused = tried.refusal();
-    const hint = hints.get(refused);
-    return hint === undefined ? refused : withHint(refused, hint);
+    const hint = toldOf(made, refused);
+    return hint === null ? refused : withHint(refused, hint);
   }
   let said = built.refusedAs;
   // Null: the host imports stay those of the module.

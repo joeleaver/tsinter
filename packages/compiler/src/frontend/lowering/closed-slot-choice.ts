@@ -20,12 +20,14 @@
  * A `?` that comes late is known in a further pass (record-order/late-rounds.ts),
  * so the last asks only for what that did not settle. */
 import type * as ts from "../ts7/adapter.js";
-import type { ClosedLevel, SlotLevel } from "../types/sole-literal.js";
+import { buildSoleLiteralIndex, type ClosedLevel, type SlotLevel } from "../types/sole-literal.js";
 import type { OwnModules } from "../types/own-modules.js";
+import type { OwnershipCtx } from "../types/program-dts.js";
+import { describeOverloadedBlocker } from "../types/blockers.js";
 import type { SoleMembers } from "../types/sole-member.js";
 import type { SrcLoc } from "../../ir/nodes.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
-import { isJsSourceFile } from "../program.js";
+import { isJsSourceFile, locOf } from "../program.js";
 import type { LowerResult } from "./lower-api.js";
 import type { LowerSettings } from "./lowering-choice.js";
 import { passValidBeside } from "./pass-valid.js";
@@ -56,13 +58,23 @@ export class ClosedSlots {
   /** The overloaded and given members, as the last pass found them. */
   members: SoleMembers | null = null;
 
-  /** `level`: which members have a slot. */
-  constructor(readonly level: SlotLevel) {}
+  /** `level`: which members have a slot; `literals`: also those of literals
+   * built for no declared type (types/sole-literal.ts). */
+  constructor(readonly level: SlotLevel, readonly literals = false) {}
 
   /** Does a covered member have a slot? */
   get on(): boolean {
     return this.level !== "none";
   }
+}
+
+const ownSources = (program: ts.Program): ts.SourceFile[] => program.getSourceFiles().filter((sf) => !sf.isDeclarationFile && !isJsSourceFile(sf));
+const ownership = (program: ts.Program, ownModules?: OwnModules): OwnershipCtx => ({ isStdlibFile: (sf) => program.isSourceFileDefaultLibrary(sf), dynamic: false, ...(ownModules !== undefined ? { ownModules } : {}) });
+
+/** Does the program hold an overloaded member that only
+ * `ClosedSlots.literals` covers? */
+export function hasLiteralMembers(program: ts.Program): boolean {
+  return buildSoleLiteralIndex(program.getTypeChecker(), ownership(program), ownSources(program), "member", true).own.ofLiterals;
 }
 
 /** What the slots of one level can do. */
@@ -73,6 +85,8 @@ export class ClosedSlotChoice {
   /** Where a module with closed slots, else whole, loses a value to void or
    * a record's key, or adds one. */
   loss: string | null = null;
+  /** What the last lowering with closed slots of this level is refused for. */
+  refusal: string | null = null;
   private readonly files: readonly ts.SourceFile[];
   private readonly sites: ReturnType<typeof closedSlotSites>;
   /** Do closed slots and shared tuples lift all that the last refused
@@ -80,10 +94,11 @@ export class ClosedSlotChoice {
   private readonly lifted = { off: false, on: false };
 
   /** `plain`: the lowering that refused the program; `copies`: what it found
-   * of its tuples; `ownModules`: whose types the lowerings have. */
-  constructor(private readonly program: ts.Program, plain: LowerResult, copies: TupleArms, readonly level: ClosedLevel, ownModules?: OwnModules) {
-    this.files = program.getSourceFiles().filter((sf) => !sf.isDeclarationFile && !isJsSourceFile(sf));
-    this.sites = closedSlotSites(program.getTypeChecker(), { isStdlibFile: (sf) => program.isSourceFileDefaultLibrary(sf), dynamic: false, ...(ownModules !== undefined ? { ownModules } : {}) }, this.files, level);
+   * of its tuples; `ownModules`: whose types the lowerings have; `literals`:
+   * ClosedSlots.literals. */
+  constructor(private readonly program: ts.Program, plain: LowerResult, copies: TupleArms, readonly level: ClosedLevel, ownModules?: OwnModules, readonly literals = false) {
+    this.files = ownSources(program);
+    this.sites = closedSlotSites(program.getTypeChecker(), ownership(program, ownModules), this.files, level, literals);
     this.needed = plain.diagnostics.some((d) => this.sites.refuses(d) && !copies.places.has(atKey(d.loc)));
     this.note(plain, copies, false);
   }
@@ -91,13 +106,15 @@ export class ClosedSlotChoice {
   /** The levels that may do something for the program, in the order they are
    * tried: the second only where it covers a member that "generic" does not,
    * and "kept" for "member" only where `leftOut` or a refusal says that
-   * "member" does not build the program. "forwarded" comes after them all. */
-  static levels(program: ts.Program, plain: LowerResult, copies: TupleArms, leftOut: ReadonlySet<ts.Node>, ownModules?: OwnModules): ClosedSlotChoice[] {
-    const at = (level: ClosedLevel): ClosedSlotChoice => new ClosedSlotChoice(program, plain, copies, level, ownModules);
+   * "member" does not build the program. "forwarded" comes after them all.
+   * With `literals`, `hasLiteralMembers` holds, and "generic" would cover no
+   * more than without. */
+  static levels(program: ts.Program, plain: LowerResult, copies: TupleArms, leftOut: ReadonlySet<ts.Node>, ownModules?: OwnModules, literals = false): ClosedSlotChoice[] {
+    const at = (level: ClosedLevel): ClosedSlotChoice => new ClosedSlotChoice(program, plain, copies, level, ownModules, literals);
     const kept = at("kept");
     const last = kept.sites.needsKept(plain.diagnostics, leftOut) ? kept : at("member");
     const all = at("forwarded");
-    return [at("generic"), ...(last.sites.more ? [last] : []), ...(all.sites.forwards ? [all] : [])];
+    return [...(literals ? [] : [at("generic")]), ...(last.sites.more ? [last] : []), ...(all.sites.forwards ? [all] : [])];
   }
 
   /** Takes in what a lowering without closed slots refuses. */
@@ -118,6 +135,7 @@ export class ClosedSlotChoice {
    * lowering its stops at run time are compared with. */
   isWhole(result: LowerResult, settings: LowerSettings, base: LowerResult): boolean {
     const { ambientUnions, tupleArms, closedSlots } = settings;
+    if (result.module === null) this.refusal = this.refusalOf(result, closedSlots.members);
     if (result.module === null || closedSlots.lost || tupleArms.lost || !passValidBeside(result, base)) return false;
     // (A stop in covered code is in code that is lowered only now.)
     if ((tupleArms.acted || ambientUnions.on || settings.recordFamilies.on) && !newStops(result, base).every((d) => this.sites.holds(d))) return false;
@@ -132,11 +150,36 @@ export class ClosedSlotChoice {
     return this.loss ?? (this.needed ? this.hintOf(blockedByVoidLiteral(this.files, this.program.getTypeChecker())) : null);
   }
 
-  private hintOf(loss: Pick<VoidLoss, "loc" | "reason"> | null): string | null {
-    if (loss === null) return null;
-    const { file, start } = loss.loc;
+  /** The first refusal of `result`, whose members `members` are, that says
+   * something of its own. Where a member itself is the reason, why it is. */
+  private refusalOf(result: LowerResult, members: SoleMembers | null): string | null {
+    const d = result.diagnostics.find((x) => x.code !== INHERITED);
+    if (d === undefined) return null;
+    const itself = members !== null && this.sites.ofOverloaded(d) ? this.blockedMember(members) : null;
+    return itself ?? `the ${this.kind} member could compile, but with it ${this.lineOf(d.loc)} is refused: ${d.code} ${d.message}`;
+  }
+
+  /** The first overloaded function of `members` that has no slot, and why. */
+  private blockedMember(members: SoleMembers): string | null {
+    for (const fn of members.ctx === null ? [] : members.overloaded.values()) {
+      const reason = describeOverloadedBlocker(fn, members.ctx!);
+      if (reason !== null) return `the overloaded function '${fn.name!.text}' (${this.lineOf(locOf(fn))}) does not compile as a member: ${reason}`;
+    }
+    return null;
+  }
+
+  private get kind(): string {
+    return this.literals ? "overloaded" : this.level === "generic" ? "generic" : "interface";
+  }
+
+  /** `main.ts:7` */
+  private lineOf({ file, start }: SrcLoc): string {
     const line = this.files.find((f) => f.fileName === file)?.text.slice(0, start).split("\n").length ?? 1;
-    return `the ${this.level === "generic" ? "generic" : "interface"} member could compile, but at ${file.slice(file.lastIndexOf("/") + 1)}:${line} ${loss.reason}`;
+    return `${file.slice(file.lastIndexOf("/") + 1)}:${line}`;
+  }
+
+  private hintOf(loss: Pick<VoidLoss, "loc" | "reason"> | null): string | null {
+    return loss === null ? null : `the ${this.kind} member could compile, but at ${this.lineOf(loss.loc)} ${loss.reason}`;
   }
 }
 

@@ -17,6 +17,7 @@ import { lowerRecordOvfCaptureHelper } from "../containers/index-capture.js";
 import { isIndexTargetRecord } from "../index-targets.js";
 import { fenceNodeClassCrossing, nodeClassCrossingLabel } from "../node-class-fence.js";
 import type { WidthLift } from "../width-lift.js";
+import { armsHoldOthers } from "../calls/not-its-function.js";
 import type { Lowerer } from "../lowerer.js";
 import { checkedRead } from "../record-families.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -181,6 +182,7 @@ export const lwWidthPart = {
     // exactly `x!`'s machinery — the proven arm's payload comes out, any
     // other arm throws the catchable TypeError (divergence 38's stance).
     if (src.kind === "union" && !isUnitType(dst) && dst.kind !== "void" && this.armTag(src.unionId, dst) >= 0) {
+      if (armsHoldOthers(this, this.unions.get(src.unionId)!.arms, dst)) return null;
       return { how: "narrow" };
     }
     // A DERIVED instance into a BASE-typed slot (`{ p: Q }` copying into
