@@ -11716,8 +11716,8 @@ where JavaScript shares the object, and …") when the program could tell:
   unknown>`) count as written, though it only reads them. A program refused with
   both counted is compiled again without them (GH #1330), and that is used if
   every operation in it is one this analysis knows to be counted or harmless
-  (`width-unseen.ts`); any other keeps the refusal, even where
-  it stands only in a generic function in an `any` slot (S165);
+  (`width-unseen.ts`); any other keeps the refusal, even where it stands only
+  in a generic function in an `any` slot (S165);
 - on a dynamic side, a write counts when its receiver may be the copy
   (an in-crossing) or the value a copy was taken from (an out-crossing).
   "May be" is a unification over the program's dynamic values: bindings,
