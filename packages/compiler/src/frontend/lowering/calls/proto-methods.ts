@@ -10,6 +10,7 @@ import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { undefRecvGuard } from "../exprs/undef-guards.js";
 import { findGenericMethodOn } from "../classes/hierarchy.js";
+import { inPlaceOf } from "../exprs/carried-tests.js";
 
 /** Radix-free `.toString()` on a PRIMITIVE receiver: numbers take the
    * STATIC JS-exact number formatter — the same `toString` node templates
@@ -203,7 +204,7 @@ import { findGenericMethodOn } from "../classes/hierarchy.js";
       const zero: IrExpr = { kind: "numLit", value: 0, type: F64, loc: digits.loc };
       const defaultUnitDigits = (value: IrExpr): IrExpr =>
         droppableStatic(value)
-          ? zero
+          ? inPlaceOf(value, zero)
           : {
               kind: "seqExpr",
               stmts: [{ kind: "exprStmt", expr: value, loc: value.loc }],

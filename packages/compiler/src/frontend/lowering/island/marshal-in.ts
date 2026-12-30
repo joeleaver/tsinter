@@ -27,6 +27,7 @@ import { esFuncNameOf } from "../fn-names.js";
 import { regexCrossingChecked } from "../regex/crossing.js";
 import { crossesGivingThenable } from "../thenables/island.js";
 import { unitEffects } from "../unit-values.js";
+import { afterStmts } from "../exprs/carried-tests.js";
 
 /** Marshal a static value into the island (--dynamic): primitives by
    * value, JSON-safe composites as a deep copy (the documented aliasing
@@ -132,7 +133,7 @@ import { unitEffects } from "../unit-values.js";
     if (isUnitType(e.type)) {
       const unit: IrExpr = { kind: "jsOp", op: e.type.kind === "undefinedT" ? "undefLit" : "nullLit", args: [], type: JSVAL, loc: e.loc };
       const effects = unitEffects(e, e.loc);
-      return effects.length === 0 ? unit : { kind: "seqExpr", stmts: effects, result: unit, type: JSVAL, loc: e.loc };
+      return afterStmts(effects, unit, e.loc);
     }
     // The one-world lanes without the engine: a function crosses as the
     // checked-dynamic box (named, one box per closure identity — what an

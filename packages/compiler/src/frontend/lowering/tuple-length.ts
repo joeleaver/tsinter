@@ -44,6 +44,7 @@
 import * as ts from "../ts7/adapter.js";
 import { F64, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
+import { testedNow, withTest } from "./exprs/carried-tests.js";
 import { presentRecv } from "./exprs/present.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -70,10 +71,8 @@ export function lowerTupleLength(L: Lowerer, expr: ts.PropertyAccessExpression, 
   const value = L.lowerExpr(expr.expression);
   const plain = plainDataChain(L, expr.expression) && pureRead(value);
   const recv = presentRecv(L, expr, value);
-  // A test is evaluated: the length is then the number after it.
-  const dropped = plain && recv === value;
-  const tuple: IrExpr = plain && recv.kind === "present" ? { ...recv, only: "length" } : recv;
-  return { kind: "tupleLength", tuple, arity, ...(dropped && { dropped }), type: F64, loc };
+  if (!plain) return { kind: "tupleLength", tuple: recv, arity, type: F64, loc };
+  return withTest({ kind: "tupleLength", tuple: value, arity, dropped: true, type: F64, loc }, recv);
 }
 
 /** The number `e` is if every tuple length in it is its tuple's arity: `e`
@@ -97,14 +96,6 @@ export function lengthConstant(e: IrExpr): number | null {
 
 export const isLengthConstant = (e: IrExpr): boolean => lengthConstant(e) !== null;
 
-/** Is `e` a length whose tuple is read plainly, with or without the test for
- * a missing one ahead of it (lowerTupleLength), or the negative of one? For a
- * place that refuses what has effects: the test does nothing but throw. */
-export const isPlainLength = (e: IrExpr): boolean =>
-  isLengthConstant(e) ||
-  (e.kind === "unary" && e.op === "-" && isPlainLength(e.operand)) ||
-  (e.kind === "tupleLength" && e.tuple.kind === "present" && e.tuple.only === "length");
-
 /** Does evaluating `e` read a tuple's length, one already held apart? */
 export function readsLength(e: unknown): boolean {
   if (e === null || typeof e !== "object") return false;
@@ -116,12 +107,14 @@ export function readsLength(e: unknown): boolean {
 
 /** `e`, for a place that evaluates it after something with effects: where
  * it reads a tuple's length, evaluated now, into a hidden local declared in
- * `stmts`. An `e` that reads none is itself. */
+ * `stmts`. An `e` that reads none is itself, its tests apart: they run now. */
 export function holdLengths(L: Lowerer, e: IrExpr, stmts: IrStmt[], loc: SrcLoc): IrExpr {
-  if (!readsLength(e)) return e;
+  // (Its tests stay here where the length goes back to its place.)
+  const value = testedNow(e, stmts);
+  if (!readsLength(value)) return value;
   const t = L.declareHiddenLocal("%lenheld", e.type);
-  stmts.push({ kind: "varDecl", localId: t.id, init: e, held: true, loc });
-  return { kind: "lengthHeld", localId: t.id, value: e, type: e.type, loc: e.loc };
+  stmts.push({ kind: "varDecl", localId: t.id, init: value, held: true, loc });
+  return { kind: "lengthHeld", localId: t.id, value, type: e.type, loc: e.loc };
 }
 
 /** What an indexed receiver becomes once its index, made from a tuple's

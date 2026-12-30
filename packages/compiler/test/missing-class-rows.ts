@@ -94,4 +94,9 @@ t("shadowed", () => find(null));`),
 // @ts-ignore
 console.log(q.find((x) => x > 3)); } catch { console.log("early"); }
 const q: number[] = [3, 4]; t("after", () => q.find((x) => x > 3));`),
+  // (Node's is a ReferenceError: the dead-zone checks don't follow that name.)
+  row("constant read through a class expression's own name, before its line", `const K = class Inner { static s(): number { return q.length; } static r = ((): number => { try { return Inner.s(); } catch { console.log("early"); return 0; } })(); };
+const q: [number, number] = [2, 3]; t("after", () => K.s());`),
+  row("a tuple's length with a default that is not needed", `type P = [number, number]; const len = (p: P, c: boolean): unknown => { const q = p; return q.length ?? c; };
+t("there", () => len([1, 2], true)); t("missing", () => len(miss<P>(), true));`),
 ];

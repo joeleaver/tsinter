@@ -44,7 +44,7 @@ export const testedSlot = (n: Node): string => (KEYED.has(n.kind) ? "obj" : n.ki
 /** The value a missing-value test looks at, which is there wherever the
  * program goes on after it: `present` around it, or an element access of a
  * typed array, or one of a record by a key, that lists it (`checked`). Of the
- * tests around a record, only the one ahead of a tuple's length counts. A
+ * tests around a record, only one the lowering carried counts (`only`). A
  * `present` that puts something in a missing value's place goes on without
  * one, so it is no such test. */
 export function testedValue(n: Node): Node | null {

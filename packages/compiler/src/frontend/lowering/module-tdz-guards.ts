@@ -5,6 +5,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { IrExpr, IrFunction, IrGlobal, IrStmt, SrcLoc } from "../../ir/nodes.js";
 import { ModuleTdz, checkedFlagOf, type TdzBinding } from "./module-tdz.js";
+import { childKeys } from "./exprs/carried-tests.js";
 
 /** The coverage invariant (SCRIPTC_TDZ_ASSERT=1 — the module-TDZ tests
  * and the corpus sweep run with it): every guarded source access whose
@@ -48,7 +49,7 @@ export function assertTdzCoverage(tdz: ModuleTdz, functions: IrFunction[]): void
         }
       }
     }
-    for (const k of Object.keys(r)) if (k !== "type") scan(r[k]);
+    for (const k of childKeys(r)) if (k !== "type") scan(r[k]);
   };
   scan(functions);
   for (const sf of tdz.files) {
@@ -124,6 +125,7 @@ export function insertModuleTdzChecks(tdz: ModuleTdz, functions: IrFunction[], g
       const kind = node["kind"];
       const loc = node["loc"] as SrcLoc | undefined;
       if (kind === "varRef") {
+        walkChildren(node);
         const b = guarded(node["localId"] as string, loc);
         if (b === null) return node;
         return mark({ kind: "seqExpr", stmts: [tdz.checkStmt(b, loc!, tdz.nameAt(b, loc!))], result: node, type: node["type"], loc });
@@ -190,7 +192,7 @@ export function insertModuleTdzChecks(tdz: ModuleTdz, functions: IrFunction[], g
     const walkChildren = (node: Record<string, unknown>): void => {
       if (processed.has(node)) return;
       processed.add(node);
-      for (const key of Object.keys(node)) {
+      for (const key of childKeys(node)) {
         if (key === "type" || key === "loc") continue;
         const v = node[key];
         if (Array.isArray(v)) {
@@ -233,7 +235,7 @@ function dropUnusedFlags(tdz: ModuleTdz, functions: IrFunction[], globals: IrGlo
     const r = v as Record<string, unknown>;
     const checked = checkedFlagOf(r);
     if (checked !== null) used.add(checked);
-    for (const k of Object.keys(r)) if (k !== "type" && k !== "loc") scanUse(r[k]);
+    for (const k of childKeys(r)) if (k !== "type" && k !== "loc") scanUse(r[k]);
   };
   for (const fn of functions) scanUse(fn.body);
   const unused = new Set([...allFlags].filter((id) => !used.has(id)));

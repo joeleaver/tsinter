@@ -8,6 +8,7 @@ import { presentRecv } from "../exprs/present.js";
 import { undefinedAsAbsent } from "../exprs/undef-values.js";
 import { foldedArgGuard, type ArgGuard } from "../exprs/literal-arg.js";
 import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
+import { inPlaceOf } from "../exprs/carried-tests.js";
 
 /** The WHATWG encoder pair, COMPOSED: `new TextDecoder().decode(bytes)`
    * and `new TextEncoder().encode(s)` — the encoder object between the two
@@ -171,7 +172,7 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/n
       label !== null
         ? { kind: "seqExpr", stmts: [...label.bind, ...label.check], result: e, type: e.type, loc }
         : receiverEffect === null || droppableStatic(receiverEffect)
-          ? e
+          ? inPlaceOf(receiverEffect ?? [], e)
           : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: receiverEffect, loc }], result: e, type: e.type, loc };
     if (cls === "TextDecoder") {
       if (call.arguments.length === 0) {

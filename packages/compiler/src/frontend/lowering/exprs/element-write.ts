@@ -36,6 +36,7 @@ import { testsMissing } from "./present.js";
 import { isThere } from "./surely-there.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
 import { undefKeyGuard, undefKeyThrow } from "./undef-guards.js";
+import { testedNow } from "./carried-tests.js";
 
 /** An element write's parts: the target `a[i]`, the node whose lowering is
  * the stored value (`right`), and the node the write's location comes from
@@ -450,7 +451,7 @@ function unprovenKeyWrite(
   };
   const key = lowerKeyValue(L, keyNode);
   const value = lowerValue();
-  const o = readableAfter(L, recvNode, obj, [key, value]) ? obj : bind("%rko", obj);
+  const o = readableAfter(L, recvNode, obj, [key, value]) ? testedNow(obj, body) : bind("%rko", obj);
   const k = bind("%rkk", key);
   const v = bind("%rkv", value);
   const other = otherKeyWrite(L, o, shape, keyText(L, k, keyNode, loc), v, [name], loc, (field, value) => store(o, field, value));

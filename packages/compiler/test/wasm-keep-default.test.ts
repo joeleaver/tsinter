@@ -73,11 +73,12 @@ const ABSENT: Record<string, string> = {
   "a-union-beside-a-shared-tuple": `${CLEARED}const a: number[] = t; a[0] = 9; clear(); const z: T | number[] = (t as T | undefined) ?? d; console.log(z === d, a[0]);`,
 };
 
-/** The one of PRESENT that is compared by two more lowerings, without tests
- * for a missing value (as TESTED below): it reads `t.length`, and `t` is a
- * variable `clear` really empties. Node then throws, so the read is tested
- * (GH #1199). The others read constants that surely hold a value, untested. */
-const LENGTH_TESTED = "a-cleared-variable";
+/** The two of PRESENT that are compared by two more lowerings, without tests
+ * for a missing value (as TESTED below; GH #1199). One reads `t.length`, and
+ * `t` is a variable `clear` really empties: Node then throws. The other reads
+ * a constant in a function, which could run before the constant is there.
+ * The rest read theirs behind its line, untested. */
+const READ_TESTED = new Set(["a-cleared-variable", "a-returned-value"]);
 
 /** The same with a value on the left: that tuple, the same object. */
 const PRESENT: Record<string, string> = {
@@ -279,7 +280,7 @@ describe("the second lowering", () => {
   test.each(Object.entries({ ...ABSENT, ...PRESENT }))("is the program: %s", { timeout: 120_000 }, async (name, src) => {
     const before = await without(src);
     expect((await built(src)).bytes).not.toBe(before);
-    expect([build.lowerings, build.emitted]).toEqual([name === LENGTH_TESTED ? 4 : 2, 1]);
+    expect([build.lowerings, build.emitted]).toEqual([READ_TESTED.has(name) ? 4 : 2, 1]);
   });
   // Two more lowerings, for the comparison alone; none of them is emitted.
   test.each(Object.entries(TESTED))("is the program where only it has a test: %s", { timeout: 120_000 }, async (_name, src) => {
@@ -398,12 +399,13 @@ export function size(c: boolean): number { const z: number[] = (m[c ? "x" : "y"]
     const node = (await import(join(scratch, "kept.ts"))) as { size(c: boolean): number };
     expect([size!(1), size!(0)]).toEqual([node.size(true), node.size(false)]);
     expect([size!(1), size!(0)]).toEqual([2, 33]);
-    expect(build.lowerings).toBe(2);
+    // (Two more without tests, to compare: `size` reads the constant `m`.)
+    expect(build.lowerings).toBe(4);
   });
   test.each(["refused", "dies", "no module"] as const)("goes back to the first where its build fails later: %s", async (first) => {
     build.first = first;
     const { size } = await library("later");
     expect(size!(1)).toBe(2);
-    expect([build.lowerings, build.emitted]).toEqual([3, 2]);
+    expect([build.lowerings, build.emitted]).toEqual([5, 2]);
   });
 });

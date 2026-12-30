@@ -16,6 +16,7 @@ import { constantValueOf, constDecl, elseStop, keyIs, keyText, lowerKeyValue, st
 import { readLater } from "./operand-hold.js";
 import { droppableStatic } from "./operands.js";
 import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
+import { runTests } from "./carried-tests.js";
 
 /** The literal an argument's TYPE names (null where it names none), and
  * whether the program text proves the argument holds it. */
@@ -275,7 +276,8 @@ export function evaluatedAround(L: Lowerer, before: readonly IrExpr[], bind: rea
   const bound = bind.flatMap((s) => (s.kind === "varDecl" && s.init !== null ? [s.init] : []));
   const hold = (a: IrExpr, later: readonly IrExpr[]): IrExpr => {
     if (isUnitType(a.type)) {
-      if (!droppableStatic(a)) stmts.push({ kind: "exprStmt", expr: a, loc });
+      if (droppableStatic(a)) stmts.push(...runTests(a));
+      else stmts.push({ kind: "exprStmt", expr: a, loc });
       return { kind: "unitLit", unit: a.type.kind === "nullT" ? "null" : "undefined", type: a.type, loc };
     }
     const now = readLater(L, a, stmts, loc, later);

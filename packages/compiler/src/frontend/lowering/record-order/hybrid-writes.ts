@@ -45,6 +45,7 @@ import {
 import { mayBeMissing } from "../exprs/present.js";
 import { testable, undefTest, orderedShape, orderFields, lift } from "./shape.js";
 import { materializeHelper, writeHelper } from "./writes.js";
+import { testedNow } from "../exprs/carried-tests.js";
 
 /* ── GH #227: added-key writes and deletes on a hybrid's order ───────────
  *
@@ -172,7 +173,7 @@ export function hybridWritePass(L: Lowerer, functions: IrFunction[]): void {
     };
     // (A variable a later operand may write is held already: steadyKeyWrite, exprs/element-write.ts.)
     const once = (e: IrExpr, out: IrStmt[], base: string): IrExpr => {
-      if (e.kind === "varRef" || e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit") return e;
+      if (e.kind === "varRef" || e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit") return testedNow(e, out);
       const id = hidden(base, e.type);
       out.push({ kind: "varDecl", localId: id, init: e, loc: e.loc } as IrStmt);
       return ref(id, e.type, e.loc);

@@ -37,6 +37,7 @@ import { lowerArrayAtCall } from "./indexed-reads.js";
 import { lowerArraySortCall } from "./sort.js";
 import { lowerUnionSearch } from "./union-search.js";
 import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-receivers.js";
+import { inPlaceOf } from "../exprs/carried-tests.js";
 
   export function lowerArrayMethodCall(L: Lowerer, call: ts.CallExpression,
     access: ts.PropertyAccessExpression,): IrExpr | null {
@@ -605,7 +606,7 @@ function joinSeparator(L: Lowerer, e: IrExpr, node: ts.Node, loc: SrcLoc): IrExp
     const k = e.type.kind;
     if (k === "undefinedT" || k === "void" || k === "nullT") {
       const text: IrExpr = k === "nullT" ? { kind: "strLit", value: "null", type: STRING, loc } : comma;
-      if (droppableStatic(e)) return text;
+      if (droppableStatic(e)) return inPlaceOf(e, text);
       return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: text, type: STRING, loc };
     }
     // A string, or `string | undefined` narrowed to its string arm.

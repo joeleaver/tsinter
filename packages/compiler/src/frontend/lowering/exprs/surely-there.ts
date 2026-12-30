@@ -4,20 +4,21 @@
  * missing follows the mark: the lowering (present.ts mayBeMissing) and the
  * pass that puts the other tests in (backend/shared/missing/proof.ts).
  *
- * A read wrongly marked traps where Node throws, so each mark rests on a
- * proof, and what has none stays tested:
- *   - the variable never changes, was given a value by its initializer, and
- *     the read comes after that initializer or throws the ReferenceError;
- *   - the variable never changes, and the program found it to hold a value
- *     on the way to the read.
- * That a read before the declaration throws is no matter of course: it does
- * where the dead zone is tested, which a namespace's `const` never is, nor a
- * top-level read that a `// @ts-ignore` lets through. */
+ * A read wrongly marked traps where Node throws, so a mark rests only on what
+ * is certain at the read itself, never on when a function runs: to know that
+ * is to have found every way to it. The variable never changes, and
+ *   - its initializer made a value, and the read stands behind it in the same
+ *     body; or
+ *   - its initializer made a value, and the dead zone is tested at this very
+ *     read, which throws the ReferenceError; or
+ *   - the program itself found it to hold a value: the read stands in the
+ *     branch, or behind the `&&`, of that check.
+ * Every other read keeps its test. */
 import * as ts from "../../ts7/adapter.js";
 import { DYN } from "../../../ir/nodes.js";
 import type { IrExpr, IrType } from "../../../ir/nodes.js";
+import { isJsSourceFile } from "../../program.js";
 import type { Lowerer } from "../lowerer.js";
-import { initializedAt } from "../module-tdz-proof.js";
 import { keepsValue } from "./operand-hold.js";
 import { isGlobalUndefined } from "./undef-values.js";
 
@@ -77,12 +78,22 @@ function isInitialized(L: Lowerer, node: ts.Identifier, symbol: ts.Symbol, decl:
   // A `case` jumps past a declaration in the one before it.
   const at = decl.parent.parent;
   if (!ts.isVariableStatement(at) || ts.isCaseClause(at.parent) || ts.isDefaultClause(at.parent)) return false;
-  // A local that code lowered before its declaration can read has a dead zone
-  // of its own, tested at every read (stmts/hoisting.ts); any other is
-  // lowered, and run, only behind it, but for its own initializer's closures.
   const local = L.ctx.locals.find((l) => l.id === e.localId);
-  if (local !== undefined) return local.tdz === true || node.getStart() >= decl.end;
-  return L.moduleTdz !== null && initializedAt(L.moduleTdz, e.localId, node, e.loc);
+  // Every read of a local with a dead zone of its own tests it (stmts/hoisting.ts),
+  // and the pass that guards a module's variables asks the same as here.
+  if (local !== undefined ? local.tdz === true : L.moduleTdz !== null && L.moduleTdz.guardedAccess(e.localId, e.loc) !== null) return true;
+  // (A namespace's member is no local, and is written through the namespace.)
+  if (local === undefined && (!ts.isSourceFile(at.parent) || isJsSourceFile(at.parent))) return false;
+  return node.getSourceFile() === decl.getSourceFile() && node.getStart() >= decl.end && bodyAround(node) === bodyAround(decl);
+}
+
+/** The body whose run evaluates `node`: the function's around it, or else the
+ * module's or namespace's. Each part of a class (its heritage, a member's
+ * computed name) counts as a body of its own. */
+function bodyAround(node: ts.Node): ts.Node {
+  let at = node.parent;
+  while (!(ts.isFunctionLike(at) || ts.isModuleBlock(at) || ts.isSourceFile(at) || ts.isClassDeclaration(at.parent) || ts.isClassExpression(at.parent))) at = at.parent;
+  return at;
 }
 
 /** Is the initializer `e` an array or object literal, or the call of a

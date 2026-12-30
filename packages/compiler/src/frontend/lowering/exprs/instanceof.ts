@@ -37,6 +37,7 @@ import { INSTANCEOF_MSG } from "../../../ir/nodes.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
 import { isLengthConstant } from "../tuple-length.js";
+import { afterStmts, inPlaceOf, withTest } from "./carried-tests.js";
 
 /** SEMANTICS.md S133 (l): `x instanceof C` against a declared class the
  * program only types against (its instances are the implementation's own
@@ -90,7 +91,7 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
   if (!(k === "string" || k === "f64" || k === "bool" || isUnitType(e.type))) return null;
   const no: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
   const pure = e.kind === "varRef" || e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit" || e.kind === "unitLit" || isLengthConstant(e);
-  return pure ? no : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: no, type: BOOL, loc };
+  return pure ? inPlaceOf(e, no) : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: no, type: BOOL, loc };
 }
 
 /** `x instanceof C` for a program-declared class C. When x's static
@@ -358,9 +359,9 @@ export function dynInstanceOfProgramClass(L: Lowerer, left: IrExpr, target: Clas
           const isNot: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
           const tested = present(L, target, { text: INSTANCEOF_MSG });
           const result = undefElse(L, values[0]!, loc,
-            () => (tested === target ? isNot : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: tested, loc }], result: isNot, type: BOOL, loc }),
+            () => withTest(isNot, tested),
             (read) => ({ kind: "instanceOfValue", value: read, classValue: target, type: BOOL, loc }));
-          return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BOOL, loc };
+          return afterStmts(stmts, result, loc);
         }
         // A standalone side: the answer is static (the target slot can
         // only hold the named class; a standalone operand's runtime class
@@ -483,7 +484,7 @@ export function dynInstanceOfProgramClass(L: Lowerer, left: IrExpr, target: Clas
       return { kind: "instanceOf", value: left, className: target.def.name, type: BOOL, loc };
     }
     if (left.kind === "varRef") {
-      return { kind: "boolLit", value, type: BOOL, loc };
+      return inPlaceOf(left, { kind: "boolLit", value, type: BOOL, loc });
     }
     L.unsupported(
       "SC1090",

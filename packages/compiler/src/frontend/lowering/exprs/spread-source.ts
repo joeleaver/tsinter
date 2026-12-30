@@ -4,6 +4,7 @@ import type { Lowerer } from "../lowerer.js";
 import { F64, IrExpr, IrType, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
 import { mapPairs } from "../containers/map.js";
 import { bindOnce } from "./operands.js";
+import { withTest } from "./carried-tests.js";
 import { presentIterableObject } from "./present.js";
 
 /** The spread source `src` as a fresh array of its elements, or `src`
@@ -38,9 +39,7 @@ export function spreadSourceArray(L: Lowerer, src: IrExpr, elem: IrType, loc: Sr
           type,
           loc,
         };
-        const tested = message === undefined ? r : presentIterableObject(L, r, message);
-        if (tested.kind !== "present") return values;
-        return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: { ...tested, only: "test" }, loc }], result: values, type, loc };
+        return message === undefined ? values : withTest(values, presentIterableObject(L, r, message));
       });
     }
   }

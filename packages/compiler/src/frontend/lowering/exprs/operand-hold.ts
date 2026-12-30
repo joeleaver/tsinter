@@ -21,6 +21,7 @@ import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { THIS_BINDING } from "../fn-ctx.js";
 import { holdLengths, readsLength } from "../tuple-length.js";
 import { droppableStatic, mayRunCode, pureReemittable } from "./operands.js";
+import { afterStmts, testedNow } from "./carried-tests.js";
 
 /** May `e`, already lowered, be read after Node's place for it, with no
  * hidden local? Only where evaluating it has no effect (droppableStatic)
@@ -37,10 +38,11 @@ export function readableLater(L: Lowerer, e: IrExpr, later?: readonly IrExpr[]):
 
 /** What to read in place of `e` after the later operands: `e` itself where
  * readableLater allows it, or `e` with its tuple lengths held (in `stmts`,
- * at this place) where only they stand in the way. Null for any other,
+ * at this place) where only they stand in the way. Its tests run at this
+ * place too. Null for any other,
  * which the caller holds in a local of its own. */
 export function readLater(L: Lowerer, e: IrExpr, stmts: IrStmt[], loc: SrcLoc, later?: readonly IrExpr[]): IrExpr | null {
-  if (readableLater(L, e, later)) return e;
+  if (readableLater(L, e, later)) return testedNow(e, stmts);
   return droppableStatic(e) && fixedValue(L, e) ? holdLengths(L, e, stmts, loc) : null;
 }
 
@@ -63,7 +65,11 @@ export function holdOperands(L: Lowerer, operands: readonly IrExpr[], label: str
  * something evaluated in `f`'s answer before `e` is read may change it
  * (`later`, or unknown where omitted). */
 export function heldFirst(L: Lowerer, e: IrExpr, later: readonly IrExpr[] | undefined, label: string, loc: SrcLoc, f: (e: IrExpr) => IrExpr): IrExpr {
-  if (readableLater(L, e, later)) return f(e);
+  if (readableLater(L, e, later)) {
+    const tests: IrStmt[] = [];
+    const now = testedNow(e, tests);
+    return afterStmts(tests, f(now), loc);
+  }
   const t = L.declareHiddenLocal(label, e.type);
   const result = f({ kind: "varRef", localId: t.id, type: e.type, loc });
   return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: e, loc }], result, type: result.type, loc };
@@ -80,7 +86,7 @@ export function heldFirst(L: Lowerer, e: IrExpr, later: readonly IrExpr[] | unde
  * (readableAfter, literal-key.ts). */
 export function holdWriteOperands(L: Lowerer, operands: readonly IrExpr[], label: string, loc: SrcLoc, stmts: IrStmt[]): IrExpr[] {
   return operands.map((e, i): IrExpr => {
-    if (staysInWrite(L, e, operands.slice(i + 1))) return e;
+    if (staysInWrite(L, e, operands.slice(i + 1))) return testedNow(e, stmts);
     const t = L.declareHiddenLocal(label, e.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };

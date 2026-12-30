@@ -31,12 +31,13 @@ import { foldedStringKeyOf } from "./object-literal-keys.js";
 import { heldFirst } from "./operand-hold.js";
 import { droppableStatic, bindOnce, holdGetterRead, pureReemittable } from "./operands.js";
 import { lowerPrivateIn } from "./private-in.js";
-import { mayBeMissing, presentForIn } from "./present.js";
+import { presentForIn } from "./present.js";
 import { probeLowerDyn } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { undefThrowGuard } from "./undef-guards.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
 import { lowerProtoIn } from "../proto-literal/reads.js";
+import { inPlaceOf, withTest } from "./carried-tests.js";
 
 /** `"key" in v` — the key-presence test. Three lowered receivers:
    * process.env (getenv(3) presence — Node-exact, an empty value still
@@ -155,7 +156,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         const handle = L.lowerExpr(expr.right);
         if (handle.type.kind !== "f64") L.unsupported("SC1090", expr, `'in' on a '${L.fmt(handle.type)}' value typed as a timer handle`);
         const yes: IrExpr = { kind: "boolLit", value: true, type: BOOL, loc };
-        return droppableStatic(handle) ? yes : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: handle, loc }], result: yes, type: BOOL, loc };
+        return droppableStatic(handle) ? inPlaceOf(handle, yes) : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: handle, loc }], result: yes, type: BOOL, loc };
       }
     }
     if (key === null) {
@@ -236,8 +237,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
    * that may be missing is tested (a caught value never is). */
   function alwaysHas(L: Lowerer, recv: IrExpr, key: string, loc: SrcLoc): IrExpr {
     const yes: IrExpr = { kind: "boolLit", value: true, type: BOOL, loc };
-    if (!mayBeMissing(L, recv)) return yes;
-    return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: presentForIn(L, recv, key), loc }], result: yes, type: BOOL, loc };
+    return withTest(yes, presentForIn(L, recv, key));
   }
 
   /** inWithKey over the lowered receiver `recv0`. */
@@ -443,7 +443,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         // S015 (lead ruling): an Object.prototype name the class lacks.
         if (!has && OBJECT_PROTO_NAMES.has(key)) return protoInFenceExpr(L, operand, loc);
         const answer: IrExpr = { kind: "boolLit", value: has, type: BOOL, loc };
-        return operand === recv && droppableStatic(recv) ? answer : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: operand, loc }], result: answer, type: BOOL, loc };
+        return operand === recv && droppableStatic(recv) ? inPlaceOf(recv, answer) : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: operand, loc }], result: answer, type: BOOL, loc };
       }
     }
     if (recv.type.kind !== "record") {
@@ -461,7 +461,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
     // A tuple's keys are its type's while its length is (SEMANTICS.md S164).
     const guardedIn = (answer: IrExpr): IrExpr =>
       shape.tuple === true ? { kind: "seqExpr", stmts: [tupleCheckStmt(inGuard, loc)], result: answer, type: BOOL, loc }
-      : inGuard === recv ? answer : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: inGuard, loc }], result: answer, type: BOOL, loc };
+      : inGuard === recv ? inPlaceOf(recv, answer) : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: inGuard, loc }], result: answer, type: BOOL, loc };
     const field = shape.fields.find((f) => f.name === key);
     if (field) {
       if (field.type.kind === "union" && L.armTag(field.type.unionId, UNDEFINED_T) >= 0) {

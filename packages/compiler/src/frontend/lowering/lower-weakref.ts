@@ -14,6 +14,8 @@ import { nodeThrowExpr } from "./lower-errors.js";
 import { mayBeMissing, present, presentRecv } from "./exprs/present.js";
 import { locOf } from "../program.js";
 import { BOOL, DYN, F64, STRING, SYMBOL_T, UNDEFINED_T, typeKey, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
+import { withTest, withTestBehind } from "./exprs/carried-tests.js";
+import { pureReemittable } from "./exprs/operands.js";
 
 function recordField(L: Lowerer, t: ReturnType<Lowerer["mapTypeOf"]>, field: string) {
   if (t?.kind !== "record") return null;
@@ -55,7 +57,11 @@ export function lowerWeakRefNew(L: Lowerer, expr: ts.NewExpression, symbol: ts.S
     stmts.push({ kind: "varDecl", localId: d.id, init: target, loc });
     value = { kind: "varRef", localId: d.id, type: target.type, loc };
     stmts.push(weakTargetCheck(L, value, "WeakRef: invalid target", loc));
-  } else value = present(L, target, { text: "WeakRef: invalid target" });
+  } else {
+    const why = { text: "WeakRef: invalid target" };
+    if (pureReemittable(target)) value = withTest(target, present(L, target, why));
+    else if (mayBeMissing(L, target)) value = withTestBehind(L, target, (read) => present(L, read, why));
+  }
   const lit: IrExpr = { kind: "recordLit", fields: [{ name: "%weakref", value }], type: slot.rec, loc };
   return stmts.length === 0 ? lit : { kind: "seqExpr", stmts, result: lit, type: slot.rec, loc };
 }

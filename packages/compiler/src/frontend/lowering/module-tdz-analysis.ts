@@ -174,10 +174,6 @@ export function analyzeModuleTdz(L: Lowerer, parts: readonly FileParts[]): Modul
       if (cluster !== null) refuseNamespaces(sf);
     }
     scopeOf.set(sf, cluster);
-    // (`import m = require("./m.cts")` is no edge of the import graph here.)
-    const unseenEdge = sf.statements.some((s) => ts.isImportEqualsDeclaration(s) && ts.isExternalModuleReference(s.moduleReference));
-    if (cluster === null && !unseenEdge) tdz.settled.add(sf.fileName);
-    if (orderedImportsOf(L.program, sf).some(({ dep }) => dep === sf)) tdz.selfImporting.add(sf.fileName);
     tdz.files.push(sf);
     analyzeFile(L, tdz, sf, cluster, syncInert);
   }
