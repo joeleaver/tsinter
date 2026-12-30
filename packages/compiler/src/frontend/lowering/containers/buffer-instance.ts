@@ -2,9 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, BYTES_U8, DYN, F64, IrExpr, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
-import { present } from "../exprs/present.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
-import { missingFill } from "./missing-fill.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { bufEncoding, type BufEnc } from "./buf-encoding.js";
@@ -122,9 +120,7 @@ export function lowerBufferInstanceMethod(L: Lowerer, call: ts.CallExpression,
     let needle: IrExpr;
     let align = 1;
     if (vT?.kind === "string") {
-      needle = present(L, L.lowerExprExpecting(args[0]!, STRING), {
-        arg: 'The "value" argument must be one of type number or string or an instance of Buffer or Uint8Array. Received undefined',
-      });
+      needle = L.lowerExprExpecting(args[0]!, STRING);
       if (encName === "utf16le") align = 2;
     } else if (vT?.kind === "bytes" && vT.elem === "u8") {
       needle = L.lowerExpr(args[0]!);
@@ -162,7 +158,7 @@ export function lowerBufferInstanceMethod(L: Lowerer, call: ts.CallExpression,
     const receiver = lowerMemberRecv(L, access);
     if (vT?.kind === "string") {
       const enc = encNode ? bufEncoding(L, ".fill", encNode, true) : { canonical: "utf8", guard: null };
-      const s = present(L, L.lowerExprExpecting(args[0]!, STRING), missingFill(encNode, enc.guard === null, enc.canonical, idxNodes.length));
+      const s = L.lowerExprExpecting(args[0]!, STRING);
       const encLit: IrExpr = { kind: "strLit", value: enc.canonical, type: STRING, loc };
       return guardedOperands(L, enc.guard, [receiver, s, ...idx], [], ([r, v, ...i]) =>
         ({ kind: "bytesIntrinsic", method: "fillStr", receiver: r!, args: [v!, encLit, ...i], type: BYTES_U8, loc }), loc);

@@ -11,7 +11,6 @@ import {
   SrcLoc,
   arrayOf,
 } from "../../../ir/nodes.js";
-import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
@@ -38,7 +37,7 @@ export function lowerWasmBytesSortCall(
     const badGate = lowerBadSortComparator(L, argNode, access.expression, bytesT, loc);
     if (badGate !== null) return badGate;
   }
-  const receiver = lowerMemberRecv(L, access);
+  const receiver = L.lowerExpr(access.expression);
   let fnArg: IrExpr | null = null;
   if (argNode !== undefined && !isUndefinedArg) {
     fnArg = L.lowerExpr(argNode);
@@ -85,8 +84,7 @@ export function lowerWasmBytesSortCall(
 function buildWasmBytesSortFn(name: string, bytesT: IrType & { kind: "bytes" }, fnT: IrType | undefined, copyFirst: boolean, guarded: boolean, loc: SrcLoc): IrFunction {
   const listT = arrayOf(F64);
   const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
-  // (the call tests it)
-  const a: IrExpr = { kind: "varRef", localId: "a.0", known: true, type: bytesT, loc };
+  const a = ref("a.0", bytesT);
   const list = ref("l.0", listT);
   const i = ref("i.0", F64);
   const typedSort = (args: IrExpr[]): IrExpr => ({

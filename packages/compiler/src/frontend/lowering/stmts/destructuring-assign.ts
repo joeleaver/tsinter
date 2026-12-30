@@ -13,7 +13,6 @@ import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { undefArmDefault } from "./binding-defaults.js";
 import { checkerStringSource, patternKeyNameOf } from "./destructure-common.js";
-import { presentPattern } from "../exprs/present.js";
 import { destructurePatternMessage, nullishPatternText, renderDestrSource, undefDestrGuard } from "./destructure-nullish.js";
 import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from "./destructuring-assign-targets.js";
 
@@ -110,9 +109,6 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
       const msg = destructurePatternMessage(target, rhs !== null ? renderDestrSource(rhs) : null, "undefined");
       init = undefDestrGuard(L, init, msg, loc);
     }
-    init = presentPattern(L, init, ts.isObjectLiteralExpression(target)
-      ? destructurePatternMessage(target, rhs !== null ? renderDestrSource(rhs) : null, "undefined")
-      : "undefined is not iterable (cannot read property Symbol(Symbol.iterator))");
     const tmp = L.declareHiddenLocal("%destr", init.type);
     const out: IrStmt[] = [{ kind: "varDecl", localId: tmp.id, init, loc }];
     const tmpRef = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: init.type, loc });

@@ -496,37 +496,24 @@ export const urlwSearchParamsPart = {
     });
   },
 
-  /** new URLSearchParams(string[][]). `tested`: the list, a row or a text may
-   * be missing (SEMANTICS.md S119): no list is an empty one, a missing text
-   * reads "undefined". */
-  spFromPairsFn(tested: boolean): number {
+  /** new URLSearchParams(string[][]) */
+  spFromPairsFn(): number {
     const outer = this.deps.strVecVec();
     const inner = this.deps.strVec();
-    return this.fn(tested ? "spFromPairsTested" : "spFromPairs", [this.ref(outer.struct)], [this.spRef()], (f, $) => {
+    return this.fn("spFromPairs", [this.ref(outer.struct)], [this.spRef()], (f, $) => {
       const VV = 0;
       const SP = f.local(this.spRef());
       const I = f.local(I32);
       const ROW = f.local(this.ref(inner.struct));
-      const notAPair = (): void => {
-        this.throwType($, "Each query pair must be an iterable [name, value] tuple", "ERR_INVALID_TUPLE");
-        $.ret($.nul(this.spType()));
-      };
-      const T = tested ? f.local(this.sRef) : 0;
-      const push = (at: 0 | 1): void => {
-        const text = $.aget(inner.bufType, $.get(inner.struct, BUF, $.l(ROW)), $.i(at));
-        const flat = $.flat(this.S, text);
-        if (tested) $.if($.isNull(text), () => $.put(T, this.lit($, "undefined")), () => $.put(T, flat));
-        $.run(this.spPushFn(), $.l(SP), $.call(this.wellFormedFn(), tested ? $.l(T) : flat));
-      };
       $.put(SP, $.call(this.spNewFn()));
-      if (tested) $.if($.isNull($.l(VV)), () => $.ret($.l(SP)));
       $.for(I, $.i(0), $.get(outer.struct, LEN, $.l(VV)), () => {
-        const row = $.aget(outer.bufType, $.get(outer.struct, BUF, $.l(VV)), $.l(I));
-        if (tested) $.if($.isNull(row), notAPair);
-        $.put(ROW, $.cast(inner.struct, row));
-        $.if($.ne($.get(inner.struct, LEN, $.l(ROW)), $.i(2)), notAPair);
-        push(0);
-        push(1);
+        $.put(ROW, $.cast(inner.struct, $.aget(outer.bufType, $.get(outer.struct, BUF, $.l(VV)), $.l(I))));
+        $.if($.ne($.get(inner.struct, LEN, $.l(ROW)), $.i(2)), () => {
+          this.throwType($, "Each query pair must be an iterable [name, value] tuple", "ERR_INVALID_TUPLE");
+          $.ret($.nul(this.spType()));
+        });
+        $.run(this.spPushFn(), $.l(SP), $.call(this.wellFormedFn(), $.flat(this.S, $.aget(inner.bufType, $.get(inner.struct, BUF, $.l(ROW)), $.i(0)))));
+        $.run(this.spPushFn(), $.l(SP), $.call(this.wellFormedFn(), $.flat(this.S, $.aget(inner.bufType, $.get(inner.struct, BUF, $.l(ROW)), $.i(1)))));
       });
       $.do($.l(SP));
     });

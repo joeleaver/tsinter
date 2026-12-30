@@ -184,16 +184,6 @@ export const libRunPart = {
         const bl = params.length + extraLocals.length;
         extraLocals.push(this.bytesB.bytesRef(), I32);
         c.localGet(resLocal);
-        if (ex.mayMiss === true) {
-          c.refIsNull();
-          c.ifVoid();
-          this.pushStrLitInto(c, `the result of ${ex.name}`);
-          this.pushStrLitInto(c, ex.result);
-          this.pushStrLitInto(c, "undefined");
-          c.call(this.libFence());
-          c.end();
-          c.localGet(resLocal);
-        }
         if (ex.result === "string") {
           this.emitFlat(c);
           c.call(this.bytesB.fromStrHelper("utf8", "internal"));

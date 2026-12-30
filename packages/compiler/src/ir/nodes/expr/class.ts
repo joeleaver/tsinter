@@ -213,7 +213,7 @@ export type IrExprClass =
    * (frontend/lowering/record-attrs/table.ts). */
   | { kind: "arrExtras"; value: IrExpr; table?: IrExpr; type: IrType; loc: SrcLoc }
   /** Field read `obj.f`. Refcounted fields come out retained (+1). */
-  | { kind: "fieldGet"; obj: IrExpr; className: string; field: string; known?: true; type: IrType; loc: SrcLoc }
+  | { kind: "fieldGet"; obj: IrExpr; className: string; field: string; type: IrType; loc: SrcLoc }
   /** Record literal `{ a: 1, b: "x" }`. `type` is the record type; `fields`
    * are in SOURCE order (JS evaluates property values in source order) and
    * cover the shape's fields exactly once each (validated — a source literal
@@ -247,7 +247,7 @@ export type IrExprClass =
    * tuple's position belongs to a reader that takes the arity from the
    * type, so where the shape `opens` it stops when the length differs
    * (SEMANTICS.md S164). */
-  | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; single?: true; known?: true; type: IrType; loc: SrcLoc }
+  | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; single?: true; type: IrType; loc: SrcLoc }
   /** Dynamic-keyed record read `r[k]` (string key, evaluated at runtime).
    * Declared fields are tried FIRST (an emitted string-switch — field
    * access exactness is preserved: a declared name always answers from the

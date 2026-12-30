@@ -23,7 +23,6 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { lowerArrayFromIterable } from "../stdlib-members/iterables.js";
-import { present } from "../exprs/present.js";
 import { undefIterGuard } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
@@ -51,9 +50,7 @@ export function lowerTypedArrayFromCall(L: Lowerer, call: ts.CallExpression, acc
     L.noLowering(`${ctor}.from with ${args.length} arguments`, call, `${ctor}.from(source) and ${ctor}.from(source, (v, k) => n) are the lowered forms`);
   }
   const srcNode = args[0]!;
-  const lowered = L.lowerExpr(srcNode);
-  const src = lowered.type.kind === "array" || lowered.type.kind === "bytes"
-    ? present(L, lowered, { text: "undefined is not iterable (cannot read property Symbol(Symbol.iterator))" }) : lowered;
+  const src = L.lowerExpr(srcNode);
   if (args.length === 1) {
     if (src.type.kind === "array" && src.type.elem.kind === "f64") return { kind: "bytesNew", source: src, bytesKind: "Uint8Array", type, loc };
     if (typeEquals(src.type, type)) return { kind: "bytesNew", source: src, bytesKind: "Uint8Array", type, loc };

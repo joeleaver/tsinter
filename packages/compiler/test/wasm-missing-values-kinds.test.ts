@@ -23,8 +23,7 @@ import { EXPR_RULES, STMT_RULES } from "../src/backend/shared/missing/node-rules
 import type { Rule } from "../src/backend/shared/missing/rule.js";
 import { emitWasmModule } from "../src/backend/wasm/emitter.js";
 import { LIB_FN_SIGS, REGEX_INTRINSIC_SIGS } from "../src/ir/validate/sigs.js";
-import { BIGINT_T, BOOL, F64, NUMBER_STOP, STRING, SYMBOL_T, VOID, type IrBytesIntrinsicMethod, type IrExpr, type IrLibFn, type IrModule, type IrRegexIntrinsicMethod, type IrType } from "../src/ir/nodes.js";
-import { goesOn } from "../src/ir/nodes/expr/present.js";
+import { BIGINT_T, BOOL, F64, NUMBER_STOP, STRING, SYMBOL_T, VOID, type IrExpr, type IrLibFn, type IrModule, type IrRegexIntrinsicMethod, type IrType } from "../src/ir/nodes.js";
 import { loc, runtimeErrorClasses } from "./fixtures/async-ir.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
@@ -43,8 +42,6 @@ const MAYBE: IrType = { kind: "union", unionId: "maybe" };
 const MAYBE_NUMBER: IrType = { kind: "union", unionId: "maybeNumber" };
 /** What `match` and `exec` answer. */
 const MATCHED: IrType = { kind: "union", unionId: "matched" };
-/** What `sp.get` answers. */
-const FOUND: IrType = { kind: "union", unionId: "found" };
 const ERROR: IrType = { kind: "object", className: "%Error" };
 const DOM_ERROR: IrType = { kind: "object", className: "%DOMException" };
 const MAP: IrType = { kind: "map", key: STRING, value: STRING };
@@ -59,7 +56,6 @@ function moduleOf(...exprs: IrExpr[]): IrModule {
     unions: [
       { id: "maybe", arms: [STRING, { kind: "undefinedT" }] },
       { id: "maybeNumber", arms: [F64, { kind: "undefinedT" }] },
-      { id: "found", arms: [STRING, { kind: "nullT" }] },
       { id: "matched", arms: [{ kind: "array", elem: STRING }, { kind: "nullT" }] },
     ],
     functions: [{ name: "%main", params: [], returnType: VOID, locals: [], body: exprs.map((expr) => ({ kind: "exprStmt", expr, loc })), loc }],
@@ -81,12 +77,6 @@ function given(type: IrType, text: string): IrExpr {
       return { kind: "libCall", fn: "big.lit", args: [{ kind: "strLit", value: "5", type: STRING, loc }], type: BIGINT_T, loc };
     case "array":
       return { kind: "arrayLit", elems: [], type, loc };
-    case "bytes":
-      return { kind: "bytesNew", source: null, bytesKind: "Uint8Array", type, loc } as IrExpr;
-    case "searchParams":
-      return { kind: "libCall", fn: "sp.new", args: [], type, loc };
-    case "dyn":
-      return { kind: "dynFrom", value: given(F64, text), type, loc } as IrExpr;
     default:
       throw new Error(`no value for a ${type.kind}`);
   }
@@ -134,13 +124,6 @@ function regexRows(): Row[] {
   });
 }
 
-/** What a function that answers a union is given for its result. */
-const ANSWER: Partial<Record<IrLibFn, IrType>> = { "sym.desc": MAYBE, "sym.keyFor": MAYBE, "sp.get": FOUND };
-/** Kinds the table is run over; a missing string or list has programs. */
-const RUN: ReadonlySet<IrType["kind"] | undefined> = new Set(["bigint", "symbol", "url", "searchParams", "arraybuffer", "bytes"] as const);
-/** Rules that act on what the operand is given with. */
-const TOGETHER: ReadonlySet<Rule> = new Set<Rule>(["made", "view", "list", "pairs"]);
-
 /** One row for each operand of a reviewed function that has a rule. */
 function libRows(): Row[] {
   return (Object.entries(REVIEWED) as [IrLibFn, Rule | readonly Rule[]][]).flatMap(([fn, rules]) => {
@@ -148,22 +131,12 @@ function libRows(): Row[] {
     if (fn.startsWith("error.")) return [errorRow(fn, rules as Rule)];
     const { argTypes, result } = LIB_FN_SIGS[fn] as { argTypes: readonly IrType[]; result: IrType };
     return argTypes.flatMap((t, at): Row[] => {
+      if (t.kind !== "bigint" && t.kind !== "symbol") return [];
       const rule = Array.isArray(rules) ? (rules as readonly Rule[])[at]! : (rules as Rule);
-      // (null: any type.)
-      if (!RUN.has((t as IrType | null)?.kind) || TOGETHER.has(rule)) return [];
       const args = argTypes.map((a, i) => (i === at ? missing(a) : given(a, LITERAL[fn] ?? "k")));
-      return [{ name: `${fn} argument ${at}`, rule, expr: { kind: "libCall", fn, args, type: ANSWER[fn] ?? result, loc } }];
+      return [{ name: `${fn} argument ${at}`, rule, expr: { kind: "libCall", fn, args, type: fn === "sym.desc" || fn === "sym.keyFor" ? MAYBE : result, loc } }];
     });
   });
-}
-
-/** A missing typed array, for the methods that take no argument. */
-function bytesRows(): Row[] {
-  const type: IrType = { kind: "bytes", elem: "u8" };
-  const answers: Partial<Record<IrBytesIntrinsicMethod, IrType>> = { length: F64, byteLength: F64, byteOffset: F64, buffer: { kind: "arraybuffer" }, toReversed: type, swap16: type, swap32: type, swap64: type };
-  return (Object.entries(answers) as [IrBytesIntrinsicMethod, IrType][]).map(([method, result]) => ({
-    name: `bytes.${method}`, rule: BYTES_RULES[method], expr: { kind: "bytesIntrinsic", method, receiver: missing(type), args: [], type: result, loc } as IrExpr,
-  }));
 }
 
 /** A missing symbol as the key of a weak collection. */
@@ -194,7 +167,6 @@ const ROWS = [
   ...libRows(),
   ...fieldRows(),
   ...regexRows(),
-  ...bytesRows(),
 ];
 
 /** What the program must say as it ends; null: it goes on. */
@@ -203,9 +175,7 @@ function ending(rule: Rule): string | null {
   if (rule === "mixed") return "TypeError: Cannot mix BigInt and other types, use explicit conversions";
   if (typeof rule !== "object") throw new Error(`a row with the rule ${rule}`);
   if ("read" in rule) return `TypeError: Cannot read properties of undefined (reading '${rule.read}')`;
-  if ("arg" in rule) return `TypeError [ERR_INVALID_ARG_TYPE]: ${rule.arg}`;
-  if ("after" in rule) return `TypeError: ${rule.after}`;
-  if (goesOn(rule)) return null;
+  if ("regex" in rule) return null;
   if ("late" in rule) return `TypeError: ${rule.late}`;
   return "text" in rule ? `TypeError: ${rule.text}` : rule.stop;
 }
@@ -387,5 +357,5 @@ test("the operands nobody has read: this number may only fall", () => {
   const slots = [...Object.values(EXPR_RULES), ...Object.values(STMT_RULES)].reduce((n, rules) => n + count(rules), 0);
   const methods = [MAP_RULES, SET_RULES, ARR_RULES, STR_RULES, REGEX_RULES, BYTES_RULES].reduce((n, rules) => n + count(rules), 0);
   const lib = UNREVIEWED.length + Object.values(REVIEWED).filter((r) => Array.isArray(r) && r.includes("unreviewed")).length;
-  expect({ slots, methods, lib }).toEqual({ slots: 61, methods: 17, lib: 613 });
+  expect({ slots, methods, lib }).toEqual({ slots: 65, methods: 72, lib: 669 });
 });

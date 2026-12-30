@@ -14,7 +14,6 @@ import { builtinTokenUseOk } from "../exprs/builtin-tokens.js";
 import { isMatchSliceType, lowerGroupsProjection, matchResultNamedGroupsOf } from "../exprs/regex-groups.js";
 import { requiresDynamicDiag } from "../../../diagnostics/registry/dynamic.js";
 import { checkerStringSource, staticStringPattern, patternKeyNameOf } from "./destructure-common.js";
-import { presentPattern } from "../exprs/present.js";
 import { destructureNullishMessage, undefDestrCheck } from "./destructure-nullish.js";
 import { isVarDeclared } from "./hoisting.js";
 import { enginePatternSpec } from "./jsval-patterns.js";
@@ -263,7 +262,6 @@ import { enginePatternSpec } from "./jsval-patterns.js";
         };
       }
     }
-    if (ts.isObjectBindingPattern(decl.name)) init = presentPattern(L, init, destructureNullishMessage(decl, "undefined"));
     const tmp = L.declareHiddenLocal("%destr", init.type);
     out.push({ kind: "varDecl", localId: tmp.id, init, loc });
     // Unit U (SEMANTICS.md S119): a record, class or union slot holding undefined
