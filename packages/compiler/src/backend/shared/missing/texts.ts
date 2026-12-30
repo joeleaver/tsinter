@@ -15,5 +15,4 @@ export const BUFFER_FROM: { arg: string } = {
 export const NAMED_BY_THE_CALL: Rule = { stop: "a method of a typed array holding undefined (Node throws a catchable TypeError — SEMANTICS.md S119 (a))" };
 export const ITERATING: Rule = { stop: "iterating a value holding undefined (Node throws a catchable TypeError — SEMANTICS.md S119 (a))" };
 /** The host gets a pointer and a length; there is no `undefined` to give it. */
-export const TEXT_TO_THE_HOST: Rule = { stop: "a string holding undefined given to the host, which takes a text (Node would pass undefined — SEMANTICS.md S119 (a))" };
 export const TO_THE_HOST: Rule = { stop: "a typed array holding undefined given to the host, which takes a list (Node would pass undefined — SEMANTICS.md S119 (a))" };

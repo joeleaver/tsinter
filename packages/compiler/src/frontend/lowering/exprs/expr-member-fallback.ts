@@ -268,7 +268,6 @@ export function lowerMemberLastResort(L: Lowerer, expr: ts.PropertyAccessExpress
           shapeId: recvLowered.type.shapeId,
           key: { kind: "strLit", value: expr.name.text, type: STRING, loc: locOf(expr.name) },
           overflowOnly: true,
-          written: true,
           type: recvShape.indexValue,
           loc,
         },

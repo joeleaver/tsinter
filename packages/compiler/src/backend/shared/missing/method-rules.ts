@@ -34,11 +34,12 @@ export const SET_RULES: Record<IrSetIntrinsicMethod, Rule> = {
 };
 
 /** The rule for argument `i` of a Map's or Set's method. A missing key or
- * element is one like any other, but a weak collection takes none. */
+ * element is one like any other, but a weak collection takes none. A
+ * missing object is stored there, as before. */
 export function keyRule(method: IrMapIntrinsicMethod | IrSetIntrinsicMethod, of: IrType, i: number): Rule {
   if (i !== 0) return "answers";
-  if (of.kind === "map" && of.weak === true && method === "set") return { late: WEAK_MAP_KEY_MSG };
-  if (of.kind === "set" && of.weak === true && method === "add") return { late: WEAK_SET_MSG };
+  if (of.kind === "map" && of.weak === true && method === "set") return of.key.kind === "symbol" ? { late: WEAK_MAP_KEY_MSG } : "unreviewed";
+  if (of.kind === "set" && of.weak === true && method === "add") return of.elem.kind === "symbol" ? { late: WEAK_SET_MSG } : "unreviewed";
   return "answers";
 }
 

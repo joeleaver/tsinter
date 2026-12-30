@@ -125,7 +125,7 @@ export function lowerMemberRecv(L: Lowerer, access: ts.PropertyAccessExpression)
       // The tuple is checked here, where Node reads the method off it; its
       // positions are copied once the arguments have run.
       const want = L.mapTypeOf(L.typeOf(access.expression));
-      const tuple = access.questionDotToken ? value : presentRecv(L, access, undefRecvGuardFor(L, access, value));
+      const tuple = access.questionDotToken ? value : undefRecvGuardFor(L, access, value);
       return tupleRecvCopy(L, access, tuple, want?.kind === "array" ? want.elem : undefined);
     }
     const receiver = tupleUnderArrayType(L, access.expression, value);

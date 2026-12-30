@@ -121,7 +121,7 @@ export const UNREVIEWED = [
   "fsp.mkdirRecursive", "fsp.mkdirRecursiveMode", "fsp.writeFileMode", "fsp.writeFileExclMode", "fsp.unlink", "fsp.realpath", "fsp.mkdtemp",
   "fsp.copyFile", "fsp.access", "fsp.rmOpts", "fsp.chmod", "fsp.readdir", "fsp.rm", "fsp.stat", "process.envGet", "process.envSet",
   "process.envUnset", "process.kill", "process.stdoutWrite", "process.stderrWrite", "error.new", "error.newCoded", "error.nodeThrow",
-  "global.undefRead", "global.tdzCheck", "error.toString",
+  "global.undefRead", "global.tdzCheck", "class.name", "error.toString",
   "error.domClone", "dyn.errInstanceofClass", "dyn.keyGuard", "dyn.keyText", "error.stackReset", "dyn.hasOwn",
   "dyn.packPushSpread", "om.delete", "om.builtinValue", "console.call", "console.stop", "console.voidResult", "om.dynClass", "regex.new",
   "emitter.ctor", "emitter.on", "emitter.off", "emitter.onDyn", "emitter.offDyn", "emitter.onGen", "emitter.offGen", "emitter.emitGen",
@@ -142,7 +142,7 @@ export const UNREVIEWED = [
   "insp.refWrap", "insp.key", "insp.end", "strdec.write", "strdec.next", "strdec.end", "rl.question", "rl.onClose", "dc.channel", "dc.subscribe",
   "dc.unsubscribe", "dc.hasSubscribers", "dc.tracingChannel", "async.queueJob", "date.parseGetTime",
   "text.decode", "fs.mkdirRecursiveSync", "fs.rmOptsSync", "fs.rmRetrySync",
-  "fs.mkdtempSync", "fs.accessSync", "fs.readFdSync", "string.fromCharCode", "string.raw", "sym.new", "sym.for", "big.fromStr", "big.truthy",
+  "fs.mkdtempSync", "fs.accessSync", "fs.readFdSync", "string.fromCharCode", "string.lastIndexOf", "string.raw", "sym.new", "sym.for", "big.fromStr", "big.truthy",
 ] as const satisfies readonly IrLibFn[];
 
 type Reviewed = Exclude<IrLibFn, (typeof NO_REFERENCE)[number] | (typeof UNREVIEWED)[number]>;
@@ -171,7 +171,6 @@ export const REVIEWED: Record<Reviewed, Rule | readonly Rule[]> = {
   "big.dvSet": [NAMED_BY_THE_CALL, "scalar", "answers", "scalar"],
   "big.bufRead": [NAMED_BY_THE_CALL, "scalar", "made"],
   "big.dvGet": [NAMED_BY_THE_CALL, "scalar", "scalar", "made"],
-  "class.name": { read: "name" },
   "sym.desc": { read: "description" },
   "sym.keyFor": { text: "undefined is not a symbol" },
   // (`x.toString()` in the program is tested by the lowering; inspection
@@ -204,7 +203,6 @@ export const REVIEWED: Record<Reviewed, Rule | readonly Rule[]> = {
   "sp.hasValue": [{ read: "has" }, TEXT, "answers"],
   // The loops of the lowering, which tests the receiver before them.
   ...every(ITERATING, ["sp.keyAt", "sp.valAt"]),
-  "string.lastIndexOf": [{ read: "lastIndexOf" }, TEXT],
   "sp.parse": { str: "" },
   "sp.copy": { empty: true },
   "sp.fromPairs": "pairs",

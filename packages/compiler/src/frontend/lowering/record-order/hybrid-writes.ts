@@ -42,7 +42,6 @@ import {
   digitLead,
   setOrd,
 } from "./ir.js";
-import { mayBeMissing } from "../exprs/present.js";
 import { testable, undefTest, orderedShape, orderFields, lift } from "./shape.js";
 import { materializeHelper, writeHelper } from "./writes.js";
 
@@ -170,7 +169,6 @@ export function hybridWritePass(L: Lowerer, functions: IrFunction[]): void {
       fn.locals.push({ id, name: id, type, mutable: true });
       return id;
     };
-    // (A variable a later operand may write is held already: steadyKeyWrite, exprs/element-write.ts.)
     const once = (e: IrExpr, out: IrStmt[], base: string): IrExpr => {
       if (e.kind === "varRef" || e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit") return e;
       const id = hidden(base, e.type);
@@ -185,10 +183,7 @@ export function hybridWritePass(L: Lowerer, functions: IrFunction[]): void {
       if (shape === null || shape.indexValue === undefined) return null;
       const loc = st["loc"] as SrcLoc;
       const out: IrStmt[] = [];
-      const obj = st["obj"] as IrExpr;
-      // A missing record has no order to read: the write itself throws, last.
-      const mayMiss = st["written"] === true && mayBeMissing(L, obj);
-      const o = once(obj, out, "o");
+      const o = once(st["obj"] as IrExpr, out, "o");
       const k = once(st["key"] as IrExpr, out, "k");
       const r = hidden("r", F64);
       if (kind === "recordKeyDelete") {
@@ -208,10 +203,7 @@ export function hybridWritePass(L: Lowerer, functions: IrFunction[]): void {
       // literal key, a leading digit otherwise).
       const mayNameOptional = !overflowOnly && orderFields(shape).some((f) => f.optional === true);
       const kpre: IrExpr = { kind: "call", callee: kpreHelper(L, shape, overflowOnly, loc), args: [o, k, vUndef], type: F64, loc };
-      const nothing = [...(mayMiss ? [isUndef(o, loc)] : []), ...(mayNameOptional ? [] : [isUndef(ordOf(o, shapeId, loc), loc)])];
-      const init = nothing.length === 0 ? kpre
-        : { kind: "ternary", cond: nothing.reduce((a, b) => or(a, b, loc)), then: num(-2, loc), else_: kpre, type: F64, loc } as IrExpr;
-      out.push({ kind: "varDecl", localId: r, init, loc } as IrStmt);
+      out.push({ kind: "varDecl", localId: r, init: mayNameOptional ? kpre : { kind: "ternary", cond: isUndef(ordOf(o, shapeId, loc), loc), then: num(-2, loc), else_: kpre, type: F64, loc } as IrExpr, loc } as IrStmt);
       out.push({ ...(st as unknown as IrStmt), obj: o, key: k, value: v } as IrStmt);
       const rr = ref(r, F64, loc);
       const maybeIndex: IrExpr = k.kind === "strLit"

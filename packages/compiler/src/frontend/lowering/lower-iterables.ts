@@ -42,7 +42,6 @@ import { dynWalk, iterClose } from "./stmts/dynamic-walk.js";
 import { dynamicWalkMayClose } from "./class-view-iter.js";
 import { dynUndefinedExpr } from "./binding-types.js";
 import { asDynOperand } from "./exprs/unary.js";
-import { presentIterableObject } from "./exprs/present.js";
 import { lowerDestructuringAssign } from "./stmts/destructuring-assign.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -68,10 +67,9 @@ export function classGenIteratorOf(L: Lowerer, t: IrType): ClassGenIterator | nu
 
 /** `recv[Symbol.iterator]()` — GetIterator — as an ordinary method call
  * answering the generator (a generator method's call is its gen-spawn
- * wrapper: the body runs at the first next(), exactly JS). A missing `recv`
- * throws `message` (presentIterableObject's). */
-export function classGenIteratorOpenCall(L: Lowerer, cgi: ClassGenIterator, recv: IrExpr, loc: SrcLoc, message: string | null): IrExpr & { type: GenType } {
-  return accessorCall(L, cgi.className, "sym:iterator", presentIterableObject(L, recv, message), [], cgi.genT, loc) as IrExpr & { type: GenType };
+ * wrapper: the body runs at the first next(), exactly JS). */
+export function classGenIteratorOpenCall(L: Lowerer, cgi: ClassGenIterator, recv: IrExpr, loc: SrcLoc): IrExpr & { type: GenType } {
+  return accessorCall(L, cgi.className, "sym:iterator", recv, [], cgi.genT, loc) as IrExpr & { type: GenType };
 }
 
 /** A RECORD whose shape carries the `[Symbol.iterator]()` slot
@@ -86,17 +84,17 @@ export function recordGenIteratorOf(L: Lowerer, t: IrType): GenType | null {
 /** GetIterator over a GENERATOR-BACKED iterable — a class whose
  * `[Symbol.iterator]()` answers a generator (classGenIteratorOf), or an
  * iterable record (recordGenIteratorOf): the method call answering the
- * generator the protocol then drives. `recv` is evaluated once; missing, it
- * throws `message` (presentIterableObject's). Null for any other value. */
-export function genIterableOpenCall(L: Lowerer, recv: IrExpr, loc: SrcLoc, message: string | null): (IrExpr & { type: GenType }) | null {
+ * generator the protocol then drives. `recv` is evaluated once. Null for
+ * any other value. */
+export function genIterableOpenCall(L: Lowerer, recv: IrExpr, loc: SrcLoc): (IrExpr & { type: GenType }) | null {
   const cgi = classGenIteratorOf(L, recv.type);
-  if (cgi) return classGenIteratorOpenCall(L, cgi, recv, loc, message);
+  if (cgi) return classGenIteratorOpenCall(L, cgi, recv, loc);
   const genT = recordGenIteratorOf(L, recv.type);
   if (genT === null || recv.type.kind !== "record") return null;
   const slotT = iteratorSlotOf(L.shapes.get(recv.type.shapeId)!)!;
   return {
     kind: "callValue",
-    callee: { kind: "recordGet", obj: presentIterableObject(L, recv, message), shapeId: recv.type.shapeId, field: ITERATOR_SLOT, type: slotT, loc },
+    callee: { kind: "recordGet", obj: recv, shapeId: recv.type.shapeId, field: ITERATOR_SLOT, type: slotT, loc },
     args: [],
     type: genT,
     loc,

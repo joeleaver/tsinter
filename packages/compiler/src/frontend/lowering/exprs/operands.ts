@@ -197,32 +197,22 @@ const INERT = new Set<IrExpr["kind"]>([
  * accessor slot's recordGet, or anything outside INERT (a class getter is
  * a call, a dynamic read may be one). False in a program with no getter. */
 export function mayReachGetter(e: IrExpr): boolean {
-  return gettersSpelled && !inert(e);
-}
-
-/** May evaluating the lowered `e` run program code, or write a variable: a
- * call, an assignment, a getter? One that droppableStatic takes does not. */
-export function mayRunCode(e: IrExpr): boolean {
-  return !droppableStatic(e) && !inert(e);
-}
-
-/** Is every node of `n` one of INERT, reading no getter's member? */
-function inert(n: unknown): boolean {
-  if (n === null || typeof n !== "object") return true;
-  if (Array.isArray(n)) return n.every(inert);
-  const r = n as Record<string, unknown>;
-  if (typeof r["kind"] === "string") {
-    if (r["kind"] === "toString") {
-      const operand = r["operand"] as IrExpr;
-      return (operand.type.kind === "string" || operand.type.kind === "f64") && inert(operand);
+  if (!gettersSpelled) return false;
+  const reaches = (n: unknown): boolean => {
+    if (n === null || typeof n !== "object") return false;
+    if (Array.isArray(n)) return n.some(reaches);
+    const r = n as Record<string, unknown>;
+    if (typeof r["kind"] === "string") {
+      if (r["kind"] === "toString") return (r["operand"] as IrExpr).type.kind !== "string" && (r["operand"] as IrExpr).type.kind !== "f64" || reaches(r["operand"]);
+      if (!INERT.has(r["kind"] as IrExpr["kind"])) return true;
+      if (r["kind"] === "recordGet") {
+        const g = n as IrExpr & { kind: "recordGet" };
+        if (g.field.startsWith("%get:") || getterFields?.(g.shapeId, g.field) === true) return true;
+      }
     }
-    if (!INERT.has(r["kind"] as IrExpr["kind"])) return false;
-    if (r["kind"] === "recordGet") {
-      const g = n as IrExpr & { kind: "recordGet" };
-      if (g.field.startsWith("%get:") || getterFields?.(g.shapeId, g.field) === true) return false;
-    }
-  }
-  return Object.keys(r).every((k) => k === "type" || k === "loc" || inert(r[k]));
+    return Object.keys(r).some((k) => k !== "type" && k !== "loc" && reaches(r[k]));
+  };
+  return reaches(e);
 }
 
 /** Is `e` a chain of field reads that may run a getter on the way (`x.v`,

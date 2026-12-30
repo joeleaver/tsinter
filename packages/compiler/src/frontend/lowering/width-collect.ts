@@ -27,15 +27,6 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     }
     return;
   }
-  if (k === "present" && r["only"] !== undefined) {
-    // The test ahead of a tuple's length: a read in place, as the length is,
-    // and none at all ahead of what a length folded to (IrExprPresent.only).
-    if (r["only"] === "test") return;
-    cx.stack.push([r, "value"]);
-    visit(cx, r["value"], "t", r, "value");
-    cx.stack.pop();
-    return;
-  }
   if (cx.L.classRestNoted) collectRecordRest(cx, r);
   const t = r["type"] as IrType | undefined;
   // A composite VALUE in a non-transparent position escapes.

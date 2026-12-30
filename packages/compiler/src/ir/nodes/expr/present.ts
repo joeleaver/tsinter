@@ -37,27 +37,11 @@ export const goesOn = (why: Missing): why is Extract<Missing, { regex: string } 
  * only the source gives the text or the place, elsewhere by
  * backend/shared/missing/add-presence.ts. A program
  * without the shared checks (IrModule.uncheckedMissing) has none. */
-export type IrExprPresent = {
-  kind: "present";
-  value: IrExpr;
-  why: Missing;
-  /** Only the test counts, the value is not used: ahead of a tuple's length,
-   * which is a number ("length"); or of the bigint or the text made from that
-   * number, which is no read of the tuple either ("test"; S125 (J)). */
-  only?: "length" | "test";
-  type: IrType;
-  loc: SrcLoc;
-};
+export type IrExprPresent = { kind: "present"; value: IrExpr; why: Missing; type: IrType; loc: SrcLoc };
 
 /** V8's messages for a key or an element a weak collection can't hold. */
 export const WEAK_MAP_KEY_MSG = "Invalid value used as weak map key";
 export const WEAK_SET_MSG = "Invalid value used in weak set";
-
-/** V8's message for a missing value being iterated, where it does not name the source. */
-export const NOT_ITERABLE_MSG = "undefined is not iterable (cannot read property Symbol(Symbol.iterator))";
-
-/** V8's message for `x instanceof C` with C missing. */
-export const INSTANCEOF_MSG = "Right-hand side of 'instanceof' is not an object";
 
 /** The stop of a bigint operator where Node answers a number, which no bigint slot holds. */
 export const NUMBER_STOP =

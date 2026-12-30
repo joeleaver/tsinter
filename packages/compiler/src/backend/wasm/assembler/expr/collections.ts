@@ -455,11 +455,8 @@ export const exprCollectionsPart = {
           code.unreachable();
           return;
         }
-        if (e.checked !== undefined) this.emitKeyedOperands(e.obj, e.key, null);
-        else {
-          this.walkExpr(e.obj);
-          this.walkExpr(e.key);
-        }
+        this.walkExpr(e.obj);
+        this.walkExpr(e.key);
         code.call(helper);
         return;
       }

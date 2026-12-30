@@ -7,7 +7,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { CompoundOp } from "../surfaces/syntax.js";
 import { classUnionReceiver, lowerClassReceiver } from "../lower-class-unions.js";
 import { bigArith, bigLitOf, bigStep } from "../lower-bigint.js";
-import { keySetReceiver, orderedRecordWrite, steadyKeyWrite, undefWriteGuard } from "./element-write.js";
+import { keySetReceiver, orderedRecordWrite, undefWriteGuard } from "./element-write.js";
 import { checkedDynKeyGet } from "./keyed-reads.js";
 import { probeLowerDyn } from "./probes.js";
 import { ensureConcatString } from "./to-string.js";
@@ -325,7 +325,6 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
         shapeId: target.shapeId,
         key: { kind: "strLit", value: target.field, type: STRING, loc },
         overflowOnly: true,
-        written: true,
         type: t,
         loc,
       };
@@ -417,16 +416,15 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
     // field, so no declared collision exists to validate). The value was
     // coerced into the index-value slot type by the caller.
     if (target.container === "recordOvf") {
-      return steadyKeyWrite(L, {
+      return {
         kind: "recordKeySet",
         obj: target.obj,
         shapeId: target.shapeId,
         key: { kind: "strLit", value: target.field, type: STRING, loc },
         value,
         overflowOnly: true,
-        written: true,
         loc,
-      });
+      };
     }
     if (target.container !== "class") {
       return orderedRecordWrite(L, { kind: "recordSet", obj: target.obj, shapeId: target.shapeId, field: target.field, value, loc }, true);
