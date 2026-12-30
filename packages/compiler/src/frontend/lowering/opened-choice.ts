@@ -22,7 +22,9 @@
  *       The step has none where a refusal is left that closed slots cannot
  *       lift. Here one that is of a noted pair counts as lifted, by the
  *       opening: if closed slots lift every other, the attempt has them, at the
- *       first level that may build the program by the step's own test.
+ *       first level that may build the program by the step's own test, and
+ *       with those of literals (S173) only where none without them may. A
+ *       second go of the step, with those of literals, is part of the step.
  * KNOWN LIMIT: there is no search over rounds. A program that needs opened
  * types and the settings of another round stays refused, or keeps its stop, as
  * without them. Nor is a module opened that was made against another one (the
@@ -113,7 +115,9 @@ export class OpenedChoice {
   constructor(
     private readonly options: LowerOptions,
     private readonly lowerWith: Lower,
-    private readonly slotsIn: (round: RoundSettings) => SlotsOf,
+    private readonly slotsIn: (round: RoundSettings, literals: boolean) => SlotsOf,
+    /** Has the program members that only `ClosedSlots.literals` covers? */
+    private readonly hasLiterals: () => boolean,
     private readonly lineOf: (loc: SrcLoc) => number,
   ) {}
 
@@ -163,15 +167,20 @@ export class OpenedChoice {
    * round's `others` but those that opening `notes` lifts, by the test of
    * last-step.ts; null where none do. */
   private withSlots(plain: Made, others: readonly Made[], notes: OpenedTypes): Made | null {
+    return this.withSlotsOf(false, plain, others, notes) ?? (this.hasLiterals() ? this.withSlotsOf(true, plain, others, notes) : null);
+  }
+
+  /** withSlots, without or with the members of literals. */
+  private withSlotsOf(literals: boolean, plain: Made, others: readonly Made[], notes: OpenedTypes): Made | null {
     const { ambientUnions, tupleArms, closedSlots } = plain.settings;
     const left = (r: LowerResult): LowerResult => ({ ...r, diagnostics: r.diagnostics.filter((d) => !notes.lifts(atKey(d.loc))) });
-    const slots = this.slotsIn(plain.round)(left(plain.result), tupleArms, closedSlots.leftOut);
+    const slots = this.slotsIn(plain.round, literals)(left(plain.result), tupleArms, closedSlots.leftOut);
     if (!slots.some((s) => s.level !== "forwarded" && s.needed && s.mayBuild(true))) {
       for (const { result, settings } of others) for (const s of slots) s.note(left(result), settings.tupleArms, settings.ambientUnions.on);
     }
     const mayCross = this.options.ambientUnions !== false && ambientUnions.used;
     const at = (judge: ClosedSlotChoice, crossing: boolean): Made =>
-      ({ ...plain, settings: { ...plain.settings, ambientUnions: new AmbientUnions(crossing), tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(judge.level), judge } });
+      ({ ...plain, settings: { ...plain.settings, ambientUnions: new AmbientUnions(crossing), tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(judge.level, judge.literals), judge } });
     for (const s of slots) {
       if (s.mayBuild(false)) return at(s, false);
       if (mayCross && s.mayBuild(true)) return at(s, true);
@@ -183,7 +192,7 @@ export class OpenedChoice {
     const settings: KeepingSettings = {
       ambientUnions: new AmbientUnions(s.ambientUnions.on),
       tupleArms: new TupleArms(s.tupleArms.share),
-      closedSlots: new ClosedSlots(s.closedSlots.level),
+      closedSlots: new ClosedSlots(s.closedSlots.level, s.closedSlots.literals),
       recordFamilies: new RecordFamilies(s.recordFamilies.on ? s.recordFamilies : null),
       keptDefaults: new KeptDefaults(false),
       missingTests: new MissingTests(true),

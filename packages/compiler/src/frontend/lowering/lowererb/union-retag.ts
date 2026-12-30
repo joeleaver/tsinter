@@ -18,6 +18,7 @@ import { nearestClassArm } from "../lower-class-unions.js";
 import { holdsIndexTarget } from "../index-targets.js";
 import { tupleOverArray } from "../tuple-pairs.js";
 import type { WidthLift } from "../width-lift.js";
+import { armsHoldOthers, holdsLiteralsFunction } from "../calls/not-its-function.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 import { noteOpening } from "../opened-types.js";
@@ -198,6 +199,9 @@ export const lwUnionRetagPart = {
           this.widthLiftPlan(src, arm) !== null,
       );
       if (candidates.length !== 0 || holdsIndexTarget(this, src) || holdsIndexTarget(this, expected)) return null;
+      // (Nor where a closed slot declines another function: the types that
+      // the checker compared are the same.)
+      if (holdsLiteralsFunction(this, src) || holdsLiteralsFunction(this, expected)) return null;
       what = `a '${this.fmt(src)}' value`;
       if (src.kind === "record") noteOpening(this, src, expected, loc);
     } else {
@@ -356,6 +360,7 @@ export const lwUnionRetagPart = {
     const key = custom === undefined ? `${fromId}:${tag}` : `${fromId}:${tag}:${custom}`;
     const existing = this.narrowHelpers.get(key);
     if (existing) return existing;
+    if (armsHoldOthers(this, from.arms, target)) return null;
     const name = `%union.narrow.${this.narrowHelpers.size}`;
     this.narrowHelpers.set(key, name);
     const fromT: IrType = { kind: "union", unionId: fromId };

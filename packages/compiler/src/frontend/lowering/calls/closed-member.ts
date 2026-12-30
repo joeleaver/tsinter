@@ -39,13 +39,13 @@ export function memberFunctionSlot(L: Lowerer, name: ts.Identifier, compiled: Ir
   const slot = L.mapTypeOf(type);
   if (slot?.kind !== "func" || slot.sole === undefined) return null;
   if (compiled.kind === "func" && typeEquals({ ...compiled, sole: slot.sole }, slot)) return slot;
-  return L.unsupported("SC1090", name, "an overloaded function in an interface member, whose compiled form is not the one its slot has");
+  return L.unsupported("SC1090", name, "an overloaded function in a member, whose compiled form is not the one its slot has");
 }
 
 /** The arguments `nodes` of the call `blame` through the slot `t`. */
 export function memberArgs(L: Lowerer, t: FuncT, nodes: readonly ts.Expression[], loc: SrcLoc, blame: ts.Node): IrExpr[] {
   if (nodes.length > t.params.length || nodes.some((a) => ts.isSpreadElement(a))) {
-    L.unsupported("SC1090", blame, "a spread argument, or more arguments than the function takes, in the call of an interface member with a closed slot");
+    L.unsupported("SC1090", blame, "a spread argument, or more arguments than the function takes, in the call of a member with a closed slot");
   }
   const args = nodes.map((a, i) => {
     L.closedSlotKeys.argument(a);
@@ -53,7 +53,7 @@ export function memberArgs(L: Lowerer, t: FuncT, nodes: readonly ts.Expression[]
     const value = L.lowerExpr(a);
     const lit = literalOf(a);
     if (!keeps(L, value.type, to) || (lit !== null && !builtAs(L, lit, value.type))) {
-      L.unsupported("SC1090", a, `an argument of type '${L.fmt(value.type)}' for an interface member whose function takes a '${L.fmt(to)}' (it would be a copy, and the function would get another object)`);
+      L.unsupported("SC1090", a, `an argument of type '${L.fmt(value.type)}' for a member whose function takes a '${L.fmt(to)}' (it would be a copy, and the function would get another object)`);
     }
     return into(L, a, value, to);
   });
@@ -78,9 +78,9 @@ export function memberResult(L: Lowerer, call: ts.CallExpression, out: IrExpr): 
   const want = signature === undefined ? null : L.mapTypeOf(L.checker.getReturnTypeOfSignature(signature));
   if (want !== null && typeEquals(want, out.type)) return out;
   const helper = want === null || want.kind === "union" || out.type.kind !== "union" ? null
-    : L.narrowedArmHelper(out.type.unionId, want, out.loc, (what) => `an overloaded function gave ${what} where the overload called says '${L.fmt(want)}' [SC1090 at the call of an interface member]`);
+    : L.narrowedArmHelper(out.type.unionId, want, out.loc, (what) => `an overloaded function gave ${what} where the overload called says '${L.fmt(want)}' [SC1090 at the call of ${L.typeCtx.soleLiterals?.own.ofLiterals === true ? "a member" : "an interface member"}]`);
   if (want === null || helper === null) {
-    L.unsupported("SC1090", call, `the call of an overloaded interface member as a '${want === null ? "?" : L.fmt(want)}', where its function gives a '${L.fmt(out.type)}'`);
+    L.unsupported("SC1090", call, `the call of an overloaded member as a '${want === null ? "?" : L.fmt(want)}', where its function gives a '${L.fmt(out.type)}'`);
   }
   return { kind: "call", callee: helper, args: [out], type: want, loc: out.loc };
 }

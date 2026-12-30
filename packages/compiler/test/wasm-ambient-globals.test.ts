@@ -39,6 +39,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
+import { checkRow, type Row } from "./top10-paperclip-rows.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
@@ -396,4 +397,78 @@ describe("ambient globals: build-time refusals (wasm)", () => {
     expect(res.ok).toBe(false);
     expect(res.diagnostics.map((d) => `${d.code} ${d.message}`)).toEqual([`SC1090 ${row.message} is not supported yet`]);
   }, 120_000);
+});
+
+/* Playweft's generated project shape: a side-effect import of the library
+ * first, each game file's `import { pw }` as its last line, an ambient `pw`
+ * that nothing sets, and a file only its types are imported from, which
+ * reads the ambient one in functions that never run. Node is the oracle. */
+const PW_IMPORT = `import { pw } from "../engine/stdlib/pw.ts";`;
+const PW_PROJECT: Record<string, string> = {
+  "package.json": `{"type":"module"}`,
+  "tsconfig.json": `{"compilerOptions":{"strict":true,"allowImportingTsExtensions":true,"noEmit":true,"target":"es2022","module":"esnext","moduleResolution":"bundler"},"include":["**/*.ts"]}`,
+  "pw-global.d.ts": `import type { PwStdlib } from "./engine/stdlib/pw.ts";
+declare global {
+  var pw: PwStdlib & { sound(name: string): void };
+}`,
+  "engine/stdlib/math.ts": `console.log("math.ts");
+export const clamp = (n: number, hi: number): number => (n > hi ? hi : n);`,
+  "engine/stdlib/pw.ts": `import { clamp } from "./math.ts";
+export interface PwStdlib { log(s: string): void; clamp(n: number, hi: number): number }
+console.log("pw.ts");
+export const pw: PwStdlib = { log: (s) => console.log("pw.log " + s), clamp };`,
+};
+
+const PW_ROWS: Row[] = [
+  {
+    id: "PW-01 modules run in Node's order, pw used above the line that imports it",
+    nodeTypes: false,
+    files: {
+      ...PW_PROJECT,
+      "games/intro.ts": `console.log("intro.ts");
+export const intro = 1;`,
+      "games/score.ts": `console.log("score.ts");
+export const score = pw.clamp(12, 10);
+pw.log("score " + score);
+${PW_IMPORT}`,
+      "games/board.ts": `import { score } from "./score.ts";
+pw.log("board " + score);
+export const board = score + 1;
+${PW_IMPORT}`,
+      "main.ts": `import "./engine/stdlib/pw.ts";
+import { intro } from "./games/intro.ts";
+import { board } from "./games/board.ts";
+console.log("main.ts", intro, board);`,
+    },
+  },
+  {
+    id: "PW-02 a file only `import type` reaches reads the ambient pw and never runs",
+    nodeTypes: false,
+    files: {
+      ...PW_PROJECT,
+      "components/thing.ts": `console.log("thing.ts");
+export interface Thing { name: string }
+export function ring(t: Thing): void {
+  pw.sound(t.name);
+  pw.log(t.name);
+}`,
+      "games/use.ts": `import type { Thing } from "../components/thing.ts";
+function show(t: Thing): void {
+  pw.log(t.name);
+}
+show({ name: "bell" });
+export const used = 1;
+${PW_IMPORT}`,
+      "main.ts": `import "./engine/stdlib/pw.ts";
+import { used } from "./games/use.ts";
+console.log("main.ts", used);`,
+    },
+  },
+];
+
+describe("ambient pw beside the pw a module exports", () => {
+  test.for(PW_ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
+    await checkRow(scratch, row, "wasm");
+    await checkRow(scratch, row, "wasm-native");
+  }, 600_000);
 });

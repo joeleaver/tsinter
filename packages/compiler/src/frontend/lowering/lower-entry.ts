@@ -35,10 +35,10 @@ import { OpenedChoice } from "./opened-choice.js";
 import { chooseLowering, type LowerSettings } from "./lowering-choice.js";
 import { laterStep, lastStep, RefusedRound, type SlotsOf } from "./last-step.js";
 import { familyConversions, stampLostKeys, unsafeFamilies } from "./record-families.js";
-import { ClosedSlotChoice } from "./closed-slot-choice.js";
+import { ClosedSlotChoice, hasLiteralMembers } from "./closed-slot-choice.js";
 import { chooseKeepingDefaults, KeptDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
-import { lowerInRounds, type RoundSettings } from "./lowering-rounds.js";
+import { lowerInRounds, type RoundSettings, type StepLowerings } from "./lowering-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import { hasSharedChecks, runsEngine } from "../../ir/shared-checks.js";
@@ -97,19 +97,23 @@ export function lowerToIr(
   // all the choices below.
   const js = (): boolean => hasJs(program, moduleOrder, options);
   const lines = (loc: SrcLoc): number => (program.getSourceFile(loc.file)?.getLineAndCharacterOfPosition(loc.start).line ?? 0) + 1;
-  const slotsIn = (round: RoundSettings): SlotsOf => (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules);
+  const slotsIn = (round: RoundSettings, literals: boolean): SlotsOf => (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules, literals);
   const choice = new OpenedChoice(options, (settings, round, openedTypes) =>
-    lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round, openedTypes }), slotsIn, lines);
+    lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round, openedTypes }), slotsIn, () => hasLiteralMembers(program), lines);
   /** What each round leaves for the step after the last one (last-step.ts). */
   const left = new Map<RoundSettings, RefusedRound>();
   const inStep = (round: RoundSettings) => (settings: LowerSettings): LowerResult => choice.lower({ ...settings, keptDefaults: new KeptDefaults(false) }, round, true);
+  const steps = (literals: boolean): StepLowerings => ({
+    first: (round, as) => lastStep(options, left.get(as)!, inStep(round), slotsIn(round, literals)),
+    later: (later, round, as) => laterStep(later, left.get(as)!, inStep(round), slotsIn(round, literals)),
+  });
   return lowerInRounds(program, options, () => options.dynamic !== true && !js(), (round) => {
     const refused = new RefusedRound();
     left.set(round, refused);
     return chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => choice.lower(settings, round, false));
   }, {
-    first: (round, as) => lastStep(options, left.get(as)!, inStep(round), slotsIn(round)),
-    later: (later, round, as) => laterStep(later, left.get(as)!, inStep(round), slotsIn(round)),
+    ...steps(false),
+    withLiterals: () => (hasLiteralMembers(program) ? steps(true) : null),
     opened: (before, placeOf, again) => choice.attempt(before, placeOf, again),
   });
 }

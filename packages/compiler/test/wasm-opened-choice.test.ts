@@ -31,7 +31,7 @@ function attempted(places: readonly string[], ordered = true, tests = true): boo
     (opened as unknown as { pairs: Map<string, Map<string, unknown>> }).pairs.set("wide", new Map([["narrow", {}]]));
     opened.places.add(atKey(at("noted")));
     return first;
-  }, () => () => [], () => 1);
+  }, () => () => [], () => false, () => 1);
   const round = {} as RoundSettings;
   choice.lower({
     ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), closedSlots: new ClosedSlots("none"),

@@ -355,8 +355,8 @@ export class Lowerer extends LowererTypeState {
     // (types/sole-literal.ts), in a lowering with such slots. Built before
     // the dual members, which can be some of them.
     if (mode.closedSlots !== undefined && mode.closedSlots.level !== "none") {
-      const { voidParameters, level } = mode.closedSlots;
-      (this.typeCtx as { soleLiterals?: SoleLiteralIndex }).soleLiterals = buildSoleLiteralIndex(this.checker, this.typeCtx, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], level);
+      const { voidParameters, level, literals } = mode.closedSlots;
+      (this.typeCtx as { soleLiterals?: SoleLiteralIndex }).soleLiterals = buildSoleLiteralIndex(this.checker, this.typeCtx, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], level, literals);
       this.typeCtx.soleLiterals!.own.ctx = this.typeCtx;
       mode.closedSlots.members = this.typeCtx.soleLiterals!.own;
       (this.typeCtx as { converts?: TypeMapperCtx["converts"] }).converts = (from, to) => this.coercibleValue(from, to);

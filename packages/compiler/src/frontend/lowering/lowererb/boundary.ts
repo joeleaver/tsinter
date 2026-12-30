@@ -32,6 +32,7 @@ import { boundaryIntoIslandMsg, boundaryOutOfIslandMsg } from "../surfaces/islan
 import { PoisonError } from "../lower-errors.js";
 import { neverTaintedJsType, neverResidueTsBinding, jsMixedObjectUnion, dynFallbackType } from "../binding-types.js";
 import { esFuncNameOf } from "../fn-names.js";
+import { notItsFunction } from "../calls/not-its-function.js";
 import { omittablePackedParam } from "../rest-pack-adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -216,6 +217,10 @@ export const lwBoundaryPart = {
         `structurally-typed class-value flows ('${this.fmt(actual)}' into a '${this.fmt(expected)}' slot: only a class and its subclasses share a slot — extend the base class)`,
       );
     }
+    // An overloaded function's closed slot reads like any function type of the
+    // same signature.
+    const other = notItsFunction(this, actual, expected);
+    if (other !== null) this.unsupported("SC1090", node, other);
     // Union-involving mismatches first: a union flowing into a different
     // union's slot (even a superset) would need a runtime re-tag — its own
     // diagnostic, not the record one. Arm-into-union coercions were already

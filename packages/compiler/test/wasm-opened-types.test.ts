@@ -11,6 +11,14 @@ const gen: Gen = { get(k: string) { return { n: k.length }; }, v: 1 };
 console.log(gen.get("ab").n);
 `;
 
+/** Refuses the program without the slots of literals' members (S173). */
+const LITERAL = `function get(f: "x"): number;
+function get(f: "t"): string;
+function get(f: string): number | string { return f === "x" ? 1 : "s"; }
+const lib = { get };
+console.log(lib.get("x"), lib.get("t"), lib.get === get);
+`;
+
 const RIGHT: readonly Row[] = [
   { id: "opened-s1", src: `${GENERIC}// playweft shape
 interface Token { readonly shape: "sphere" | "capsule" | "box"; }
@@ -49,6 +57,23 @@ interface Bank { coin(c: number): Token; same(t: Token): boolean }
 const bank: Bank = { coin(c: number): Real { const r: Real = { kind: "coin", cents: c }; last = r; return r; }, same(t: Token): boolean { return t === last; } };
 const a = bank.coin(5), b = bank.coin(6);
 console.log(bank.same(a), bank.same(b));
+` },
+  { id: "opened-literal-stop", src: `${LITERAL}interface Token { readonly kind: "coin" | "note" }
+type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
+let last: Real | null = null;
+interface Bank { coin(c: number): Token; same(t: Token): boolean }
+const bank: Bank = { coin(c: number): Real { const r: Real = { kind: "coin", cents: c }; last = r; return r; }, same(t: Token): boolean { return t === last; } };
+const a = bank.coin(5), b = bank.coin(6);
+console.log(bank.same(a), bank.same(b));
+` },
+  { id: "opened-literal-refused", src: `${LITERAL}interface Token { readonly kind: "coin" | "note" }
+type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
+const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("not a token"); };
+interface Bank { coin(c: number): Token; note(c: number): Token }
+const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; }, note(c: number): Real { return { cents: c, serial: "x", kind: "note" }; } };
+const amount = (r: Real): number => (r.kind === "coin" ? r.cents : r.serial.length);
+const sum = (ts: readonly Token[]): number => { let n = 0; for (const t of ts) { need(t); n += amount(t); } return n; };
+console.log(sum([bank.coin(5), bank.note(6)]), sum([]));
 ` },
   { id: "opened-t2", src: `${GENERIC}// WeakMap and compare as the interface
 interface Token { readonly kind: "coin" | "note" }
