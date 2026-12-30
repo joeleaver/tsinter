@@ -220,7 +220,7 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
     const cond = (o: IrExpr, maybeUndef: boolean, op: WriteOp, field: string | null, k: IrExpr | null, loc: SrcLoc, overflowOnly?: true): IrExpr => {
       const p = o.type.kind === "object" && field !== null ? presence.presenceOf(o.type.className, field) : null;
       const site = { type: o.type, field, op, sloppy: sloppyAt(loc), ...(overflowOnly ? { overflowOnly } : {}), ...(p !== null ? { presence: p } : {}) };
-      const callee = writeHelper(L, site, presence, loc);
+      const callee = writeHelper(L, site, loc);
       const call: IrExpr = { kind: "call", callee, args: k === null ? [o] : [o, k], type: BOOL, loc };
       const base = or(not(leveled(o, loc), loc), call, loc);
       return maybeUndef ? or({ kind: "isUndef", operand: o, type: BOOL, loc }, base, loc) : base;

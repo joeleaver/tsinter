@@ -70,13 +70,6 @@ export const PRINT_HELPER = /^%(util\.|assert\.)/;
 
 export const KEYS_HELPER = /^%(obj\.(keys|values|entries|hasOwn)\.|rec\.haskey\.|in\.)/;
 
-/** The merge a spread into a record with an index signature calls
- * (containers/index-merge.ts): it writes none of its arguments. Its result
- * holds their inner objects themselves, so an argument is no mere key
- * listing (KEYS_HELPER): its use stays one that hands its parts on
- * (width-uses.ts useOf). */
-export const MERGE_HELPER = /^%rec\.merge\.\d+$/;
-
 /** GH #132's own-key order bookkeeping (record-order/): it reads its
  * records' fields and keys to keep a record's order — part of the write
  * or the copy it rides, never an observation of its own. */
