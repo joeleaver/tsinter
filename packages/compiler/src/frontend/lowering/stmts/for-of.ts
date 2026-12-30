@@ -10,7 +10,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { v8ForOfMessage } from "../calls/call-printer.js";
 import { lowerArraySource } from "../isarray-narrowing.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
-import { present, presentIterable, presentIterated, presentRecv } from "../exprs/present.js";
+import { present, presentGenerator, presentIterable, presentIterated, presentRecv } from "../exprs/present.js";
 import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
 import { streamSidesOf } from "../stream/shared.js";
 import { asDynOperand } from "../exprs/unary.js";
@@ -347,7 +347,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       if (iterable.type.kind === "generator") {
         // Generators drive through the .next()/.return() protocol — the
         // desugared while over genResume (lower-generators).
-        return lowerForOfGenerator(L, stmt, iterable as IrExpr & { type: IrType & { kind: "generator" } }, labels);
+        return lowerForOfGenerator(L, stmt, presentGenerator(L, iterable as IrExpr & { type: IrType & { kind: "generator" } }, notIterableText(stmt.expression, "undefined")), labels);
       }
       if (iterable.type.kind === "object") {
         // Class iterables ([Symbol.iterator]() + next() — classIteratorOf)
@@ -360,7 +360,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         const cgi = classGenIteratorOf(L, iterable.type);
         if (cgi) {
           refuseLabeledExitFromClassIterable(L, stmt, labels);
-          return lowerForOfGenerator(L, stmt, classGenIteratorOpenCall(L, cgi, iterable, locOf(stmt.expression)), labels);
+          return lowerForOfGenerator(L, stmt, presentGenerator(L, classGenIteratorOpenCall(L, cgi, iterable, locOf(stmt.expression)), { opened: true }), labels);
         }
         // A declared [Symbol.iterator] whose shape neither recognizer took
         // (an `any`-typed iterator or result, a declared return()/throw()):
@@ -383,7 +383,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         const opened = genIterableOpenCall(L, iterable, locOf(stmt.expression));
         if (opened) {
           refuseLabeledExitFromClassIterable(L, stmt, labels);
-          return lowerForOfGenerator(L, stmt, opened, labels);
+          return lowerForOfGenerator(L, stmt, presentGenerator(L, opened, { opened: true }), labels);
         }
       }
       if (

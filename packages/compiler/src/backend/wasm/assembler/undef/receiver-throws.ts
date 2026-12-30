@@ -134,16 +134,28 @@ export const undefReceiverThrowsPart = {
     if (hit !== undefined) return hit;
     const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], []), unit === "null" ? "%w.null.key" : "%w.undef.key");
     this.undefKeyThrowFuncs[unit] = idx;
+    this.setKeyThrowBody(idx, `Cannot read properties of ${unit} (reading '`);
+    return idx;
+  },
+
+  /** %w.undef.keySet(k): the same for a write under the run-time key `k`. */
+  undefKeySetThrowHelper(): number {
+    if (this.undefKeyThrowFuncs.set !== undefined) return this.undefKeyThrowFuncs.set;
+    const idx = (this.undefKeyThrowFuncs.set = this.mb.declareFunc(this.mb.funcType([this.strRef], []), "%w.undef.keySet"));
+    this.setKeyThrowBody(idx, "Cannot set properties of undefined (setting '");
+    return idx;
+  },
+
+  setKeyThrowBody(idx: number, before: string): void {
     const c = new Code();
     this.emitSetCellError(c, "%TypeError", "TypeError", (x) => {
-      this.pushStrLitInto(x, `Cannot read properties of ${unit} (reading '`);
+      this.pushStrLitInto(x, before);
       x.localGet(0);
       x.call(this.concatHelper());
       this.pushStrLitInto(x, "')");
       x.call(this.concatHelper());
     }, null);
     this.mb.setBody(idx, [], c.bytes());
-    return idx;
   },
 
   /** Whether the receiver of a member read needs no undefined test
@@ -239,6 +251,8 @@ declare module "../../emitter.js" {
     undefIndexSetThrowHelper: (typeof undefReceiverThrowsPart)["undefIndexSetThrowHelper"];
     indexThrowFn: (typeof undefReceiverThrowsPart)["indexThrowFn"];
     undefKeyThrowHelper: (typeof undefReceiverThrowsPart)["undefKeyThrowHelper"];
+    undefKeySetThrowHelper: (typeof undefReceiverThrowsPart)["undefKeySetThrowHelper"];
+    setKeyThrowBody: (typeof undefReceiverThrowsPart)["setKeyThrowBody"];
     recvProven: (typeof undefReceiverThrowsPart)["recvProven"];
     setterChecksLate: (typeof undefReceiverThrowsPart)["setterChecksLate"];
     walkSetterValue: (typeof undefReceiverThrowsPart)["walkSetterValue"];

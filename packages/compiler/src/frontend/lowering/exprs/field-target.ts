@@ -325,6 +325,7 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
         shapeId: target.shapeId,
         key: { kind: "strLit", value: target.field, type: STRING, loc },
         overflowOnly: true,
+        written: true,
         type: t,
         loc,
       };
@@ -423,6 +424,7 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
         key: { kind: "strLit", value: target.field, type: STRING, loc },
         value,
         overflowOnly: true,
+        written: true,
         loc,
       };
     }

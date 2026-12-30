@@ -12,6 +12,7 @@ import { unitOnlyUnion } from "../../types/type-queries.js";
 import { lowerTernary } from "./conditional.js";
 import { spreadSourceArray } from "./spread-source.js";
 import { undefIterGuard } from "./undef-guards.js";
+import { presentGenerator } from "./present.js";
 import { freshLiteralSlotType } from "../../types/fresh-literal-slot.js";
 import { genDrainCall } from "../gen-drain.js";
 import { genIterableOpenCall } from "../lower-iterables.js";
@@ -224,8 +225,9 @@ import { genIterableOpenCall } from "../lower-iterables.js";
         // [Symbol.iterator]() answers a generator: the protocol runs to
         // exhaustion into a fresh array (gen-drain.ts).
         if (src.type.kind === "generator" || src.type.kind === "object" || src.type.kind === "record") {
-          const opened = src.type.kind === "generator" ? (src as IrExpr & { type: IrType & { kind: "generator" } }) : genIterableOpenCall(L, src, locOf(el));
-          const drained = opened ? genDrainCall(L, opened, type.elem, locOf(el)) : null;
+          const itself = src.type.kind === "generator";
+          const opened = itself ? (src as IrExpr & { type: IrType & { kind: "generator" } }) : genIterableOpenCall(L, src, locOf(el));
+          const drained = opened ? genDrainCall(L, presentGenerator(L, opened, itself ? v8ArraySpreadMessage(el.expression) : { opened: true }), type.elem, locOf(el)) : null;
           if (drained) src = drained;
         }
         // `[...s]` on a STRING spreads its code-point characters (the

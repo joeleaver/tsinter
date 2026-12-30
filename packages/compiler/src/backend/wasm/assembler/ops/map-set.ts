@@ -249,7 +249,7 @@ export const opsMapSetPart = {
       code.localSet(V);
     }
     code.localGet(K);
-    if (key.type.kind === "symbol") code.refIsNull();
+    if (key.type.kind !== "dyn" && key.type.kind !== "jsval") code.refIsNull();
     else {
       code.call(this.keyWeakOkFn());
       code.i32Eqz();

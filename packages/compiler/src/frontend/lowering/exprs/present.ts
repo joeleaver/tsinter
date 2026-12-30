@@ -55,6 +55,14 @@ export function presentIterable(L: Lowerer, e: IrExpr, message: string | null): 
   return present(L, e, message === null ? { stop: ITERATING } : { text: message });
 }
 
+/** The generator a loop drives: one that a `[Symbol.iterator]()` answered is
+ * no iterator; one the source names is not iterable (`message`, as
+ * presentIterable's). */
+export function presentGenerator<T extends IrExpr>(L: Lowerer, e: T, message: string | null | { opened: true }): T {
+  if (message !== null && typeof message === "object") return present(L, e, { text: "Result of the Symbol.iterator method is not an object" }) as T;
+  return presentIterable(L, e, message) as T;
+}
+
 const DESTRUCTURING =
   "destructuring a value holding undefined (Node throws a catchable TypeError naming the source, which this tier does not spell here — SEMANTICS.md S119 (a))";
 const PASS_TESTED: ReadonlySet<IrType["kind"]> = new Set(["bytes", "arraybuffer", "url", "searchParams"]);

@@ -43,6 +43,9 @@ export type IrExprPresent = { kind: "present"; value: IrExpr; why: Missing; type
 export const WEAK_MAP_KEY_MSG = "Invalid value used as weak map key";
 export const WEAK_SET_MSG = "Invalid value used in weak set";
 
+/** V8's message for `x instanceof C` with C missing. */
+export const INSTANCEOF_MSG = "Right-hand side of 'instanceof' is not an object";
+
 /** The stop of a bigint operator where Node answers a number, which no bigint slot holds. */
 export const NUMBER_STOP =
   "a bigint operator over a value holding undefined (Node answers a number, which this bigint-typed result cannot hold — SEMANTICS.md S119)";

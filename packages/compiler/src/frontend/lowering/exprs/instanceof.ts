@@ -30,6 +30,9 @@ import type { ClassInfo } from "../classes/class-info.js";
 import { staticKindTest } from "../calls/type-tests.js";
 import { declaredClassOverDynamic } from "../../declared-dynamic.js";
 import { pureReemittable } from "./operands.js";
+import { holdOperands } from "./operand-hold.js";
+import { present } from "./present.js";
+import { INSTANCEOF_MSG } from "../../../ir/nodes.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
 import { isLengthConstant } from "../tuple-length.js";
@@ -347,10 +350,16 @@ export function dynInstanceOfProgramClass(L: Lowerer, left: IrExpr, target: Clas
           // GH #101: a slot holding undefined is no instance (the class
           // value is a pure read, so evaluating it on one arm only is
           // unobservable).
-          if (mayHoldSlotUndef(left) && pureReemittable(classValue)) {
-            return undefElse(L, left, loc, () => ({ kind: "boolLit", value: false, type: BOOL, loc }), (read) => ({ kind: "instanceOfValue", value: read, classValue, type: BOOL, loc }));
-          }
-          return { kind: "instanceOfValue", value: left, classValue, type: BOOL, loc };
+          // A missing class is a TypeError whatever `left` is.
+          if (!mayHoldSlotUndef(left)) return { kind: "instanceOfValue", value: left, classValue, type: BOOL, loc };
+          const { stmts, values } = pureReemittable(classValue) ? { stmts: [], values: [left, classValue] } : holdOperands(L, [left, classValue], "%inst", loc);
+          const target = values[1]!;
+          const isNot: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+          const tested = present(L, target, { text: INSTANCEOF_MSG });
+          const result = undefElse(L, values[0]!, loc,
+            () => (tested === target ? isNot : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: tested, loc }], result: isNot, type: BOOL, loc }),
+            (read) => ({ kind: "instanceOfValue", value: read, classValue: target, type: BOOL, loc }));
+          return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BOOL, loc };
         }
         // A standalone side: the answer is static (the target slot can
         // only hold the named class; a standalone operand's runtime class
