@@ -356,7 +356,8 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
       // No newer pair has a say in what this one does.
       const asks = (s: Switch): boolean => askedFor(s, pairOf(i) + 2, (j) => outcomes[j]);
       const asked = broughtBy(i).some(asks) && (!on.includes(OWN_TYPES) || asks(OWN_TYPES));
-      if (asked && o !== undefined && "result" in o && o.on === on && !broken(o.result)) return o.result;
+      // (With the phantom fields it is the same round where they changed nothing.)
+      if (asked && o !== undefined && "result" in o && (o.on === on || o.on === rounds[i]) && !broken(o.result)) return o.result;
     }
     // The oldest four, as when the types were tried around the one lift: a
     // round is heard only where the one before it asked for what it adds, and
