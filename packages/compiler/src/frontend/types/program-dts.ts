@@ -74,7 +74,7 @@ export function isProgramOwnedDtsFile(sf: ts.SourceFile, isStdlibFile: (sf: ts.S
 }
 
 /** The name of the `declare module "x" { … }` the declaration sits in. */
-function stringNamedAmbientModuleOf(d: ts.Node): string | null {
+export function stringNamedAmbientModuleOf(d: ts.Node): string | null {
   for (let n: ts.Node | undefined = d.parent; n !== undefined; n = n.parent) {
     if (ts.isModuleDeclaration(n) && ts.isStringLiteral(n.name)) return n.name.text;
   }

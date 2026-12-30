@@ -8,6 +8,7 @@ import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
 import type { ClosedSlots } from "./closed-slot-choice.js";
 import type { KeptDefaults } from "./keep-default.js";
+import type { SkipRefused } from "./final-refusal.js";
 import type { MissingTests } from "./missing-tests.js";
 import type { RefusalLifts } from "./refusal-lifts.js";
 import type { RestKeys } from "./rest-keys.js";
@@ -145,6 +146,11 @@ export interface LowerResult {
    * (last-step.ts): what the program is refused with without them, for a
    * module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
+  /** Set on a module of the step after the last round where rounds were put off
+   * and never lowered to their end (lowering-rounds.ts): `refusedAs` is then not worked out,
+   * and what a failure after the lowering says takes the program lowered
+   * without that (LowerOptions.skipRefused). */
+  skipped?: true;
   /** Set on a module of a round newer than the oldest four
    * (lowering-rounds.ts): the number of the round to go on from if the module
    * fails after the lowering (LowerOptions.fromRound), which is the second of
@@ -206,6 +212,11 @@ export interface LowerOptions {
   /** False where the step after the last round (last-step.ts) has to wait: an
    * earlier module failed after the lowering and left rounds to go on from. */
   lastStep?: false;
+  /** What to do with a round that comes to a constant none of its lowerings
+   * compiles (final-refusal.ts). Left out, "off": with "on" the caller has to be
+   * able to lower the program once more (LowerResult.skipped, NotFinal), as
+   * driver/kept-defaults-build.ts buildProgram does. */
+  skipRefused?: SkipRefused;
   /** False for a program without the rounds that have a new form: a module of an
    * earlier round has failed, and this is the build without what its lowering
    * added: the crossing, the kept defaults or a library's generic values

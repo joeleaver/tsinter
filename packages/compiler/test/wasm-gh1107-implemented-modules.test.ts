@@ -9,13 +9,15 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { RefusedForSure } from "../src/frontend/lowering/final-refusal.js";
 import type { CompileOptions } from "../src/index.js";
 import { type Backend, build, nodeRun, outputOf, program, type Program, textOf, TSCONFIG, write } from "./implemented-module-programs.js";
 
 /* What each lowering of a program came to: "plain", or with the "links" to the
  * implementing files, with the "types" of the blocks or not, and with those of
  * a "file" that no link leads to. Other lifts (lowering-rounds.ts) are not
- * named. The step after the last round (last-step.ts), and what it left for
+ * named. "left": at a constant that no round compiles (final-refusal.ts), to be
+ * lowered to its end once the step needs it. The step after the last round (last-step.ts), and what it left for
  * "later", are named where they built. */
 const lowered = vi.hoisted(() => ({ seen: [] as string[] }));
 
@@ -30,6 +32,9 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
         const result = lower(round);
         end = result.module === null ? "refused" : "built";
         return result;
+      } catch (e) {
+        if (e instanceof RefusedForSure) end = "left";
+        throw e;
       } finally {
         lowered.seen.push(`${which(round)}: ${end}`);
       }
@@ -462,7 +467,9 @@ const UNREAD_MISMATCH: Program[] = [
   besideTypes("one in a program that needs a closed slot", `interface Api { get<T extends string>(k: T): { n: number } }
 const api: Api = { get(k: string) { return { n: k.length }; } };
 console.log(api.get("ab").n);`, [...UNREAD, "plain+file: refused", "step, plain+file: built"]),
-  besideTypes("one in a program that needs the later lowerings of the step", FAMILY, [...UNREAD, "plain+file: refused", "later, plain+file: built"]),
+  besideTypes("one in a program that needs the later lowerings of the step", FAMILY, [
+    "plain: refused", ...["links", "links+types", "links+file", "links+types+file", "plain+file", "plain+types+file"].map((r) => `${r}: left`),
+    ...UNREAD.slice(1), "plain+file: refused", "later, plain+file: built"]),
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {

@@ -76,10 +76,16 @@ export type Lift =
  * (LowererMode.refusalLifts), and which others it met. */
 export class RefusalLifts {
   private readonly met = new Set<Lift>();
+  /** Did a lowering of the round come to a constant that none of them compiles
+   * (final-refusal.ts)? */
+  final = false;
+  /** May the round be left there, or is it to run to its end? */
+  mayStop = false;
   private readonly had = new Set<Lift>();
 
-  /** `on`: the refusals lifted. */
-  constructor(private readonly on: readonly Lift[] = []) {}
+  /** `on`: the refusals lifted. `refusalsStand`: is the refusal of a constant one
+   * of the build (no JavaScript, no --dynamic)? */
+  constructor(private readonly on: readonly Lift[] = [], readonly refusalsStand: () => boolean = () => false) {}
 
   /** Is the use to be compiled? If not, it is to be refused as ever. */
   takes(lift: Lift): boolean {

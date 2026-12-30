@@ -36,6 +36,7 @@ import { ClosedSlotChoice, hasLiteralMembers } from "./closed-slot-choice.js";
 import { chooseKeepingDefaults, KeptDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import { lowerInRounds, type RoundSettings, type StepLowerings } from "./lowering-rounds.js";
+import { NotFinal } from "./final-refusal.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import { hasSharedChecks, runsEngine } from "../../ir/shared-checks.js";
@@ -108,7 +109,11 @@ export function lowerToIr(
   return lowerInRounds(program, options, () => options.dynamic !== true && !js(), (round) => {
     const refused = new RefusedRound();
     left.set(round, refused);
-    return chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => lower(settings, round));
+    const kept = chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => lower(settings, round));
+    // Not one lowering of a round that came to such a constant may give a
+    // module, kept or not.
+    if (options.skipRefused === "check" && round.refusalLifts.final && refused.made.some((m) => m.refusal === null)) throw new NotFinal("a lowering of the same round");
+    return kept;
   }, {
     ...steps(false),
     withLiterals: () => (hasLiteralMembers(program) ? steps(true) : null),

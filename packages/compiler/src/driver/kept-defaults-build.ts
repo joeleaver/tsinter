@@ -17,9 +17,15 @@
  * The build again without the crossing starts at the first round, and can be
  * refused in every one, while the failed module left a round to go on from.
  * The step after the last round (lowering/last-step.ts) then waits: it comes
- * once the rounds that are left have failed too, in one more build. */
+ * once the rounds that are left have failed too, in one more build.
+ *
+ * Around all of it: a lowering can put off rounds that are refused for sure
+ * (lowering-rounds.ts, WHAT IS PUT OFF), and what a build that failed says may
+ * need them. So where one did and no module is left, the whole of it is done
+ * again with nothing left out, and that is the answer. */
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
+import { NotFinal, type SkipRefused, skipRefusedSetting } from "../frontend/lowering/final-refusal.js";
 import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
 import { type AmbientUnionBuild, buildAmbientUnions, crossedModuleRuns } from "./ambient-union-build.js";
 import type { IrModule } from "../ir/nodes.js";
@@ -44,6 +50,14 @@ export interface AddedLowerings {
   /** The same for the kept defaults. */
   readonly defaults: AmbientUnionBuild;
   readonly rounds: RoundsBuild;
+  readonly skip: SkipBuild;
+}
+
+/** What a build does with rounds that are refused for sure, and whether one of
+ * its lowerings left any out. */
+interface SkipBuild {
+  readonly setting: SkipRefused;
+  skipped: boolean;
 }
 
 /** Which rounds one build may take its module from, and what its lowerings
@@ -73,16 +87,37 @@ const newRounds = (from: number | undefined, stepNow = false): RoundsBuild => ({
 /** Does the step wait for the rounds an earlier lowering of the build left? */
 const stepWaits = (r: RoundsBuild): boolean => r.from === undefined && !r.stepNow && r.next > 0 && r.next <= ROUNDS.length;
 
+/** What a build came to: its result, or the exception it ended in. */
+type End = { readonly result: CompileResult } | { readonly error: unknown };
+const succeeded = (end: End): boolean => "result" in end && end.result.ok;
+
 /** `last`: the number of the last round. */
 export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>, last = ROUNDS.length): Promise<CompileResult> {
-  /** What a build came to: its result, or the exception it ended in. */
-  type End = { readonly result: CompileResult } | { readonly error: unknown };
-  const succeeded = (end: End): boolean => "result" in end && end.result.ok;
+  const skip: SkipBuild = { setting: skipRefusedSetting(), skipped: false };
+  let end: End;
+  try {
+    end = await buildRounds(build, skip, last);
+  } catch (error) {
+    // The rounds differ, or the rule for them is wrong. No program pays for
+    // that ("check" says so).
+    if (skip.setting !== "on" || !(error instanceof NotFinal)) throw error;
+    skip.skipped = true;
+    end = { error };
+  }
+  if (!succeeded(end) && skip.skipped) end = await buildRounds(build, { setting: "off", skipped: false }, last);
+  if ("error" in end) throw end.error;
+  return end.result;
+}
+
+/** The build and those that follow it if it fails. What it ends in; it throws
+ * only NotFinal. */
+async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResult>, skip: SkipBuild, last: number): Promise<End> {
   const buildFrom = async (rounds: RoundsBuild): Promise<End> => {
     let end: End;
     try {
-      end = { result: await buildAmbientUnions((defaults) => buildAmbientUnions((unions) => build({ unions, defaults, rounds }))) };
+      end = { result: await buildAmbientUnions((defaults) => buildAmbientUnions((unions) => build({ unions, defaults, rounds, skip }))) };
     } catch (error) {
+      if (error instanceof NotFinal) throw error;
       end = { error };
     }
     return succeeded(end) || rounds.refused === null ? end : { result: rounds.refused };
@@ -99,18 +134,17 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
   // the program says the same, with the step's hint.
   if (!succeeded(end) && fromFirst.stepLeft) {
     const withStep = await buildFrom(newRounds(undefined, true));
-    if ("result" in withStep) return withStep.result;
+    if ("result" in withStep) return withStep;
   }
   // Failed every way: as the first build did.
-  if (!succeeded(end)) end = first;
-  if ("error" in end) throw end.error;
-  return end.result;
+  return succeeded(end) ? end : first;
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; newForms?: false; lastStep?: false } => ({
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; newForms?: false; lastStep?: false; skipRefused: SkipRefused } => ({
   ambientUnions: a.unions.allowed,
   keptDefaults: a.defaults.allowed,
+  skipRefused: a.skip.setting,
   ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}),
   ...(a.rounds.older ? { newForms: false as const } : {}),
   ...(stepWaits(a.rounds) ? { lastStep: false as const } : {}),
@@ -120,6 +154,7 @@ export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptD
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
   a.unions.crossed = lowered.ambientUnions === true;
   a.defaults.crossed = lowered.keptDefaults === true;
+  if (lowered.skipped === true) a.skip.skipped = true;
   if (lowered.module === null && stepWaits(a.rounds)) a.rounds.stepLeft = true;
   const next = lowered.nextRound ?? 0;
   if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;

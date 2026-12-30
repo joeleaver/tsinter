@@ -1,17 +1,18 @@
 /* The rounds a refused program is lowered in (frontend/lowering/
  * lowering-rounds.ts), over lowerings made up here. What they do to real
  * programs: wasm-lowering-rounds.test.ts; a build that fails after the
- * lowering: lowering-rounds-failed-builds.test.ts. */
+ * lowering: lowering-rounds-failed-builds.test.ts; rounds put off:
+ * lowering-rounds-put-off.test.ts. */
 import { describe, expect, test } from "vitest";
 import { type LibHostState, setLibHost } from "../src/frontend/lib-host.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import type { FamilyChoice } from "../src/frontend/lowering/record-family-choice.js";
-import { lowerInRounds, type Round, ROUNDS, roundsWith, type RunRound, type Switch, type RoundSettings, stepAfter, toldOf, type Tried, tryRounds } from "../src/frontend/lowering/lowering-rounds.js";
+import { lowerInRounds, type Round, ROUNDS, roundsWith, type Switch, type RoundSettings, stepAfter, toldOf, tryRounds } from "../src/frontend/lowering/lowering-rounds.js";
 import { RefusedWithoutThem } from "../src/frontend/lowering/own-module-types.js";
 import { type Lift, RefusalLifts } from "../src/frontend/lowering/refusal-lifts.js";
 import { fibModule } from "./fixtures/fib-ir.js";
-import { T, F, G, N, M, S, I, B, L, C, R, X, nameOf, NO_FILES, DEVELOPS, ONE, TWO, WITH_FILES } from "./made-up-rounds.js";
+import { T, F, G, N, M, S, I, B, L, C, R, X, codes, type End, type Made, made, nameOf, NO_FILES, DEVELOPS, ONE, TWO, WITH_FILES } from "./made-up-rounds.js";
 
 test("the rounds: six, a pair that all new forms share, one with the types of files' modules too, and one with those and no form", () => {
   const six = [[], [F], [T], [T, F], [F, G], [T, F, G]];
@@ -23,42 +24,7 @@ test("the rounds: six, a pair that all new forms share, one with the types of fi
   expect(WITH_FILES).toEqual([...six, [F, G, X], [T, F, G, X]]);
 });
 
-/** How a round ends: refused with these codes, or as said. "stops" is the early
- * stop, where the round may. */
-type End = readonly string[] | "builds" | "throws" | "stops";
-interface Made {
-  /** The switches a round asks for; one it has is not noted. Default: all. */
-  asks?: readonly string[] | ((round: string) => readonly string[]);
-  /** The new forms on in a round that changed nothing in it. */
-  idle?: (round: string) => readonly string[];
-  /** By round; the others are refused with their own name. */
-  ends?: Record<string, End>;
-  from?: number;
-  rounds?: readonly Round[];
-  /** Built with --dynamic. */
-  noTypes?: boolean;
-  /** Without the rounds that have a new form. */
-  noForms?: boolean;
-  /** The program has no module that a file of its own implements. */
-  noFiles?: boolean;
-}
-
-function made(how: Made): { ran: string[]; tried: Tried } {
-  const ran: string[] = [];
-  const run: RunRound = (on, mayStop) => {
-    const name = nameOf(on);
-    ran.push(name);
-    const end = how.ends?.[name] ?? [name];
-    if (end === "throws") throw new Error(`died in ${name}`);
-    if (end === "stops" && mayStop) throw new RefusedWithoutThem();
-    const asks = typeof how.asks === "function" ? how.asks(name) : (how.asks ?? [T, F, G]);
-    const diagnostics = end === "builds" ? [] : (end === "stops" ? [name] : end).map((code) => ({ code }));
-    return { result: { module: end === "builds" ? fibModule : null, diagnostics } as unknown as LowerResult, asked: new Set(asks.filter((s) => !on.includes(s as Switch)) as Switch[]), idle: new Set((how.idle?.(name) ?? []) as Switch[]) };
-  };
-  return { ran, tried: tryRounds(how.rounds ?? DEVELOPS, how.from ?? 1, run, how.noTypes, how.noForms, () => how.noFiles === true) };
-}
 const ranFor = (how: Made): string[] => made(how).ran;
-const codes = (r: LowerResult): string[] => r.diagnostics.map((d) => d.code);
 /** What a program refused in every round says, or throws. */
 function said(how: Made): string[] | string {
   const { tried } = made(how);
@@ -550,7 +516,10 @@ describe("the step after the last round", () => {
     const told = (losses: Record<string, string>, asks: readonly Switch[] = []): (string | undefined)[] => {
       const { tried } = made({ asks: [F] });
       const { hints } = stepAfter(DEVELOPS, tried.ended, (on) => ({ built: null, hint: null, lost: false, later: { loss: losses[nameOf(on)] ?? null } as unknown as FamilyChoice, asked: new Set(asks.filter((s) => !on.includes(s))) }), () => ({ built: null, asked: new Set() }));
-      return tried.ended.slice(0, 4).map((e) => (e === undefined ? undefined : hints.get(e.result)));
+      return DEVELOPS.slice(0, 4).map((_, i) => {
+        const e = tried.ended(i);
+        return e === undefined ? undefined : hints.get(e.result);
+      });
     };
     const of = (...names: (string | undefined)[]): unknown => names;
     const at = (name: string): number => DEVELOPS.slice(0, 4).findIndex((r) => nameOf(r) === name);
@@ -572,14 +541,16 @@ describe("the step after the last round", () => {
         return { module: null, diagnostics: [{ code: refusalLifts.takes(F) ? "F" : "-", hint: "why" }] } as unknown as LowerResult;
       }, {
         first: (settings, as) => {
-          expect(settings).toBe(as);
+          // What the step asks for is not what the round asked for.
+          expect([settings.refusalLifts.takes(G), as.refusalLifts.asked.has(G)]).toEqual([false, false]);
           expect([...used.keys()]).toEqual([]);
           used.set("step", { module: "m", name: "step" });
           const { later, loss } = answer;
           return steps++ === 0 ? { built: null, hint: null, lost: false, later: null } : { ...answer, lost: answer.lost ?? false, later: later === undefined ? null : ({ gives: later, loss: loss ?? null } as unknown as FamilyChoice) };
         },
         later: (left, settings, as) => {
-          expect(settings).toBe(as);
+          // What the step asks for is not what the round asked for.
+          expect([settings.refusalLifts.takes(G), as.refusalLifts.asked.has(G)]).toEqual([false, false]);
           expect([...used.keys()]).toEqual([]);
           used.set("later", { module: "m", name: "later" });
           return (left as unknown as { gives: LowerResult | null }).gives;
@@ -625,8 +596,7 @@ describe("the step after the last round", () => {
       ownModules.found = true;
       return { module: null, diagnostics: [{ code: "refused" }] } as unknown as LowerResult;
     }, {
-      first: (settings, as) => {
-        expect(settings).toBe(as);
+      first: (settings) => {
         ran.push(has(settings));
         return { built: null, hint: null, lost: false, later: {} as unknown as FamilyChoice };
       },
