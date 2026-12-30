@@ -25,6 +25,7 @@ import { isVarDeclared, hoistVarBinding } from "./hoisting.js";
 import { jsvalFlavoredType } from "./jsval-patterns.js";
 import { provenanceElidedConstDecl } from "./var-statement.js";
 import { declaredListMap } from "../containers/empty-list-map.js";
+import { inSlot } from "../exprs/slot-map.js";
 
 /** The union a JavaScript `let` binding of class type `t` must hold: the
  * mapped type of some later assignment's right-hand side that is `t` plus
@@ -345,8 +346,11 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     // A TypeScript evolving-array const (`const xs = []` then pushes) holds
     // the type tsc evolves it to (stmts/evolving-array.ts).
     const evolved = evolvedArrayType(L, decl);
+    const given = decl.initializer;
+    // (Without an annotation the local has the type its initializer has.)
+    const declared = decl.type !== undefined ? (L.mapTypeOf(L.typeOf(decl.name)) ?? undefined) : undefined;
     try {
-      init = evolved !== null ? L.lowerExprExpecting(decl.initializer, evolved) : declaredListMap(L, decl) ?? L.lowerExpr(decl.initializer);
+      init = evolved !== null ? L.lowerExprExpecting(decl.initializer, evolved) : declaredListMap(L, decl) ?? inSlot(L, given, declared, () => L.lowerExpr(given));
     } catch (e) {
       // R2 (S129): no salvage after a stub touch — the binding's uses are
       // the SC2004 cascade, which defers with the touch's fence.

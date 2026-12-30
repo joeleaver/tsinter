@@ -116,6 +116,9 @@ export class Lowerer extends LowererTypeState {
   keepsDefault = false;
   /** The slots being filled, by the expression whose value goes in (exprs/slot-map.ts). */
   readonly slots = new Map<ts.Expression, Slot>();
+  /** The spreads built for a map beside a typed record, and the type they are
+   * judged by (exprs/slot-map.ts entersMap, width-collect.ts noteSpreadExit). */
+  readonly besideRecord = new WeakMap<object, IrType>();
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
   /** LowererMode.generics, and the generic functions this pass gave an

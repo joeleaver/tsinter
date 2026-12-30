@@ -8,7 +8,8 @@
  *
  * And `c ? { ...v } : {}`, `(c ? { ...v } : null) ?? {}`, `m ?? { ...v }` in the
  * slot of a map (exprs/slot-map.ts, #1323): the object keeps the keys the
- * checker's type `{}` does not name. */
+ * checker's type `{}` does not name. Under `satisfies` a map is no slot: the
+ * value keeps its own type. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -152,6 +153,18 @@ console.log(h(undefined, vs[0] as object), h({ b: 3 }, {}));`,
 const f = (v: unknown): Record<string, any> => (typeof v === "object" && v !== null ? { ...v } : {});
 const g = (v: unknown): object | null => (typeof v === "object" && v !== null ? { ...v } : null);
 for (const v of vs) console.log(f(v)["b"], Object.keys(f(v)), g(v));`,
+  },
+  {
+    id: "a-map-that-only-checks",
+    src: `${SPREAD}
+const f = (c: boolean, m: { k: number } | undefined, v: object) => {
+  const s = (c ? { ...v, k: 1 } : { ...v, k: 2 }) satisfies R;
+  const t = { o: m ?? { ...v, k: 3 } } satisfies { o: R };
+  const g = () => (c && (m ? { ...v, k: 4 } : { ...v, k: 5 })) satisfies R | false;
+  const u = g();
+  return s.k + t.o.k * 10 + (u ? u.k * 100 : 0);
+};
+console.log(f(true, undefined, {}), f(false, { k: 7 }, {}), f(true, { k: 7 }, {}));`,
   },
 ];
 

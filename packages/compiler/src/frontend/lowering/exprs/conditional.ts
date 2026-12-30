@@ -200,7 +200,7 @@ import { slotMapType } from "./slot-map.js";
       // themselves (a context- or sibling-built literal arm can carry a
       // tagged element type the checker's own type doesn't spell).
       const own = L.mapTypeOf(L.typeOf(expr));
-      const withMap = slotMapType(L, expr, own, [{ node: expr.whenTrue, type: thenRaw.type }, { node: expr.whenFalse, type: elseRaw.type }]);
+      const withMap = slotMapType(L, expr, own, [{ node: expr.whenTrue, value: thenRaw }, { node: expr.whenFalse, value: elseRaw }]);
       // (`a ?? (c ? { ...v } : null) ?? {}`: the context has no null.)
       const nullBesideMap = withMap?.kind === "union" && ctxMapped?.kind === "record" && (L.unions.get(withMap.unionId)?.arms.some(isUnitType) ?? false);
       const useCtx = !nullBesideMap &&

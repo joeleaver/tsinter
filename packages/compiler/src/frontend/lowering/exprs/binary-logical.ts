@@ -139,7 +139,7 @@ export function lowerLogicalAndOr(
   // default of `(c ? { ...v } : null) || {}`, the right of `s && (c ? { ...v } : {})`.
   const inMap = op === ts.SyntaxKind.BarBarToken ? defaultInSlotMap(L, expr, own, left, right, loc) : null;
   if (inMap !== null) return inMap;
-  const target = (op === ts.SyntaxKind.AmpersandAmpersandToken ? slotMapType(L, expr, own, [{ node: expr.right, type: right.type }]) : null) ?? own;
+  const target = (op === ts.SyntaxKind.AmpersandAmpersandToken ? slotMapType(L, expr, own, [{ node: expr.right, value: right }]) : null) ?? own;
   if (left.type.kind === "union" || right.type.kind === "union") {
     // JS value semantics over a union: the deciding test is the ARM
     // value's ToBoolean (a per-union helper), and the result is the

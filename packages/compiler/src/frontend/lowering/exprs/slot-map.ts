@@ -25,13 +25,20 @@ import { type IrExpr, type IrType, type SrcLoc, BOOL, JSVAL, isUnitType, typeEqu
 import { isJsSourceFile } from "../../program.js";
 import { isConstAssertionTypeNode } from "../../types/const-assertion.js";
 import type { Lowerer } from "../lowerer.js";
+import { spreadsIn } from "../width-copy-tables.js";
 import { bindOnce } from "./operands.js";
 
-/** A slot being filled: its type, and whether the expression in it may be the
+/** A slot being filled: its type, and how the expression in it may be the
  * slot's map (entersMap, asked once). */
 export interface Slot {
   readonly type: IrType;
-  entersMap?: boolean;
+  enters?: Enters | null;
+}
+
+/** The types a slot holds, and whether a record of another type goes in too. */
+interface Enters {
+  readonly arms: readonly IrType[];
+  readonly besideRecord: boolean;
 }
 
 /** `lower()`, the value of `node`, which the caller then converts to `type`. */
@@ -48,10 +55,10 @@ export function inSlot(L: Lowerer, node: ts.Expression, type: IrType | undefined
   }
 }
 
-/** A value `expr` may answer: an arm or an operand, and the type it is lowered to. */
+/** A value `expr` may answer: an arm or an operand, as it is lowered. */
 export interface SlotValue {
   readonly node: ts.Expression;
-  readonly type: IrType;
+  readonly value: IrExpr;
 }
 
 /** The type of `expr` when one of its `values` is an object built for the map
@@ -60,16 +67,21 @@ export interface SlotValue {
  * dynamic type. Null when `own` stands. */
 export function slotMapType(L: Lowerer, expr: ts.Expression, own: IrType | null, values: readonly SlotValue[]): IrType | null {
   if ((own?.kind !== "record" && own?.kind !== "union") || L.slots.size === 0) return null;
-  const slot = slotArms(L, expr);
-  if (slot === null) return null;
+  const filled = slotOf(L, expr);
+  if (filled === null) return null;
+  const { arms: slot, besideRecord } = filled;
   const maps = slot.filter((arm) => shapeOfMap(L, arm) !== null);
   // An empty literal loses nothing in any type.
   const full = values.filter(({ node }) => !isEmpty(node));
-  const dynamic = full.some(({ node, type }) => type.kind === "jsval" && ts.isObjectLiteralExpression(resultOf(node)));
-  // A `Record<string, any>` slot is dynamic itself: it takes the objects as they are.
-  if (dynamic && slot.some((arm) => arm.kind === "jsval") && values.every(({ type }) => type.kind === "jsval" || isUnitType(type))) return JSVAL;
-  const built = maps.filter((map) => full.some(({ type }) => holds(L, type, map)) || (dynamic && maps.length === 1 && takesAnyValue(L, map)));
+  const isLiteral = ({ node }: SlotValue): boolean => ts.isObjectLiteralExpression(resultOf(node));
+  const dynamic = full.some((v) => v.value.type.kind === "jsval" && isLiteral(v));
+  // A `Record<string, any>` slot is dynamic itself, as is the result of a
+  // function on the dynamic arm: it takes the objects as they are.
+  const asBuilt = (v: SlotValue): boolean => v.value.type.kind === "jsval" || (isLiteral(v) && shapeOfMap(L, v.value.type) !== null);
+  if (slot.some((arm) => arm.kind === "jsval") && full.some((v) => isLiteral(v) && asBuilt(v)) && values.every((v) => asBuilt(v) || isUnitType(v.value.type))) return JSVAL;
+  const built = maps.filter((map) => full.some(({ value }) => holds(L, value.type, map)) || (dynamic && maps.length === 1 && takesAnyValue(L, map)));
   if (built.length !== 1 || holds(L, own, built[0]!)) return null;
+  if (besideRecord) for (const { value } of values) for (const spread of spreadsIn(value)) if (!L.besideRecord.has(spread)) L.besideRecord.set(spread, own);
   const arms = [built[0]!, ...armsOf(L, own).filter((arm) => arm.kind !== "record" || includes(slot, arm))];
   return arms.length === 1 ? arms[0]! : { kind: "union", unionId: L.unions.intern(arms) };
 }
@@ -86,7 +98,7 @@ export function defaultInSlotMap(L: Lowerer, expr: ts.BinaryExpression, own: IrT
   // (A record is always truthy: `||` takes its default where `??` does.)
   if (arms[tag]?.kind !== "record" || arms.filter((arm) => !isUnitType(arm)).length !== 1) return null;
   const held = arms[tag];
-  const type = slotMapType(L, expr, own, [{ node: expr.left, type: held }, { node: expr.right, type: right.type }]);
+  const type = slotMapType(L, expr, own, [{ node: expr.left, value: left }, { node: expr.right, value: right }]);
   if (type === null) return null;
   const value = L.coerceInto(expr.right, right, type);
   if (typeEquals(type, left.type) || typeEquals(type, held)) return { kind: "nullish", left, right: value, type, loc };
@@ -111,13 +123,13 @@ export function castSlot(L: Lowerer, cast: ts.AsExpression | ts.TypeAssertion): 
 }
 
 /** Is `expr` in a slot whose map its value may be? */
-export const fillsMapSlot = (L: Lowerer, expr: ts.Expression): boolean => slotArms(L, expr) !== null;
+export const fillsMapSlot = (L: Lowerer, expr: ts.Expression): boolean => slotOf(L, expr) !== null;
 
-/** The types the slot of `expr` holds, where its value may be the slot's map;
- * null where the checker's type stands. The slot is that of the outermost
- * expression `expr` is a value of: one answer for all its parts, since each
- * part's value goes through the types of those around it. */
-function slotArms(L: Lowerer, expr: ts.Expression): readonly IrType[] | null {
+/** The slot of `expr`, where its value may be the slot's map; null where the
+ * checker's type stands. The slot is that of the outermost expression `expr`
+ * is a value of: one answer for all its parts, since each part's value goes
+ * through the types of those around it. */
+function slotOf(L: Lowerer, expr: ts.Expression): Enters | null {
   let whole = expr;
   let slot = L.slots.get(whole);
   while (slot === undefined && isValueOf(whole, whole.parent)) {
@@ -125,9 +137,8 @@ function slotArms(L: Lowerer, expr: ts.Expression): readonly IrType[] | null {
     slot = L.slots.get(whole);
   }
   if (slot === undefined) return null;
-  const arms = armsOf(L, slot.type);
-  slot.entersMap ??= entersMap(L, whole, arms);
-  return slot.entersMap ? arms : null;
+  if (slot.enters === undefined) slot.enters = entersMap(L, whole, armsOf(L, slot.type));
+  return slot.enters;
 }
 
 /** Is the value of `node`, when it is evaluated to one, that of `parent`? */
@@ -141,17 +152,28 @@ function isValueOf(node: ts.Node, parent: ts.Node): boolean {
 }
 
 /** Can every value of `whole` go into a slot of the types `arms` without a
- * typed record made a map on the way? A record of a type the slot has goes in
- * as it is, and so does a map. Besides those one record is let in: of the
- * checker's own type of `whole`, beside dynamic objects only. Such a program
- * always built, with that same record copied into the slot's map, and lost the
- * keys of the dynamic ones: `c ? { ...v } : q` with `q` of type `{ a?: number }`. */
-function entersMap(L: Lowerer, whole: ts.Expression, arms: readonly IrType[]): boolean {
-  if (!arms.some((arm) => arm.kind === "jsval" || shapeOfMap(L, arm) !== null)) return false;
-  let typed = false;
+ * typed record made a map on the way? Null if not. A record of a type the slot
+ * has goes in as it is, and so does a map.
+ *
+ * One other record is let in: of the checker's own type of `whole`, beside
+ * dynamic objects only (`c ? { ...v } : q` with `q` of type `{ a?: number }`).
+ * Such a program built before too, with that same record copied into the
+ * slot's map, but lost the keys of the dynamic object. Where it did not build,
+ * since it lists the keys of such a record (GH #148), it stays refused: the
+ * spread is judged as the exit into that type it was (`L.besideRecord`). */
+function entersMap(L: Lowerer, whole: ts.Expression, arms: readonly IrType[]): Enters | null {
+  if (!arms.some((arm) => arm.kind === "jsval" || shapeOfMap(L, arm) !== null)) return null;
+  let besideRecord = false;
   let fixed = false;
   const own = L.mapTypeOf(L.typeOf(whole));
   const ownArms = own === null ? [] : armsOf(L, own).filter((arm) => !isUnitType(arm));
+  const armEnters = (arm: IrType): boolean => {
+    const shape = arm.kind === "record" ? L.shapes.get(arm.shapeId) : undefined;
+    if (shape === undefined || shape.tuple || includes(arms, arm)) return true;
+    if (shape.indexValue !== undefined) return shape.fields.length === 0;
+    besideRecord = true;
+    return ownArms.length === 1 && typeEquals(ownArms[0]!, arm);
+  };
   const enters = (e: ts.Expression): boolean => {
     const node = resultOf(e);
     if (ts.isObjectLiteralExpression(node)) {
@@ -160,14 +182,10 @@ function entersMap(L: Lowerer, whole: ts.Expression, arms: readonly IrType[]): b
     }
     if (ts.isConditionalExpression(node)) return enters(node.whenTrue) && enters(node.whenFalse);
     if (isLogical(node)) return (isAnd(node) || enters(node.left)) && enters(node.right);
-    const type = L.mapTypeOf(L.typeOf(e));
-    return type !== null && armsOf(L, type).every((arm) => {
-      if (arm.kind !== "record" || L.shapes.get(arm.shapeId)?.tuple || shapeOfMap(L, arm)?.fields.length === 0 || includes(arms, arm)) return true;
-      typed = true;
-      return ownArms.length === 1 && typeEquals(ownArms[0]!, arm);
-    });
+    const type = L.mapTypeOf(L.typeOf(node));
+    return type !== null && armsOf(L, type).every(armEnters);
   };
-  return enters(whole) && !(typed && fixed);
+  return enters(whole) && !(besideRecord && fixed) ? { arms, besideRecord } : null;
 }
 
 /** `a ?? b`, `a || b` or `a && b`. */
