@@ -159,9 +159,10 @@ export interface LowerResult {
   /** Set on a module of the new forms' pair of rounds or of a later one
    * (lowering-rounds.ts). */
   newForms?: true;
-  /** Set on a module whose round had the phantom fields' lift on
-   * (lowering-rounds.ts). */
-  phantomFields?: true;
+  /** A lowering of the program was refused and asked for the phantom fields: if
+   * the whole build comes to nothing, it is worth one with them
+   * (LowerOptions.phantomFields). */
+  asksPhantoms?: true;
 }
 
 export interface LowerOptions {
@@ -214,8 +215,8 @@ export interface LowerOptions {
    * added: the crossing, the kept defaults or a library's generic values
    * (lowering-rounds.ts). */
   newForms?: boolean;
-  /** Beside fromRound: the module that failed had the phantom fields' lift on,
-   * so the round to go on with has it too. */
+  /** Every lowering has the phantom fields on: the build after one that came to
+   * nothing without them (lowering-rounds.ts). */
   phantomFields?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null

@@ -2,18 +2,35 @@
 
 import { provenanceSources } from "../frontend/provenance-registry.js";
 import type { AnalyzeResult, AnalyzeOptions } from "./options.js";
+import type { LowerResult } from "../frontend/lowering/lower-api.js";
+import { PhantomsRuledOut } from "../frontend/lowering/phantom-lift.js";
 import { frontendOrGate } from "./frontend.js";
 import { checkBackendOption } from "./backend-option.js";
 
 /** Analysis without codegen: how much of the program compiles statically.
- * Unlike compile(), lowering diagnostics are data here, not failure. */
+ * Unlike compile(), lowering diagnostics are data here, not failure. A program
+ * that compile() builds only with its phantom fields (kept-defaults-build.ts)
+ * is analyzed with them. */
 export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeResult {
   checkBackendOption(opts.backend);
+  const without = analyzeOnce(entryPath, opts, false);
+  if (without.lowered?.module !== null || without.lowered.asksPhantoms !== true) return without.result;
+  try {
+    const withThem = analyzeOnce(entryPath, opts, true);
+    if (withThem.lowered !== null && withThem.lowered.module !== null) return withThem.result;
+  } catch (e) {
+    if (!(e instanceof PhantomsRuledOut)) throw e;
+  }
+  return without.result;
+}
+
+/** One analysis, and its lowering, if it came to one. */
+function analyzeOnce(entryPath: string, opts: AnalyzeOptions, phantomFields: boolean): { readonly result: AnalyzeResult; readonly lowered: LowerResult | null } {
   // Both WasmGC lanes (the only ones since N4) lower the same way;
   // `opts.backend` names which of the two the caller means.
   const fe = frontendOrGate(entryPath, opts.npmStatic);
   if (!("preflight" in fe)) {
-    return {
+    const result: AnalyzeResult = {
       coverage: {
         file: entryPath,
         dynamic: opts.dynamic ?? false,
@@ -23,6 +40,7 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
       },
       sourceTexts: new Map(),
     };
+    return { result, lowered: null };
   }
   try {
     const emptyStats = { statementsTotal: 0, statementsFailed: 0, statementsIsland: 0, functionsSkipped: 0 };
@@ -38,7 +56,7 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
     // compile() fails on every preflight diagnostic exactly as before.
     const IMPORT_FENCES = new Set(["SC1010", "SC1012", "SC1013", "SC1014", "SC1015"]);
     if (preflight.some((d) => !IMPORT_FENCES.has(d.code))) {
-      return {
+      const result: AnalyzeResult = {
         coverage: {
           file: entryPath,
           dynamic: opts.dynamic ?? false,
@@ -49,6 +67,7 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
         },
         sourceTexts: fe.sourceTexts(),
       };
+      return { result, lowered: null };
     }
     // Coverage is whole-program by design: builds stop at what the entry
     // reaches, but the analysis additionally lowers the unreached remainder
@@ -57,9 +76,10 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
     const lowered = fe.lower({
       dynamic: opts.dynamic ?? false,
       coverage: true,
+      ...(phantomFields ? { phantomFields } : {}),
     });
     const provenance = provenanceSources();
-    return {
+    const result: AnalyzeResult = {
       coverage: {
         file: entryPath,
         dynamic: opts.dynamic ?? false,
@@ -82,6 +102,7 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
       },
       sourceTexts: fe.sourceTexts(),
     };
+    return { result, lowered };
   } finally {
     fe.dispose();
   }

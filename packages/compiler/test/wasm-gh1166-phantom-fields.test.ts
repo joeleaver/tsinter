@@ -3,8 +3,8 @@
  * slot in every instantiation, so `Tag<number>` and `Tag<boolean>` are one
  * shape. Rows that equal Node on both lanes, the programs that stay refused
  * with the words they had, those that never needed it and keep their bytes,
- * and the other new forms beside it. The rounds themselves, over lowerings made
- * up: lowering-rounds-phantoms.test.ts. */
+ * and the other new forms beside it. The order of the builds, over lowerings
+ * made up: lowering-rounds-failed-builds.test.ts. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -24,11 +24,13 @@ const state = vi.hoisted(() => ({
 
 vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
   const real = await original<typeof import("../src/frontend/lowering/lowering-rounds.js")>();
-  const lowerInRounds: typeof real.lowerInRounds = (prog, options, refusalsStand, lower, step) =>
-    real.lowerInRounds(prog, options, refusalsStand, (round) => {
+  const lowerInRounds: typeof real.lowerInRounds = (prog, options, refusalsStand, lower, step) => {
+    const { asksPhantoms, ...result } = real.lowerInRounds(prog, options, refusalsStand, (round) => {
       state.seen.push(round.refusalLifts.offers("phantom field"));
       return lower(round);
     }, step, real.ROUNDS.map((on) => on.filter((s) => s !== state.off)));
+    return asksPhantoms === undefined || state.off === "phantom field" ? result : { ...result, asksPhantoms };
+  };
   return { ...real, lowerInRounds };
 });
 
@@ -111,14 +113,6 @@ const ROWS: Row[] = [
 const rec: Record<string, unknown> = { kind: "n" }; rec["gho" + "st"] = 7;
 const a: any = rec; const t: Tag<number> = a;
 console.log(f(N), f(B), f(t), t.ghost);`,
-  },
-  {
-    // It needs the spread too, and is right without the phantom fields.
-    id: "compared-beside-another-form",
-    src: `${T}
-const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
-${SPREAD}
-console.log(N.ghost === 1, B.ghost !== true, B, out.join());`,
   },
   // As the issue has it, and beside a form that needs no phantom fields.
   ...Object.entries(THROUGH_UNIONS).flatMap(([id, src]) => [
@@ -236,61 +230,71 @@ describe("builds without the form, and is that build to the byte", () => {
 });
 
 describe("beside another form", () => {
-  /** Built without the phantom fields. `tried`: were they? */
-  const spread: [id: string, src: string, tried: boolean][] = [
+  /** Another form alone builds them, or the last step: no lowering has the
+   * phantom fields, whatever asked for them. */
+  const spread: [id: string, src: string][] = [
+    ["compared-beside-another-form", `${T}
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+${SPREAD}
+console.log(N.ghost === 1, B.ghost !== true, B, out.join());`],
+    // With them the generic function would compile, and its body stop the
+    // program: without, the slot is empty (GH #870).
+    ["beside-a-generic-function-in-a-slot", `${T}
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+${SPREAD}
+console.log(out.length);
+const pair: [number, number] = [1, 2];
+const o: { f: any } = { f: <Z,>(q: Z) => { const g: Tag = N; const s = g === B; const y: any = pair; y.pop(); return s; } };
+if (o.f) o.f(1);
+console.log("end");`],
     ["n2-the-rule-refuses-the-lift", `${T}
 const o: any = JSON.parse('{"kind":"n","gho":1}');
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 const t = o as Tag<number>;
 ${SPREAD}
-console.log(t.kind, N.kind, B.kind, out.length);`, true],
+console.log(t.kind, N.kind, B.kind, out.length);`],
     ["n4-never-asked-for", `${T}
 const N: Tag<number> = { kind: "n" };
 ${SPREAD}
-console.log(N.ghost ?? 1, out.join());`, false],
-    // Object.values takes no slot of undefined alone.
+console.log(N.ghost ?? 1, out.join());`],
     ["n4-asked-for-and-in-the-way", `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${SPREAD}
-console.log(Object.values(N).length, B, out.join());`, true],
-    // A union read by a key known at run time: its type is joined from the
-    // slots (lowering/phantom-slots.ts).
+console.log(Object.values(N).length, B, out.join());`],
     ["read-where-the-slot-gets-out", `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${SPREAD}
 interface D<V> { readonly aa: V; readonly ghost?: V }
 interface E<V> { readonly aa: V; readonly ghost?: V; readonly c: V }
 const at = (t: D<number> | E<number>, k: "aa" | keyof D<number>): boolean => t[k] === 1;
-console.log(at({ aa: 1 }, "aa"), at({ aa: 2, c: 1 }, "aa"), N.kind, B.kind, out.join());`, true],
-    // `m.get("a")` is a quiet call, and the add that starts with it is none.
+console.log(at({ aa: 1 }, "aa"), at({ aa: 2, c: 1 }, "aa"), N.kind, B.kind, out.join());`],
     ["out-of-a-set-in-a-map", `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${SPREAD}
 const inner = new Set<any>(), m = new Map<string, Set<any>>();
 m.set("a", inner); m.get("a")!.add(N);
 for (const x of inner) x["gho" + "st"] = 7;
-console.log(N, N.ghost, B, out.join());`, true],
+console.log(N, N.ghost, B, out.join());`],
     ["parsed-as-a-type-with-the-field", `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${SPREAD}
 interface Real { kind: string; ghost: number }
 const r = JSON.parse('{"kind":"r","gho' + 'st":7}') as Real;
 const t: Tag<number> | undefined = r;
-console.log(t?.ghost, t, B, out.join());`, false],
-    // Built after the last round only, and with the phantom fields not there.
+console.log(t?.ghost, t, B, out.join());`],
+    // Built after the last round only.
     ["in-the-way-in-the-last-step", `${T}
 const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
 ${GET}
 ${SPREAD}
 const h = { get, tag: N };
-console.log(h.get("x"), h.tag, Object.values(N).length, B, out.join());`, true],
+console.log(h.get("x"), h.tag, Object.values(N).length, B, out.join());`],
   ];
-  for (const [id, src, tried] of spread) {
+  for (const [id, src] of spread) {
     test(id, async () => {
       const now = await outcome(id, src);
       expect(now).toHaveProperty("bytes");
-      expect(state.seen.includes(true)).toBe(tried);
-      expect(state.seen.at(-1)).toBe(false);
+      expect(state.seen).not.toContain(true);
       expect(now).toEqual(await without("phantom field", () => outcome(id, src)));
       await check({ id, src }, "wasm");
       await check({ id, src }, "wasm-native");

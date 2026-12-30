@@ -41,6 +41,29 @@ describe("a build that fails after the lowering", () => {
     expect(crossing.tried).toEqual([undefined, undefined, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12]);
   });
 
+  test("has the phantom fields only after everything without them, if a lowering asked for them", async () => {
+    const through = async (asks: boolean, works: string | null): Promise<{ seen: string[]; says: string }> => {
+      const seen: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const { fromRound, ambientUnions, phantomFields, lastStep } = addedOptions(added);
+        const at = `${phantomFields === true ? "with " : ""}${ambientUnions ? "crossed" : (fromRound ?? 1)}${lastStep === false ? ", no step" : ""}`;
+        seen.push(at);
+        // The crossing's module fails and leaves the last round; the rest is refused.
+        noteAdded(added, { module: ambientUnions && fromRound === undefined ? fibModule : null, ambientUnions, ...(ambientUnions ? { nextRound: ROUNDS.length } : {}), ...(asks ? { asksPhantoms: true } : {}) } as unknown as LowerResult, () => new Map());
+        return says(at === works, at);
+      });
+      return { seen, says: (result as unknown as { what: string }).what };
+    };
+    const all = ["crossed", "1, no step", "crossed", String(ROUNDS.length), "crossed", "1"];
+    expect(await through(false, "with 1")).toMatchObject({ seen: all });
+    const tried = await through(true, "with 1, no step");
+    expect(tried).toEqual({ seen: [...all, "with crossed", "with 1, no step"], says: "with 1, no step" });
+    // Refused both ways: as without them.
+    const refused = await through(true, null);
+    expect(refused).toEqual({ seen: [...all, ...all.map((s) => `with ${s}`)], says: (await through(false, null)).says });
+    expect(await through(true, "1")).toEqual({ seen: all, says: "1" });
+  });
+
   /** The same through the lowering's rounds, with new forms, for a program
    * whose lowerings ask for everything. `modules`: the rounds that give one;
    * `crossed`: those that give one with the crossing; `dies`: the round whose

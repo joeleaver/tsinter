@@ -75,7 +75,8 @@ export type Lift =
   /** An optional field typed by a type parameter that nothing writes (GH
    * #1166, ../types/phantom-fields.ts): one slot in every instantiation of its
    * type. Asked for by a refused lowering with two shapes that differ in
-   * nothing else (phantom-lift.ts), and on only after that. */
+   * nothing else (phantom-lift.ts), and on only in one more build of a program
+   * that has none without it (driver/kept-defaults-build.ts). */
   | "phantom field";
 
 /** Which refusals one lowering of the program lifts, for every pass of it

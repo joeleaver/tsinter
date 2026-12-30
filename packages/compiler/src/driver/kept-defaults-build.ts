@@ -14,6 +14,11 @@
  * too, the one without generic values (compile-wasm-library.ts), which is made
  * inside this one with the same AddedLowerings.
  *
+ * Around all of that go the phantom fields (LowerOptions.phantomFields, GH
+ * #1166). Where nothing above gives a program, and a lowering asked for them,
+ * all of it is done once more with them on in every lowering. A program that
+ * builds without them is so the program it was before there were any.
+ *
  * The build again without the crossing starts at the first round, and can be
  * refused in every one, while the failed module left a round to go on from.
  * The step after the last round (lowering/last-step.ts) then waits: it comes
@@ -44,6 +49,14 @@ export interface AddedLowerings {
   /** The same for the kept defaults. */
   readonly defaults: AmbientUnionBuild;
   readonly rounds: RoundsBuild;
+  readonly phantoms: PhantomBuild;
+}
+
+/** The phantom fields in one try at the program (the header). */
+export interface PhantomBuild {
+  readonly on: boolean;
+  /** Did a lowering ask for them (LowerResult.asksPhantoms)? */
+  asked: boolean;
 }
 
 /** Which rounds one build may take its module from, and what its lowerings
@@ -59,10 +72,6 @@ interface RoundsBuild {
    * (LowerOptions.newForms): the one without the crossing, without the kept
    * defaults, or without a library's generic values. */
   older: boolean;
-  /** Has the module that goes on (`next`) the phantom fields' lift
-   * (LowerResult.phantomFields)? And had the one before (`from`)? */
-  phantoms: boolean;
-  readonly hadPhantoms: boolean;
   /** What a failure of the last module is to say in place of its own
    * (LowerResult.refusedBefore). */
   refused: CompileResult | null;
@@ -72,18 +81,44 @@ interface RoundsBuild {
   stepLeft: boolean;
 }
 
-const newRounds = (from: number | undefined, stepNow = false, hadPhantoms = false): RoundsBuild => ({ from, next: 0, older: false, phantoms: false, hadPhantoms, refused: null, stepNow, stepLeft: false });
+const newRounds = (from: number | undefined, stepNow = false): RoundsBuild => ({ from, next: 0, older: false, refused: null, stepNow, stepLeft: false });
 
 /** Does the step wait for the rounds an earlier lowering of the build left? */
 const stepWaits = (r: RoundsBuild): boolean => r.from === undefined && !r.stepNow && r.next > 0 && r.next <= ROUNDS.length;
 
+/** What a build came to: its result, or the exception it ended in. */
+type End<R> = { readonly result: R } | { readonly error: unknown };
+
+/** What `run` gives without the phantom fields, or, if that is no program (`ok`)
+ * and asked for them, with them. Without a program either way: as without them,
+ * an exception included. */
+export async function withPhantomsLast<R>(run: (phantoms: PhantomBuild) => Promise<R>, ok: (r: R) => boolean): Promise<R> {
+  const tryWith = async (phantoms: PhantomBuild): Promise<End<R>> => {
+    try {
+      return { result: await run(phantoms) };
+    } catch (error) {
+      return { error };
+    }
+  };
+  const without: PhantomBuild = { on: false, asked: false };
+  const first = await tryWith(without);
+  if (without.asked && !("result" in first && ok(first.result))) {
+    const second = await tryWith({ on: true, asked: false });
+    if ("result" in second && ok(second.result)) return second.result;
+  }
+  if ("error" in first) throw first.error;
+  return first.result;
+}
+
 /** `last`: the number of the last round. */
-export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>, last = ROUNDS.length): Promise<CompileResult> {
-  /** What a build came to: its result, or the exception it ended in. */
-  type End = { readonly result: CompileResult } | { readonly error: unknown };
-  const succeeded = (end: End): boolean => "result" in end && end.result.ok;
-  const buildFrom = async (rounds: RoundsBuild): Promise<End> => {
-    let end: End;
+export const buildProgram = (build: (added: AddedLowerings) => Promise<CompileResult>, last = ROUNDS.length): Promise<CompileResult> =>
+  withPhantomsLast((phantoms) => buildRounds((added) => build({ ...added, phantoms }), last), (r) => r.ok);
+
+/** The program with the phantom fields, or without them. */
+async function buildRounds(build: (added: Omit<AddedLowerings, "phantoms">) => Promise<CompileResult>, last: number): Promise<CompileResult> {
+  const succeeded = (end: End<CompileResult>): boolean => "result" in end && end.result.ok;
+  const buildFrom = async (rounds: RoundsBuild): Promise<End<CompileResult>> => {
+    let end: End<CompileResult>;
     try {
       end = { result: await buildAmbientUnions((defaults) => buildAmbientUnions((unions) => build({ unions, defaults, rounds }))) };
     } catch (error) {
@@ -96,7 +131,7 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
   const first = await buildFrom(rounds);
   let end = first;
   while (!succeeded(end) && rounds.next > 0 && rounds.next <= last) {
-    rounds = newRounds(rounds.next, false, rounds.phantoms);
+    rounds = newRounds(rounds.next);
     end = await buildFrom(rounds);
   }
   // It goes as the first build did, and then has the step. Refused there too,
@@ -118,17 +153,17 @@ export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptD
   ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}),
   ...(a.rounds.older ? { newForms: false as const } : {}),
   ...(stepWaits(a.rounds) ? { lastStep: false as const } : {}),
-  ...(a.rounds.hadPhantoms ? { phantomFields: true as const } : {}),
+  ...(a.phantoms.on ? { phantomFields: true as const } : {}),
 });
 
 /** Notes which of them the lowering has. */
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
   a.unions.crossed = lowered.ambientUnions === true;
   a.defaults.crossed = lowered.keptDefaults === true;
+  if (lowered.asksPhantoms === true) a.phantoms.asked = true;
   if (lowered.module === null && stepWaits(a.rounds)) a.rounds.stepLeft = true;
   const next = lowered.nextRound ?? 0;
   if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
-  if (lowered.phantomFields === true) a.rounds.phantoms = true;
   if (lowered.module !== null && lowered.newForms !== true) a.rounds.older = true;
   a.rounds.refused = lowered.refusedBefore !== undefined ? { ok: false, diagnostics: lowered.refusedBefore, sourceTexts: sourceTexts() } : null;
 }

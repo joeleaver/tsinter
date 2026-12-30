@@ -25,7 +25,7 @@ export function settlePhantoms(L: Lowerer, module: IrModule | null): void {
   const lifts = L.refusalLifts;
   const phantoms = L.typeCtx.phantoms;
   if (phantoms !== undefined) {
-    if (module === null || phantoms.size === 0 || lifts.phantoms === null) return;
+    if (module === null || lifts.phantoms === null) return;
     const why = emptyOnImport(L) ?? phantomMayArrive(module, phantoms, L.engine, lifts.phantoms.quietCalls) ?? phantomSlotGetsOut(module, phantoms);
     if (why === null) return;
     lifts.ruledOut = true;

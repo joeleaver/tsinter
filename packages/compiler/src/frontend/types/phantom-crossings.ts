@@ -27,7 +27,8 @@ const IN = new Set(["dynFrom", "jsMarshal", "jsView", "jsViewOfClass", "throw"])
 const BACK = new Set(["dynCheck", "jsExit", "jsUnview", "jsFits", "caughtNarrow", "caughtCheck"]);
 /** They copy a key only if one was made. */
 const MERGES = new Set(["dyn.assign", "dyn.assignAll", "dyn.assignExcept"]);
-const DEFINES = new Set(["dyn.defineProps", "om.defineProperty", "om.defineProperties", "om.create"]);
+/** A prototype brings whatever keys it has. */
+const DEFINES = new Set(["dyn.defineProps", "om.defineProperty", "om.defineProperties", "om.create", "om.setPrototypeOf"]);
 /** Objects from text: any key. */
 const PARSES = new Set(["json.parse", "sc.json", "qs.parse"]);
 /** The globals the lowering itself reads and calls that give no object a key.

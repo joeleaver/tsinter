@@ -189,6 +189,15 @@ console.log(f(N), f(B), t?.ghost, t);`],
 ${NB}
 const u: any = N; u.__proto__ = JSON.parse('{"gho' + 'st":7}');
 console.log(f(N), f(B), N.ghost);`],
+  ["a-prototype-set-by-a-call", `${T}
+${NB}
+const u: any = N; Object.setPrototypeOf(u, JSON.parse('{"gho' + 'st":7}'));
+console.log(f(N), f(B), N.ghost, u.ghost);`],
+  // Not undefined: what Object.prototype has.
+  ["a-name-that-every-object-inherits", `interface Tag<V = unknown> { readonly kind: string; readonly __proto__?: V; readonly __defineGetter__?: V; readonly __defineSetter__?: V; readonly __lookupGetter__?: V; readonly __lookupSetter__?: V }
+${NB}
+const s = N as { readonly __lookupSetter__?: unknown };
+console.log(f(N), f(B), N.__proto__ === undefined, N.__defineGetter__ === undefined, N.__defineSetter__ === undefined, N.__lookupGetter__ === undefined, s.__lookupSetter__ === undefined);`],
   ["15-nm-json", `${T}
 const N = JSON.parse('{"kind":"n","gho' + 'st":7}') as Tag<number>, B: Tag<boolean> = { kind: "b" };
 const f = (g: Tag): boolean => g === N || g === B;

@@ -11659,21 +11659,23 @@ there still stops when it runs.
 Instantiations that differ in a phantom field (amendment, GH #1166): an
 optional field typed by a type parameter, whose name nothing in the program
 writes (`interface Tag<V> { readonly kind: string; readonly ghost?: V }`),
-holds only `undefined`, in a program that is refused otherwise
-(frontend/lowering/lowering-rounds.ts). All instantiations of its type are then
-one shape, and nothing is copied: values, identity, keys, JSON and printing are
+holds only `undefined`, in a program that is refused otherwise: only where
+everything else comes to nothing is it built once more with this
+(driver/kept-defaults-build.ts). All instantiations of its type are then one
+shape, and nothing is copied: values, identity, keys, JSON and printing are
 Node's, unless the program puts a property of that name on `Object.prototype`:
 the field then reads `undefined` and not the inherited value, as an optional
 field does in every program (GH #277). The name counts, not the type: a literal,
 an assignment, a class field, an exported variable, any type with a member of
-that name that is not such a field (`ghost: number`, `Record<keyof Tag, number>`),
+that name that is not such a field (`ghost: number`, `Record<keyof Tag, number>`), a name every object inherits
+(`toString`, `__proto__`, `__defineGetter__`),
 or a write by a key known at run time on an object that has the field, and the
 program is refused as before
 (frontend/types/phantom-fields.ts). So it is, with the messages it had, where a
 dynamic value could bring the key (frontend/types/phantom-crossings.ts):
 - the program can make a dynamic object with a key that its source does not
-  spell (JSON.parse, `o[k] = v`, `o.__proto__ = p`, an index-signature
-  record), and reads a dynamic value back as a type with such a record in it;
+  spell (JSON.parse, `o[k] = v`, `o.__proto__ = p`, `Object.setPrototypeOf`,
+  an index-signature record), and reads a dynamic value back as a type with such a record in it;
 - it can write such a key on a dynamic object that is there, and such a record
   has gone into an `any` or `unknown`. One that is only the argument of `add`,
   `has` or `delete` of a Set (the key of a Map's `get`, `set`, `has`, `delete`)

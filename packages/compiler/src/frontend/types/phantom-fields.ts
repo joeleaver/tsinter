@@ -17,10 +17,15 @@ import * as ts from "../ts7/adapter.js";
 import { ambientDtsPath } from "../shared.js";
 import { walkPreorder } from "../ts7/ast.js";
 
+/** What every object inherits and the default libs do not declare (those they
+ * do, `toString` and the like, count as real through declaresReal): a read of
+ * such a name answers a member of Object.prototype, not undefined. */
+const INHERITED = new Set(["__proto__", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"]);
+
 /** The name `d` gives an optional member typed by a type parameter of the type
  * it is declared in. */
 function candidate(d: ts.Node): string | null {
-  if (!ts.isPropertySignature(d) || d.postfixToken?.kind !== ts.SyntaxKind.QuestionToken || d.type === undefined || !ts.isIdentifier(d.name)) return null;
+  if (!ts.isPropertySignature(d) || d.postfixToken?.kind !== ts.SyntaxKind.QuestionToken || d.type === undefined || !ts.isIdentifier(d.name) || INHERITED.has(d.name.text)) return null;
   const params = new Set<string>();
   for (let p: ts.Node | undefined = d.parent; p !== undefined && !ts.isSourceFile(p); p = p.parent) {
     if (ts.isInterfaceDeclaration(p) || ts.isTypeAliasDeclaration(p)) for (const t of p.typeParameters ?? []) params.add(t.name.text);
