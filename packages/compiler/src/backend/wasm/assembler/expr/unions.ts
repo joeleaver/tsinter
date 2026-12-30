@@ -103,12 +103,6 @@ export const exprUnionsPart = {
           // GH #134's object protocol: a `toString` / `valueOf` member is
           // called (dyn.ts toStrUser), its throw propagates.
           this.walkExpr(e.operand);
-          if (e.hint === "message") {
-            code.call(this.dyn.v8Str());
-            this.emitPendingCheck();
-            this.emitFlat();
-            return;
-          }
           if (e.hint === "default") {
             // The `+` operator's operand: ToPrimitive with the default
             // hint (the number order for every object a dyn value holds:
