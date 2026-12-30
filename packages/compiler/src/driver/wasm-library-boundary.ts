@@ -3,7 +3,7 @@
 
 import { iceDiag } from "../diagnostics/registry/process.js";
 import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
-import { wasmLibArityDiag, wasmLibExportNotLoweredDiag, wasmLibSignatureDiag } from "../diagnostics/registry/wasm-library.js";
+import { wasmLibArityDiag, wasmLibExportUnresolvedDiag, wasmLibSignatureDiag } from "../diagnostics/registry/wasm-library.js";
 import {
   type IrModule,
   type IrType,
@@ -43,7 +43,7 @@ export function setLibraryBoundary(mod: IrModule, { profile, host, exportNames, 
     const info = entryInfo.get(name)!;
     const fn = fnByName.get(name);
     if (fn === undefined) {
-      diags.push(wasmLibExportNotLoweredDiag(name, info.loc));
+      diags.push(wasmLibExportUnresolvedDiag(name, "the export did not lower to a compiled function", info.loc));
       continue;
     }
     const what = `library export '${name}'`;

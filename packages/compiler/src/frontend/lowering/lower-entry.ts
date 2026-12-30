@@ -13,14 +13,12 @@ import { matchRowsNoted } from "./regex/match-crossing.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
-import { wasmLibExportNotLoweredDiag } from "../../diagnostics/registry/wasm-library.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { setUpNarrowing, uncheckedRead, type NarrowingSetup } from "./narrowing-setup.js";
 import { uncheckedReads } from "./narrowing-owed.js";
 import type { PutBack } from "../overlay/put-back.js";
 import { isJsSourceFile } from "../program.js";
 import { lowerAgain } from "../lib-host.js";
-import { entryFunctionExports } from "../lib-exports.js";
 import { passValid } from "./pass-valid.js";
 import { appendDynamicImportModules } from "./modules/files.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
@@ -97,7 +95,7 @@ export function lowerToIr(
   // A refused program is lowered again with more switched on; each time with
   // all the choices below.
   return lowerInRounds(program, options, () => options.dynamic !== true && !hasJs(program, moduleOrder, options), (round) =>
-    refusedForNoInfer(program, entry, options, round, seeingThroughNoInfer(round.refusalLifts.lifted(NO_INFER), () =>
+    refusedForNoInfer(options, round, seeingThroughNoInfer(round.refusalLifts.lifted(NO_INFER), () =>
       chooseKeepingDefaults(options, (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower),
         (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round })))));
 }
@@ -107,15 +105,13 @@ const NO_INFER = "type inside a NoInfer";
 /** `lowered`, refused if it lacks an export of a library and met a `NoInfer`.
  * Nothing in the program calls an export, so a `NoInfer` in its signature only
  * leaves it out, and the driver refuses the module. Refused here, the program
- * is lowered again with the lift. */
-function refusedForNoInfer(program: ts.Program, entry: ts.SourceFile, options: LowerOptions, round: RoundSettings, lowered: LowerResult): LowerResult {
+ * is lowered again with the lift. What is wrong with it is still the driver's
+ * to say, of this module where no other takes its place. */
+function refusedForNoInfer(options: LowerOptions, round: RoundSettings, lowered: LowerResult): LowerResult {
   if (options.libRoots === undefined || lowered.module === null || !round.refusalLifts.asked.has(NO_INFER)) return lowered;
   const there = new Set(lowered.module.functions.map((f) => f.name));
-  const missing = options.libRoots.filter((name) => !there.has(name));
-  if (missing.length === 0) return lowered;
-  const exports = entryFunctionExports(entry, program.getTypeChecker());
-  const diagnostics = missing.map((name) => wasmLibExportNotLoweredDiag(name, exports.get(name)?.loc ?? { file: entry.fileName, start: 0, end: 0 }));
-  return { module: null, diagnostics, runtimeFences: lowered.runtimeFences, stats: lowered.stats };
+  if (options.libRoots.every((name) => there.has(name))) return lowered;
+  return { module: null, diagnostics: [], runtimeFences: lowered.runtimeFences, stats: lowered.stats, lacksExports: lowered };
 }
 
 /** What is on in one lowering, for every pass of it (LowererMode). */

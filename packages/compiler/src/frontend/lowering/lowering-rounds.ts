@@ -81,6 +81,11 @@
  * where it is a part of it: the uses it compiled are then not what is wrong.
  * Anything else it says can be of the lift's own making (the search has S125
  * refuse a copy), and is not given.
+ * A library whose module lacks an export for a use that a later lift takes
+ * counts as refused (LowerResult.lacksExports), but only the driver knows all
+ * that is wrong with it. If the first round that built one is of the oldest
+ * four, what the program says is that module, for the driver to refuse; else
+ * it is what the rounds before that one say, as for any module of such a round.
  * What a walk says is worked out before the next one starts, while the tables
  * hold what its own rounds left: it can take one more lowering of the first
  * round (tryRounds).
@@ -96,7 +101,9 @@
  * program lowered again from the next round on (LowerResult.nextRound,
  * driver/kept-defaults-build.ts buildProgram). It is the same in every walk, and
  * the program lowered again stays in its walk. What a later walk's module says
- * if it fails is the refusal of the first walk.
+ * if it fails is the refusal of the first walk. Where that is a module that
+ * lacks exports it names no fault but the driver's, and the later walk's module
+ * says what it would if its walk were the first.
  *
  * Within a round the lowering makes all of its own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
 import type * as ts from "../ts7/adapter.js";
@@ -172,13 +179,15 @@ const repeats = (earlier: Ended, on: Round): boolean =>
   !broken(earlier.result) && earlier.on.every((s) => on.includes(s)) && !on.some((s) => !earlier.on.includes(s) && earlier.asked.has(s));
 
 /** What the program is refused with, for a module that is kept, should it fail
- * later; undefined where it has no refusal but an exception. */
+ * later; undefined where it has no refusal but an exception, or a module that
+ * lacks exports. */
 function diagnosticsOf(refusal: () => LowerResult): ScrDiagnostic[] | undefined {
   let said: ScrDiagnostic[] | undefined;
   // Null: the host imports stay those of the module.
   lowerAgain(() => {
     try {
-      said = refusal().diagnostics;
+      const refused = refusal();
+      if (refused.module === null) said = refused.diagnostics;
     } catch {
       // The module's own failure will do.
     }
@@ -246,11 +255,17 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
     const asked = !stopped && !noTypes && (first.asked.has(OWN_TYPES) || without.asked.has(OWN_TYPES));
     return ((asked ? withTypes() : null) ?? without).result;
   };
+  /** The same, for the driver where a module lacks exports (the header). */
+  const says = (end: number): LowerResult => {
+    const lacking = outcomes.findIndex((o, i) => i < end && o !== undefined && "result" in o && o.result.lacksExports !== undefined);
+    if (lacking === -1) return refusal(end);
+    return lacking < OLDEST ? (outcomes[lacking] as Ended).result.lacksExports! : refusal(lacking);
+  };
   const tried = (built: LowerResult | null): Tried => ({
     built,
     last: ran.at(-1) ?? null,
     // From a later round on the driver has the first build's failure to report.
-    refusal: () => (from > 1 && ran.length > 0 ? ran.at(-1)!.result : refusal(rounds.length)),
+    refusal: () => (from > 1 && ran.length > 0 ? ran.at(-1)!.result : says(rounds.length)),
   });
   for (let i = from - 1; i < rounds.length; i++) {
     const known = settled(rounds[i]!);
@@ -276,7 +291,7 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
     if (i < OLDEST) return tried(module);
     let next = i + 1;
     while (next < rounds.length && settled(rounds[next]!) !== undefined) next++;
-    const before = from === 1 ? diagnosticsOf(() => refusal(i)) : undefined;
+    const before = from === 1 ? diagnosticsOf(() => says(i)) : undefined;
     return tried({ ...module, nextRound: next + 1, ...(before !== undefined ? { refusedBefore: before } : {}) });
   }
   return tried(null);

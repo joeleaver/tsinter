@@ -147,6 +147,9 @@ export interface LowerResult {
    * copies and was lowered again with them shared (tuple-arms.ts): the
    * first lowering's diagnostics, for a module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
+  /** Set on a refusal that is the driver's to word: the module, which lacks
+   * exports of the library (lower-entry.ts refusedForNoInfer). */
+  lacksExports?: LowerResult;
   /** Set on a module of a round newer than the oldest four
    * (lowering-rounds.ts): the number of the round to go on from if the module
    * fails after the lowering (LowerOptions.fromRound), as tryWalks counts them;
