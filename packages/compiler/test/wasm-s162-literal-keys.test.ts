@@ -580,7 +580,8 @@ const at = (q: any): void => { try { console.log(q in gone[0]!); } catch (e) { c
 for (const q of keys) at(q);
 function held(x: S): void { at(x); } held(new S());
 const Late = class extends S { m = 2; }; const LateText = class extends S { toString() { return "l"; } }; held(new Late()); held(new LateText());
-console.log((new G(1) as any).constructor === (new G("s") as any).constructor);` },
+class E<T> extends Error { constructor(public v: T) { super("m"); } }
+console.log((new E(1) as any).constructor === (new E("s") as any).constructor);` },
   { id: "1317-inherited", src: `${K1317}\nconsole.log(isSize("large"));\nconsole.log(isSize("toString"));`,
     fence: { text: /^tsinter: unsupported: 'in' with a key naming an Object\.prototype member the record does not own \(Node answers true .* SEMANTICS\.md S015\) \[SC1090 at [^\]]*main\.ts:2\]$/, stdout: "true\n" } },
   { id: "1317-narrower", src: `const wide = { a: 1, b: 2 }; const has = (r: { a: number }, k: string): boolean => k in r;\nconsole.log(has(wide, "a"));\nconsole.log(has(wide, "b"));`,
