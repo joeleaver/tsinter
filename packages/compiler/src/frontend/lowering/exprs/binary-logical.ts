@@ -10,6 +10,7 @@ import {
   SrcLoc,
   isUnitType,
   typeEquals,
+  type IrType,
 } from "../../../ir/nodes.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { provablyPresentOperand } from "./comparisons.js";
