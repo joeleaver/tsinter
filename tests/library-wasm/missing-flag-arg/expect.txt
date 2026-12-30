@@ -1,0 +1,4 @@
+note_bool true
+report 2 "tsinter: unsupported: a boolean holding undefined given to the host, which takes true or false (Node would pass undefined — SEMANTICS.md S119 (a)) [SC1090 at main.ts:8]"
+send trapped
+error "tsinter: unsupported: a boolean holding undefined given to the host, which takes true or false (Node would pass undefined — SEMANTICS.md S119 (a)) [SC1090 at main.ts:8]"

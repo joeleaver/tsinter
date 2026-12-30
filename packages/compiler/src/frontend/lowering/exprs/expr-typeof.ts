@@ -16,6 +16,7 @@ import { droppableStatic, bindOnce } from "./operands.js";
 import { probeLower } from "./probes.js";
 import { typeofAnswer } from "./typeof.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+import { inPlaceOf, testsAhead } from "./carried-tests.js";
 
 /** `typeof x`. Undefined for any other expression. */
 export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrExpr | undefined {
@@ -119,7 +120,7 @@ export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): I
           loc,
         }));
       }
-      return droppableStatic(handle) ? obj : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: handle, loc }], result: obj, type: STRING, loc };
+      return droppableStatic(handle) ? inPlaceOf(handle, obj) : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: handle, loc }], result: obj, type: STRING, loc };
     }
     // Island values ask the engine; static primitives constant-fold to
     // the JS answer (the operand still evaluates — JS evaluates typeof
@@ -149,7 +150,7 @@ export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): I
       }
       if (u0.kind === "unitLit") {
         const lit: IrExpr = { kind: "strLit", value: u0.unit === "null" ? "object" : "undefined", type: STRING, loc };
-        return stmts.length === 0 ? lit : { kind: "seqExpr", stmts, result: lit, type: STRING, loc };
+        return stmts.length === 0 ? inPlaceOf(operand, lit) : { kind: "seqExpr", stmts: [...testsAhead(operand), ...stmts], result: inPlaceOf(u0, lit), type: STRING, loc };
       }
     }
     // A checker-narrowed dyn read arrives as a VALIDATED extraction
@@ -185,7 +186,7 @@ export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): I
       }));
     }
     if (folded && droppableStatic(operand)) {
-      return { kind: "strLit", value: folded, type: STRING, loc };
+      return inPlaceOf(operand, { kind: "strLit", value: folded, type: STRING, loc });
     }
     // An operand with effects (a host read such as a stat field or a
     // FileHandle's fd): it evaluates once, as JS evaluates typeof's

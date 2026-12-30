@@ -13,6 +13,7 @@ import { droppableStatic, pureReemittable } from "./operands.js";
 import { holdOperands } from "./operand-hold.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
 import { isLengthConstant, lengthConstant, withSettledRecv } from "../tuple-length.js";
+import { carriesTests, runTests, untested, withTestBehind } from "./carried-tests.js";
 
 export function undefRecvGuard(L: Lowerer, operand: IrExpr, member: string, loc: SrcLoc): IrExpr {
   return undefThrowGuard(L, operand, `Cannot read properties of undefined (reading '${member}')`, loc);
@@ -125,7 +126,7 @@ export function lowerMemberRecv(L: Lowerer, access: ts.PropertyAccessExpression)
       // The tuple is checked here, where Node reads the method off it; its
       // positions are copied once the arguments have run.
       const want = L.mapTypeOf(L.typeOf(access.expression));
-      const tuple = access.questionDotToken ? value : undefRecvGuardFor(L, access, value);
+      const tuple = access.questionDotToken ? value : presentRecv(L, access, undefRecvGuardFor(L, access, value));
       return tupleRecvCopy(L, access, tuple, want?.kind === "array" ? want.elem : undefined);
     }
     const receiver = tupleUnderArrayType(L, access.expression, value);
@@ -247,7 +248,10 @@ export function undefFenceGuard(L: Lowerer, e: IrExpr, message: string, loc: Src
  * `build(check(first), later)` where every argument evaluates before the
  * check runs — later arguments with effects bind to hidden locals first. */
 export function checkAfterArgs(L: Lowerer, first: IrExpr, later: IrExpr[], loc: SrcLoc, check: (e: IrExpr) => IrExpr, build: (first: IrExpr, later: IrExpr[]) => IrExpr): IrExpr {
-  if (!mayHoldSlotUndef(first) || later.every(droppableStatic)) return build(check(first), later);
+  if (!mayHoldSlotUndef(first) || later.every(droppableStatic)) {
+    const held = later.some(carriesTests) ? withTestBehind(L, first, () => later.flatMap(runTests)) : first;
+    return build(check(held), untested(later));
+  }
   const { stmts, values } = holdOperands(L, [first, ...later], "%arg", loc);
   const result = build(check(values[0]!), values.slice(1));
   return { kind: "seqExpr", stmts, result, type: result.type, loc };

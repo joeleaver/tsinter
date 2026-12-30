@@ -60,6 +60,7 @@ import { lowerBinary } from "../exprs/binary.js";
 import { lowerCaughtTypeofTest } from "../exprs/typeof.js";
 import { caughtRead, caughtLocalOf, caughtToString } from "../exprs/caught.js";
 import { lowerInstanceOf } from "../exprs/instanceof.js";
+import { markThere } from "../exprs/surely-there.js";
 import { proveBufferCall } from "../buffer-proof.js";
 import { tagLowererBug } from "../lower-errors.js";
 import { typedMatchWalk } from "../regex/match-walks.js";
@@ -97,6 +98,7 @@ export const lwExpressionsPart = {
     const e = ts.isPropertyAccessExpression(expr)
       ? dtsPropertyRead(this, expr, this.computedExportExpando(expr) ?? lowerExpr(this, expr))
       : lowerExpr(this, expr);
+    if (ts.isIdentifier(expr)) return markThere(this, expr, e);
     if (ts.isCallExpression(expr)) {
       const proven = proveBufferCall(this, expr, e);
       if (proven !== e) return proven;

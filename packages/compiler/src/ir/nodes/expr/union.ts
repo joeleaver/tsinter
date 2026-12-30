@@ -69,6 +69,8 @@ export type IrExprUnion =
    * this only where the checker has already narrowed the expression to that
    * arm; see docs/ir.md). Refcounted payloads come out retained (+1). */
   | { kind: "unionNarrow"; unionId: string; tag: number; value: IrExpr; type: IrType;
+      /** As on `varRef`: the payload surely is there (GH #1199). */
+      known?: true;
       /** Only GH #171 builds this node (class-unions.ts usesClassUnions). */
       classUnion?: true;
       /** Narrowing assert mode (as on `downcast`): the emitter compares the

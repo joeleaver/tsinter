@@ -20,6 +20,7 @@
  * two shapes once, over the finished IR. The helpers are for the sites
  * that FOLD a unit (drop it for a constant) while lowering. */
 import { isUnitType, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
+import { testsAhead } from "./exprs/carried-tests.js";
 
 /** `e` is a unit-typed seqExpr: statements, then (possibly nested) a unit. */
 export function isUnitSeq(e: IrExpr): e is Extract<IrExpr, { kind: "seqExpr" }> {
@@ -41,12 +42,12 @@ export function unitLitOf(e: IrExpr): Extract<IrExpr, { kind: "unitLit" }> | nul
   return isUnitSeq(e) ? unitLitOf(e.result) : null;
 }
 
-/** The statements that evaluate unit-typed `e` for its effects: none for a
+/** The statements that evaluate unit-typed `e` for its effects: the tests it carries for a
  * literal, a sequence's own statements (then its result's), and any
  * other unit-typed value (a call returning undefined) as an expression
  * statement. */
 export function unitEffects(e: IrExpr, loc: SrcLoc): IrStmt[] {
-  if (e.kind === "unitLit") return [];
-  if (isUnitSeq(e)) return [...e.stmts, ...unitEffects(e.result, loc)];
+  if (e.kind === "unitLit") return testsAhead(e);
+  if (isUnitSeq(e)) return [...testsAhead(e), ...e.stmts, ...unitEffects(e.result, loc)];
   return [{ kind: "exprStmt", expr: e, loc }];
 }

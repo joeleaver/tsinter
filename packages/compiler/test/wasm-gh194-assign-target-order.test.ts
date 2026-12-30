@@ -4,7 +4,8 @@
  * re-read the receiver after the right-hand side ran. Now a right-hand side
  * that may write a binding (a call, new, an assignment, ++/--, delete,
  * await, yield) makes the receiver/key evaluate into hidden locals first,
- * for plain `=` and for `??=` (n8n step 3's member form). Reads below go
+ * for plain `=` and for `??=` (n8n step 3's member form). The receiver is
+ * held the same way where the key replaces it (GH194-05). Reads below go
  * through functions so TypeScript's flow narrowing (which does not see the
  * call's writes) is not involved. Rows run under Node and on both WasmGC
  * lanes. */
@@ -99,6 +100,26 @@ cnt.c -= sw();
 cnt = c0;
 cnt.c **= sw();
 console.log(c0.c, cnt.c);`,
+    },
+  },
+  {
+    id: "GH194-05 a key that replaces the receiver: a list, a record with and without declared or optional fields, a field",
+    nodeTypes: false,
+    files: {
+      "main.ts": `interface Mixed { a: number; [k: string]: number }
+interface Pair { a?: number; b?: number }
+let xs = [1, 2], r: Record<string, number> = { a: 1 }, m: Mixed = { a: 1 }, p: Pair = { b: 2 };
+const xs0 = xs, r0 = r, m0 = m, p0 = p;
+const key = <K>(replace: () => void, k: K): K => { replace(); return k; };
+xs[key(() => { xs = [8, 9]; }, 0)] = 6;
+r[key(() => { r = { a: 9 }; }, "a")] = 6;
+m[key(() => { m = { a: 9 }; }, "z")] = 6;
+p[key<"a" | "b">(() => { p = { a: 9 }; }, "a")] = 6;
+console.log(xs0, xs, r0, r, m0, m, p0, p);
+class Holder { r: Record<string, number> = { a: 1 }; swap(): string { this.r = { a: 9 }; return "a"; } go(): void { const r = this.r; this.r[this.swap()] = 6; console.log(r, this.r); } }
+new Holder().go();
+const none: Record<string, number>[] = []; r = r0;
+r[key(() => { r = none[0]!; }, "b")] = 7; console.log(r0, r === undefined);`,
     },
   },
 ];

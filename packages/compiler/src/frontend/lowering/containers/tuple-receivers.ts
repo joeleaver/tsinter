@@ -5,10 +5,12 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, SrcLoc, arrayOf, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { afterArgs, bindOnce } from "../exprs/operands.js";
+import { presentRecv } from "../exprs/present.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { isTupleWalkMethod, lowerTupleWalk } from "./tuple-hofs.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
+import { testedNow } from "../exprs/carried-tests.js";
 
 /* Array methods a tuple receiver (`const S = ["a", "b"] as const;
  * S.join(",")`) runs on a fresh array copy of its positions: the plain
@@ -107,7 +109,7 @@ export function deferTupleRecvCopy(L: Lowerer, access: ts.PropertyAccessExpressi
  * dual member's read (types/dual-members.ts) is a plain field read until
  * the dual pass makes it call the getter. */
 function bindArg(L: Lowerer, v: IrExpr, stmts: IrStmt[]): IrExpr {
-  if (v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit") return v;
+  if (v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit") return testedNow(v, stmts);
   if (isLengthConstant(v)) return holdLengths(L, v, stmts, v.loc);
   if (isUnitType(v.type)) {
     stmts.push({ kind: "exprStmt", expr: v, loc: v.loc });
@@ -157,7 +159,7 @@ export function tupleAsArray(L: Lowerer, receiver: IrExpr, loc: SrcLoc, elem?: I
     if (receiverIr?.kind !== "record") return null;
     const shape = L.shapes.get(receiverIr.shapeId);
     if (!shape?.tuple) return null;
-    const receiver = lowerMemberRecv(L, access);
+    const receiver = presentRecv(L, access, lowerMemberRecv(L, access));
     if (receiver.type.kind !== "record") return null;
     const loc = locOf(call);
     const byIndex = [...shape.fields].sort((a, b) => Number(a.name) - Number(b.name));

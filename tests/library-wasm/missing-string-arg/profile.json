@@ -1,0 +1,42 @@
+{
+  "profile_format": 2,
+  "emission": "wasm",
+  "exports": {
+    "send": {
+      "params": [
+        [
+          "i",
+          "s32"
+        ]
+      ]
+    }
+  },
+  "imports": {
+    "pw": {
+      "log": {
+        "params": [
+          [
+            "v",
+            "string"
+          ]
+        ]
+      },
+      "report": {
+        "params": [
+          [
+            "code",
+            "u32"
+          ],
+          [
+            "text",
+            "string"
+          ]
+        ]
+      }
+    }
+  },
+  "report": {
+    "module": "pw",
+    "name": "report"
+  }
+}

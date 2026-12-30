@@ -14,6 +14,7 @@ import { mathValueBlame } from "../builtins/math-consts.js";
 import { mathFnValue, mathMethodOf } from "../builtins/math-values.js";
 import { afterArgs } from "../exprs/operands.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
+import { carriesTests, runTests, testedNow, untested, withTestBehind } from "../exprs/carried-tests.js";
 
 /** Method calls on the island-backed ambient surface: `Math.<fn>(...)`
    * (the engine's own Math object executes) and the number/string methods
@@ -152,13 +153,13 @@ import { holdLengths, isLengthConstant } from "../tuple-length.js";
     const raw = call.arguments.map((a, i): IrExpr => mathOperand(L, L.lowerExpr(a), call.arguments[i]!));
     const convert = (e: IrExpr): IrExpr => mathConvert(L, e);
     const firstDynamic = raw.findIndex((e) => e.type.kind === "dyn" || e.type.kind === "jsval");
-    if (firstDynamic < 0 || !raw.some((e, j) => j > firstDynamic && !isLiteral(e))) return raw.map(convert);
+    if (firstDynamic < 0 || !raw.some((e, j) => j > firstDynamic && !isLiteral(e))) return testedFirst(L, raw, firstDynamic).map(convert);
     if (!raw.some((e, j) => j > firstDynamic && !isLiteral(e) && !isLengthConstant(e))) return lengthsBeforeConversion(L, raw, firstDynamic).map(convert);
     // Evaluate first, convert after: every non-literal argument into a hidden local.
     const stores: IrExpr[] = [];
     let lengths: IrStmt[] = [];
     const reads = raw.map((arg): IrExpr => {
-      if (isLiteral(arg)) return arg;
+      if (isLiteral(arg)) return testedNow(arg, lengths);
       if (isLengthConstant(arg)) return holdLengths(L, arg, lengths, arg.loc);
       const e = afterArgs(lengths, arg, arg.loc);
       lengths = [];
@@ -185,6 +186,14 @@ import { holdLengths, isLengthConstant } from "../tuple-length.js";
     for (let i = 1; i < stores.length; i++) cond = { kind: "logical", op: "&&", left: cond, right: stores[i]!, type: BOOL, loc };
     out[0] = { kind: "ternary", cond, then: afterArgs(lengths, out[0]!, loc), else_: { kind: "numLit", value: NaN, type: F64, loc }, type: F64, loc };
     return out;
+  }
+
+/** lowerMathArgs where only literals follow the dynamic argument at `at`:
+   * the tests they carry run before it is converted. */
+  function testedFirst(L: Lowerer, raw: IrExpr[], at: number): IrExpr[] {
+    const later = raw.slice(at + 1);
+    if (at < 0 || !later.some(carriesTests)) return raw;
+    return [...raw.slice(0, at), withTestBehind(L, raw[at]!, () => later.flatMap(runTests)), ...later.map(untested)];
   }
 
 /** lowerMathArgs where only tuples' lengths follow the dynamic argument
