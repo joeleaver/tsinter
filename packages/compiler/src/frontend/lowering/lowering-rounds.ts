@@ -167,6 +167,9 @@
  * If the step's own module fails, the program says what it says refused every
  * way.
  *
+ * LAST OF ALL, opened types (opened-choice.ts): one lowering with the settings
+ * of one that is there already, where everything refused the program.
+ *
  * Within a round nothing is known of the others: its lowering makes all of its
  * own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
 import type * as ts from "../ts7/adapter.js";
@@ -177,6 +180,7 @@ import { OwnModules } from "../types/own-modules.js";
 import { isProgramOwnedDtsFile } from "../types/program-dts.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { type Stepped, withHint } from "./last-step.js";
+import type { OpenedAttempt, OpenedChoice } from "./opened-choice.js";
 import type { FamilyChoice } from "./record-family-choice.js";
 import { RefusedWithoutThem } from "./own-module-types.js";
 import { type Lift, RefusalLifts } from "./refusal-lifts.js";
@@ -512,6 +516,8 @@ export function lowerInRounds(
   step?: StepLowerings & {
     /** The step with the overloaded members of literals, or null: there are none. */
     readonly withLiterals?: () => StepLowerings | null;
+    /** The attempt with opened types after all of it (opened-choice.ts). */
+    readonly opened?: OpenedChoice["attempt"];
   },
   rounds: readonly Round[] = ROUNDS,
 ): LowerResult {
@@ -524,10 +530,15 @@ export function lowerInRounds(
     const stdlib = programStdlibFiles(program);
     return (files = options.dynamic === true ? new Map() : modules.linkable((sf) => isProgramOwnedDtsFile(sf, stdlib)));
   };
-  const settingsOf = (on: Round): RoundSettings => ({
-    ownModules: modules.again(on.includes(OWN_TYPES), on.includes(FILE_TYPES), on.includes(IMPLEMENTED) ? implemented() : undefined),
-    refusalLifts: new RefusalLifts(on.filter((s): s is Lift => s !== OWN_TYPES && s !== FILE_TYPES)),
-  });
+  const placeOf = new Map<RoundSettings, number>();
+  const settingsOf = (on: Round): RoundSettings => {
+    const settings = {
+      ownModules: modules.again(on.includes(OWN_TYPES), on.includes(FILE_TYPES), on.includes(IMPLEMENTED) ? implemented() : undefined),
+      refusalLifts: new RefusalLifts(on.filter((s): s is Lift => s !== OWN_TYPES && s !== FILE_TYPES)),
+    };
+    placeOf.set(settings, rounds.indexOf(on));
+    return settings;
+  };
   const askedBy = ({ refusalLifts, ownModules }: RoundSettings): Set<Switch> =>
     new Set<Switch>([...refusalLifts.asked, ...(ownModules.found ? [OWN_TYPES] as const : []), ...(ownModules.foundFile ? [FILE_TYPES] as const : [])]);
   /** What a lowering with `settings`, those of `on`, says of its switches. */
@@ -551,6 +562,13 @@ export function lowerInRounds(
     settingsBy.set(result, settings);
     return { result, ...noted(on, settings) };
   }, options.dynamic === true, options.newForms === false || (options.startupCrash ?? null) !== null, noFiles);
+  /** The attempt with opened types, where everything refused the program. */
+  const opening = (): OpenedAttempt =>
+    step?.opened === undefined || !refusalsStand() ? { built: null, hint: null }
+      : step.opened((r) => placeOf.get(r)!, (r, run) => {
+        const settings = settingsOf(rounds[placeOf.get(r)!]!);
+        return linked(settings, () => run(settings));
+      });
   if (tried.built !== null) return tried.built;
   // Here every round is refused, and none has run again for what to say.
   if (step === undefined || from > 1 || options.lastStep === false) return tried.refusal();
@@ -572,8 +590,10 @@ export function lowerInRounds(
   const built = made.at(-1)!.built;
   if (built === null) {
     const refused = tried.refusal();
-    const hint = toldOf(made, refused);
-    return hint === null ? refused : withHint(refused, hint);
+    const opened = opening();
+    if (opened.built !== null) return { ...opened.built, refusedAs: refused.diagnostics };
+    const said = [toldOf(made, refused), opened.hint].filter((h) => h !== null).join("; ");
+    return said === "" ? refused : withHint(refused, said);
   }
   let said = built.refusedAs;
   // Null: the host imports stay those of the module.

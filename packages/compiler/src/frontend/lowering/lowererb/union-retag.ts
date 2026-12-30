@@ -21,6 +21,7 @@ import type { WidthLift } from "../width-lift.js";
 import { armsHoldOthers, holdsLiteralsFunction } from "../calls/not-its-function.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
+import { noteOpening } from "../opened-types.js";
 
 /** Can a value be one of `a` and one of `b`: a class and one below it, or
  * tuples and arrays of one element type? Whether it is so in this program is
@@ -202,6 +203,7 @@ export const lwUnionRetagPart = {
       // the checker compared are the same.)
       if (holdsLiteralsFunction(this, src) || holdsLiteralsFunction(this, expected)) return null;
       what = `a '${this.fmt(src)}' value`;
+      if (src.kind === "record") noteOpening(this, src, expected, loc);
     } else {
       return null;
     }
@@ -223,7 +225,7 @@ export const lwUnionRetagPart = {
         body: [
           // GH #86 review (SEMANTICS.md S122): a check Node never makes — it
           // ends the program; the helper is shared, so no single line.
-          { kind: "runtimeFence", code: "SC1090", message: `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, loc },
+          { kind: "runtimeFence", code: "SC1090", message: `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, always: true, loc },
         ],
         loc,
       });

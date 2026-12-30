@@ -76,9 +76,9 @@ import { isArrayKind } from "../isarray-narrowing.js";
       if (cond.kind === "boolLit") {
         return L.lowerExpr(cond.value ? expr.whenTrue : expr.whenFalse);
       }
-      // A condition decided but for a class-union narrowing it keeps
+      // A condition decided but for a checked narrowing it keeps
       // (SEMANTICS.md S122): the narrowing runs, then only the chosen arm.
-      const decided = L.classUnionChecks ? decidedKeeping(cond) : null;
+      const decided = L.classUnionChecks || L.shapes.opened !== null ? decidedKeeping(cond) : null;
       if (decided !== null) {
         const arm = L.lowerExpr(decided.value ? expr.whenTrue : expr.whenFalse);
         return { kind: "seqExpr", stmts: decided.effects, result: arm, type: arm.type, loc: locOf(expr) };

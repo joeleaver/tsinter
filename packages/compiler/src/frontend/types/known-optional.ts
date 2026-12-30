@@ -38,11 +38,18 @@ const digest = (s: string): string => createHash("sha256").update(s).digest("bas
 export class ShapeNames {
   private readonly known = new Map<string, string>();
 
-  constructor(private readonly types: CompleteTypes) {}
+  /** `membersOf`: the members a union is named by, where not all of them; one
+   * alone is the type itself (opened-order.ts). */
+  constructor(private readonly types: CompleteTypes, private readonly membersOf: (arms: readonly IrType[]) => readonly IrType[] = (arms) => arms) {}
 
   /** The name of a shape; null while a type it holds is not complete. */
   of(shapeId: string): string | null {
     return this.record(shapeId, DEPTH);
+  }
+
+  /** The name of any type, by the same rule. */
+  ofType(t: IrType): string | null {
+    return this.type(t, DEPTH);
   }
 
   private memo(key: string, build: () => string | null): string | null {
@@ -84,16 +91,30 @@ export class ShapeNames {
   private union(id: string, depth: number): string | null {
     if (depth === 0) return "";
     return this.memo(`${id} ${depth}`, () => {
-      const arms = this.types.arms(id)?.map((a) => this.type(a, depth - 1)) ?? null;
+      const all = this.types.arms(id);
+      const arms = (all && this.membersOf(all))?.map((a) => this.type(a, depth - 1)) ?? null;
       // (the arms are sorted by names that hold ids)
       return arms === null || arms.includes(null) ? null : JSON.stringify(arms.sort());
     });
+  }
+
+  /** The one member that the union `id` is named by, if it is one. */
+  private onlyMember(id: string): IrType | null {
+    const all = this.types.arms(id);
+    const named = all === null || all.length < 2 ? [] : this.membersOf(all);
+    return named.length === 1 ? named[0]! : null;
   }
 
   /** typeKey, with structure in place of ids. */
   private type(t: IrType, depth: number): string | null {
     let complete = true;
     const name = typeKey(t).replace(/\b(record|union):([ru]\d+)\b/g, (_, kind: string, id: string) => {
+      const only = kind === "union" ? this.onlyMember(id) : null;
+      if (only !== null) {
+        const own = this.type(only, depth);
+        complete &&= own !== null;
+        return own ?? "";
+      }
       const inner = kind === "record" ? this.record(id, depth) : this.union(id, depth);
       complete &&= inner !== null;
       return `${kind}:${inner}`;

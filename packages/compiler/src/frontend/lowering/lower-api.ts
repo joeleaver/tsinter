@@ -2,6 +2,7 @@
  * switches (LowerOptions), one pass's configuration (LowererMode), and
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
+import type { OpenedTypes } from "../types/opened-types.js";
 import type { RecordFamilies } from "../types/record-families.js";
 import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
@@ -18,7 +19,7 @@ import type { OwnModules } from "../types/own-modules.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import type { OverlayStats } from "../overlay/index.js";
-import type { IrModule, IrStmt } from "../../ir/nodes.js";
+import type { IrModule, IrStmt, SrcLoc } from "../../ir/nodes.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../npm.js";
 import type { StartupCrash } from "../program.js";
 import type { ArmFailures } from "./arm-failures.js";
@@ -136,6 +137,9 @@ export interface LowerResult {
    * could be kept: what this lowering is compared with the other one by
    * (ambient-union-rounds.ts). */
   wholeProgram?: WholeProgram;
+  /** The module has opened types (types/opened-types.ts). One that fails after
+   * the lowering is built again without (LowerOptions.openedTypes). */
+  openedTypes?: true;
   /** GH #1026: the module keeps a default a `??` would lose
    * (keep-default.ts). One that fails after the lowering is built again
    * without (LowerOptions.keptDefaults). */
@@ -199,6 +203,11 @@ export interface LowerOptions {
   ambientUnions?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
+  /** Given for a module without opened types (types/opened-types.ts): `false`
+   * where there is no build that could say whether one with them holds
+   * (analyze()), else why the module that had them failed after the lowering. A
+   * refusal then says so. */
+  openedTypes?: false | OpenedFailure;
   /** The number of the first round to try (lowering-rounds.ts), for a program
    * whose module of an earlier round failed: that one and what follows it in
    * its pair, no other. Left out, all rounds from the first. */
@@ -224,6 +233,12 @@ export interface LowerOptions {
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
+/** Why a module with opened types was given up after the lowering. */
+export interface OpenedFailure {
+  readonly why: string;
+  readonly loc?: SrcLoc;
+}
+
 export interface LowererMode {
   /** Names of bodies the discovery pass reached; null lowers everything. */
   reachable?: ReadonlySet<string> | null;
@@ -271,6 +286,9 @@ export interface LowererMode {
   /** The record families this lowering has, and the pairs it finds
    * (types/record-families.ts); left out, none. */
   recordFamilies?: RecordFamilies;
+  /** The interfaces this lowering has as unions, and the pairs it finds
+   * (types/opened-types.ts); left out, none. */
+  openedTypes?: OpenedTypes;
   /** Which interface members that one literal implements have a closed slot
    * (closed-slot-choice.ts); left out, none. */
   closedSlots?: ClosedSlots;

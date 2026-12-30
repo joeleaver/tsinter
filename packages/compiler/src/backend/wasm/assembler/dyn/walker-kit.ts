@@ -13,6 +13,7 @@ import { I32, type ValType } from "../../module.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
+import { OpenedCheck } from "../../unsupported.js";
 
 export const dynWalkerKitPart = {
   /** The zero of a representation — a walker's dummy return. */
@@ -223,6 +224,7 @@ export const dynWalkerKitPart = {
    * pick, no view anywhere — so the checked copy (dynCheckHelper) builds a
    * typed value nothing can tell from it. Never throws. */
   dynFitsHelper(t: IrType, loc: SrcLoc | undefined, lenient = false, width = false): number | null {
+    this.stopAtOpened(t, loc);
     const key = `${width ? "W" : lenient ? "L" : "E"}${typeKey(t)}`;
     const hit = this.dynFitsFns.get(key);
     if (hit !== undefined) return hit;
@@ -232,6 +234,12 @@ export const dynWalkerKitPart = {
     if (!this.emitDynFitsBody(w, t, loc, lenient, width)) return this.walkerDead(idx);
     this.mb.setBody(idx, w.locals, w.c.bytes());
     return idx;
+  },
+
+  /** The one place that keeps a dynamic value out of an opened type: both
+   * helpers above and below call themselves for all that a type holds. */
+  stopAtOpened(t: IrType, loc: SrcLoc | undefined): void {
+    if (t.kind === "record" && this.recordShapes.get(t.shapeId)?.openedPlain === true) throw new OpenedCheck(loc);
   },
 
   /** A shape's fields in the order the CHECK and MATCH walkers visit
@@ -281,6 +289,7 @@ export const dynWalkerKitPart = {
    * the overflow map, validating each against the signature's value type
    * (increment 17 stage C). */
   dynCheckHelper(t: IrType, loc: SrcLoc | undefined): number | null {
+    this.stopAtOpened(t, loc);
     const key = typeKey(t);
     const hit = this.dynCheckFns.get(key);
     if (hit !== undefined) return hit;
@@ -332,6 +341,7 @@ declare module "../../emitter.js" {
     failOnUndefEntry: (typeof dynWalkerKitPart)["failOnUndefEntry"];
     emitKindIs: (typeof dynWalkerKitPart)["emitKindIs"];
     dynFitsHelper: (typeof dynWalkerKitPart)["dynFitsHelper"];
+    stopAtOpened: (typeof dynWalkerKitPart)["stopAtOpened"];
     tupleOrCanonical: (typeof dynWalkerKitPart)["tupleOrCanonical"];
     undefinedArmTag2: (typeof dynWalkerKitPart)["undefinedArmTag2"];
     emitDeclaredKeySkip: (typeof dynWalkerKitPart)["emitDeclaredKeySkip"];

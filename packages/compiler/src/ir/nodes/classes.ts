@@ -167,6 +167,11 @@ export interface IrRecordShape {
    * declaredOrder; diagnostics do not spell it, and a checked conversion
    * fills it only with a value that fits. */
   fields: { name: string; type: IrType; optional?: true; internal?: true; added?: true }[];
+  /** The plain record of an opened type (frontend/types/opened-types.ts). A
+   * dynamic value is never checked into it, as it could be one of the narrower
+   * types: the backend gives the module up where it is asked to
+   * (OpenedCheck). */
+  openedPlain?: true;
   /** A TUPLE shape (`[string, number]`): fields are exactly "0".."n-1" —
    * one per position, arity = fields.length. Same struct/RC/trace emission
    * as any record; the flag changes the SURFACE (literal-index access,

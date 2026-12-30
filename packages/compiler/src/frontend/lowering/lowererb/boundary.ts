@@ -4,6 +4,7 @@
  * island array callbacks, provable Buffers).
  *
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
+import { noteOpening } from "../opened-types.js";
 import * as ts from "../../ts7/adapter.js";
 import { flushUnviewableClasses } from "../class-views.js";
 import { recordShapeMismatchDiag, unionMismatchDiag } from "../../../diagnostics/registry/type-rules.js";
@@ -142,6 +143,7 @@ export const lwBoundaryPart = {
     const structural = actual.kind === "object" && expected.kind === "record" && this.refusalLifts.takes("class instance as its structure");
     soleClassShapeCheck(this, node, actual, expected);
     noteIndexTargets(this, actual, expected);
+    noteOpening(this, actual, expected, locOf(node));
     // dyn mismatches first. A dyn ('unknown') value flowing into a typed
     // slot needs a CHECKED cast — the hint points at `as <type>`; tsc
     // usually rejects this before we do, so the fence is mostly defensive.

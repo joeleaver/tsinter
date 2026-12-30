@@ -147,7 +147,7 @@ export function lastStep(
     const closed = (ambientUnions: AmbientUnions, base: LowerResult, untested = false): LowerResult | null => {
       // (One without the tests for missing values is only compared: it notes
       // nothing, in the record pairs or in the level.)
-      const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(level.level, level.literals), recordFamilies: untested ? new RecordFamilies(null) : noted, missingTests: new MissingTests(!untested) };
+      const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(level.level, level.literals), recordFamilies: untested ? new RecordFamilies(null) : noted, missingTests: new MissingTests(!untested), judge: level };
       const result = lower(settings);
       const { loss, refusal } = level;
       const whole = level.isWhole(result, settings, base);

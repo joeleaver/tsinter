@@ -333,7 +333,7 @@ export const exprUnionsPart = {
           const vt = this.mapTypeSoft(e.type);
           const u = this.acquireScratch(this.unions.baseRef());
           this.walkExpr(e.value);
-          const arms = this.unionDef(e.unionId).arms;
+          const { arms, exactTags } = this.unionDef(e.unionId);
           const widen = this.unionClasses.widen(e.unionId, arms, e.tag);
           if (widen !== null) code.call(widen);
           // One object can be held under another arm (S164): an identity
@@ -344,9 +344,10 @@ export const exprUnionsPart = {
           // Narrowing assert mode (unit N1) and the checked residual (N2):
           // ir/checked-narrowing.ts.
           const stop = bridgeStop(e, `member ${e.tag} of its union`);
-          if (stop !== null || (this.classUnions && checksNarrowing(e, () => arms))) {
+          if (stop !== null || exactTags === true || (this.classUnions && checksNarrowing(e, () => arms))) {
             // The cast below compares layouts, and a write the checker did
-            // not track can leave an arm of the same one: the tag decides.
+            // not track, or a cast, can leave an arm of the same one: the tag
+            // decides.
             code.structGet(this.unions.base(), 0);
             code.i32Const(e.tag);
             code.i32Eq();

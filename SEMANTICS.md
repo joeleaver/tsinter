@@ -3775,6 +3775,11 @@ such a shape answers in an order the slot would have fixed. `Object.values` / `O
 accessor records refuse by name (Node calls the getters in key order). **Tested by:** corpus 3102 and
 3103, `packages/compiler/test/pw-getters.test.ts`.
 
+**Note (S181).** An interface that is a union of the records that pass through it prints
+each of them in its own shape's order, so a program that was refused before S181 can show this
+entry's order: `{ cents: 6, serial: "x", kind: "note" }`, returned as a type that spells `kind`
+first, prints `kind` first (GH #733).
+
 ## S042 — Bare `this` in a dyn-called plain function binds only through the MODELED dispatch set *(inherited; newly observable on the wasm tier)*
 
 The ambient-receiver bracket — the stack `dyn.this` reads (C:
@@ -11472,6 +11477,13 @@ let through, against Node). The class-union checks:
 `packages/compiler/test/wasm-gh171-class-unions.test.ts` and
 `wasm-gh171-flows.test.ts`, corpus program 2965.
 
+**Note (S181).** An object of an interface that S181 makes a union is asked which record type it
+is wherever the program uses it as one of the others. A plain object that a lying assertion
+passes on as a member stops there, by one of the texts above (`a value narrowed to one member of
+a union holds another member`, `'t' was narrowed to 'Real'`, `is not representable in the target
+union`), also where only a member's own field is read, which Node answers with `undefined`. A
+union spelled in the program stops the same way.
+
 ## S123 — *(retired by GH #633)* An object spread's and an `Object.assign`'s keys took the shape's order
 
 A spread literal answers Node's order, or refuses by name (S041's amendments
@@ -11692,6 +11704,9 @@ corpus case changed with this entry: 1576-width-coercions.ts no longer
 pushes onto the array its function adapter copies on every call (a caller
 holding an earlier copy would not see the push; the refusal is pinned in the
 test file below).
+
+(An interface that such a copy would go through can be a union of the record types instead, in a
+program that is refused otherwise: S181.)
 
 This pass judges the copies it makes. Other places build a record anew
 where JavaScript hands over an object it has, and nothing here judges
@@ -17451,7 +17466,7 @@ every round; the others come after the last round, again round by round, those o
 the members that name a generic function last (GH #1221). So where a round could
 build the program only with a later kind, and a later round with its first, the
 later round's is the program. The compilation with families must have no stop at run time
-that the plain one did not have, but the one below. Where the program uses an
+that the plain one did not have, but the one below. Opened interfaces (S181) come after all of that. Where the program uses an
 ambient union it crosses it (S115), and has to be whole by itself, as
 wherever the plain compilation is refused. The program is refused as before, with the
 same text, where something may make a record of a family without a note of its
@@ -17556,3 +17571,68 @@ into them.
 `wasm-record-families-copies.test.ts`, `wasm-record-families-lost-keys.test.ts`,
 `wasm-record-families-integer-keys.test.ts` and `wasm-late-rest-rounds.test.ts`; the
 older gaps are measured, not pinned.
+
+## S181 — An interface that objects of other record types pass through is a union of them, in a program that is refused otherwise *(wasm and wasm-native)*
+
+```ts
+interface Token { readonly kind: "coin" | "note" }
+type Real = { kind: "coin"; cents: number } | { kind: "note"; cents: number; serial: string };
+const made = new WeakSet<object>();
+const need: (t: unknown) => asserts t is Real = (t) => {
+  if (typeof t !== "object" || t === null || !made.has(t)) throw new TypeError("not a token");
+};
+interface Bank { coin(cents: number): Token; worth(t: Token): number }
+const bank: Bank = {
+  coin(cents: number): Real { const r: Real = { kind: "coin", cents }; made.add(r); return r; },
+  worth(t: Token): number { need(t); return t.cents; },
+};
+console.log(bank.worth(bank.coin(5)));   // 5
+```
+
+The library makes a `Real`, gives it out as a `Token`, and takes it back. A `Token` has no
+place for `cents`, so the result is a stop (S122), a copy (S125) or a refused read. A program
+(GH #1055, #1173) that is refused for it is compiled once more with the interface **opened**: `Token` is the
+union of the plain record `{ kind }` and the two types of `Real`
+(`frontend/types/opened-types.ts`). The object itself goes through, so `===`, `WeakSet`, `WeakMap`,
+`Object.isFrozen`, printing, `in` and writes through either type answer as in Node.
+
+**Which types.** The interface has only fields that hold numbers, strings, booleans, bigints, `null`
+or `undefined`. Each type that passes through it is a record type that has all of these fields,
+of the same types and with the same `?`, and at least one more that is required. Neither has an
+index signature or an accessor, and no such type holds the interface itself (`children: Token[]`).
+Types go by their structure: another interface with the same fields is opened with it. Where only
+optional fields differ, the types are a record family (S179).
+
+**Which programs.** Only one that the compiler's first six rounds
+(`frontend/lowering/lowering-rounds.ts`) and all after them refuse, so a program that is built
+without the opening keeps its code, and its stops: a result that stops at such a place (S122) stays
+that stop. It is one compilation after all others, also after record families. It is kept only if
+it has no stop that ends every call of a function whatever value comes (such a stop at the
+interface, or a method that takes an opened type and stops every call for its parameter:
+`worth(t: Real)` where the interface says `worth(t: Token)`); else the refusal stands as before,
+and says at which line the attempt failed. `Object.keys`, a spread or a rest of a value of an
+opened interface fail it: a union of records has none of them yet.
+
+**Dynamic values.** A dynamic value checked into a union takes the first member that fits (GH #701).
+So the attempt is kept only if every union of two or more object types is shown to have its members
+in the order it has without the opening (`frontend/types/opened-order.ts`). One that the refused
+compilation never met has no order to compare with, and the attempt is dropped. An opened interface
+has the plain record as a member, which fits every such value and would lose the others' own fields;
+so the attempt is not kept either where a dynamic value is checked into an opened interface, or into
+a type that holds one: `structuredClone(token)`, `JSON.parse(s) as Token`, a function that takes a
+`Token` and is used as `any`, an event listener with a `Token` parameter. The backend finds that
+where it makes the check (`stopAtOpened`), and the program is built again without opened interfaces
+(`driver/kept-defaults-build.ts`). `tsinter coverage` builds nothing and so never opens one: it can
+list a refusal that `tsinter build` lifts by opening one.
+
+**Differences from Node.** An assertion or a cast is not trusted: each use of the value as a member
+asks which one it is (by the union's tag, as two members can have one layout).
+
+- `need({ kind: "coin" })` with a `need` that checks nothing, and then `t.cents`, or `f(t)` with
+  `f(r: Real)`: the program ends by a stop of S122. Node reads `undefined`, or goes on.
+- The same for a cast to the wrong member, `(token as Bar).grams` of a `Coin`.
+- The same without a wrong cast, where a member is written over after it was asked: `token.kind = "bar"`
+  through the interface on a `Coin`, or a call that assigns another member to the variable (GH #1275).
+- Keys print in the order of the type (S041).
+
+**Tested by:** `packages/compiler/test/wasm-opened-types.test.ts`.

@@ -121,6 +121,11 @@ export function mapUnionType(
           for (const arm of [slot.promise, slot.record]) byKey.set(typeKey(arm), arm);
           continue;
         }
+        // An opened interface (opened-types.ts): its members join this union's.
+        if (mapped.kind === "union" && ctx.shapes.opened !== null) {
+          for (const arm of unions.get(mapped.unionId)?.arms ?? []) byKey.set(typeKey(arm), arm);
+          continue;
+        }
         byKey.set(typeKey(mapped), mapped);
       }
       let arms = [...byKey.values()];

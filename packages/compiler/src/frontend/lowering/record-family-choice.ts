@@ -143,6 +143,7 @@ export class FamilyChoice {
           closedSlots: new ClosedSlots(level?.level ?? "none", level?.literals),
           recordFamilies: families,
           missingTests: new MissingTests(!untested),
+          ...(level === undefined ? {} : { judge: level }),
         };
         const result = lower(settings);
         if (families.unsafe !== null) return null;

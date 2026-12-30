@@ -1,4 +1,5 @@
 /* Field reads, union-typed property reads and union keyed reads. */
+import { noteOpening } from "../opened-types.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import {
@@ -168,6 +169,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
           loc: locOf(expr),
         };
       }
+      noteOpening(L, value.type, receiverIr, locOf(expr));
       return null;
     }
     if (value.type.kind !== "union") {
@@ -452,7 +454,8 @@ function armsRuledOut(L: Lowerer, expr: ts.PropertyAccessExpression, arms: reado
   const primitive = ts.TypeFlags.NumberLike | ts.TypeFlags.StringLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike;
   if (type.isUnionType() && type.getTypes().some((t) => (t.flags & primitive) !== 0)) return null;
   // Before the type is mapped: that leaves a trace.
-  if (!L.refusalLifts.takes("field of the records left")) return null;
+  // (An opened type is read so too: its own lowering is new as a whole.)
+  if (!L.openedTypes.on && !L.refusalLifts.takes("field of the records left")) return null;
   const site = L.mapTypeOf(type);
   const left = site?.kind === "union" ? L.unions.get(site.unionId)?.arms : undefined;
   if (left === undefined) return null;

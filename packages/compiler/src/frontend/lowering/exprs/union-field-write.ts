@@ -18,10 +18,13 @@ import { locOf } from "../../program.js";
 function sharedRecordField(L: Lowerer, access: ts.PropertyAccessExpression): { unionId: string; type: IrType } | null {
   if (access.questionDotToken !== undefined) return null;
   const recvT = L.mapTypeOf(L.typeOf(access.expression));
-  if (recvT?.kind !== "union") return null;
-  const def = L.unions.get(recvT.unionId);
+  return recvT?.kind === "union" ? sharedFieldOf(L, recvT.unionId, access.name.text) : null;
+}
+
+/** The same for the member `field` of the union `unionId`. */
+function sharedFieldOf(L: Lowerer, unionId: string, field: string): { unionId: string; type: IrType } | null {
+  const def = L.unions.get(unionId);
   if (def === undefined || def.arms.length < 2) return null;
-  const field = access.name.text;
   let common: IrType | null = null;
   for (const arm of def.arms) {
     if (arm.kind !== "record") return null;
@@ -31,7 +34,7 @@ function sharedRecordField(L: Lowerer, access: ts.PropertyAccessExpression): { u
     if (common !== null && !typeEquals(common, f.type)) return null;
     common = f.type;
   }
-  return common === null ? null : { unionId: recvT.unionId, type: common };
+  return common === null ? null : { unionId, type: common };
 }
 
 /** The write of `access` (a member of a record union, sharedRecordField),
@@ -47,9 +50,15 @@ export function lowerUnionFieldWrite(
   valueOf: (current: () => IrExpr, fieldType: IrType) => IrExpr,
   loc: SrcLoc,
 ): IrStmt | null {
-  const shared = sharedRecordField(L, access);
+  let shared = sharedRecordField(L, access);
   if (shared === null) return null;
   const recv = L.lowerExpr(access.expression);
+  if (L.shapes.opened !== null && recv.type.kind === "union" && recv.type.unionId !== shared.unionId) {
+    // An opened type the checker narrowed: its own union, the plain record
+    // with it, is written, as every arm has the member (types/opened-types.ts).
+    const own = sharedFieldOf(L, recv.type.unionId, access.name.text);
+    if (own !== null && typeEquals(own.type, shared.type)) shared = own;
+  }
   if (recv.type.kind !== "union" || recv.type.unionId !== shared.unionId) {
     L.unsupported("SC1090", access, "writes to a record union's member through a receiver that is not that union at run time");
   }

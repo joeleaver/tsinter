@@ -117,6 +117,8 @@ export function describePass({ emit, result }: LoweredPass): Map<string, string>
     // only grow, so a pass that adds nothing leaves them as they are.
     indexTargets: notedIndexTargets(emit),
     foundPairs: emit.recordFamilies.found,
+    openedTypes: emit.openedTypes.noted,
+    ordersShown: module !== null && emit.openedTypes.ordered.has(module),
     sharedTuples: [emit.tupleArms.found, emit.tupleArms.lost, emit.tupleArms.acted, emit.tupleArms.places],
     liftedRefusals: [emit.refusalLifts.asked, emit.refusalLifts.used],
     ownModules: [emit.typeCtx.ownModules?.found, emit.typeCtx.ownModules?.foundFile],
