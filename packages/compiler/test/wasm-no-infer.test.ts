@@ -41,6 +41,9 @@ console.log(all.length, inner === all, whole === inner, hs.map((h) => h(whole[2]
   // Its class is refused for more than the NoInfer (GH #1137); the message is
   // the first lowering's.
   { id: "NI-7 a class instance", src: `${A}class Box { held = 0; read(k: A): number { return this.held + k.id; } }\nconst use = <K>(o: { read(k: NoInfer<K>): number }, k: K): void => { console.log(o.read(k)); };\nuse(new Box(), a);`, refuses: /SC2009/ },
+  // The first line gives a module that no engine loads (GH #1084), so the lift
+  // is of no use, and the refusal is the one without it.
+  { id: "NI-10 beside a mistake of the emitter's", src: `const f9 = (): number => 5;\nnew Promise<void>(f9);\nconst x: NoInfer<number[]> = [1];\nx.push(2);\nconsole.log(x.length);`, refuses: /^SC2001 SC2004 SC2004$/ },
 ];
 
 for (const row of ROWS) {

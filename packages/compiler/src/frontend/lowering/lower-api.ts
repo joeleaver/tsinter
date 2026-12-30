@@ -155,9 +155,15 @@ export interface LowerResult {
    * fails after the lowering (LowerOptions.fromRound), as tryWalks counts them;
    * one past the last of a walk where none is left. */
   nextRound?: number;
-  /** Set beside nextRound, and on every module of a later walk: what the program is refused with without the
-   * module, for a failure after the lowering. */
+  /** Set beside nextRound: what the program is refused with without the
+   * module, for a failure after the lowering. One with `lift` set says it only
+   * where that is the driver's to word. */
   refusedBefore?: ScrDiagnostic[];
+  /** Set on a module that only a later lift gave (lowering-rounds.ts), which an
+   * engine must take. `older`: how many later lifts there were before the
+   * newest that came on (LowerOptions.laterLifts). `driverSays`: the program
+   * was refused only for a module that lacks exports. */
+  lift?: { readonly older: number; readonly driverSays: boolean };
 }
 
 export interface LowerOptions {
@@ -197,6 +203,9 @@ export interface LowerOptions {
   ambientUnions?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
+  /** How many of the later lifts there are (lowering-rounds.ts LATER, from its
+   * start); left out, all. */
+  laterLifts?: number;
   /** The number of the first round to try (lowering-rounds.ts), for a program
    * whose module of an earlier round failed; left out, 1. */
   fromRound?: number;
