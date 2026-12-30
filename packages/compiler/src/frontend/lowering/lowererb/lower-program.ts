@@ -5,7 +5,7 @@
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
 import { settleOtherKeys } from "../exprs/other-key.js";
 import { buildErrorViews } from "../class-error-views.js";
-import { finishConstructorNames } from "../class-views.js";
+import { finishClassViewLabels, finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
 import { finishDroppedReturns } from "../gen-dropped-returns.js";
@@ -156,6 +156,7 @@ export const lwLowerProgramPart = {
     finishThrownLifts(this, functions);
     const errViews = buildErrorViews(this);
     finishConstructorNames(this);
+    finishClassViewLabels(this);
     // S083: what a `() => void` function really returned, where a promise
     // adopts it. (Before the view pass, which then sees its crossings.)
     findCopySources(this, [...functions, ...this.liftedFns, ...this.implicitFns]);

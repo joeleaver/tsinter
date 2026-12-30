@@ -4,11 +4,10 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { CONV_FNS } from "../../dynb/conv-fn-members.js";
-import { type SrcLoc, RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
+import { type SrcLoc, RUNTIME_ERROR_CLASSES, typeKey } from "../../../../ir/nodes.js";
 import { CI_PRE } from "../../classes.js";
-import type { ClassMeta } from "../../../shared/class-graph.js";
 import { bytesProtoLive, pushHasBytesLink } from "../../dynb/bytes-proto.js";
-import { DK, DYN_KIND, VIEW_F3, VIEW_LABEL } from "../../dynb/layout.js";
+import { DK, DYN_KIND, VIEW_F3, VIEW_SIG } from "../../dynb/layout.js";
 import { I32, type ValType } from "../../module.js";
 import { isJsSourceLoc } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
@@ -223,9 +222,8 @@ export const objmodelConstructorReadPart = {
   /** GH #914: the `constructor` a byte array inherits from the error or view
    * in its replaced chain, `(d) -> dyn`: an error's as ctorGetHelper answers
    * it, Object for a typed record, and for a class instance its class, told
-   * by the label its view carries (a class is no dynamic value elsewhere). A
-   * label two classes share, and a class with its own static `name` or
-   * `length`, end at a named fence. */
+   * by its view's type key (a class is no dynamic value elsewhere). A class
+   * with its own static `name` or `length` ends at a named fence. */
   instanceCtorHelper(): number {
     if (this.instanceCtorFn !== null) return this.instanceCtorFn;
     const dynRef = this.dyn.dynRef();
@@ -245,17 +243,11 @@ export const objmodelConstructorReadPart = {
       c.refIsNull();
       c.i32Eqz();
       c.ifVoid();
-      const byLabel = new Map<string, ClassMeta[]>();
       for (const meta of this.classes.allClasses()) {
-        const label = meta.def.name.replace(/^%m\d+\./, "").replace(/^%/, "");
-        byLabel.set(label, [...(byLabel.get(label) ?? []), meta]);
-      }
-      for (const [label, metas] of byLabel) {
-        const meta = metas[0]!;
-        if (metas.length > 1 || meta.def.jsName === undefined || meta.def.staticNameOrLength === true) continue;
-        this.dyn.viewField(c, (x) => x.localGet(0), VIEW_LABEL);
-        this.pushStrLitInto(c, label);
-        c.call(this.strEqHelper());
+        if (meta.def.jsName === undefined || meta.def.staticNameOrLength === true) continue;
+        this.dyn.viewField(c, (x) => x.localGet(0), VIEW_SIG);
+        c.i32Const(this.viewSigId(typeKey({ kind: "object", className: meta.def.name })));
+        c.i32Eq();
         c.ifVoid();
         c.call(this.ctorPlaceholderHelper(meta.def.name, meta.def.jsName, this.ctorLength(meta.def.name), true));
         c.return_();
@@ -283,8 +275,9 @@ export const objmodelConstructorReadPart = {
 
   /** The interned function value `ctorGetHelper` answers for one class:
    * built once (a global), its own name string as FN_CLOS (a primitive's
-   * constructor: its key) so strictEq's FN_CLOS identity tells two classes
-   * apart (the placeholder discipline above), SIG -2 so a call is callFn's named fence — SIG -3 for a class
+   * constructor and a class, whose name another can share: its key) so
+   * strictEq's FN_CLOS identity tells two classes apart (the placeholder
+   * discipline above), SIG -2 so a call is callFn's named fence — SIG -3 for a class
    * Node defines in JavaScript (a user class, AssertionError), which
    * util.inspect renders `[class X extends Y]` in Node: inspecting one is
    * a named fence too. */
@@ -315,7 +308,7 @@ export const objmodelConstructorReadPart = {
     c.localSet(nameLocal);
     this.dyn.boxFn(
       c,
-      (x) => (primitive ? this.pushStrLitInto(x, key) : x.localGet(nameLocal)),
+      (x) => (primitive || isClass ? this.pushStrLitInto(x, key) : x.localGet(nameLocal)),
       (x) => (conv !== null ? x.refFunc(conv) : x.refNull(this.dyn.thunkSig())),
       isClass ? -3 : -2,
       (x) => x.localGet(nameLocal),

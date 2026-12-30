@@ -169,6 +169,10 @@ export type IrExprLibIsland =
       /** A record view's inherited enumerable keys, inh() → a JS array
        * (frontend proto-literal/views.ts, SEMANTICS.md S161). */
       inherited?: IrExpr;
+      /** The label where only the run-time value tells it (a class
+       * instance's, frontend class-views.ts finishClassViewLabels); `label`
+       * otherwise. */
+      labelOf?: IrExpr;
       /** GH #683: the OPAQUE view of a thrown value with no dynamic form
        * (frontend stmts/throw-value.ts) — `value` is any reference, and
        * its four record accessors each stop by name. */

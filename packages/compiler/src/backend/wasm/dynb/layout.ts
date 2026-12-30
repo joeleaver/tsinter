@@ -85,7 +85,9 @@ export const FN_PROTO = 6;
 
 /** `$dynView`'s field indices (unit H, SEMANTICS.md S115): the static
  * value as the identity token, the interned type-key id, the type's
- * label, and the accessor FUNC boxes (array/tuple: len, get, set, trunc;
+ * label (a class's: its name as the program sees it, empty for a class
+ * without one, and shared by classes of one name: VIEW_SIG tells them
+ * apart), and the accessor FUNC boxes (array/tuple: len, get, set, trunc;
  * record: keys, get, set). */
 export const VIEW_TOKEN = 0;
 export const VIEW_SIG = 1;

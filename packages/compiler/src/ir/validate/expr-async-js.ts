@@ -16,6 +16,7 @@ import {
   jsOpResultKind,
   JSVAL,
   keyedReadRecv,
+  STRING,
   typeEquals,
   typeKey,
 } from "../nodes.js";
@@ -423,6 +424,11 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         if (e.integ !== undefined) {
           checkExpr(e.integ);
           expectType(e.integ, JSVAL, "jsView integrity accessor");
+        }
+        // A label the run-time value tells (class-views.ts).
+        if (e.labelOf !== undefined) {
+          checkExpr(e.labelOf);
+          expectType(e.labelOf, STRING, "jsView label");
         }
         // A prototype literal's record view: its inherited keys inh()
         // (proto-literal/views.ts, SEMANTICS.md S161).

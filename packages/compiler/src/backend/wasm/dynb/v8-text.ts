@@ -6,6 +6,7 @@ import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { dataViewPayloadT } from "../dyn-typed-ctor.js";
 import { I32 } from "../module.js";
+import { TO_STRING_SETTER } from "../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, OBJ_PROTO, OBJ_PROTO_NULL, VIEW_F3, VIEW_LABEL } from "./layout.js";
 import { TYPED_ELEMS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
@@ -185,13 +186,27 @@ export const dynV8TextPart = {
         c.ifVoid();
         lit("[object Object]");
         c.end();
-        // A class instance's label is its class's name.
+        // A class instance's label is its class's name, empty for a class
+        // without one. (A static `name` changes nothing here, in V8 too.)
         this.viewField(c, (x) => x.localGet(0), VIEW_F3);
         c.refIsNull();
         c.i32Eqz();
         c.ifVoid();
-        this.deps.lit(c, "#<");
+        this.deps.lit(c, TO_STRING_SETTER);
+        c.localSet(N);
+        this.classViewHasMember(c, 0, N);
+        c.ifVoid();
+        lit("[object Object]");
+        c.end();
         this.viewField(c, (x) => x.localGet(0), VIEW_LABEL);
+        c.localTee(N);
+        c.arrayLen();
+        c.i32Eqz();
+        c.ifVoid();
+        lit("[object Object]");
+        c.end();
+        this.deps.lit(c, "#<");
+        c.localGet(N);
         c.call(this.deps.concat());
         this.deps.lit(c, ">");
         c.call(this.deps.concat());

@@ -1,6 +1,6 @@
 /* Expressions: the IrExpr union, its operator and narrowing-mark types,
  * and the reserved dynamic keys declared beside them (ERRV_PROBE,
- * ITER_PROBE, ERR_OWN_NAME, ERR_MSG_UNSURE). */
+ * ITER_PROBE, TO_STRING_SETTER, ERR_OWN_NAME, ERR_MSG_UNSURE). */
 import type { IrExprLiteral } from "./expr/literal.js";
 import type { IrExprOperator } from "./expr/operator.js";
 import type { IrExprBuiltin } from "./expr/builtin.js";
@@ -28,6 +28,10 @@ export const ERRV_PROBE = "\uD800%errv";
  * `[Symbol.iterator]()`, and with undefined otherwise (frontend
  * class-view-iter.ts; dynb/iter-cursor.ts asks it). */
 export const ITER_PROBE = "\uD800%iter";
+
+/** The key a class instance's view has when its class gives `toString` a
+ * setter only (frontend class-views.ts; dynb/v8-text.ts asks it). */
+export const TO_STRING_SETTER = "\uD800%setToString";
 
 /** The operations of that cursor, its first argument. */
 export const ITER_CURSOR = { advance: 0, value: 1, close: 2, delegateReturn: 3, delegateThrow: 4, send: 5 } as const;

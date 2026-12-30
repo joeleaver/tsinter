@@ -571,6 +571,12 @@ const gone: { a: number }[] = [];
 for (const q of ["a", "toString"]) try { console.log(q in gone[0]!); } catch (e) { console.log(String(e)); }
 class C { n = 1; } const keys: any[] = [1.5, null, undefined, key, {}, [1], new C(), new RangeError("r")];
 for (const q of keys) try { console.log(q in gone[0]!); } catch (e) { console.log(String(e)); }` },
+  // a class instance is named in that TypeError as Node names its class, not by the compiler's own name for it
+  { id: "1317-class-names", src: `class G<T> { constructor(public v: T) {} } class Sub extends G<number> {} const V = class { n = 1; }; const W = class Inner { n = 1; };
+const o = { "a-b": class { n = 1; }, ["c"]: class { n = 1; } }; class S { static name = "Q"; n = 1; } class T { toString() { return "t"; } }
+const gone: { a: number }[] = [];
+const keys: any[] = [new G(1), new G("s"), new Sub(1), new V(), new W(), new o["a-b"](), new o.c(), new (class { n = 1; })(), new S(), new T()];
+for (const q of keys) try { console.log(q in gone[0]!); } catch (e) { console.log((e as Error).message); }` },
   { id: "1317-inherited", src: `${K1317}\nconsole.log(isSize("large"));\nconsole.log(isSize("toString"));`,
     fence: { text: /^tsinter: unsupported: 'in' with a key naming an Object\.prototype member the record does not own \(Node answers true .* SEMANTICS\.md S015\) \[SC1090 at [^\]]*main\.ts:2\]$/, stdout: "true\n" } },
   { id: "1317-narrower", src: `const wide = { a: 1, b: 2 }; const has = (r: { a: number }, k: string): boolean => k in r;\nconsole.log(has(wide, "a"));\nconsole.log(has(wide, "b"));`,

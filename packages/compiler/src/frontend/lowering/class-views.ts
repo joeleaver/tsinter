@@ -42,7 +42,7 @@ import { classFuncBox } from "./class-func-box.js";
 import { lowerClassReceiver } from "./lower-class-unions.js";
 import { noteSoleClassConflict } from "./sole-class-diags.js";
 export { classFuncBox } from "./class-func-box.js";
-import { BOOL, DYN, ITER_PROBE, JSVAL, STRING, VOID, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { BOOL, DYN, ITER_PROBE, JSVAL, STRING, TO_STRING_SETTER, VOID, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 
 export const str = (value: string, loc: SrcLoc): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
 export const undef = (loc: SrcLoc): IrExpr => ({ kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc });
@@ -257,6 +257,31 @@ export function lowerConstructorName(L: Lowerer, recv: ts.Expression, loc: SrcLo
     cnamePending.set(L, pending);
   }
   return { kind: "call", callee: name, args: [undefRecvGuard(L, lowerClassReceiver(L, recv, t), "constructor", loc)], type: STRING, loc };
+}
+
+/** A view's label for an instance of the class: the class's name as Node
+ * shows it ("" for a class without one), which its messages print. */
+const viewLabel = (info: ClassInfo): string => info.def.jsName ?? info.def.name.replace(/^%m\d+\./, "").replace(/^%/, "");
+
+/** The class view factories made so far, with the subclasses each tells
+ * apart (finishClassViewLabels). */
+const labelPending = new WeakMap<Lowerer, { view: IrExpr & { kind: "jsView" }; info: ClassInfo; known: Set<ClassInfo> }[]>();
+
+/** Once every class is registered: a class expression can extend a class
+ * whose factory was already made, which then views its instances as the
+ * base's. Such a view is labelled by its instance's own class. */
+export function finishClassViewLabels(L: Lowerer): void {
+  for (const { view, info, known } of labelPending.get(L) ?? []) {
+    if (!L.inHierarchy(info)) continue;
+    const loc = view.loc;
+    // (deepest first: the outermost test is the last one wrapped)
+    const late = subclassesOf(L, info.def.name).filter((s) => !known.has(s)).reverse();
+    for (const s of late) {
+      const cond: IrExpr = { kind: "instanceOf", value: { ...view.value }, className: s.def.name, type: BOOL, loc };
+      view.labelOf = { kind: "ternary", cond, then: str(viewLabel(s), loc), else_: view.labelOf ?? str(view.label, loc), type: STRING, loc };
+    }
+  }
+  labelPending.delete(L);
 }
 
 const cnamePending = new WeakMap<Lowerer, { fn: IrFunction; info: ClassInfo; t: IrType; loc: SrcLoc }[]>();
@@ -591,6 +616,10 @@ export function classViewFactory(L: Lowerer, className: string, loc: SrcLoc): st
   const bool = (b: boolean): IrExpr => ({ kind: "jsMarshal", value: { kind: "boolLit", value: b, type: BOOL, loc }, type: JSVAL, loc });
   const hasBody: IrStmt[] = members.map((m) => ({ kind: "if", cond: keyIs(m.name), then: [{ kind: "return", value: bool(true), loc }], else_: null, loc }) as IrStmt);
   for (const g of perSite) hasBody.push({ kind: "if", cond: keyIs(g), then: [perSiteFence(g), { kind: "return", value: bool(true), loc }], else_: null, loc });
+  // A `toString` with a setter only: no member here, but V8's messages see it.
+  if (![...fields, ...members].some((m) => m.name === "toString") && chainOf(info).some((c) => c.methods.has("set:toString"))) {
+    hasBody.push({ kind: "if", cond: keyIs(TO_STRING_SETTER), then: [{ kind: "return", value: bool(true), loc }], else_: null, loc });
+  }
   hasBody.push({ kind: "return", value: bool(false), loc });
 
   const impls: { suffix: string; params: { id: string; type: IrType }[]; ret: IrType; locals?: { id: string; type: IrType }[]; body: IrStmt[] }[] = [
@@ -629,8 +658,10 @@ export function classViewFactory(L: Lowerer, className: string, loc: SrcLoc): st
     else_: null,
     loc,
   });
+  const known = new Set<ClassInfo>();
   if (L.inHierarchy(info)) {
     for (const sub of subclassesOf(L, className)) {
+      known.add(sub);
       if (!viewableClass(L, { kind: "object", className: sub.def.name })) continue;
       const subT: IrType = { kind: "object", className: sub.def.name };
       body.push({
@@ -642,7 +673,9 @@ export function classViewFactory(L: Lowerer, className: string, loc: SrcLoc): st
       });
     }
   }
-  body.push({ kind: "return", value: { kind: "jsView", value: x(), typeKey: typeKey(t), record: true, label, fns, type: JSVAL, loc }, loc });
+  const view: IrExpr & { kind: "jsView" } = { kind: "jsView", value: x(), typeKey: typeKey(t), record: true, label: viewLabel(info), fns, type: JSVAL, loc };
+  labelPending.set(L, [...(labelPending.get(L) ?? []), { view, info, known }]);
+  body.push({ kind: "return", value: view, loc });
   L.liftedFns.push({
     name,
     params: [{ localId: "x.0", name: "x", type: t }],
