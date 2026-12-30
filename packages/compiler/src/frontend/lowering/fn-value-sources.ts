@@ -72,7 +72,8 @@ export class FnValueSources {
       if (fn === undefined) return null;
       out.push(fn);
     }
-    return out;
+    // A value nothing in the program makes came from somewhere unseen.
+    return out.length > 0 ? out : null;
   }
 
   /** Does every function a value of type `t` can be get all it takes from a

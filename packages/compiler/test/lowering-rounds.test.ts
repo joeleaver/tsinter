@@ -207,17 +207,17 @@ test("a module says where to go on if it fails after the lowering, and what the 
   expect(built({ ends: { "-": "stops", T: "builds" } })).toEqual(["T", undefined, undefined]);
   // Of the getter's two, the first may leave the second, which leaves none.
   expect(built({ ends: { FG: "builds" } })).toEqual(["FG", 6, ["TF"]]);
-  expect(built({ ends: { FG: "builds" }, asks: [F, G] })).toEqual(["FG", 7, ["F"]]);
-  expect(built({ ends: { TFG: "builds" } })).toEqual(["TFG", 7, ["FG"]]);
-  expect(built({ ends: { FG: "builds" }, noTypes: true })).toEqual(["FG", 7, ["F"]]);
+  expect(built({ ends: { FG: "builds" }, asks: [F, G] })).toEqual(["FG", 9, ["F"]]);
+  expect(built({ ends: { TFG: "builds" } })).toEqual(["TFG", 9, ["FG"]]);
+  expect(built({ ends: { FG: "builds" }, noTypes: true })).toEqual(["FG", 9, ["F"]]);
   // A round that would fail as this one is left out.
-  expect(built({ rounds: NEWEST, ends: { FG: "builds" }, asks: [F, G, "newer"] })).toEqual(["FG", 7, ["F"]]);
-  expect(built({ rounds: NEWEST, ends: { FG: "builds" }, asks: [F, G, "newest"] })).toEqual(["FG", 9, ["F"]]);
-  expect(built({ rounds: NEWEST, ends: { TFG: "builds" } })).toEqual(["TFG", 11, ["FG"]]);
+  expect(built({ rounds: NEWEST, ends: { FG: "builds" }, asks: [F, G, "newer"] })).toEqual(["FG", 9, ["F"]]);
+  expect(built({ rounds: NEWEST, ends: { FG: "builds" }, asks: [F, G, "newest"] })).toEqual(["FG", 11, ["F"]]);
+  expect(built({ rounds: NEWEST, ends: { TFG: "builds" } })).toEqual(["TFG", 13, ["FG"]]);
   // The lift's exception is no refusal.
   expect(built({ ends: { F: "throws", FG: "builds" } })).toEqual(["FG", 6, undefined]);
   // From a later round on.
-  expect(built({ rounds: NEWEST, from: 7, ends: { FGN: "builds", "-": "builds" }, asks: ["newest"] })).toEqual(["FGN", 9, undefined]);
+  expect(built({ rounds: NEWEST, from: 9, ends: { FGN: "builds", "-": "builds" }, asks: ["newest"] })).toEqual(["FGN", 11, undefined]);
 });
 
 test("what the second round throws is never heard where a later round gives a module", () => {
@@ -353,7 +353,7 @@ describe("a build that fails after the lowering", () => {
     // The first round that either of a build's lowerings leaves comes next.
     const crossing = building(2, 9, { crossed: true });
     expect((await crossing.result).ok).toBe(false);
-    expect(crossing.tried).toEqual([undefined, undefined, 3, 3, 4, 4, 5, 5, 6, 6]);
+    expect(crossing.tried).toEqual([undefined, undefined, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8]);
   });
 
   test("not where the module names no round", async () => {

@@ -16,7 +16,7 @@ type Node = Record<string, unknown>;
 /** The array methods that give their receiver to nobody and leave it alone. */
 const READS: ReadonlySet<string> = new Set(["length", "indexOf", "includes", "join", "slice"]);
 /** The checks a value passes through unchanged (exprs/holes.ts, undef-guards.ts). */
-const CHECK = /^%undef\.(fence|recv)\./;
+const CHECK = /^%undef\.(fence|recv|iter)\./;
 
 /** `e` without the checks around it. */
 function checked(e: IrExpr): IrExpr {
@@ -79,6 +79,7 @@ function onlyRead(fn: IrFunction, localId: string, calleesOf: (e: IrExpr) => rea
   eachNode([fn], (node) => {
     const e = node as unknown as IrExpr | { kind: "forOf"; iterable: IrExpr };
     if (e.kind === "arrayGet" || e.kind === "arrHasUndef") read(e.arr);
+    else if (e.kind === "isUndef") read(e.operand);
     else if (e.kind === "arrIntrinsic" && READS.has(e.method)) read(e.receiver);
     else if (e.kind === "forOf") read(e.iterable);
     else {

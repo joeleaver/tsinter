@@ -52,10 +52,16 @@ export function noteMapFill(L: Lowerer, list: IrExpr, fill: MapFill): IrExpr {
   return list;
 }
 
-/** The array literal `node` is, if its length is its number of elements. */
-function plainLiteral(node: ts.Expression): ts.ArrayLiteralExpression | null {
+/** `node` without the parentheses, casts and assertions around it. */
+function bare(node: ts.Expression): ts.Expression {
   let e = node;
   while (ts.isParenthesizedExpression(e) || ts.isAssertionExpression(e) || ts.isSatisfiesExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
+  return e;
+}
+
+/** The array literal `node` is, if its length is its number of elements. */
+function plainLiteral(node: ts.Expression): ts.ArrayLiteralExpression | null {
+  const e = bare(node);
   if (!ts.isArrayLiteralExpression(e) || e.elements.length === 0) return null;
   return e.elements.some((x) => ts.isSpreadElement(x) || ts.isOmittedExpression(x)) ? null : e;
 }
@@ -113,6 +119,17 @@ export function mapIntoTuple(L: Lowerer, target: ts.TypeNode, list: IrExpr): IrE
   L.mapFills.filled.push({ fill, at: locOf(target.parent) });
   const result: IrExpr = { kind: "recordLit", fields: calls.map((value, k) => ({ name: String(k), value })), type, loc };
   return { kind: "seqExpr", stmts: before, result, type, loc };
+}
+
+/** Is `inner` in `inner as T`, T being `target`, a `map` under casts of its own
+ * (`t.map(f) as unknown as T`)? Those are erased, so no dynamic value is bound
+ * there (dyn-arm-spec.ts). */
+export function castsMapToTuple(L: Lowerer, inner: ts.Expression, target: IrType): boolean {
+  if (target.kind !== "record" || L.shapes.get(target.shapeId)?.tuple !== true) return false;
+  const list = bare(inner);
+  const isMap = list !== inner && ts.isCallExpression(list) && ts.isPropertyAccessExpression(list.expression) && list.expression.name.text === "map" &&
+    (L.typeOf(list).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0;
+  return isMap && L.refusalLifts.takes("map result that fills a tuple");
 }
 
 /** Is `type` a tuple of as many positions as `fill` has items, each of the
