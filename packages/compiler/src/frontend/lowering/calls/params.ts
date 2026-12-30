@@ -10,7 +10,7 @@ import { dynArmParam } from "../dyn-arm.js";
 import { undefCallSpreadGuard } from "../exprs/undef-guards.js";
 import { presentIterableObject } from "../exprs/present.js";
 import { v8Source } from "./call-printer.js";
-import { isLengthConstant } from "../tuple-length.js";
+import { isPlainLength } from "../tuple-length.js";
 
 /** How a parameter participates in CALL-SITE COMPLETION (the frontend
  * completes every call to the one full signature, so the IR and backends
@@ -445,6 +445,7 @@ export function funcTypeOfShapes(
       // time, JS-exact; an EFFECTFUL surplus (a call, an await, an
       // assignment) has no evaluation slot in an expression-position
       // completion, so it fences by name rather than silently not running.
+      // (A tuple's length drops with the test for a missing tuple.)
       for (let i = positional.length; i < sources.length; i++) {
         const a = sources[i]!;
         if (isIr(a)) continue; // pre-lowered leading values are effect-free
@@ -458,7 +459,7 @@ export function funcTypeOfShapes(
         const v = L.lowerExpr(a);
         if (
           v.kind !== "unitLit" && v.kind !== "numLit" && v.kind !== "strLit" &&
-          v.kind !== "boolLit" && v.kind !== "varRef" && v.kind !== "closure" && !isLengthConstant(v)
+          v.kind !== "boolLit" && v.kind !== "varRef" && v.kind !== "closure" && !isPlainLength(v)
         ) {
           L.unsupported(
             "SC1090",

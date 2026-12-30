@@ -101,11 +101,7 @@ export function insertModuleTdzChecks(tdz: ModuleTdz, functions: IrFunction[], g
     const processed = new WeakSet<object>();
     const memo = new Map<object, Record<string, unknown>>();
     let temps = 0;
-    const guarded = (id: string, loc: SrcLoc | undefined): TdzBinding | null => {
-      const b = tdz.byGlobalId.get(id);
-      if (b === undefined || loc === undefined) return null;
-      return tdz.needsCheck(b, loc.file, loc.start) ? b : null;
-    };
+    const guarded = (id: string, loc: SrcLoc | undefined): TdzBinding | null => tdz.guardedAccess(id, loc);
     const mark = <T extends object>(n: T): T => {
       created.add(n);
       return n;

@@ -71,9 +71,8 @@ const mk = (): R => ({ a: 1, b: 2 }), each = (name: string, f: (r: R) => unknown
 each("read by a key", (r) => { let s = 0; for (const k of ks) { console.log(k); if (k !== "c") s += r[k]!; } return s; });
 each("written by a key", (r) => { for (const k of ks) r[arg("k", k)] = arg("v", 1); return Object.keys(r); });
 each("dropped by the key", (r) => { const o = r; for (let i = 0; i < 2; i++) r[(r = ur, "a")] = 5; return o.a; });`),
-  // Constants that surely hold a value are read untested (frontend/lowering/
-  // exprs/surely-there.ts). Read too early they still throw a ReferenceError,
-  // and one the program did not check, or a variable, a missing value's error.
+  // Variables that surely hold a value are read untested (frontend/lowering/
+  // exprs/surely-there.ts). Read too early, or not checked, they throw.
   row("constant, there or read too early", `import { early, lists, reads } from "./b.ts"; type P = [number, number]; const miss1 = miss<P>(); const held: (() => unknown)[] = [];
 export const p: P = [1, 2]; export const r: Record<string, P> = { x: [3, 4] }; early("after"); for (const [n, f] of reads) t(n, f);
 function before(): number { const [a] = later; return a + later.length + byKey["k"]!; } t("called before", before);
@@ -87,4 +86,12 @@ t("cleared", () => { let q: P = [1, 2]; const clear = (): void => { q = miss1; }
 export const reads: [string, () => unknown][] = [["length", () => p.length], ["pattern", () => { const [a, b] = p; return a + b; }], ["read", () => r["x"]!.length], ["write", () => { r["y"] = [5, 6]; return r["y"]; }]];
 export const early = (when: string): void => { for (const [n, f] of reads) try { console.log(when, n, f()); } catch (e) { console.log(when, n, String(e)); } };
 early("cycle");` } }),
+  row("constant of a namespace, read before its line", `namespace N { export const use = (): unknown => q.find((x) => x > 3); try { console.log(use()); } catch (e) { console.log(String(e)); } export const q: number[] = [3, 4]; }
+t("after", () => N.use());`),
+  row("constant compared with a parameter named undefined", `type Q = number[]; const find = (undefined: Q | null): unknown => { const q = miss<Q>(); if (q !== undefined) return q.find((x) => x > 3); return 0; };
+t("shadowed", () => find(null));`),
+  row("constant read above its line under a comment", `try {
+// @ts-ignore
+console.log(q.find((x) => x > 3)); } catch { console.log("early"); }
+const q: number[] = [3, 4]; t("after", () => q.find((x) => x > 3));`),
 ];

@@ -69,7 +69,8 @@
  * per-access decision; module-tdz-analysis.ts the program-wide analysis
  * and the source occurrences; module-tdz-file.ts the per-file step replay
  * and a cycle cluster's references; module-tdz-guards.ts the IR pass, the
- * coverage invariant and the unused-flag sweep.
+ * coverage invariant and the unused-flag sweep; module-tdz-proof.ts the
+ * reads that surely come after the declaration.
  */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
@@ -145,6 +146,16 @@ export class ModuleTdz {
   /** Unit → the first top-level evaluation step (analyzeFile) by which it
    * may run. */
   readonly addedAt = new Map<ts.Node, number>();
+  /** Every lexical variable of a module's top level, by its global's id:
+   * the step that ends its dead zone and its declarator, flagged or not. */
+  readonly declared = new Map<string, { sf: ts.SourceFile; index: number; declNode: ts.Node }>();
+  /** The files none of whose code an import cycle can run before every module
+   * it reads from is through (analyzeModuleTdz's cold and acyclic ones). */
+  readonly settled = new Set<string>();
+  /** The files that import themselves. */
+  readonly selfImporting = new Set<string>();
+  /** module-tdz-proof.ts escapes, by file. */
+  readonly escaping = new Map<string, boolean>();
   /** Every unit of the analyzed files, by file, for loc → unit lookup. */
   readonly unitsByFile = new Map<string, ts.Node[]>();
   readonly byFlagId = new Map<string, TdzBinding>();
@@ -320,6 +331,14 @@ export class ModuleTdz {
     if (file !== b.sf.fileName) return false;
     const at = this.addedAt.get(u);
     return at !== undefined && at <= b.declIndex;
+  }
+
+  /** The binding behind the global `id`, where its lowered access at `loc`
+   * tests the flag: what insertModuleTdzChecks goes by. */
+  guardedAccess(id: string, loc: SrcLoc | undefined): TdzBinding | null {
+    const b = this.byGlobalId.get(id);
+    if (b === undefined || loc === undefined) return null;
+    return this.needsCheck(b, loc.file, loc.start) ? b : null;
   }
 
   checkExpr(b: TdzBinding, loc: SrcLoc, name: string = b.name): IrExpr {

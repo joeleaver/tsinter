@@ -154,7 +154,9 @@ export function analyzeFile(
         for (const nameNode of boundIdentifiersOf(decl.name)) {
           const sym = checker.getSymbolAtLocation(nameNode);
           if (sym === undefined) continue;
-          candidates.set(sym, { name: nameNode.text, index, declNode: decl, global: L.globalsBySymbol.get(sym) ?? null, isClass: false });
+          const global = L.globalsBySymbol.get(sym) ?? null;
+          candidates.set(sym, { name: nameNode.text, index, declNode: decl, global, isClass: false });
+          if (global !== null) tdz.declared.set(global.id, { sf, index, declNode: decl });
         }
         let init = decl.initializer;
         while (init !== undefined && (ts.isParenthesizedExpression(init) || ts.isAsExpression(init) || ts.isSatisfiesExpression(init))) {

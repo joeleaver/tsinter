@@ -97,6 +97,14 @@ export function lengthConstant(e: IrExpr): number | null {
 
 export const isLengthConstant = (e: IrExpr): boolean => lengthConstant(e) !== null;
 
+/** Is `e` a length whose tuple is read plainly, with or without the test for
+ * a missing one ahead of it (lowerTupleLength), or the negative of one? For a
+ * place that refuses what has effects: the test does nothing but throw. */
+export const isPlainLength = (e: IrExpr): boolean =>
+  isLengthConstant(e) ||
+  (e.kind === "unary" && e.op === "-" && isPlainLength(e.operand)) ||
+  (e.kind === "tupleLength" && e.tuple.kind === "present" && e.tuple.only === "length");
+
 /** Does evaluating `e` read a tuple's length, one already held apart? */
 export function readsLength(e: unknown): boolean {
   if (e === null || typeof e !== "object") return false;

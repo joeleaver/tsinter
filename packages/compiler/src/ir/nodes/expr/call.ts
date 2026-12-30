@@ -11,7 +11,8 @@ import type { IrStmt } from "../stmts.js";
 export type IrExprCall =
   /** Call of a user function declared in this module, by name. */
   /** `keepThis`: callValue's flag of that name (an async body's start).
-   * `known`: a varRef's flag of that name, on a deferred field's read. */
+   * `known`: a varRef's flag of that name, on a deferred field's read and on
+   * the call of a generator function, which always answers a generator. */
   | { kind: "call"; callee: string; args: IrExpr[]; type: IrType; keepThis?: true; known?: true; loc: SrcLoc }
   /** Library mode (WasmGC): a call of a host import, `module`.`name`, one
    * of IrModule.wasmLib.imports. The arguments are TS values in the IR

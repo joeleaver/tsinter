@@ -7,7 +7,7 @@ import { BOOL, DYN, F64, IrExpr, IrLocal, IrStmt, IrType, STRING, SrcLoc, VOID }
 import { locOf } from "../../program.js";
 import { mayRunGetter, pureReemittable } from "../exprs/operands.js";
 import { sameUnionEquality } from "../exprs/union-equality.js";
-import { isLengthConstant } from "../tuple-length.js";
+import { isPlainLength } from "../tuple-length.js";
 
 /** JS-exact switch (see docs/ir.md): one shared lexical scope for all case
    * bodies, lazy source-order test evaluation, fall-through. tsc has already
@@ -505,7 +505,7 @@ import { isLengthConstant } from "../tuple-length.js";
           if (
             test.kind !== "strLit" && test.kind !== "numLit" &&
             test.kind !== "boolLit" && test.kind !== "unitLit" &&
-            !isLengthConstant(test) && !pureReemittable(test)
+            !isPlainLength(test) && !pureReemittable(test)
           ) {
             L.unsupported(
               "SC1090",
