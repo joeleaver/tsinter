@@ -97,7 +97,6 @@ export const exprBytesPart = {
           case "get":
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!);
-            if (e.checked !== undefined) this.emitElementCheck("read", 0);
             code.call(this.bytesB.get(elem));
             return;
           case "slice":
@@ -121,7 +120,6 @@ export const exprBytesPart = {
             this.walkExpr(e.args[0]!);
             if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
             else code.f64Const(0);
-            if (e.checked !== undefined) this.emitSetCheck(e.args[0]!.type, e.loc);
             code.call(this.bytesB.setFromHelper(elem));
             this.emitPendingCheck();
             return;
@@ -131,7 +129,6 @@ export const exprBytesPart = {
             this.walkExpr(e.args[0]!);
             if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
             else code.f64Const(0);
-            if (e.checked !== undefined) this.emitSetCheck(e.args[0]!.type, e.loc);
             code.call(this.bytesB.setFromArrayHelper(elem, this.fromMayStoreSlotUndef(elem, e.args[0]!)));
             this.emitPendingCheck();
             return;
@@ -313,7 +310,6 @@ export const exprBytesPart = {
             if (offset !== undefined) this.walkExpr(offset);
             else code.f64Const(0);
             optional(e.args[3]);
-            if (e.checked !== undefined) this.emitWriteCheck();
             code.call(
               offset !== undefined && mayBeSlotUndef(offset as WExpr) ? strAtOptionalOffsetHelper(this.bytesB, e.method, enc)
               : e.method === "fillStr" ? this.bytesB.fillStrHelper(enc)

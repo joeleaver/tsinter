@@ -20,8 +20,7 @@ import {
 import { optionalNumber } from "../stdlib-members/shared.js";
 import { argGuard } from "../exprs/literal-arg.js";
 import { readLater } from "../exprs/operand-hold.js";
-import { mayBeMissing, present } from "../exprs/present.js";
-import { lowerMemberRecv } from "../exprs/undef-guards.js";
+import { mayBeMissing } from "../exprs/present.js";
 import { isGlobalUndefined, isUndefExpr, mayHoldSlotUndef, undefElse } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
 import { typedNewCrossKind } from "../typed-ctor-value.js";
@@ -299,8 +298,7 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
     if (L.sharedDynamic && L.mapTypeOf(L.typeOf(bufNode))?.kind === "arraybuffer") {
       const ab = L.lowerExpr(bufNode);
       if (ab.type.kind === "arraybuffer") {
-        const tested = present(L, ab, { after: "First argument to DataView constructor must be an ArrayBuffer" });
-        const receiver: IrExpr = { kind: "libCall", fn: "ab.asView", args: [tested], type: BYTES_U8, loc };
+        const receiver: IrExpr = { kind: "libCall", fn: "ab.asView", args: [ab], type: BYTES_U8, loc };
         return dataViewNewOf(L, receiver, args.slice(1), loc);
       }
     }
@@ -356,7 +354,7 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
         hint,
       );
     }
-    const receiver = lowerMemberRecv(L, bufNode);
+    const receiver = L.lowerExpr(bufNode.expression);
     return dataViewNewOf(L, receiver, args.slice(1), loc);
   }
 

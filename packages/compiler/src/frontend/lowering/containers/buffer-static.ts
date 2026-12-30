@@ -2,9 +2,6 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, BYTES_U8, DYN, F64, IrExpr, IrType, STRING, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
-import { present } from "../exprs/present.js";
-import { lowerMemberRecv } from "../exprs/undef-guards.js";
-import { zeroText } from "./missing-fill.js";
 import { undefElse, isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { locOf } from "../../program.js";
@@ -45,7 +42,7 @@ import { checkedBufferSize } from "./node-validators.js";
         const srcNode = args[0].expression;
         const srcIr = L.mapTypeOf(L.typeOf(srcNode));
         if (srcIr?.kind === "bytes") {
-          const receiver = lowerMemberRecv(L, args[0]);
+          const receiver = L.lowerExpr(srcNode);
           const idxArgs = args.slice(1).map((a) => L.lowerExprExpecting(a, F64));
           return { kind: "bytesIntrinsic", method: "dataViewNew", receiver, args: idxArgs, bytesKind: "Buffer", type: BYTES_U8, loc };
         }
@@ -131,7 +128,7 @@ import { checkedBufferSize } from "./node-validators.js";
       let allocEnc: BufEnc = { canonical: "utf8", guard: null };
       if (fillT?.kind === "string") {
         allocEnc = args[2] ? bufEncoding(L, "Buffer.alloc", args[2], true) : allocEnc;
-        fill = present(L, L.lowerExprExpecting(args[1]!, STRING), { str: zeroText(allocEnc.canonical) });
+        fill = L.lowerExprExpecting(args[1]!, STRING);
         how = { method: "fillStr", enc: allocEnc.canonical };
       } else {
         if (args.length > 2) {
@@ -141,7 +138,7 @@ import { checkedBufferSize } from "./node-validators.js";
           fill = L.lowerExprExpecting(args[1]!, F64);
           how = { method: "fillNum" };
         } else if (fillT?.kind === "bytes" && fillT.elem === "u8") {
-          fill = present(L, L.lowerExpr(args[1]!), { zeros: 1 });
+          fill = L.lowerExpr(args[1]!);
           how = { method: "fill" };
         } else {
           L.noLowering(
@@ -191,8 +188,7 @@ import { checkedBufferSize } from "./node-validators.js";
       }
       const sides = args.map((a) => L.lowerExpr(a));
       if (sides.every((v) => v.type.kind === "bytes" && v.type.elem === "u8")) {
-        const side = (i: 0 | 1): IrExpr => present(L, sides[i]!, { arg: `The "buf${i + 1}" argument must be an instance of Buffer or Uint8Array. Received undefined` });
-        return { kind: "bytesIntrinsic", method: "compareBuf", receiver: side(0), args: [side(1)], type: F64, loc };
+        return { kind: "bytesIntrinsic", method: "compareBuf", receiver: sides[0]!, args: [sides[1]!], type: F64, loc };
       }
       // A side that is not statically bytes (the invalid-input probes,
       // untyped JS helpers): Node's "buf1"/"buf2" argument ladder runs
@@ -252,8 +248,7 @@ import { checkedBufferSize } from "./node-validators.js";
         }
         if (srcIr?.kind === "bytes" && args.length === 1) {
           const receiver = L.lowerExpr(args[0]!);
-          const why = { arg: 'The "string" argument must be of type string or an instance of Buffer or ArrayBuffer. Received undefined' };
-          return { kind: "bytesIntrinsic", method: "byteLength", receiver: present(L, receiver, why), args: [], type: F64, loc };
+          return { kind: "bytesIntrinsic", method: "byteLength", receiver, args: [], type: F64, loc };
         }
       }
       L.noLowering(

@@ -107,7 +107,7 @@ export const libcallUrlPart = {
       case "sp.copy":
         return simple(() => W().spCopyFn(), false);
       case "sp.fromPairs":
-        return simple(() => W().spFromPairsFn(e.checked !== undefined), true);
+        return simple(() => W().spFromPairsFn(), true);
       case "sp.with": {
         const S = this.acquireScratch(W().spRef());
         this.walkExpr(e.args[0]!);

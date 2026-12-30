@@ -8,7 +8,7 @@ import { nodeThrowExpr } from "../lower-errors.js";
 import { tupleRecvCopy } from "../containers/tuple-receivers.js";
 import { tupleUnderArrayType } from "../tuple-array-casts.js";
 import { v8Source } from "../calls/call-printer.js";
-import { presentIterable, presentRecv } from "./present.js";
+import { presentIterable } from "./present.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
 import { holdOperands } from "./operand-hold.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
@@ -145,7 +145,6 @@ function mayHoldStrAt(e: IrExpr): boolean {
 export function undefRecvGuardFor(L: Lowerer, access: ts.PropertyAccessExpression, receiver: IrExpr): IrExpr {
   if (access.expression.kind === ts.SyntaxKind.ThisKeyword) return receiver;
   const k = receiver.type.kind;
-  if (k === "bytes" || k === "arraybuffer" || k === "url" || k === "searchParams") return presentRecv(L, access, receiver);
   if (k !== "string" && k !== "array" && k !== "record" && k !== "object" && k !== "regex") return receiver;
   if ((receiver.kind === "strIntrinsic" && receiver.undefOob === undefined && !mayHoldStrAt(receiver)) || receiver.kind === "regexIntrinsic") return receiver;
   // A BINDING read (a variable, a field of one) keeps its own shape — the
@@ -164,7 +163,7 @@ export function undefRecvGuardFor(L: Lowerer, access: ts.PropertyAccessExpressio
  * spread copies anyway, so the call costs nothing in complexity); a source
  * V8's spelling does not cover meets a named fence. */
 export function undefIterGuard(L: Lowerer, src: IrExpr, spelling: string | null /* the whole V8 message */, loc: SrcLoc): IrExpr {
-  if (src.type.kind === "map" || src.type.kind === "set" || src.type.kind === "bytes") return presentIterable(L, src, spelling);
+  if (src.type.kind === "map" || src.type.kind === "set") return presentIterable(L, src, spelling);
   if (!mayHoldSlotUndef(src) || (src.type.kind !== "array" && src.type.kind !== "string" && src.type.kind !== "func")) return src;
   if (src.kind === "closure") return src;
   const t = src.type;

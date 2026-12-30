@@ -10,7 +10,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { v8ForOfMessage } from "../calls/call-printer.js";
 import { lowerArraySource } from "../isarray-narrowing.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
-import { present, presentIterable, presentIterated, presentRecv } from "../exprs/present.js";
+import { presentIterable, presentIterated, presentRecv } from "../exprs/present.js";
 import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
 import { streamSidesOf } from "../stream/shared.js";
 import { asDynOperand } from "../exprs/unary.js";
@@ -230,7 +230,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         // URLSearchParams projections ride the same head-consumed rule:
         // the live index walk with the projection applied.
         if (recv?.kind === "searchParams") {
-          return lowerForOfSearchParams(L, stmt, present(L, L.lowerExpr(src.expression.expression), { read: src.expression.name.text }), proj);
+          return lowerForOfSearchParams(L, stmt, L.lowerExpr(src.expression.expression), proj);
         }
         // ARRAY keys()/entries() projections: the live index walk yielding
         // the index or the [index, element] pair (containers/for-of-iters.ts).
@@ -245,7 +245,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         // Their fixed length makes the walk simpler, but the yielded keys
         // and [key, numeric value] pairs are identical to Array's.
         if (recv?.kind === "bytes" && (proj === "keys" || proj === "entries")) {
-          const container = presentIterated(L, src.expression.expression, L.lowerExpr(src.expression.expression));
+          const container = L.lowerExpr(src.expression.expression);
           if (container.type.kind === "bytes") {
             return lowerForOfArrayIter(
               L,
@@ -317,7 +317,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       return lowerForOfBytes(
         L,
         stmt,
-        (iterSrc === null ? presentIterable(L, iterable, notIterableText(stmt.expression, "undefined")) : iterable) as IrExpr & { type: IrType & { kind: "bytes" } },
+        iterable as IrExpr & { type: IrType & { kind: "bytes" } },
         labels,
       );
     }
@@ -342,7 +342,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       if (iterable.type.kind === "searchParams") {
         // URLSearchParams iterates [name, value] pairs with the live
         // index walk (containers/for-of-iters.ts).
-        return lowerForOfSearchParams(L, stmt, presentIterable(L, iterable, notIterableText(stmt.expression, "undefined")));
+        return lowerForOfSearchParams(L, stmt, iterable);
       }
       if (iterable.type.kind === "generator") {
         // Generators drive through the .next()/.return() protocol — the

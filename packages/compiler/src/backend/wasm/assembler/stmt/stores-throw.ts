@@ -201,7 +201,6 @@ export const stmtStoresThrowPart = {
         this.walkExpr(s.index);
         if (s.sure !== true && (rt.elem === "f32" || rt.elem === "f64")) this.walkFloatStored(s.value);
         else this.walkExpr(s.value);
-        if (s.checked !== undefined) this.emitElementCheck("set", 1);
         code.call(this.bytesB.setElem(rt.elem));
         return;
       }

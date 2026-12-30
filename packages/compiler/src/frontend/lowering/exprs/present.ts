@@ -3,7 +3,7 @@
  * which also drops one of these around a value it can prove. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { NUMBER_STOP, type IrExpr, type IrType, type Missing } from "../../../ir/nodes.js";
+import { NUMBER_STOP, type IrExpr, type Missing } from "../../../ir/nodes.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
 
 /** May a test for a missing value of the kinds S119 lists be added here? Not in a
@@ -35,10 +35,10 @@ export function presentRecv(L: Lowerer, access: ts.PropertyAccessExpression, rec
   return access.questionDotToken ? receiver : present(L, receiver, { read: access.name.text });
 }
 
-/** The array or typed array behind a call that makes its iterator (`a.values()`,
- * `a[Symbol.iterator]()`): `node` is its expression, `e` its value. */
+/** The array behind a call that makes its iterator (`a.values()`,
+ * `a[Symbol.iterator]()`): `node` is the array's expression, `e` its value. */
 export function presentIterated(L: Lowerer, node: ts.Expression, e: IrExpr): IrExpr {
-  if (e.type.kind !== "array" && e.type.kind !== "bytes") return e;
+  if (e.type.kind !== "array") return e;
   const access = node.parent;
   return present(L, e, ts.isPropertyAccessExpression(access) ? { read: access.name.text } : { text: "undefined is not iterable (cannot read property Symbol(Symbol.iterator))" });
 }
@@ -53,17 +53,6 @@ const ITERATING = "iterating a value holding undefined (Node throws a catchable 
  * spelling of the source is not rendered (null). */
 export function presentIterable(L: Lowerer, e: IrExpr, message: string | null): IrExpr {
   return present(L, e, message === null ? { stop: ITERATING } : { text: message });
-}
-
-const DESTRUCTURING =
-  "destructuring a value holding undefined (Node throws a catchable TypeError naming the source, which this tier does not spell here — SEMANTICS.md S119 (a))";
-const PASS_TESTED: ReadonlySet<IrType["kind"]> = new Set(["bytes", "arraybuffer", "url", "searchParams"]);
-
-/** The source of a pattern: V8's `message`, or a named stop where V8's
- * spelling of it is not rendered (null). The kinds unit U of S119 tests
- * have their own test. */
-export function presentPattern(L: Lowerer, e: IrExpr, message: string | null): IrExpr {
-  return PASS_TESTED.has(e.type.kind) ? present(L, e, message === null ? { stop: DESTRUCTURING } : { text: message }) : e;
 }
 
 /** A bigint operand whose operator answers a number where it is missing. */

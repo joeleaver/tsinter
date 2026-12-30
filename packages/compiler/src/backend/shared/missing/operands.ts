@@ -1,7 +1,7 @@
 /* The operands the check acts on: the tables, asked of one node. */
-import type { IrExpr, Missing } from "../../../ir/nodes.js";
+import type { IrExpr } from "../../../ir/nodes.js";
 import { EXPR_RULES, STMT_RULES } from "./node-rules.js";
-import { acts, NULL_IS_MISSING, type LateRule, type Rule } from "./rule.js";
+import { acts, NULL_IS_MISSING, type Rule } from "./rule.js";
 
 type AnyNode = Record<string, unknown> & { kind: string };
 type SlotRule = Rule | ((node: unknown, i: number) => Rule);
@@ -22,13 +22,6 @@ export interface Operand {
 }
 
 const only = (rule: Rule) => (acts(rule) ? rule : null);
-
-/** Does the check have nothing to do for `value`? A rule for a list asks about
- * its elements too. */
-export function isAllThere(value: IrExpr, rule: LateRule | Missing, proven: (e: IrExpr) => boolean): boolean {
-  if (rule !== "list" && rule !== "pairs") return proven(value);
-  return value.kind === "arrayLit" && value.holes !== true && value.elems.every((e) => isAllThere(e, rule === "pairs" && e.type.kind === "array" ? rule : "mixed", proven));
-}
 
 /** The operands of `node` whose rule acts on a missing value, of a kind
  * that can be missing. */

@@ -7,7 +7,6 @@ import type { ClassIteratorInfo } from "../classes/iterators.js";
 import { BOOL, DYN, F64, IrExpr, IrRecordShape, IrStmt, IrType, JSVAL, STRING, arrayOf } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { strCharsCall } from "../containers/array-from.js";
-import { presentIterable } from "../exprs/present.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { tupleRestValue, applyBindingDefault, arrayPositionDefault } from "./binding-defaults.js";
 import { patternBindingType } from "./destructure-common.js";
@@ -28,7 +27,7 @@ export function lowerArrayBindingPattern(
   out: IrStmt[],
   dynSpell?: string,
 ): void {
-  emitNotIterableGuard(L, pattern, srcRef, srcType, out, dynSpell);
+  emitNotIterableGuard(pattern, srcRef, srcType, out, dynSpell);
   const tupleShape =
     srcType.kind === "record" ? L.shapes.get(srcType.shapeId) : undefined;
   if (srcType.kind === "record" && tupleShape?.tuple) {
@@ -69,19 +68,12 @@ export function lowerArrayBindingPattern(
  * any position binds.
  */
 function emitNotIterableGuard(
-  L: Lowerer,
   pattern: ts.ArrayBindingPattern,
   srcRef: () => IrExpr,
   srcType: IrType,
   out: IrStmt[],
   dynSpell: string | undefined,
 ): void {
-  const text = dynSpell ?? "undefined is not iterable (cannot read property Symbol(Symbol.iterator))";
-  if (srcType.kind === "bytes") {
-    const loc = locOf(pattern);
-    out.push({ kind: "exprStmt", expr: presentIterable(L, srcRef(), text), loc });
-    return;
-  }
   if ((srcType.kind === "string" || srcType.kind === "array") && mayHoldSlotUndef(srcRef())) {
     const loc = locOf(pattern);
     out.push({
@@ -92,7 +84,7 @@ function emitNotIterableGuard(
         value: {
           kind: "libCall",
           fn: "error.new",
-          args: [{ kind: "strLit", value: text, type: STRING, loc }],
+          args: [{ kind: "strLit", value: dynSpell ?? "undefined is not iterable (cannot read property Symbol(Symbol.iterator))", type: STRING, loc }],
           type: { kind: "object", className: "%TypeError" },
           loc,
         },
