@@ -67,12 +67,9 @@ export function noteDynWrite(cx: WidthCx, recv: IrExpr | null, method?: string, 
  * or by assert's strict pair (GH #672). A program that lowers without its
  * tuples shared in unions (tuple-arms.ts) keeps the answer it gives, right
  * wherever the list never holds what a copy was made of; one that is refused
- * without it has none to keep, and there the test counts as `===` does.
- * Where it does not count, width-unseen.ts is told. */
+ * without it has none to keep, and there the test counts as `===` does. */
 export function noteDynSearch(cx: WidthCx, a: IrExpr, b: IrExpr): void {
-  if (!mayBeComposite(cx, a) || !mayBeComposite(cx, b)) return;
-  cx.unseen ||= !cx.L.tupleArms.share;
-  if (!cx.L.tupleArms.share) return;
+  if (!cx.L.tupleArms.share || !mayBeComposite(cx, a) || !mayBeComposite(cx, b)) return;
   cx.dynIdentity = true;
   cx.dynIdentityOps.push({ e: a, fn: cx.curFn }, { e: b, fn: cx.curFn });
 }

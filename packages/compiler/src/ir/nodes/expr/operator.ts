@@ -77,13 +77,11 @@ export type IrExprOperator =
    * conversion — ToPrimitive with the DEFAULT hint (`valueOf` before
    * `toString`), then ToString — where a bare node is `String(u)` /
    * `${u}`, the STRING hint (`toString` first). Backends without the
-   * object protocol may ignore it. `hint: "message"` (dyn operands only):
-   * the text V8 puts into an error message for the value (`#<Object>`,
-   * `[object Array]`), which runs none of the program's code. `stringCall` (dyn and caught operands, GH
+   * object protocol may ignore it. `stringCall` (dyn and caught operands, GH
    * #600): the conversion is `String(u)` itself, where a symbol answers
    * its descriptive text ("Symbol(desc)") — every other ToString of a
    * symbol is a TypeError. */
-  | { kind: "toString"; operand: IrExpr; hint?: "default" | "message"; stringCall?: true; type: IrType; loc: SrcLoc }
+  | { kind: "toString"; operand: IrExpr; hint?: "default"; stringCall?: true; type: IrType; loc: SrcLoc }
   /** Lazily-branched conditional: exactly one arm evaluates. */
   | { kind: "ternary"; cond: IrExpr; then: IrExpr; else_: IrExpr; type: IrType; loc: SrcLoc }
   /** Nullish coalescing `a ?? b` — `logical`'s lazily-branched shape with
