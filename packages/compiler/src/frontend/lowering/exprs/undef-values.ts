@@ -47,7 +47,7 @@ export function mayHoldSlotUndef(e: IrExpr): boolean {
 
 /** The kinds whose uses the missing-value pass checks (backend/shared/
  * missing/): a read of one says that it is known to hold a value. */
-const CHECKED_LATER: ReadonlySet<IrType["kind"]> = new Set(["map", "set", "bigint", "symbol", "regex"]);
+const CHECKED_LATER: ReadonlySet<IrType["kind"]> = new Set(["map", "set", "bigint", "symbol", "regex", "bytes", "arraybuffer", "url", "searchParams"]);
 
 /** GH #101: reads undefElse hands its continuation — known to hold a
  * value, so nothing under them re-tests for undefined. */

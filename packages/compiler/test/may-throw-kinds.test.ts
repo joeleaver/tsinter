@@ -21,7 +21,7 @@ const ALWAYS = [
 ];
 /** Counted with the shared checks: a weak collection's refused key, and the
  * tests for a missing value, which a module without them doesn't have. */
-const WITH_CHECKS = ["present", "mapIntrinsic", "setIntrinsic"];
+const WITH_CHECKS = ["present", "mapIntrinsic", "setIntrinsic", "bytesSet"];
 /** Throws nothing itself. */
 const NEVER = [
   "numLit", "strLit", "boolLit", "unitLit", "slotUndef", "isUndef", "arrHasUndef", "bin", "unary", "incDec", "assignExpr", "toBool",
@@ -32,7 +32,7 @@ const NEVER = [
   "recordProto", "copyOrigin", "voidResolve", "typedDefined", "arrExtras", "recordLit", "recordKeyGet", "recordOvfKeys", "recordOrder",
   "dynFrom", "dynFromJsval", "dynArrLit", "dynObjLit", "dynTest", "dynHasKey", "dynScalarEq", "seqExpr", "jsViewOfClass", "jsHoldsPromise",
   "jsFits", "unionWrap", "caughtTest", "caughtNarrow", "caughtToDyn", "unionNarrow", "unionIsTag", "unionEq", "varDecl", "assign",
-  "exprStmt", "if", "while", "doWhile", "for", "switch", "arraySet", "bytesSet", "forOf", "return", "fieldSet", "recordSet",
+  "exprStmt", "if", "while", "doWhile", "for", "switch", "arraySet", "forOf", "return", "fieldSet", "recordSet",
   "recordKeyDelete", "recordOrderSet", "break", "continue", "block", "runtimeFence", "tryCatch",
 ];
 const KINDS = [...Object.keys(EXPR_RULES), ...Object.keys(STMT_RULES)];
