@@ -131,6 +131,12 @@ export interface WidthCx {
   readonly identity: Set<string>;
   readonly escaped: { t: IrType; w: boolean; view: boolean; spec: boolean }[];
   readonly escapedKeys: Set<string>;
+  /** GH #1330 (width-unseen.ts): what the program hands to merge helpers,
+   * its dynamic tests against the constant `null` or `undefined`, and
+   * whether it has an operation this pass does not count. */
+  readonly mergeArgs: { t: IrType; view: boolean; spec: boolean }[];
+  readonly nullTests: IrExpr[][];
+  unseen: boolean;
   /** Dynamic crossings (S125 (c)): every dynFrom of a value that holds a
    * reference, every dynCheck into one, and every typed function boxed
    * into a dynamic value. */
@@ -274,6 +280,9 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     identity: typeKeys(),
     escaped: [],
     escapedKeys: new Set<string>(),
+    mergeArgs: [],
+    nullTests: [],
+    unseen: false,
     dynSites: [],
     spreadExits: [],
     classRests: [],
