@@ -129,7 +129,7 @@ export const ROUNDS: readonly Round[] = [
 ];
 
 /** The lifts that came after the rounds. */
-export const LATER: readonly Lift[] = [SEARCH];
+export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer"];
 
 /** The rounds there were before this list, the first four. `refusal` knows them
  * by place, and a module of theirs is final (the header). */

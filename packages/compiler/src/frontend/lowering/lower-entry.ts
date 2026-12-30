@@ -29,6 +29,7 @@ import { chooseLowering } from "./lowering-choice.js";
 import { chooseKeepingDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import { lowerInRounds, type RoundSettings } from "./lowering-rounds.js";
+import { seeingThroughNoInfer } from "../ts7/no-infer.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import { hasSharedChecks, runsEngine } from "../../ir/shared-checks.js";
@@ -93,8 +94,9 @@ export function lowerToIr(
   // A refused program is lowered again with more switched on; each time with
   // all the choices below.
   return lowerInRounds(program, options, () => options.dynamic !== true && !hasJs(program, moduleOrder, options), (round) =>
-    chooseKeepingDefaults(options, (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower),
-      (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round })));
+    seeingThroughNoInfer(round.refusalLifts.lifted("type inside a NoInfer"), () =>
+      chooseKeepingDefaults(options, (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower),
+        (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round }))));
 }
 
 /** What is on in one lowering, for every pass of it (LowererMode). */

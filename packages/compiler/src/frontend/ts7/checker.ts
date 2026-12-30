@@ -32,7 +32,8 @@
  *    object types. Both verified against the raw checker AND against 5.9.3
  *    by the adapter's suites.
  *
- * Helpers: checker-batch.ts (batching), dead-duplicates.ts (GH #111). */
+ * Helpers: checker-batch.ts (batching), dead-duplicates.ts (GH #111),
+ * no-infer.ts (GH #1136: the memos hold a NoInfer, the answers may not). */
 
 import type { Node, SourceFile } from "typescript/unstable/ast";
 import type {
@@ -48,6 +49,7 @@ import type {
 import { SignatureKind, SymbolFlags, TypeFlags } from "./enums.js";
 import { withPanicFence, chunked, collectNodes } from "./checker-batch.js";
 import { isBodiedFunctionDeclaration, declScopeOf, deadDuplicates } from "./dead-duplicates.js";
+import { indexInfosThroughNoInfer, predicateThroughNoInfer, seesThroughNoInfer, throughNoInfer } from "./no-infer.js";
 
 export class CheckerFacade {
   /** Node-keyed memos. `undefined` results are represented by map presence
@@ -73,6 +75,7 @@ export class CheckerFacade {
   private readonly arrayLikeAnswer = new WeakMap<Type, boolean>();
   private readonly typeStringOf = new WeakMap<Type, string>();
   private readonly awaitedTypeOf = new WeakMap<Type, Type | undefined>();
+  private readonly awaitedThroughNoInfer = new WeakMap<Type, Type | undefined>();
   /** Signature-keyed memos. */
   private readonly returnTypeOf = new WeakMap<Signature, Type | undefined>();
   private readonly typePredicateOf = new WeakMap<Signature, TypePredicate | undefined>();
@@ -396,12 +399,12 @@ export class CheckerFacade {
   }
 
   getTypeAtLocation(node: Node): Type {
-    if (this.typeAtLocation.has(node)) return this.typeAtLocation.get(node) ?? this.anyType();
+    if (this.typeAtLocation.has(node)) return throughNoInfer(this.typeAtLocation.get(node)) ?? this.anyType();
     this.autoPrefetch(node, "types");
-    if (this.typeAtLocation.has(node)) return this.typeAtLocation.get(node) ?? this.anyType();
+    if (this.typeAtLocation.has(node)) return throughNoInfer(this.typeAtLocation.get(node)) ?? this.anyType();
     const type = this.raw.getTypeAtLocation(node);
     this.typeAtLocation.set(node, type);
-    return type ?? this.anyType();
+    return throughNoInfer(type) ?? this.anyType();
   }
 
   getSymbolAtLocation(node: Node): Ts7Symbol | undefined {
@@ -414,7 +417,7 @@ export class CheckerFacade {
   }
 
   getTypeOfSymbol(symbol: Ts7Symbol): Type {
-    if (this.typeOfSymbol.has(symbol)) return this.typeOfSymbol.get(symbol) ?? this.anyType();
+    if (this.typeOfSymbol.has(symbol)) return throughNoInfer(this.typeOfSymbol.get(symbol)) ?? this.anyType();
     // The direct (memo-miss) path wears the same panic fence as the
     // prefetch sweep: symbols the sweep never saw (members resolved from
     // other files' d.ts) can hit the identical server panics (observed:
@@ -423,7 +426,7 @@ export class CheckerFacade {
     // presented as `any`.
     const [type] = withPanicFence([symbol], (c) => this.raw.getTypeOfSymbol(c));
     this.typeOfSymbol.set(symbol, type);
-    return type ?? this.anyType();
+    return throughNoInfer(type) ?? this.anyType();
   }
 
   getAliasedSymbol(symbol: Ts7Symbol): Ts7Symbol {
@@ -456,21 +459,21 @@ export class CheckerFacade {
       type = this.raw.getDeclaredTypeOfSymbol(symbol);
       this.declaredTypeOfSymbol.set(symbol, type);
     }
-    return type;
+    return throughNoInfer(type);
   }
 
   getContextualType(node: Node): Type | undefined {
-    if (this.contextualType.has(node)) return this.contextualType.get(node);
+    if (this.contextualType.has(node)) return throughNoInfer(this.contextualType.get(node));
     const type = this.raw.getContextualType(node as never);
     this.contextualType.set(node, type);
-    return type;
+    return throughNoInfer(type);
   }
 
   getTypeFromTypeNode(node: Node): Type {
-    if (this.typeFromTypeNode.has(node)) return this.typeFromTypeNode.get(node) ?? this.anyType();
+    if (this.typeFromTypeNode.has(node)) return throughNoInfer(this.typeFromTypeNode.get(node)) ?? this.anyType();
     const type = this.raw.getTypeFromTypeNode(node as never);
     this.typeFromTypeNode.set(node, type);
-    return type ?? this.anyType();
+    return throughNoInfer(type) ?? this.anyType();
   }
 
   getShorthandAssignmentValueSymbol(node: Node): Ts7Symbol | undefined {
@@ -495,17 +498,17 @@ export class CheckerFacade {
   }
 
   getReturnTypeOfSignature(signature: Signature): Type {
-    if (this.returnTypeOf.has(signature)) return this.returnTypeOf.get(signature) ?? this.anyType();
+    if (this.returnTypeOf.has(signature)) return throughNoInfer(this.returnTypeOf.get(signature)) ?? this.anyType();
     const type = this.raw.getReturnTypeOfSignature(signature);
     this.returnTypeOf.set(signature, type);
-    return type ?? this.anyType();
+    return throughNoInfer(type) ?? this.anyType();
   }
 
   getTypePredicateOfSignature(signature: Signature): TypePredicate | undefined {
-    if (this.typePredicateOf.has(signature)) return this.typePredicateOf.get(signature);
+    if (this.typePredicateOf.has(signature)) return predicateThroughNoInfer(this.typePredicateOf.get(signature));
     const predicate = this.raw.getTypePredicateOfSignature(signature);
     this.typePredicateOf.set(signature, predicate);
-    return predicate;
+    return predicateThroughNoInfer(predicate);
   }
 
   /** 5.9.3 semantics, answered client-side wherever type.flags suffices:
@@ -514,7 +517,7 @@ export class CheckerFacade {
    * (memoized); everything else is itself. */
   getBaseTypeOfLiteralType(type: Type): Type {
     const memo = this.baseTypeOfLiteral.get(type);
-    if (memo !== undefined) return memo;
+    if (memo !== undefined) return throughNoInfer(memo);
     const flags = type.flags;
     let base: Type;
     if (flags & (TypeFlags.EnumLiteral | TypeFlags.Enum) || flags & TypeFlags.Union) {
@@ -531,7 +534,7 @@ export class CheckerFacade {
       base = type;
     }
     this.baseTypeOfLiteral.set(type, base);
-    return base;
+    return throughNoInfer(base);
   }
 
   private intrinsic(name: string, fetch: () => Type): Type {
@@ -557,10 +560,10 @@ export class CheckerFacade {
   private readonly constantValueOf = new WeakMap<Node, string | number | undefined>();
 
   getNonNullableType(type: Type): Type {
-    if (this.nonNullableType.has(type)) return this.nonNullableType.get(type) ?? type;
+    if (this.nonNullableType.has(type)) return throughNoInfer(this.nonNullableType.get(type) ?? type);
     const result = this.raw.getNonNullableType(type);
     this.nonNullableType.set(type, result);
-    return result ?? type;
+    return throughNoInfer(result ?? type);
   }
 
   getPropertiesOfType(type: Type): readonly Ts7Symbol[] {
@@ -578,7 +581,7 @@ export class CheckerFacade {
       infos = this.raw.getIndexInfosOfType(type);
       this.indexInfosOfType.set(type, infos);
     }
-    return infos;
+    return indexInfosThroughNoInfer(infos);
   }
 
   getTypeArguments(type: TypeReference): readonly Type[] {
@@ -591,7 +594,7 @@ export class CheckerFacade {
       args = (type as Type).isTypeReference() ? this.raw.getTypeArguments(type) : [];
       this.typeArgumentsOf.set(type, args);
     }
-    return args;
+    return seesThroughNoInfer() ? args.map(throughNoInfer) : args;
   }
 
   isArrayType(type: Type): boolean {
@@ -643,7 +646,7 @@ export class CheckerFacade {
 
   getTypeOfSymbolAtLocation(symbol: Ts7Symbol, location: Node): Type {
     // Two-key query with one census call site: no memo, straight through.
-    return this.raw.getTypeOfSymbolAtLocation(symbol, location);
+    return throughNoInfer(this.raw.getTypeOfSymbolAtLocation(symbol, location));
   }
 
   getUnknownType(): Type {
@@ -659,9 +662,10 @@ export class CheckerFacade {
    * site does exactly that) — a union like `T | PromiseLike<T>` collapses by
    * object identity to T, which is the pattern that call site exists for. */
   getAwaitedType(type: Type): Type | undefined {
-    if (this.awaitedTypeOf.has(type)) return this.awaitedTypeOf.get(type);
+    const memo = seesThroughNoInfer() ? this.awaitedThroughNoInfer : this.awaitedTypeOf;
+    if (memo.has(type)) return memo.get(type);
     const awaited = this.computeAwaitedType(type, 0);
-    this.awaitedTypeOf.set(type, awaited);
+    memo.set(type, awaited);
     return awaited;
   }
 

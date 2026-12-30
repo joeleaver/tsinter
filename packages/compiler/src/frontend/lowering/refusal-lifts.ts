@@ -40,7 +40,11 @@ export type Lift =
   /** `list.includes(x)` and `indexOf(x)` for a dynamic `x` (GH #1321,
    * containers/dyn-needle-search.ts). It has the items cross into dynamic
    * code and compares them there, which S125 judges the whole program by. */
-  | "search for a dynamic value";
+  | "search for a dynamic value"
+  /** A type with a `NoInfer` in it, which is the type inside (GH #1136,
+   * ts7/no-infer.ts). It is asked where such a type finds no mapping
+   * (types/map-type.ts); a lowering that lifts it never meets one. */
+  | "type inside a NoInfer";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

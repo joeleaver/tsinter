@@ -21,7 +21,7 @@ const nameOf = (on: readonly Switch[]): string => on.map((s) => LETTER[s]).join(
 
 test("the rounds: none is added, and none moves", () => {
   expect(ROUNDS).toEqual([[], [F], [T], [T, F], [F, G], [T, F, G]]);
-  expect(LATER).toEqual([S]);
+  expect(LATER).toEqual([S, "type inside a NoInfer"]);
 });
 /** The list with a further lift, or two. */
 const AT = { file: "main.ts", start: 0, end: 1 };
