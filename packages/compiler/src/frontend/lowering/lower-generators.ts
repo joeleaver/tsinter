@@ -13,7 +13,7 @@ import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
 import { noteThrownLift, thrownArgument } from "./stmts/throw-value.js";
 import { dropReadOf } from "./gen-dropped-returns.js";
-import { presentGenerator } from "./exprs/present.js";
+import { presentGenerator, presentIterable } from "./exprs/present.js";
 import { stripErased } from "./calls/v8-fold.js";
 import { genIterableOpenCall, lowerYieldStarArray, lowerYieldStarDyn, protocolForOfHead, returnArgGlobal } from "./lower-iterables.js";
 
@@ -399,6 +399,11 @@ export function lowerYieldStarStatement(L: Lowerer, expr: ts.Expression): IrStmt
   let delegate = ts.isArrayLiteralExpression(operand)
     ? L.lowerArrayLiteral(operand, { kind: "array", elem: gen.yieldT })
     : L.lowerExpr(expr.expression);
+  // V8 describes a plain name's value; anything else it prints as so many
+  // "(intermediate value)", which this tier doesn't count.
+  const named = ts.isIdentifier(stripErased(operand)) || isNamedOr(operand);
+  const message = named ? "undefined is not iterable (cannot read property Symbol(Symbol.iterator))" : null;
+  if (delegate.type.kind === "array") delegate = presentIterable(L, delegate, message);
   // An array, or a dynamic value, delegates to its own iterator
   // (lower-iterables); a class
   // whose [Symbol.iterator]() answers a generator delegates to that
@@ -407,12 +412,7 @@ export function lowerYieldStarStatement(L: Lowerer, expr: ts.Expression): IrStmt
   if (arrayDelegation) return arrayDelegation;
   const opened = genIterableOpenCall(L, delegate, loc);
   if (opened) delegate = presentGenerator(L, opened, { opened: true });
-  else if (delegate.type.kind === "generator") {
-    // V8 describes a plain name's value; anything else it prints as so many
-    // "(intermediate value)", which this tier doesn't count.
-    const named = ts.isIdentifier(stripErased(operand)) || isNamedOr(operand);
-    delegate = presentGenerator(L, delegate, named ? "undefined is not iterable (cannot read property Symbol(Symbol.iterator))" : null);
-  }
+  else if (delegate.type.kind === "generator") delegate = presentGenerator(L, delegate, message);
   if (delegate.type.kind !== "generator") {
     L.unsupported(
       "SC1071",

@@ -3,7 +3,7 @@
 import { INSTANCEOF_MSG, RUNTIME_ERROR_CLASSES, type IrExpr, type IrStmt } from "../../../ir/nodes.js";
 import { libRule } from "./lib-rules.js";
 import { ARR_RULES, bytesArgRule, BYTES_RULES, keyRule, MAP_RULES, patternRule, REGEX_RULES, SET_RULES, STR_RULES } from "./method-rules.js";
-import { BUFFER_FROM, TO_THE_HOST } from "./texts.js";
+import { BUFFER_FROM, TEXT_TO_THE_HOST, TO_THE_HOST } from "./texts.js";
 import type { SlotRules } from "./rule.js";
 
 export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { kind: K }>> } = {
@@ -15,7 +15,7 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   slotUndef: {},
   varRef: {},
   isUndef: { operand: "answers" },
-  arrHasUndef: { arr: "unreviewed" },
+  arrHasUndef: { arr: "own" },
   // Operators.
   bin: { left: "answers", right: "answers" },
   unary: { operand: "scalar" },
@@ -40,7 +40,7 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   templateStrings: {},
   tplStringsDyn: {},
   regexIntrinsic: { receiver: (e) => REGEX_RULES[e.method], args: (e, i) => patternRule(e.method, i) },
-  arrayLit: { elems: "unreviewed", sameTuple: "made" },
+  arrayLit: { elems: "moves", sameTuple: "made" },
   arrayNewLen: { length: "scalar" },
   arrayGet: { arr: "own", index: "scalar" },
   arrIntrinsic: { receiver: (e) => ARR_RULES[e.method], args: "unreviewed" },
@@ -49,12 +49,13 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   bytesIntrinsic: { receiver: (e) => BYTES_RULES[e.method], args: (e, i) => bytesArgRule(e.method, i) },
   mapNew: { seed: "answers" },
   mapIntrinsic: { receiver: (e) => MAP_RULES[e.method], args: (e, i) => keyRule(e.method, e.receiver.type, i) },
-  setNew: { seed: "unreviewed" },
+  // (The lowering makes a missing seed an empty one.)
+  setNew: { seed: "made" },
   setIntrinsic: { receiver: (e) => SET_RULES[e.method], args: (e, i) => keyRule(e.method, e.receiver.type, i) },
   // Calls.
   call: { args: "moves" },
   // A string is not read yet.
-  hostCall: { args: (e, i) => (e.args[i]!.type.kind === "bytes" ? TO_THE_HOST : "unreviewed") },
+  hostCall: { args: (e, i) => (e.args[i]!.type.kind === "string" ? TEXT_TO_THE_HOST : TO_THE_HOST) },
   closure: {},
   callValue: { callee: "own", args: "moves" },
   selfRef: {},
@@ -67,10 +68,10 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   asyncDelegate: { executor: "made" },
   promiseWithResolvers: {},
   // Classes and records.
-  tupleOpen: { tuple: "unreviewed" },
+  tupleOpen: { tuple: "own" },
   tupleLength: { tuple: "own" },
   lengthHeld: { value: "moves" },
-  tupleCheck: { tuple: "unreviewed" },
+  tupleCheck: { tuple: "made" },
   new: { args: "moves" },
   classRef: {},
   newValue: { callee: (e) => ("text" in e.missing ? { late: e.missing.text } : { late: e.missing.stop }), args: "moves" },
@@ -78,9 +79,10 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   instanceOfValue: { value: "made", classValue: { late: INSTANCEOF_MSG } },
   upcast: { value: "moves" },
   promiseVoidWiden: { value: "moves" },
-  arityWiden: { value: "unreviewed" },
-  downcast: { value: "unreviewed" },
-  instanceOf: { value: "unreviewed" },
+  arityWiden: { value: "moves" },
+  // (A cast by the program's word: what reads a member of it asks again.)
+  downcast: { value: "moves" },
+  instanceOf: { value: "made" },
   virtualCall: { args: (_, i: number) => (i === 0 ? "own" : "moves") },
   typedIntegrity: { value: "unreviewed" },
   typedLevel: { value: "unreviewed" },
@@ -88,7 +90,8 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   copyOrigin: { value: "unreviewed", origin: "unreviewed" },
   voidResolve: { fn: "unreviewed", executor: "unreviewed" },
   typedDefined: { value: "unreviewed" },
-  arrExtras: { value: "unreviewed", table: "unreviewed" },
+  // (array-extras/ tests the array where the program names it.)
+  arrExtras: { value: "made", table: "scalar" },
   // The older tests cover a program's own classes, errors among them.
   fieldGet: { obj: (e) => (RUNTIME_ERROR_CLASSES.has(e.className) ? { read: e.field } : "own") },
   recordLit: { fields: "moves" },

@@ -2,8 +2,9 @@
  * SEMANTICS.md S119). The member itself is known at compile time, so nothing
  * else looks at the value: the test is all that evaluates it. */
 import * as ts from "../../ts7/adapter.js";
-import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
+import { BOOL, INSTANCEOF_MSG, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { pureReemittable } from "../exprs/operands.js";
 import { mayBeMissing, present } from "../exprs/present.js";
 import type { Lowerer } from "../lowerer.js";
 import { exactClassOfReceiver } from "./statics.js";
@@ -50,4 +51,16 @@ export function classWrite(L: Lowerer, target: ts.PropertyAccessExpression, glob
     ],
     loc,
   };
+}
+
+/** `left instanceof right` where the static classes give the `answer`, after
+ * Node's TypeError for a missing class. */
+export function afterClassTest(L: Lowerer, left: IrExpr, right: ts.Expression, loc: SrcLoc, answer: (left: IrExpr) => IrExpr): IrExpr {
+  const value = classValueToTest(L, right);
+  if (value === null) return answer(left);
+  const test: IrStmt = { kind: "exprStmt", expr: present(L, value, { text: INSTANCEOF_MSG }), loc };
+  if (pureReemittable(left)) return { kind: "seqExpr", stmts: [test], result: answer(left), type: BOOL, loc };
+  const held = L.declareHiddenLocal("%inst", left.type);
+  const first: IrStmt = { kind: "varDecl", localId: held.id, init: left, loc };
+  return { kind: "seqExpr", stmts: [first, test], result: answer({ kind: "varRef", localId: held.id, type: left.type, loc }), type: BOOL, loc };
 }

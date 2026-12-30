@@ -32,6 +32,7 @@ import { declaredClassOverDynamic } from "../../declared-dynamic.js";
 import { pureReemittable } from "./operands.js";
 import { holdOperands } from "./operand-hold.js";
 import { present } from "./present.js";
+import { afterClassTest } from "../classes/missing-class.js";
 import { INSTANCEOF_MSG } from "../../../ir/nodes.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
@@ -369,10 +370,10 @@ export function dynInstanceOfProgramClass(L: Lowerer, left: IrExpr, target: Clas
           left.type.className === targetInfo.def.name ||
           L.isSubclassOf(left.type.className, targetInfo.def.name);
         if (value && mayHoldSlotUndef(left) && (ts.isIdentifier(expr.right) || expr.right.kind === ts.SyntaxKind.ThisKeyword)) {
-          return isUndefExpr(left, true, loc);
+          return afterClassTest(L, left, expr.right, loc, (l) => isUndefExpr(l, true, loc));
         }
         if (left.kind === "varRef" && (ts.isIdentifier(expr.right) || expr.right.kind === ts.SyntaxKind.ThisKeyword)) {
-          return { kind: "boolLit", value, type: BOOL, loc };
+          return afterClassTest(L, left, expr.right, loc, () => ({ kind: "boolLit", value, type: BOOL, loc }));
         }
         L.unsupported(
           "SC1090",

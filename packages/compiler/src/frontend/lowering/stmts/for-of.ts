@@ -429,8 +429,10 @@ import { numericIteratorSourceOf } from "./var-statement.js";
             const read: IrExpr = { kind: "recordGet", obj: t, shapeId, field: f.name, type: f.type, loc };
             return typeEquals(f.type, liveElem) ? read : L.coerceInto(stmt.expression, read, liveElem);
           };
+          // Where V8's text is not spelled here, the walk's own test answers.
+          const text = notIterableText(stmt.expression, "undefined");
           iterable = liveWalkPlaceholder({
-            source: iterable,
+            source: text === null ? iterable : presentIterable(L, iterable, text),
             length: byIndex.length,
             readAt: (t, i) => {
               let acc = readPos(t, byIndex[byIndex.length - 1]!);

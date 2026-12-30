@@ -31,6 +31,7 @@ import { otherKeyWrite } from "./other-key.js";
 import { holdWriteOperands } from "./operand-hold.js";
 import { probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
+import { testsMissing } from "./present.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
 import { undefKeyGuard, undefKeyThrow } from "./undef-guards.js";
 
@@ -313,12 +314,13 @@ export interface ElementWriteSite {
           }
           const value = L.coerceInto(expr.right, L.lowerExpr(expr.right), common);
           if (!typeEquals(value.type, common)) L.badType(expr.right, L.typeOf(expr.right));
-          const keyed: IrStmt = { kind: "recordKeySet", obj, shapeId: receiverIr.shapeId, key, value, loc: locOf(expr.at) };
+          const asText = undefinedAsText(key, key.loc);
+          const keyed: IrStmt = { kind: "recordKeySet", obj, shapeId: receiverIr.shapeId, key: asText, value, written: true, loc: locOf(expr.at) };
           // (#235 review) an ordered record gets a deleted key back
           if (orderedShape(L, receiverIr.shapeId) !== null) {
             const kloc = locOf(expr.at);
             const stmts: IrStmt[] = [];
-            const [o2, k2, v2] = holdWriteOperands(L, [obj, key, value], "%kw", kloc, stmts) as [IrExpr, IrExpr, IrExpr];
+            const [o2, k2, v2] = holdWriteOperands(L, [obj, asText, value], "%kw", kloc, stmts) as [IrExpr, IrExpr, IrExpr];
             stmts.push({ ...keyed, obj: o2, key: k2, value: v2 } as IrStmt, ...orderNoteKeyedWrite(L, o2, receiverIr.shapeId, k2, kloc));
             return { kind: "block", body: stmts, loc: kloc };
           }
@@ -491,6 +493,8 @@ export function undefWriteGuard(L: Lowerer, write: IrStmt): IrStmt {
   if (write.kind !== "arraySet" && write.kind !== "recordSet" && write.kind !== "fieldSet" && write.kind !== "recordKeySet") return write;
   // ToPropertyKey of a key holding undefined is the text "undefined".
   if (write.kind === "recordKeySet") write = { ...write, key: undefinedAsText(write.key, write.loc) };
+  // (backend/shared/missing/ tests a record written by a key, each operand at its place)
+  if (write.kind === "recordKeySet" && write.written === true && testsMissing(L)) return write;
   const obj = write.kind === "arraySet" ? write.arr : write.obj;
   if (!mayHoldSlotUndef(obj)) return write;
   // The current function's OWN this-binding, looked up without

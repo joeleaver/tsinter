@@ -47,6 +47,9 @@ export function presentIterated(L: Lowerer, node: ts.Expression, e: IrExpr): IrE
 export const presentForIn = (L: Lowerer, e: IrExpr, key: string): IrExpr =>
   present(L, e, { text: `Cannot use 'in' operator to search for '${key}' in undefined` });
 
+/** ToObject of `e`, which Object.keys and its kin begin with. */
+export const presentObject = (L: Lowerer, e: IrExpr): IrExpr => present(L, e, { text: "Cannot convert undefined or null to object" });
+
 const ITERATING = "iterating a value holding undefined (Node throws a catchable TypeError: <the source> is not iterable — SEMANTICS.md S119 (a))";
 
 /** A Map or Set being iterated: V8's `message`, or a named stop where V8's
@@ -71,7 +74,13 @@ const PASS_TESTED: ReadonlySet<IrType["kind"]> = new Set(["bytes", "arraybuffer"
  * spelling of it is not rendered (null). The kinds unit U of S119 tests
  * have their own test. */
 export function presentPattern(L: Lowerer, e: IrExpr, message: string | null): IrExpr {
-  return PASS_TESTED.has(e.type.kind) ? present(L, e, message === null ? { stop: DESTRUCTURING } : { text: message }) : e;
+  const tuple = e.type.kind === "record" && L.shapes.get(e.type.shapeId)?.tuple === true;
+  return tuple || PASS_TESTED.has(e.type.kind) ? present(L, e, message === null ? { stop: DESTRUCTURING } : { text: message }) : e;
+}
+
+/** The source of `[a, b] = e`, whose array or string has no other test. */
+export function presentArraySource(L: Lowerer, e: IrExpr, message: string): IrExpr {
+  return e.type.kind === "array" || e.type.kind === "string" ? present(L, e, { text: message }) : presentPattern(L, e, message);
 }
 
 /** A bigint operand whose operator answers a number where it is missing. */

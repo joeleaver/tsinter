@@ -114,6 +114,8 @@ function countRefs(cx: DynJudgeCx, n: unknown, id: string): number {
   if (n === null || typeof n !== "object") return 0;
   if (Array.isArray(n)) return n.reduce((a: number, x) => a + countRefs(cx, x, id), 0);
   const r = n as Record<string, unknown>;
+  // (the test ahead of a folded length is no use: IrExprPresent.only)
+  if (r["only"] === "test") return 0;
   let c = r["kind"] === "varRef" && r["localId"] === id ? 1 : 0;
   for (const key of Object.keys(r)) if (key !== "type" && key !== "loc") c += countRefs(cx, r[key], id);
   return c;

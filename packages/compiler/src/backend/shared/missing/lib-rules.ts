@@ -142,7 +142,7 @@ export const UNREVIEWED = [
   "insp.refWrap", "insp.key", "insp.end", "strdec.write", "strdec.next", "strdec.end", "rl.question", "rl.onClose", "dc.channel", "dc.subscribe",
   "dc.unsubscribe", "dc.hasSubscribers", "dc.tracingChannel", "async.queueJob", "date.parseGetTime",
   "text.decode", "fs.mkdirRecursiveSync", "fs.rmOptsSync", "fs.rmRetrySync",
-  "fs.mkdtempSync", "fs.accessSync", "fs.readFdSync", "string.fromCharCode", "string.lastIndexOf", "string.raw", "sym.new", "sym.for", "big.fromStr", "big.truthy",
+  "fs.mkdtempSync", "fs.accessSync", "fs.readFdSync", "string.fromCharCode", "string.raw", "sym.new", "sym.for", "big.fromStr", "big.truthy",
 ] as const satisfies readonly IrLibFn[];
 
 type Reviewed = Exclude<IrLibFn, (typeof NO_REFERENCE)[number] | (typeof UNREVIEWED)[number]>;
@@ -203,6 +203,7 @@ export const REVIEWED: Record<Reviewed, Rule | readonly Rule[]> = {
   "sp.hasValue": [{ read: "has" }, TEXT, "answers"],
   // The loops of the lowering, which tests the receiver before them.
   ...every(ITERATING, ["sp.keyAt", "sp.valAt"]),
+  "string.lastIndexOf": [{ read: "lastIndexOf" }, TEXT],
   "sp.parse": { str: "" },
   "sp.copy": { empty: true },
   "sp.fromPairs": "pairs",
