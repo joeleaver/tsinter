@@ -109,7 +109,7 @@ console.log(c0.c, cnt.c);`,
       "main.ts": `interface Mixed { a: number; [k: string]: number }
 interface Pair { a?: number; b?: number }
 let xs = [1, 2], r: Record<string, number> = { a: 1 }, m: Mixed = { a: 1 }, p: Pair = { b: 2 };
-const [xs0, r0, m0, p0] = [xs, r, m, p] as const;
+const xs0 = xs, r0 = r, m0 = m, p0 = p;
 const key = <K>(replace: () => void, k: K): K => { replace(); return k; };
 xs[key(() => { xs = [8, 9]; }, 0)] = 6;
 r[key(() => { r = { a: 9 }; }, "a")] = 6;

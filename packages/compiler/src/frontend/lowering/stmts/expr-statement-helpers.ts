@@ -223,8 +223,8 @@ function nullishMemberWrite(L: Lowerer, expr: ts.BinaryExpression, left: ts.Prop
 /** Can evaluating `e` run code that writes a binding (a call, `new`, an
  * assignment, `++`/`--`, `delete`, `await`, `yield`, a tagged template)?
  * Nested function bodies do not run here. Not asked here: a member read a
- * getter answers. The source does not say which those are; the lowered
- * operands do (mayReachGetter), and holdWriteOperands asks them. */
+ * getter answers, and a call in the key. The lowered operands tell both
+ * (mayRunCode), and holdWriteOperands asks them. */
 export function mayWriteBindings(e: ts.Node): boolean {
   if (ts.isArrowFunction(e) || ts.isFunctionExpression(e) || ts.isClassExpression(e)) return false;
   if (
