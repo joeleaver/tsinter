@@ -6,6 +6,7 @@ import { DYN, F64, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, canBoxFunc
 import { typeKey } from "../../../ir/nodes.js";
 import { readLater } from "../exprs/operand-hold.js";
 import { checkAfterArgs, undefFnParamGuard } from "../exprs/undef-guards.js";
+import { afterStmts } from "../exprs/carried-tests.js";
 
 /** setTimeout invokes its callback with NO arguments, but @types/node's
    * generic signature admits callbacks DECLARED with parameters — the
@@ -243,7 +244,7 @@ import { checkAfterArgs, undefFnParamGuard } from "../exprs/undef-guards.js";
     const ms = bind(L.lowerExpr(expr.arguments[1]!));
     const cb = makeTimerArgsThunk(L, expr.arguments[0]!, expr.arguments.slice(2), what, loc, raw);
     const result = build(cb, ms);
-    return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
+    return afterStmts(stmts, result, loc);
   }
 
 /** The timer surface's member names — the ambient globals AND the

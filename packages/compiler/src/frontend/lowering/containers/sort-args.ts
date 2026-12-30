@@ -8,6 +8,7 @@ import { isGlobalUndefined } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { concatAll, throwTypeError } from "../lower-dyn-walks.js";
+import { carriesTests, inPlaceOf } from "../exprs/carried-tests.js";
 
 /** What a comparator argument of static type undefined leaves to evaluate once its
  * value is discarded, null when nothing is left. An undefined has no IR value of its
@@ -40,6 +41,7 @@ export function undefinedArgEffects(L: Lowerer, node: ts.Expression): IrExpr | n
     return { kind: "ternary", cond, then: asNumber(then), else_: asNumber(else_), type: F64, loc };
   }
   const value = L.lowerExpr(e);
+  if (carriesTests(value)) return inPlaceOf(value, zero);
   return droppableStatic(value) || isUnitType(value.type) && value.kind === "varRef" ? null : value;
 }
 

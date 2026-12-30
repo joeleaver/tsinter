@@ -9,6 +9,7 @@ import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { objectIsDisjointFalse } from "./object-static-helpers.js";
+import { runTests, testsAhead } from "../exprs/carried-tests.js";
 
 // Object.is — the spec's SameValue over the static kinds. Number
 // pairs take the runtime SameValue (NaN equals NaN, +0 differs from
@@ -171,11 +172,10 @@ function unitIs(L: Lowerer, left: IrExpr, lu: Unit | null, right: IrExpr, ru: Un
   const run = (e: IrExpr): void => {
     // `(f(), undefined)`: a unit literal is no statement of its own.
     if (e.kind === "seqExpr") {
-      stmts.push(...e.stmts);
+      stmts.push(...testsAhead(e), ...e.stmts);
       run(e.result);
-    } else if (!droppableStatic(e)) {
-      stmts.push({ kind: "exprStmt", expr: e, loc });
-    }
+    } else if (droppableStatic(e)) stmts.push(...runTests(e));
+    else stmts.push({ kind: "exprStmt", expr: e, loc });
   };
   if (lu !== null && ru !== null) {
     run(left);
@@ -192,7 +192,7 @@ function unitIs(L: Lowerer, left: IrExpr, lu: Unit | null, right: IrExpr, ru: Un
     stmts.push({ kind: "varDecl", localId: held.id, init: left, loc });
     other = { kind: "varRef", localId: held.id, type: left.type, loc };
     run(right);
-  }
+  } else stmts.push(...runTests(left), ...runTests(right));
   if (other.type.kind === "dyn" || other.type.kind === "jsval") {
     return afterArgs(stmts, { kind: "dynTest", test: unit, value: asDynOperand(other), type: BOOL, loc }, loc);
   }

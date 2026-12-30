@@ -46,6 +46,7 @@ import { canAdaptDynFuncTo, canMarshalTypedFuncIntoIsland, DYN, IrExpr, IrType, 
 import { LIB_FN_SIGS, REGEX_INTRINSIC_SIGS, STR_INTRINSIC_SIGS } from "../../ir/validate/sigs.js";
 import { unionMismatchDiag } from "../../diagnostics/registry/type-rules.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
+import { afterStmts } from "./exprs/carried-tests.js";
 
 /** What a dynCheck can validate — coerceToExpected's dyn→typed domain,
  * kept in lockstep with the wrap it emits there. Adaptable FUNCTION
@@ -131,7 +132,7 @@ function islandEntrance(L: Lowerer, a: IrExpr): IrExpr | null {
     // undefined)`, GH #797): they stay at the argument's position.
     const unit: IrExpr = { kind: "jsOp", op: a.type.kind === "undefinedT" ? "undefLit" : "nullLit", args: [], type: JSVAL, loc: a.loc };
     const effects = unitEffects(a, a.loc);
-    return effects.length === 0 ? unit : { kind: "seqExpr", stmts: effects, result: unit, type: JSVAL, loc: a.loc };
+    return afterStmts(effects, unit, a.loc);
   }
   // One world (U1a): a checked-dynamic value IS the island value, and
   // a typed value takes jsvalIn's one-world entrances (the box / the

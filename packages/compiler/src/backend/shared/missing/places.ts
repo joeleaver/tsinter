@@ -1,6 +1,6 @@
-/* Where a typed array is read from, and how long a test of that place holds
- * (GH #1199): a local, or a field, record field or array element reached
- * from one.
+/* Where a typed array, tuple or record is read from, and how long a test of
+ * that place holds (GH #1199): a local, or a field, record field or array
+ * element reached from one.
  *
  * A place *lasts* where a value once there stays there, whatever runs in
  * between: a local that is never assigned again, and a field of what such a
@@ -36,14 +36,25 @@ export const each = (n: unknown, f: (node: Node) => void): void => {
 
 const kindOf = (n: Node): string | undefined => (n["type"] as IrType | undefined)?.kind;
 
+/** The accesses of a record by a key. */
+const KEYED: ReadonlySet<string> = new Set(["recordKeyGet", "recordKeySet"]);
+/** The operand an access tests itself (`checked`). */
+export const testedSlot = (n: Node): string => (KEYED.has(n.kind) ? "obj" : n.kind === "bytesSet" ? "arr" : "receiver");
+
 /** The value a missing-value test looks at, which is there wherever the
- * program goes on after it: `present` around it, or a typed array's element
- * access that lists it (`checked`). A `present` that puts something in a
- * missing value's place goes on without one, so it is no such test. */
+ * program goes on after it: `present` around it, or an element access of a
+ * typed array, or one of a record by a key, that lists it (`checked`). Of the
+ * tests around a record, only one the lowering carried counts (`only`). A
+ * `present` that puts something in a missing value's place goes on without
+ * one, so it is no such test. */
 export function testedValue(n: Node): Node | null {
   let value: Node | undefined;
-  if (n.kind === "present") value = goesOn(n["why"] as Missing) ? undefined : (n["value"] as Node);
-  else if (n["checked"] === undefined) return null;
+  if (n.kind === "present") {
+    if (goesOn(n["why"] as Missing)) return null;
+    value = n["value"] as Node;
+    if (n["only"] !== undefined) return value;
+  } else if (n["checked"] === undefined) return null;
+  else if (KEYED.has(n.kind)) return n["obj"] as Node;
   else if (n.kind === "bytesSet") value = n["arr"] as Node;
   else if (n.kind === "bytesIntrinsic" && n["method"] === "get") value = n["receiver"] as Node;
   return value !== undefined && JUDGED_ACROSS.has(kindOf(value) as IrType["kind"]) ? value : null;

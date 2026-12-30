@@ -6,6 +6,7 @@ import { BOOL, F64, STRING, type IrExpr, type SrcLoc } from "../../../ir/nodes.j
 import { holdOperands } from "./operand-hold.js";
 import { mayBeMissing } from "./present.js";
 import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
+import { afterStmts } from "./carried-tests.js";
 
 /** `a == b` of a bigint and a number, by `equal`, which takes the bigint
  * first and runs it first: a number on the left runs before it. Two missing
@@ -18,7 +19,7 @@ export function bigLooseEq(L: Lowerer, left: IrExpr, right: IrExpr, loc: SrcLoc,
     const [l, r] = [values[0]!, values[1]!];
     const both: IrExpr = { kind: "logical", op: "&&", left: isUndefExpr(l, false, loc), right: isUndefExpr(r, false, loc), type: BOOL, loc };
     const result: IrExpr = { kind: "logical", op: "||", left: both, right: bigLeft ? equal(l, r) : equal(r, l), type: BOOL, loc };
-    return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BOOL, loc };
+    return afterStmts(stmts, result, loc);
   }
   if (bigLeft) return equal(big, num);
   const tmp = L.declareHiddenLocal("%bigEqN", F64);
