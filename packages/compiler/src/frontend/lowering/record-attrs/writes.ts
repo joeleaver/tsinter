@@ -28,6 +28,7 @@ import type { Lowerer } from "../lowerer.js";
 import { deleteMessage, readOnlyMessage, str } from "../integrity-messages.js";
 import { hasOwn, tableOf, throwType } from "../array-extras/table.js";
 import { pureReemittable } from "../exprs/operands.js";
+import { mayBeMissing } from "../exprs/present.js";
 import { strictAt } from "../integrity-writes.js";
 import { viewSites } from "../integrity-views.js";
 import { internHelper } from "../stdlib-members/shared.js";
@@ -61,6 +62,8 @@ function guardHelper(L: Lowerer, t: IrType & { kind: "record" }, op: "w" | "d", 
         { kind: "return", value: { kind: "boolLit", value: false, type: BOOL, loc }, loc },
       ];
       const body: IrStmt[] = [
+        // A missing record has no table: the write itself throws.
+        ...(mayBeMissing(L, o) ? [{ kind: "if", cond: { kind: "isUndef", operand: o, type: BOOL, loc }, then: [yes], else_: null, loc } as IrStmt] : []),
         { kind: "assign", localId: "t.0", value: tableOf(o, loc), loc },
         { kind: "if", cond: not(hasOwn(tb, k, loc), loc), then: [yes], else_: null, loc },
       ];

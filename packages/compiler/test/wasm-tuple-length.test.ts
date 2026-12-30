@@ -265,6 +265,11 @@ const t: [number, number] = [1, 2];
 const a: number[] | null = t; a![0] = 3; console.log(a);`),
   ts("L82 BigInt of the length of a tuple checked out of an any", `function go(d: any): void { const t: [number, number] = d; console.log(BigInt(t.length)); d[0] = 9; console.log(d); }
 go([1, 2]);`),
+  ts("L83 the same of a tuple whose variable is written, and of one that may be missing", `function mk(i: number): [number, number] { let t: [number, number] = [1, 2]; if (i > 5) t = [3, 4]; console.log(BigInt(t.length), 255n.toString(t.length)); return t; }
+const a: number[] | null = mk(0); a!.push(3); console.log(a!.length, a);
+const long = (t: [number, number]): void => { try { console.log(BigInt(t.length), -t.length); } catch (e) { console.log((e as Error).message); } };
+const ts: [number, number][] = [[1, 2]];
+long(ts[0]!); long(ts[7]!);`),
 ];
 
 /** A module tuple read before its declaration ran: Node's ReferenceError,

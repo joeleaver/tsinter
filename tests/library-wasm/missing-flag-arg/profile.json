@@ -1,0 +1,42 @@
+{
+  "profile_format": 2,
+  "emission": "wasm",
+  "exports": {
+    "send": {
+      "params": [
+        [
+          "i",
+          "s32"
+        ]
+      ]
+    }
+  },
+  "imports": {
+    "pw": {
+      "note_bool": {
+        "params": [
+          [
+            "v",
+            "bool"
+          ]
+        ]
+      },
+      "report": {
+        "params": [
+          [
+            "code",
+            "u32"
+          ],
+          [
+            "text",
+            "string"
+          ]
+        ]
+      }
+    }
+  },
+  "report": {
+    "module": "pw",
+    "name": "report"
+  }
+}

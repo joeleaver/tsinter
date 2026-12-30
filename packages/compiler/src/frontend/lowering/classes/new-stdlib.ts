@@ -15,6 +15,7 @@ import {
 import { afterArgs, evaluateArgsFirst, holdsNarrowing, onlyRunsGetters, pureReemittable } from "../exprs/operands.js";
 import { refuseThenableValue } from "../thenables/settle.js";
 import type { NewOfIdentifier } from "./new-callee.js";
+import { carriesTests, runTests, withTestBehind } from "../exprs/carried-tests.js";
 
 // `new AsyncLocalStorage()` and `new Promise(executor)`. Undefined when the
 // callee is neither.
@@ -143,7 +144,7 @@ export function lowerStdlibCtorFence(
         // effect-free one is dropped; a getter's runs, after the first
         // argument and before the throw; other effects keep the fence.
         const enc = L.lowerExpr(expr.arguments[1]!);
-        if (enc.kind === "strLit" || pureReemittable(enc)) return fail(first);
+        if (enc.kind === "strLit" || pureReemittable(enc)) return fail(carriesTests(enc) ? withTestBehind(L, first, () => runTests(enc)) : first);
         if (onlyRunsGetters(enc) && !holdsNarrowing([first, enc])) {
           const { stmts, values } = evaluateArgsFirst(L, [first, enc], loc, true);
           return afterArgs(stmts, fail(values[0]!), loc);

@@ -5,6 +5,7 @@
 import { BOOL, F64, IrExpr, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { pureReemittable } from "../exprs/operands.js";
 import { isLengthConstant } from "../tuple-length.js";
+import { inPlaceOf } from "../exprs/carried-tests.js";
 
 /* ── IR construction shorthand ───────────────────────────────────────── */
 
@@ -21,7 +22,7 @@ export function constAfter(value: IrExpr, text: string, loc: SrcLoc): IrExpr {
   const result = str(text, loc);
   if (pureReemittable(value) || isLengthConstant(value) || value.kind === "unitLit" || value.kind === "numLit" ||
       value.kind === "strLit" || value.kind === "boolLit") {
-    return result;
+    return inPlaceOf(value, result);
   }
   return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: value, loc }], result, type: STRING, loc };
 }

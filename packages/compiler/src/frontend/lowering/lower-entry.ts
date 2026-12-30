@@ -34,6 +34,7 @@ import { usesClassUnions } from "../../ir/class-unions.js";
 import { hasSharedChecks, runsEngine } from "../../ir/shared-checks.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
 import { Lowerer } from "./lowerer.js";
+import { MissingTests } from "./missing-tests.js";
 
 /** Does the program hold a JavaScript file: one it compiles (its own, or
  * an npm package's), or one only an `import()` names? */
@@ -241,10 +242,13 @@ function lowerSetUp(
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
+  // (Its own count of tests: nothing it lowers is kept, and it looks at reads
+  // before the dead-zone analysis has shown which ones need none.)
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
     generics,
     ...settings,
+    missingTests: new MissingTests(settings.missingTests.on),
     testedInterfaces,
   });
   let reachRoots = [...(options.libRoots ?? [])];

@@ -20,6 +20,7 @@ import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
 import { noteLostDefault } from "../keep-default.js";
 import { probeLower } from "./probes.js";
 import { defaultInSlotMap, fillsMapSlot } from "./slot-map.js";
+import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from "./carried-tests.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
    * default (0, "", and false do not), and the right side evaluates lazily.
@@ -65,7 +66,7 @@ import { defaultInSlotMap, fillsMapSlot } from "./slot-map.js";
       // checker's `any` for an absent key: the dynamic value).
       const whole = L.mapTypeOf(L.typeOf(expr));
       const right = whole !== null && whole.kind !== "void" ? L.lowerExprExpecting(expr.right, whole) : L.lowerExpr(expr.right);
-      if (left.kind === "unitLit" || droppableStatic(left)) return right;
+      if (left.kind === "unitLit" || droppableStatic(left)) return inPlaceOf(left, right);
       // (The guarded form: the receiver check's statements, then the unit;
       // likewise a comma expression ending in one, nested or not —
       // `(f(), (g(), undefined)) ?? x`, GH #163.)
@@ -134,7 +135,13 @@ import { defaultInSlotMap, fillsMapSlot } from "./slot-map.js";
         const right = L.lowerExprExpecting(expr.right, type);
         if (droppableStatic(right)) {
           const helper = nullishRetagHelper(L, leftT, type, loc);
-          return { kind: "call", callee: helper, args: [left, right], type, loc };
+          // (The default's tests run as its evaluation would: not where the
+          // left is there.)
+          const there = (read: IrExpr): IrExpr => armPairs
+            .map(({ src }): IrExpr => ({ kind: "unionIsTag", unionId: leftT.unionId, tag: src, negated: false, value: read, type: BOOL, loc }))
+            .reduce((a, b) => ({ kind: "logical", op: "||", left: a, right: b, type: BOOL, loc }));
+          const args = carriesTests(right) ? [withTestBehind(L, left, (read) => testsWhere(there(read), null, right)), untested(right)] : [left, right];
+          return { kind: "call", callee: helper, args, type, loc };
         }
         const read = right.kind === "unionWrap" ? right.value : right;
         if (onlyRunsGetters(read) && comparedByValue(L, type) && !holdsNarrowing([left, right])) {

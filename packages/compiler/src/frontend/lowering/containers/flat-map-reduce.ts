@@ -27,6 +27,7 @@ import { typeKey, type IrRecordShape } from "../../../ir/nodes.js";
 import { dynFlatIntoStmt } from "../lower-dyn-walks.js";
 import { hofCallbackArg, arrayHofHelper } from "./hof.js";
 import { readLenStmt, getElemExpr, presentAt, countedForLoop } from "./loop-builders.js";
+import { carriesTests, runTests, untested, withTestBehind } from "../exprs/carried-tests.js";
 
 type Field = IrRecordShape["fields"][number];
 
@@ -303,7 +304,11 @@ function arrayAppend(fnRet: IrType & { kind: "array" }, loc: SrcLoc): FlatMapApp
     const init = hasInit ? L.lowerExprExpecting(call.arguments[1]!, accT) : null;
     const build = (f: IrExpr, z: IrExpr | null): IrExpr => ({ kind: "call", callee: helper, args: z === null ? [receiver, f] : [receiver, f, z], type: accT, loc });
     if (!mayHoldSlotUndef(fnArg)) return build(fnArg, init);
-    if (init === null || droppableStatic(init)) return build(undefFnArgGuard(L, fnArg, loc), init);
+    if (init === null || droppableStatic(init)) {
+      // (The function is looked at once both are evaluated.)
+      const f = init !== null && carriesTests(init) ? withTestBehind(L, fnArg, () => runTests(init)) : fnArg;
+      return build(undefFnArgGuard(L, f, loc), untested(init));
+    }
     // The receiver evaluates before both arguments (JS order).
     const { stmts, values: [rv, f, z] } = holdOperands(L, [receiver, fnArg, init], "%undef", loc);
     return afterArgs(stmts, { kind: "call", callee: helper, args: [rv!, undefFnArgGuard(L, f!, loc), z!], type: accT, loc }, loc);
