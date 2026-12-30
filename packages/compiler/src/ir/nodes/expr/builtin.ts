@@ -113,7 +113,7 @@ export type IrExprBuiltin =
    * traps at runtime (JS returns undefined — documented divergence; in an
    * `undefSlots` module it reads the element kind's undefined, S119). For
    * refcounted elements the result is a fresh owned (+1) reference. */
-  | { kind: "arrayGet"; arr: IrExpr; index: IrExpr; type: IrType; loc: SrcLoc }
+  | { kind: "arrayGet"; arr: IrExpr; index: IrExpr; known?: true; type: IrType; loc: SrcLoc }
   /** Array method/property on an array receiver: `length` (f64), `push`
    * (VARIADIC like JS — zero or more elem-typed args; every argument
    * evaluates before any appends, then each appends in order; returns the
@@ -174,6 +174,10 @@ export type IrExprBuiltin =
       receiver: IrExpr;
       args: IrExpr[];
       bytesKind?: undefined;
+      /** `get`: its receiver may be missing, tested once the index has run.
+       * `setFrom`, `setFromArray`, `writeStr`: their source may, tested behind
+       * the numbers (backend/shared/missing/). */
+      checked?: number[];
       type: IrType;
       loc: SrcLoc;
     }

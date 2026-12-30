@@ -59,6 +59,7 @@ export type IrExprLiteral =
    * (printing, the hole-skipping callbacks, indexOf) and of sort's
    * undefined-last rule. `undefSlots` modules only; bool. */
   | { kind: "arrHasUndef"; arr: IrExpr; holes?: true; type: IrType; loc: SrcLoc }
-  /** `known`: a test just before found a value here (undefElse), so the
-   * missing-value check (backend/shared/missing/) adds none. */
+  /** `known` (here, and on a field, record field or element read): a test
+   * just before found a value here (undefElse; a loop's test, missing/once.ts),
+   * so the missing-value check (backend/shared/missing/) adds none. */
   | { kind: "varRef"; localId: string; known?: true; type: IrType; loc: SrcLoc };
