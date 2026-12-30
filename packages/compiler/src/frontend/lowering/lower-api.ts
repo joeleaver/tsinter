@@ -147,8 +147,8 @@ export interface LowerResult {
    * fails after the lowering (LowerOptions.fromRound), as tryWalks counts them;
    * one past the last of a walk where none is left. */
   nextRound?: number;
-  /** Set beside nextRound, and on every module of the second walk: what
-   * the program is refused with without the module, for a failure after the lowering. */
+  /** Set beside nextRound, and on every module of a later walk: what the program is refused with without the
+   * module, for a failure after the lowering. */
   refusedBefore?: ScrDiagnostic[];
 }
 

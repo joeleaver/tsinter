@@ -10,8 +10,9 @@
  * module` blocks off, and the programs built there stop, are refused or answer
  * wrongly with them on.
  *
- * The keys of a spread in a map slot (#1323) have no round of their own: that
- * lift is on in a second walk over the same rounds. */
+ * The search for a dynamic value (GH #1321) and the keys of a spread in a map
+ * slot (#1323) have no round of their own: each is on in a further walk over the
+ * same rounds. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,7 +37,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("keys of a spread in a map slot") && "keys"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search", refusalLifts.lifted("keys of a spread in a map slot") && "keys"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -160,6 +161,15 @@ const GETTER_PROGRAMS: [round: number, seen: string[], rows: Row[]][] = [
 const KEYS = `const f = (c: boolean, v: object): Record<string, unknown> => (c ? { ...v, k: 1 } : { k: 2 });
 console.log(f(true, JSON.parse('{"b":1}') as object), f(false, {}));
 `;
+/** GH #1321: JavaScript whose search for a dynamic value never runs, beside a
+ * copy of a dynamic value. Compiled, the search would have the copy refused
+ * (S125): it hands on a `number[]`, or compares a `{ b: number }`. */
+const neverSearched = (id: string, list: string, src: string): Row => ({
+  id,
+  src: `import { never } from "./m.js";\n${src}\nif (process.argv.length > 99) console.log(never(1));`,
+  files: { "m.js": `const L = ${list};\n/** @param {any} x */\nexport function never(x) { return L.includes(x); }\n` },
+});
+const HAS = `const L = ["a", "b"];\nconst has = (x: any): boolean => L.includes(x);\nconsole.log(has("a"), has(1));\n`;
 /** A `declare module` block with a type too large to map (types/map-type.ts):
  * 2^19 paths, and each ends in a record that reaches the first again. */
 const HUGE = `declare module "@x/h" {
@@ -184,6 +194,41 @@ const KEYS_PROGRAMS: typeof GETTER_PROGRAMS = [
   ]],
   [5, ["none: refused", "field+getter: refused", "keys: refused", "field+getter+keys: built"], [
     { id: "five-keys-and-a-getter", src: PRESS + KEYS },
+  ]],
+];
+/** The round is the one each has without its search. */
+const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
+  [1, ["none: built"], [
+    neverSearched("one-search-list", "[1, 2]", `const u: any = JSON.parse("[1,2]");\nconst l = u as number[];\nconst keep: number[][] = [l];\nconsole.log(keep.length, l[1], u.length);`),
+    neverSearched("one-search-record", "[{ b: 1 }]", `const u: any = JSON.parse('{"b":5}');\nconst ps: { b: number }[] = [];\nps.push(u as { b: number });\nconsole.log(ps[0]!.b, u.b);`),
+  ]],
+  [1, ["none: refused", "search: built"], [
+    // With the getter lifted, the record would come out empty (S178).
+    { id: "one-search-beside-a-getter-never-called", dynamic: true, files: { "lib.ts": API + PLAIN + NEVER },
+      src: `export {};\n${HAS}const m = await import("./lib.ts");\nconsole.log(Object.keys(m.api).length, typeof m.api.press, JSON.stringify(m.api.at));` },
+    { id: "one-search", src: `const L = ["a", "b"];\nconst has = (x: unknown): boolean => L.includes(x as any);\nconsole.log(has("a"), has(1), L.indexOf(JSON.parse('"b"')));` },
+  ]],
+  [2, ["none: refused", "field: refused", "search: refused", "field+search: built"], [
+    { id: "two-search-and-read", src: READ + HAS },
+  ]],
+  // The round with the types finds one of them too large. Without them it is no
+  // type of the program's, in the second walk as in the first.
+  [1, ["none: refused", "types: refused", "search: built"], [
+    { id: "one-search-beside-a-huge-type", entry: "main.js",
+      files: { "s.ts": `${HAS}export {};\n`, "t.ts": `/// <reference path="./h.d.ts" />\nexport {};\n`, "h.d.ts": HUGE },
+      src: `import "./s.ts";\nimport "./t.ts";\n/** @param {import("@x/h").H} h */\nfunction f(h) { return h.x; }\ntry { console.log(f({ x: 1 })); } catch (e) { console.log("caught"); }` },
+  ]],
+  // The types alone do for the getter. With its lift, Object.values would stop.
+  [3, ["none: refused", "types: refused", "field+getter: refused", "search: refused", "types+search: built"], [
+    { id: "three-search-in-ts-beside-js", entry: "main.js", files: { "lib.ts": USES_PT + API + PLAIN + SATISFIES, "s.ts": `${HAS}export {};\n`, ...PT },
+      src: `import "./s.ts";\nimport { api } from "./lib.ts";\nconsole.log(Object.values(api).length);` },
+  ]],
+  // The field's lift is on with the getter's, though the first round did not
+  // ask for it: without it `o.a` has no function (GH #870).
+  [5, ["none: refused", "field+getter: refused", "search: refused", "field+getter+search: built"], [
+    { id: "five-search-and-a-function-in-any", src: `function rd<T>(x: T, r: number | A | B): number { return typeof r === "number" ? r : r.n; }
+interface A { n: number } interface B { n: number; s: string }
+const o: { a: any } = { a: rd };\nconsole.log(typeof o.a);\n${PRESS}${HAS}` },
   ]],
 ];
 
@@ -218,7 +263,7 @@ for (const [round, seen, rows] of PROGRAMS) {
   });
 }
 
-for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...KEYS_PROGRAMS]) {
+for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...SEARCH_PROGRAMS, ...KEYS_PROGRAMS]) {
   describe(`built in round ${round}, ${rows[0]!.id} and the like: ${seen.length} lowerings`, () => {
     for (const row of rows) {
       for (const backend of ["wasm", "wasm-native"] as const) {
