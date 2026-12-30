@@ -1,4 +1,4 @@
-spread-fences.ts:12:17 - error SC1090: spread arguments into fixed parameter positions (only a tuple of fixed length spreads there; an array can fill a rest parameter) are not supported yet
+spread-fences.ts:12:17 - error SC1090: spread arguments into fixed parameter positions (only a source compiled as a tuple of one or more typed items spreads there; an array can fill a rest parameter) are not supported yet
 
   11 | const pair: number[] = [1, 2];
   12 | console.log(two(...(pair as [number, number])));

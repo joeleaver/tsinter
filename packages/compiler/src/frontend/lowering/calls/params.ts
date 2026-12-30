@@ -292,7 +292,7 @@ export function funcTypeOfShapes(
     return L.unsupported(
       "SC1090",
       spread,
-      "spread arguments into fixed parameter positions (only a tuple of fixed length spreads there; an array can fill a rest parameter)",
+      "spread arguments into fixed parameter positions (only a source compiled as a tuple of one or more typed items spreads there; an array can fill a rest parameter)",
     );
   }
 
