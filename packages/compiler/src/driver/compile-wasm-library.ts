@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { emitWasmModule, surveyWasmModule, WasmUnsupportedError } from "../backend/wasm/emitter.js";
 import { checkerPanicDiag, iceDiag, isCheckerPanic } from "../diagnostics/registry/process.js";
 import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
-import { wasmLibArityDiag, wasmLibAsyncExportDiag, wasmLibCapabilityDiag, wasmLibExportUnresolvedDiag, wasmLibGenericExportDiag, wasmLibSignatureDiag } from "../diagnostics/registry/wasm-library.js";
+import { wasmLibArityDiag, wasmLibAsyncExportDiag, wasmLibCapabilityDiag, wasmLibExportNotLoweredDiag, wasmLibExportUnresolvedDiag, wasmLibGenericExportDiag, wasmLibSignatureDiag } from "../diagnostics/registry/wasm-library.js";
 import {
   type IrType,
   type SrcLoc,
@@ -119,7 +119,7 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
         const info = entryInfo.get(name)!;
         const fn = fnByName.get(name);
         if (fn === undefined) {
-          diags.push(wasmLibExportUnresolvedDiag(name, "the export did not lower to a compiled function", info.loc));
+          diags.push(wasmLibExportNotLoweredDiag(name, info.loc));
           continue;
         }
         const what = `library export '${name}'`;

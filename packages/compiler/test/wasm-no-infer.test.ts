@@ -1,9 +1,13 @@
 /* GH #1136: a type with a `NoInfer` in it is the type inside
  * (frontend/ts7/no-infer.ts), in a program that is refused without that. Which
  * lowerings such a program takes: wasm-lowering-rounds.test.ts. */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import type { Type } from "typescript/unstable/sync";
 import { TypeFlags } from "../src/frontend/ts7/enums.js";
+import { compile } from "../src/index.js";
 import { isNoInfer, seeingThroughNoInfer } from "../src/frontend/ts7/no-infer.js";
 import { check, type Row } from "./two-lane-rows.js";
 import { ad, buildTwoWorlds } from "./ts7/harness.js";
@@ -42,6 +46,30 @@ console.log(all.length, inner === all, whole === inner, hs.map((h) => h(whole[2]
 for (const row of ROWS) {
   for (const backend of ["wasm", "wasm-native"] as const) test(`${row.id} (${backend})`, () => check(row, backend), 120_000);
 }
+
+// Nothing but the exports' own signatures has a NoInfer. Without one: GH901-50.
+test("NI-9 a library's exports: a Buffer arrives as one, a Uint8Array as that", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tsinter-no-infer-"));
+  try {
+    const entry = join(dir, "main.ts");
+    writeFileSync(entry, `const text = (u: unknown): string => String(u);
+export function both(a: NoInfer<Uint8Array>, b: NoInfer<Buffer>): number { return text(a) === "72,105" && text(b) === "Hi" ? 1 : 0; }
+export function back(b: Buffer): NoInfer<Buffer> { return b.subarray(1); }
+`);
+    const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm", library: {} });
+    if (!res.ok) throw new Error(res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | "));
+    const { instance } = await WebAssembly.instantiate(readFileSync(res.binaryPath!), {});
+    const call = (name: string, ...args: number[]): number => (instance.exports[name] as (...a: number[]) => number)(...args);
+    const memory = instance.exports["memory"] as WebAssembly.Memory;
+    const at = memory.grow(1) * 65536;
+    new Uint8Array(memory.buffer).set([72, 105], at);
+    expect(call("both", at, 2, at, 2)).toBe(1);
+    call("back", at, 2);
+    expect([...new Uint8Array(memory.buffer, call("back_result_ptr"), call("back_result_len"))]).toEqual([105]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 120_000);
 
 describe("the checker's answers", () => {
   const host = new ad.Ts7Host();

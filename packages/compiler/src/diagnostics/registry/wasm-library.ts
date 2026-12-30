@@ -23,6 +23,11 @@ export function wasmLibExportUnresolvedDiag(name: string, detail: string, loc: S
   return { code: "SC4002", message: `library export '${name}' cannot be resolved: ${detail}`, loc, hint: WASMLIB_HINT };
 }
 
+/** SC4002 for an export the lowering left out: nothing in the program calls
+ * it, so what is wrong with its declaration refused nothing. */
+export const wasmLibExportNotLoweredDiag = (name: string, loc: SrcLoc): ScrDiagnostic =>
+  wasmLibExportUnresolvedDiag(name, "the export did not lower to a compiled function", loc);
+
 /** SC4003 (wasm library mode) — a boundary signature does not fit its
  * classes, or has no class. */
 export function wasmLibSignatureDiag(what: string, detail: string, loc: SrcLoc): ScrDiagnostic {

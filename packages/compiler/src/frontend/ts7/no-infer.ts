@@ -13,13 +13,18 @@
  * questions a type answers itself, its constituents above all
  * (constituents.ts). Many places read a union's arms, and one that met a
  * NoInfer there could take the value for something else. Outside such a
- * lowering every answer is TypeScript's own.
+ * lowering every answer is TypeScript's own, and a question about a declared
+ * type asked there looks through it itself (lib-exports.ts isNamedBuffer).
  *
- * NOTHING OF IT IS KEPT. The memos of the facade and of constituents.ts hold
+ * NOTHING OF IT MAY BE KEPT. The memos of the facade and of constituents.ts hold
  * TypeScript's answers, and what is handed out is looked through on the way. A
  * memo of something worked out FROM such answers needs one table for each of
  * the two (the facade's getAwaitedType). `partsThrough` is a function of the
- * type alone, and read only while a lowering sees through. */
+ * type alone, and read only while a lowering sees through.
+ * Two methods of TypeScript's client break this: a conditional type's
+ * getTrueType and getFalseType store the id of the answer they were handed, so
+ * one looked through would stay. Nothing calls them; whoever does first has to
+ * keep the look-through out of them (constituents.ts, fetchType). */
 import type { IndexInfo, Type, TypePredicate } from "typescript/unstable/sync";
 import { TypeFlags } from "./enums.js";
 
