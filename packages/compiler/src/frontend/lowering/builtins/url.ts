@@ -5,6 +5,8 @@ import { nodeThrowExpr } from "../lower-errors.js";
 import { own } from "../own.js";
 import { locOf } from "../../program.js";
 import { bindOnce } from "../exprs/operands.js";
+import { present } from "../exprs/present.js";
+import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { ensureString } from "../exprs/to-string.js";
 import { isUndefExpr, mayHoldSlotUndef, undefinedAsText } from "../exprs/undef-values.js";
@@ -42,7 +44,7 @@ import {
     if (!L.isStdlibMember(access)) return null;
     const name = access.name.text;
     if (name === "toString" && call.arguments.length === 0) {
-      const receiver = L.lowerExpr(access.expression);
+      const receiver = lowerMemberRecv(L, access);
       return { kind: "libCall", fn: "url.href", args: [receiver], type: STRING, loc: locOf(call) };
     }
     L.noLowering(
@@ -106,7 +108,7 @@ import {
       return withBase(input, base);
     }
     if (baseT?.kind === "url") {
-      return withBase(input, { kind: "libCall", fn: "url.href", args: [L.lowerExpr(baseNode)], type: STRING, loc });
+      return withBase(input, { kind: "libCall", fn: "url.href", args: [present(L, L.lowerExpr(baseNode), { noBase: true })], type: STRING, loc });
     }
     const read = L.lowerExpr(baseNode);
     // Statically undefined (the literal, or a variable whose type is
@@ -392,21 +394,21 @@ import {
       );
     };
     if (name === "get" && args.length === 1) {
-      const receiver = L.lowerExpr(access.expression);
+      const receiver = lowerMemberRecv(L, access);
       const type: IrType = { kind: "union", unionId: L.unions.intern([STRING, NULL_T]) };
       return { kind: "libCall", fn: "sp.get", args: [receiver, strArg(0)], type, loc };
     }
     if (name === "getAll" && args.length === 1) {
-      const receiver = L.lowerExpr(access.expression);
+      const receiver = lowerMemberRecv(L, access);
       return { kind: "libCall", fn: "sp.getAll", args: [receiver, strArg(0)], type: arrayOf(STRING), loc };
     }
     if ((name === "append" || name === "set") && args.length === 2) {
-      const receiver = L.lowerExpr(access.expression);
+      const receiver = lowerMemberRecv(L, access);
       const fn = name === "append" ? "sp.append" : "sp.set";
       return { kind: "libCall", fn, args: [receiver, strArg(0), strArg(1)], type: VOID, loc };
     }
     if (name === "delete" && (args.length === 1 || args.length === 2)) {
-      const receiver = L.lowerExpr(access.expression);
+      const receiver = lowerMemberRecv(L, access);
       const nameArg = strArg(0);
       const value = optionalValueArg();
       return value === null
@@ -414,7 +416,7 @@ import {
         : { kind: "libCall", fn: "sp.deleteValue", args: [receiver, nameArg, value], type: VOID, loc };
     }
     if (name === "has" && (args.length === 1 || args.length === 2)) {
-      const receiver = L.lowerExpr(access.expression);
+      const receiver = lowerMemberRecv(L, access);
       const nameArg = strArg(0);
       const value = optionalValueArg();
       return value === null
@@ -422,11 +424,11 @@ import {
         : { kind: "libCall", fn: "sp.hasValue", args: [receiver, nameArg, value], type: BOOL, loc };
     }
     if (name === "sort" && args.length === 0) {
-      const receiver = L.lowerExpr(access.expression);
+      const receiver = lowerMemberRecv(L, access);
       return { kind: "libCall", fn: "sp.sort", args: [receiver], type: VOID, loc };
     }
     if (name === "toString" && args.length === 0) {
-      const receiver = L.lowerExpr(access.expression);
+      const receiver = lowerMemberRecv(L, access);
       return { kind: "libCall", fn: "sp.toString", args: [receiver], type: STRING, loc };
     }
     if (name === "forEach" && args.length === 1) {
@@ -471,7 +473,7 @@ import {
     ) {
       L.badType(argNode, L.typeOf(argNode));
     }
-    const receiver = L.lowerExpr(access.expression);
+    const receiver = lowerMemberRecv(L, access);
     const arity = fnArg.type.params.length;
     const fnRet = fnArg.type.ret;
     const key = `${arity}:${typeKey(fnRet)}`;
@@ -481,7 +483,7 @@ import {
       L.spHofHelpers.set(key, helper);
       L.liftedFns.push(buildSpForEachFn(helper, arity, fnRet, loc));
     }
-    return { kind: "call", callee: helper, args: [receiver, fnArg], type: VOID, loc };
+    return { kind: "call", callee: helper, args: [receiver, present(L, fnArg, { arg: 'The "callback" argument must be of type function. Received undefined' })], type: VOID, loc };
   }
 
 /** The Sp.forEach helper's body (see lowerSpForEachCall). */
@@ -494,7 +496,7 @@ import {
     const sp = (fn: "sp.size" | "sp.keyAt" | "sp.valAt", extra: IrExpr[], type: IrType): IrExpr => ({
       kind: "libCall",
       fn,
-      args: [ref("sp.0", SEARCH_PARAMS_T), ...extra],
+      args: [{ kind: "varRef", localId: "sp.0", known: true, type: SEARCH_PARAMS_T, loc }, ...extra],
       type,
       loc,
     });

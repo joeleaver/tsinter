@@ -81,7 +81,7 @@ function spreadNumbers(L: Lowerer, spread: ts.SpreadElement, name: MathSpreadNam
   const spelled = v8Source(spread.expression);
   const message = !atCall ? v8ListSpreadMessage(spread.expression) : spelled === null ? null : `${spelled} is not iterable (cannot read property undefined)`;
   const guarded = (): IrExpr => {
-    if (src.type.kind === "array") return undefIterGuard(L, src, message, loc);
+    if (src.type.kind === "array" || src.type.kind === "bytes") return undefIterGuard(L, src, message, loc);
     if (message !== null) return undefThrowGuard(L, src, message, loc);
     return undefFenceGuard(L, src, "iterating a value holding undefined (Node throws a catchable TypeError: <the source> is not iterable — SEMANTICS.md S119 (a)) [SC1090 at an iteration]", loc);
   };
