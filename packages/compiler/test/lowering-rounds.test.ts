@@ -22,7 +22,7 @@ const nameOf = (on: readonly Switch[]): string => on.map((s) => LETTER[s]).join(
 
 test("the rounds: none is added, and none moves", () => {
   expect(ROUNDS).toEqual([[], [F], [T], [T, F], [F, G], [T, F, G]]);
-  expect(LATER).toEqual([S, K]);
+  expect(LATER).toEqual([S, "type inside a NoInfer", K]);
 });
 /** The list with a further lift, or two. */
 const AT = { file: "main.ts", start: 0, end: 1 };
@@ -227,12 +227,15 @@ describe("a later lift is on in all the rounds, walked again in their order", ()
   test("a module says where its walk goes on", () => {
     const goesOn = (how: Walks): unknown[] => {
       const built = walked(how).tried.built!;
-      return [built.nextRound, built.refusedBefore?.map((d) => d.code)];
+      return [built.nextRound, built.lift];
     };
-    expect(goesOn({ needs: [S] })).toEqual([undefined, [S]]);
+    // And how many later lifts there were before the newest that came on.
+    expect(goesOn({ asks: [S] })).toEqual([undefined, undefined]);
+    expect(goesOn({ needs: [S] })).toEqual([undefined, { older: 0, driverSays: false }]);
+    expect(goesOn({ needs: [S], asks: (on) => (on === "S" ? [N] : []), ends: { S: ["refused"], N: ["refused"] } })).toEqual([undefined, { older: 1, driverSays: false }]);
     // Round 6 of the walk with the first lift, of seven numbers a walk.
-    expect(goesOn({ needs: [F, G, S], asks: [T] })).toEqual([13, [S]]);
-    expect(goesOn({ needs: [F, G, S] })).toEqual([14, [S]]);
+    expect(goesOn({ needs: [F, G, S], asks: [T] })).toEqual([13, { older: 0, driverSays: false }]);
+    expect(goesOn({ needs: [F, G, S] })).toEqual([14, { older: 0, driverSays: false }]);
     const from = walked({ from: 13, needs: [S] });
     expect(from.ran).toEqual(["TFGS"]);
   });
@@ -436,7 +439,7 @@ test("asking whether a refusal is lifted does not say its use was met", () => {
 });
 
 describe("a build that fails after the lowering", () => {
-  const says = (ok: boolean, what: string): CompileResult => ({ ok, what }) as unknown as CompileResult;
+  const says = (ok: boolean, what: string): CompileResult => ({ ok, what, diagnostics: [] }) as unknown as CompileResult;
   const REFUSED = [{ code: "SC1090" }] as unknown as LowerResult["diagnostics"];
   /** A program with a module in each round from `at` on, of which the one of
    * round `works` builds; the crossing's module is of the round before the one

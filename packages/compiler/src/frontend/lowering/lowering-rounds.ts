@@ -81,6 +81,11 @@
  * where it is a part of it: the uses it compiled are then not what is wrong.
  * Anything else it says can be of the lift's own making (the search has S125
  * refuse a copy), and is not given.
+ * A library whose module lacks an export for a use that a later lift takes
+ * counts as refused (LowerResult.lacksExports), but only the driver knows all
+ * that is wrong with it. If the first round that built one is of the oldest
+ * four, what the program says is that module, for the driver to refuse; else
+ * it is what the rounds before that one say, as for any module of such a round.
  * What a walk says is worked out before the next one starts, while the tables
  * hold what its own rounds left: it can take one more lowering of the first
  * round (tryRounds).
@@ -95,8 +100,27 @@
  * program's before there was a newer round. After any other the driver has the
  * program lowered again from the next round on (LowerResult.nextRound,
  * driver/kept-defaults-build.ts buildProgram). It is the same in every walk, and
- * the program lowered again stays in its walk. What a later walk's module says
- * if it fails is the refusal of the first walk.
+ * the program lowered again stays in its walk.
+ *
+ * A MODULE THAT ONLY A LATER LIFT GAVE MUST LOAD. The driver asks the engine
+ * (WebAssembly.validate, kept-defaults-build.ts addedModuleRuns), and a "no" is
+ * a failure like any other: the ways that are left are tried, and then the
+ * program is refused as it was before there was the lift. A lift compiles a
+ * refused program whole, so it can reach a mistake of the emitter's in lines
+ * that have nothing to do with the lift. A module of the first walk is
+ * asked about only for its crossing or its kept defaults, as ever: without
+ * these it goes out, also where no engine loads it.
+ *
+ * WHAT IT SAYS WHERE SUCH A MODULE FAILS and nothing else builds, for whatever
+ * reason: the program is built once more from the start with LATER ending before
+ * the newest lift that came on (LowerResult.lift, LowerOptions.laterLifts), and
+ * that build is the answer, its text or its exception. No text kept from a walk
+ * would do: an older lift's walk may have shortened it, and the driver may have
+ * its own to say. One exception: where the first walk is refused only for a
+ * module that lacks exports, a refusal of the module with the lift is what is
+ * said. It is the driver's word, and names what is left to put right. A failure
+ * of the compiler itself is no such word: an exception, an internal error
+ * (SC9001), a module that does not load.
  *
  * Within a round the lowering makes all of its own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
 import type * as ts from "../ts7/adapter.js";
@@ -130,7 +154,7 @@ export const ROUNDS: readonly Round[] = [
 ];
 
 /** The lifts that came after the rounds. */
-export const LATER: readonly Lift[] = [SEARCH, KEYS];
+export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer", KEYS];
 
 /** The rounds there were before this list, the first four. `refusal` knows them
  * by place, and a module of theirs is final (the header). */
@@ -173,13 +197,15 @@ const repeats = (earlier: Ended, on: Round): boolean =>
   !broken(earlier.result) && earlier.on.every((s) => on.includes(s)) && !on.some((s) => !earlier.on.includes(s) && earlier.asked.has(s));
 
 /** What the program is refused with, for a module that is kept, should it fail
- * later; undefined where it has no refusal but an exception. */
+ * later; undefined where it has no refusal but an exception, or a module that
+ * lacks exports. */
 function diagnosticsOf(refusal: () => LowerResult): ScrDiagnostic[] | undefined {
   let said: ScrDiagnostic[] | undefined;
   // Null: the host imports stay those of the module.
   lowerAgain(() => {
     try {
-      said = refusal().diagnostics;
+      const refused = refusal();
+      if (refused.module === null) said = refused.diagnostics;
     } catch {
       // The module's own failure will do.
     }
@@ -247,11 +273,17 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
     const asked = !stopped && !noTypes && (first.asked.has(OWN_TYPES) || without.asked.has(OWN_TYPES));
     return ((asked ? withTypes() : null) ?? without).result;
   };
+  /** The same, for the driver where a module lacks exports (the header). */
+  const says = (end: number): LowerResult => {
+    const lacking = outcomes.findIndex((o, i) => i < end && o !== undefined && "result" in o && o.result.lacksExports !== undefined);
+    if (lacking === -1) return refusal(end);
+    return lacking < OLDEST ? (outcomes[lacking] as Ended).result.lacksExports! : refusal(lacking);
+  };
   const tried = (built: LowerResult | null): Tried => ({
     built,
     last: ran.at(-1) ?? null,
     // From a later round on the driver has the first build's failure to report.
-    refusal: () => (from > 1 && ran.length > 0 ? ran.at(-1)!.result : refusal(rounds.length)),
+    refusal: () => (from > 1 && ran.length > 0 ? ran.at(-1)!.result : says(rounds.length)),
   });
   for (let i = from - 1; i < rounds.length; i++) {
     const known = settled(rounds[i]!);
@@ -277,7 +309,7 @@ export function tryRounds(rounds: readonly Round[], from: number, run: RunRound,
     if (i < OLDEST) return tried(module);
     let next = i + 1;
     while (next < rounds.length && settled(rounds[next]!) !== undefined) next++;
-    const before = from === 1 ? diagnosticsOf(() => refusal(i)) : undefined;
+    const before = from === 1 ? diagnosticsOf(() => says(i)) : undefined;
     return tried({ ...module, nextRound: next + 1, ...(before !== undefined ? { refusedBefore: before } : {}) });
   }
   return tried(null);
@@ -303,6 +335,18 @@ function settledNow(refusal: () => LowerResult): () => LowerResult {
   }
 }
 
+/** The place in the list of the newest of some later lifts. */
+const newest = (lifts: number): number => 31 - Math.clz32(lifts);
+
+/** Is what a program is refused with a module that lacks exports? */
+function isDrivers(refusal: () => LowerResult): boolean {
+  try {
+    return refusal().module !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Tries the walks over `rounds` (the header). `from` is a round of the first
  * walk, counted from 1, or one of a later walk: its set of `later` lifts times
  * one more than there are rounds, plus the round. From any but the first, only
@@ -323,8 +367,9 @@ export function tryWalks(rounds: readonly Round[], later: readonly Lift[], from:
       });
       return end;
     }, noTypes);
-    const next = tried.built?.nextRound;
-    return next === undefined ? tried : { ...tried, built: { ...tried.built!, nextRound: lifts * perWalk + next } };
+    if (tried.built === null || lifts === 0) return tried;
+    const next = tried.built.nextRound;
+    return { ...tried, built: { ...tried.built, lift: { older: newest(lifts), driverSays: false }, ...(next !== undefined ? { nextRound: lifts * perWalk + next } : {}) } };
   };
   if (from > 1) return walk(Math.floor(from / perWalk), from % perWalk);
 
@@ -348,6 +393,7 @@ export function tryWalks(rounds: readonly Round[], later: readonly Lift[], from:
     return tried;
   };
   let best = first;
+  /** The later lifts that are on. */
   let on = 0;
   let last = 0;
   while (best.built === null) {
@@ -361,6 +407,9 @@ export function tryWalks(rounds: readonly Round[], later: readonly Lift[], from:
     best = tried;
     if (tried.built === null) others.push(settledNow(tried.refusal));
   }
+  // Of all that came on: one that is left out below is not one the program had
+  // before.
+  const older = newest(on);
   for (let lift = 1; best.built !== null && lift <= on; lift <<= 1) {
     if (lift === last || !within(lift, on)) continue;
     const without = again(on & ~lift);
@@ -369,8 +418,7 @@ export function tryWalks(rounds: readonly Round[], later: readonly Lift[], from:
     on &= ~lift;
   }
   if (best.built === null) return { ...best, refusal: () => refusalOf(refusal, others) };
-  const before = diagnosticsOf(refusal);
-  return { ...best, built: { ...best.built, ...(before !== undefined ? { refusedBefore: before } : {}) } };
+  return { ...best, built: { ...best.built, lift: { older, driverSays: isDrivers(refusal) } } };
 }
 
 /** What a program says that every walk refused (the header). */
@@ -403,7 +451,7 @@ export function lowerInRounds(
     ownModules: modules.again(on.includes(OWN_TYPES)),
     refusalLifts: new RefusalLifts(on.filter((s) => s !== OWN_TYPES)),
   });
-  const tried = tryWalks(ROUNDS, LATER, options.fromRound ?? 1, (on, mayStop) => {
+  const tried = tryWalks(ROUNDS, LATER.slice(0, options.laterLifts), options.fromRound ?? 1, (on, mayStop) => {
     const settings = settingsOf(on);
     if (mayStop) settings.ownModules.mayStop = refusalsStand;
     const result = lower(settings);
