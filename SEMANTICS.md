@@ -16066,7 +16066,8 @@ refused like any other list there (SC2002) unless
   function out of a list, a field, a parameter, a call or an `any` may take
   more than its type says;
 - a callback with the list as its third parameter only reads the length or
-  elements of it, as GH #122 allows;
+  elements of it, as GH #122 allows (any other is refused by name there, cast
+  or not);
 - no code holds a tuple of the receiver's type as an array that could change
   its length. The tuple may be held as an array, itself (above) or as a copy
   of other elements (S125), where that array is only read, in place, in a
