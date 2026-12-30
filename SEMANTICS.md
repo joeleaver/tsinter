@@ -10859,7 +10859,12 @@ the empty pattern included. A missing instance of a class with
 `[Symbol.iterator]()`, or a missing record with one, is not iterable (`x is not
 iterable`); where this tier does not spell the source, the text is V8's for a
 value (`undefined is not iterable (cannot read property
-Symbol(Symbol.iterator))`), and so it is for a tuple's spread. A missing tuple
+Symbol(Symbol.iterator))`), and so it is for a tuple's spread. Two texts differ
+from Node's here. Spread into a user function's call as anything but its last
+argument (`f(...i, 3)`), a missing instance reads `i is not iterable (cannot read
+property undefined)`, as in `f(...i)`, where Node has the text for a value, and
+so does a missing array. `const [a, b] = (undefined as unknown as I)` has the
+text for a value, where Node says only `undefined is not iterable`. A missing tuple
 read straight off a cast to an array (`(t as readonly T[]).length`, `[i]`,
 `[...(t as readonly T[])]`), or copied into an array of a wider element type,
 throws where S125 makes the copy and names its first position (`reading '0'`);
