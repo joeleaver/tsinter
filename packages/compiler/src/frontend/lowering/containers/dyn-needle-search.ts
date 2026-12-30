@@ -145,7 +145,7 @@ export function lowerDynNeedleSearch(L: Lowerer, call: ts.CallExpression, name: 
   const x = asDynOperand(needle);
   const fromNode = call.arguments[1];
   // (With a `fromIndex` the call has the lift: mayTakeFromIndex.)
-  if (fromNode === undefined && elem.kind !== "union" && (x.type.kind !== "dyn" || typeEquals(needle.type, elem) || !L.refusalLifts.takes(LIFT, loc))) return null;
+  if (fromNode === undefined && elem.kind !== "union" && (x.type.kind !== "dyn" || typeEquals(needle.type, elem) || !L.refusalLifts.takes(LIFT, locOf(call.arguments[0]!)))) return null;
   let from: IrExpr | null = null;
   if (fromNode !== undefined) {
     from = undefinedAsAbsent(L, L.lowerExpr(fromNode), { kind: "numLit", value: 0, type: F64, loc });

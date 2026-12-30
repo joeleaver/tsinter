@@ -16,16 +16,16 @@
  *
  * TO LIFT ANOTHER REFUSAL: add its name to Lift and to LATER
  * (lowering-rounds.ts says why there), and where the refusal is about to be
- * made, compile the use only `if (L.refusalLifts.takes("name", locOf(use)))`.
- * Ask before anything that leaves a trace in the lowering (mapping a type numbers its unions): the
+ * made, compile the use only `if (L.refusalLifts.takes("name", locOf(use)))`,
+ * `use` being the node the refusal is reported at. Ask before anything that
+ * leaves a trace in the lowering (mapping a type numbers its unions): the
  * refusing lowering can be the one that is kept.
  *
  * `takes` or `lifted`? `takes` belongs where the refusal is made: where the
  * answer is no, it notes that the use was met and where, and only a noted use
- * has the program lowered again with the lift. `use` is the node the refusal is
- * reported at, or one around or inside it (`standing`). `lifted` notes nothing. It is for code that has to
- * know before the use is met, or without knowing whether there is one (how a
- * type maps, any call). Whoever asks `lifted` must still ask `takes` at the
+ * has the program lowered again with the lift. `lifted` notes nothing. It is
+ * for code that has to know before the use is met, or without knowing whether
+ * there is one (how a type maps, any call). Whoever asks `lifted` must still ask `takes` at the
  * refusal, or the lift is never on.
  *
  * Where a refusal in JavaScript stops only the statement that runs it, the
@@ -75,11 +75,10 @@ export class RefusalLifts {
     return new Set(this.met.keys());
   }
 
-  /** Those of them with one of `diagnostics` at a met use: the refusal was
-   * made, and not avoided or put off. A guess, as another refusal can lie
-   * there; lowering-rounds.ts only orders its lowerings by it. */
-  standing(diagnostics: readonly ScrDiagnostic[]): ReadonlySet<Lift> {
-    const refused = (at: SrcLoc): boolean => diagnostics.some(({ loc }) => loc.file === at.file && loc.start <= at.end && at.start <= loc.end);
+  /** Those of them whose refusal is one of `diagnostics`: it was made, and not
+   * avoided or put off. */
+  reported(diagnostics: readonly ScrDiagnostic[]): ReadonlySet<Lift> {
+    const refused = (at: SrcLoc): boolean => diagnostics.some(({ loc }) => loc.file === at.file && loc.start === at.start && loc.end === at.end);
     return new Set([...this.met].filter(([, places]) => places.some(refused)).map(([lift]) => lift));
   }
 }

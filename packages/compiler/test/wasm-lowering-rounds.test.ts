@@ -10,8 +10,8 @@
  * module` blocks off, and the programs built there stop, are refused or answer
  * wrongly with them on.
  *
- * The search for a dynamic value (GH #1321) has two rounds after those, with
- * only those older lifts on that the program asked for. */
+ * The search for a dynamic value (GH #1321) has no round of its own: it is on in
+ * a second walk over the same rounds. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -164,20 +164,33 @@ const neverSearched = (id: string, list: string, src: string): Row => ({
   src: `import { never } from "./m.js";\n${src}\nif (process.argv.length > 99) console.log(never(1));`,
   files: { "m.js": `const L = ${list};\n/** @param {any} x */\nexport function never(x) { return L.includes(x); }\n` },
 });
+const HAS = `const L = ["a", "b"];\nconst has = (x: any): boolean => L.includes(x);\nconsole.log(has("a"), has(1));\n`;
+/** The round is the one each has without its search. */
 const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
   [1, ["none: built"], [
     neverSearched("one-search-list", "[1, 2]", `const u: any = JSON.parse("[1,2]");\nconst l = u as number[];\nconst keep: number[][] = [l];\nconsole.log(keep.length, l[1], u.length);`),
     neverSearched("one-search-record", "[{ b: 1 }]", `const u: any = JSON.parse('{"b":5}');\nconst ps: { b: number }[] = [];\nps.push(u as { b: number });\nconsole.log(ps[0]!.b, u.b);`),
   ]],
-  [7, ["none: refused", "search: built"], [
+  [1, ["none: refused", "search: built"], [
     // With the getter lifted, the record would come out empty (S178).
-    { id: "seven-search-beside-a-getter-never-called", dynamic: true, files: { "lib.ts": API + PLAIN + NEVER },
-      src: `export {};\nconst L = ["a", "b"];\nconst has = (x: any): boolean => L.includes(x);\nconsole.log(has("a"), has(1));\nconst m = await import("./lib.ts");\nconsole.log(Object.keys(m.api).length, typeof m.api.press, JSON.stringify(m.api.at));` },
-    { id: "seven-search", src: `const L = ["a", "b"];\nconst has = (x: unknown): boolean => L.includes(x as any);\nconsole.log(has("a"), has(1), L.indexOf(JSON.parse('"b"')));` },
+    { id: "one-search-beside-a-getter-never-called", dynamic: true, files: { "lib.ts": API + PLAIN + NEVER },
+      src: `export {};\n${HAS}const m = await import("./lib.ts");\nconsole.log(Object.keys(m.api).length, typeof m.api.press, JSON.stringify(m.api.at));` },
+    { id: "one-search", src: `const L = ["a", "b"];\nconst has = (x: unknown): boolean => L.includes(x as any);\nconsole.log(has("a"), has(1), L.indexOf(JSON.parse('"b"')));` },
   ]],
-  // Needs two; the last lowering finds that the search alone does not do.
-  [7, ["none: refused", "field: refused", "field+search: built", "search: refused"], [
-    { id: "seven-search-and-read", src: `${READ}const L = ["a", "b"];\nconst has = (x: any): boolean => L.includes(x);\nconsole.log(has("a"), has(1));` },
+  [2, ["none: refused", "field: refused", "search: refused", "field+search: built"], [
+    { id: "two-search-and-read", src: READ + HAS },
+  ]],
+  // The types alone do for the getter. With its lift, Object.values would stop.
+  [3, ["none: refused", "types: refused", "field+getter: refused", "search: refused", "types+search: built"], [
+    { id: "three-search-in-ts-beside-js", entry: "main.js", files: { "lib.ts": USES_PT + API + PLAIN + SATISFIES, "s.ts": `${HAS}export {};\n`, ...PT },
+      src: `import "./s.ts";\nimport { api } from "./lib.ts";\nconsole.log(Object.values(api).length);` },
+  ]],
+  // The field's lift is on with the getter's, though the first round did not
+  // ask for it: without it `o.a` has no function (GH #870).
+  [5, ["none: refused", "field+getter: refused", "search: refused", "field+getter+search: built"], [
+    { id: "five-search-and-a-function-in-any", src: `function rd<T>(x: T, r: number | A | B): number { return typeof r === "number" ? r : r.n; }
+interface A { n: number } interface B { n: number; s: string }
+const o: { a: any } = { a: rd };\nconsole.log(typeof o.a);\n${PRESS}${HAS}` },
   ]],
 ];
 
@@ -234,10 +247,10 @@ describe("with --dynamic the types stay off", () => {
       expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, "field+getter: built"]);
     }, 120_000);
     test(`after rounds that end with ${how}, and none builds`, async () => {
-      lowered.fails = { field: how, "field+getter": how, "field+getter+search": how };
+      lowered.fails = { field: how, "field+getter": how };
       // The driver reports what a lowering throws, or throws it on.
       await expect(moduleOf(row(`dynamic-all-${how}`), "p")).rejects.toThrow("a test's");
-      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`, `field+getter+search: ${how}`]);
+      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`]);
     }, 120_000);
   }
 });

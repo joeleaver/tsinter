@@ -270,7 +270,7 @@ describe("which lowerings a program gets", () => {
   }, 120_000);
   test("where each one with the types throws, the refusal without them stands", () => {
     // One that threw proves nothing about the next.
-    expect(lowerings("ow-throws", main(`${V}${VEC};\n`), true)).toEqual({ seen: ["without: stopped", "with: stopped", "with: stopped", "with: stopped", "with: stopped", "without: refused"], codes: ["SC2011", "SC2011"] });
+    expect(lowerings("ow-throws", main(`${V}${VEC};\n`), true)).toEqual({ seen: ["without: stopped", "with: stopped", "with: stopped", "with: stopped", "without: refused"], codes: ["SC2011", "SC2011"] });
   }, 120_000);
 
   /* The first lowering goes to its end: it builds, or its refusal is not one
