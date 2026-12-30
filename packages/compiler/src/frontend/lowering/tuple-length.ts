@@ -69,26 +69,11 @@ export function lowerTupleLength(L: Lowerer, expr: ts.PropertyAccessExpression, 
   const loc = locOf(expr);
   const value = L.lowerExpr(expr.expression);
   const plain = plainDataChain(L, expr.expression) && pureRead(value);
-  const recv = plain && holdsLiteral(L, expr.expression) ? value : presentRecv(L, expr, value);
+  const recv = presentRecv(L, expr, value);
   // A test is evaluated: the length is then the number after it.
   const dropped = plain && recv === value;
   const tuple: IrExpr = plain && recv.kind === "present" ? { ...recv, only: "length" } : recv;
   return { kind: "tupleLength", tuple, arity, ...(dropped && { dropped }), type: F64, loc };
-}
-
-/** Does `e` name a `const` that an array literal initialized? It is never
- * missing: read too early, it throws. */
-function holdsLiteral(L: Lowerer, e: ts.Expression): boolean {
-  const bare = (x: ts.Expression): ts.Expression =>
-    ts.isParenthesizedExpression(x) || ts.isNonNullExpression(x) || ts.isAsExpression(x) || ts.isSatisfiesExpression(x) ? bare(x.expression) : x;
-  const id = bare(e);
-  if (!ts.isIdentifier(id)) return false;
-  let sym = L.checker.getSymbolAtLocation(id);
-  if (sym && sym.flags & ts.SymbolFlags.Alias) sym = L.checker.getAliasedSymbol(sym);
-  const decls = sym === undefined ? [] : L.checker.declarationsOf(sym);
-  return decls.length === 1 && decls.every((d) =>
-    ts.isVariableDeclaration(d) && d.initializer !== undefined && ts.isArrayLiteralExpression(bare(d.initializer)) &&
-    (ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) !== 0);
 }
 
 /** The number `e` is if every tuple length in it is its tuple's arity: `e`

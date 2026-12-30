@@ -78,7 +78,8 @@ function emitNotIterableGuard(
   const text = arrayBindingMessage(pattern);
   if (srcType.kind === "bytes" || (srcType.kind === "record" && L.shapes.get(srcType.shapeId)?.tuple === true)) {
     const loc = locOf(pattern);
-    out.push({ kind: "exprStmt", expr: presentIterable(L, srcRef(), text), loc });
+    const tested = presentIterable(L, srcRef(), text);
+    if (tested.kind === "present") out.push({ kind: "exprStmt", expr: tested, loc });
     return;
   }
   if ((srcType.kind === "string" || srcType.kind === "array") && mayHoldSlotUndef(srcRef())) {

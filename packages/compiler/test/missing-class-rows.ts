@@ -71,4 +71,20 @@ const mk = (): R => ({ a: 1, b: 2 }), each = (name: string, f: (r: R) => unknown
 each("read by a key", (r) => { let s = 0; for (const k of ks) { console.log(k); if (k !== "c") s += r[k]!; } return s; });
 each("written by a key", (r) => { for (const k of ks) r[arg("k", k)] = arg("v", 1); return Object.keys(r); });
 each("dropped by the key", (r) => { const o = r; for (let i = 0; i < 2; i++) r[(r = ur, "a")] = 5; return o.a; });`),
+  // Constants that surely hold a value are read untested (frontend/lowering/
+  // exprs/surely-there.ts). Read too early they still throw a ReferenceError,
+  // and one the program did not check, or a variable, a missing value's error.
+  row("constant, there or read too early", `import { early, lists, reads } from "./b.ts"; type P = [number, number]; const miss1 = miss<P>(); const held: (() => unknown)[] = [];
+export const p: P = [1, 2]; export const r: Record<string, P> = { x: [3, 4] }; early("after"); for (const [n, f] of reads) t(n, f);
+function before(): number { const [a] = later; return a + later.length + byKey["k"]!; } t("called before", before);
+class Block { static { t("static block", () => later.length); t("static block", () => { byKey["k"] = 5; return byKey["k"]; }); } } held.push(() => later.length, () => byKey["k"], before);
+for (const f of held) t("closure before", f); const first = (): number => { t("own initializer", () => later.length); return 6; };
+const later: P = [first(), 7]; const byKey: Record<string, number> = { k: 8 }; for (const f of held) t("closure after", f);
+const local = (): void => { t("local before", use); const q: P = [1, 2]; t("local after", use); function use(): number { const [a, b] = q; return a + b + q.length; } }; local();
+const checked = (q0: P): string => { const q = q0; if (q) { const [a, b] = q; return "there " + (a + b + q.length); } return "none"; }; t("checked", () => checked([1, 2]) + checked(miss1));
+const unchecked = (q0: P): number => { const q = q0!; if (q || lists) { const [a] = q; return a; } return 0; }; t("not checked", () => unchecked(miss1)); t("cast", () => { const q = miss1 as P; return q.length; });
+t("cleared", () => { let q: P = [1, 2]; const clear = (): void => { q = miss1; }; if (q) { clear(); const [a] = q; return a; } return 0; });`, { files: { "b.ts": `import { p, r } from "./main.ts"; export const lists = true;
+export const reads: [string, () => unknown][] = [["length", () => p.length], ["pattern", () => { const [a, b] = p; return a + b; }], ["read", () => r["x"]!.length], ["write", () => { r["y"] = [5, 6]; return r["y"]; }]];
+export const early = (when: string): void => { for (const [n, f] of reads) try { console.log(when, n, f()); } catch (e) { console.log(when, n, String(e)); } };
+early("cycle");` } }),
 ];

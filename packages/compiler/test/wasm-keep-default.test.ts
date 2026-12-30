@@ -73,9 +73,15 @@ const ABSENT: Record<string, string> = {
   "a-union-beside-a-shared-tuple": `${CLEARED}const a: number[] = t; a[0] = 9; clear(); const z: T | number[] = (t as T | undefined) ?? d; console.log(z === d, a[0]);`,
 };
 
+/** The one of PRESENT that is compared by two more lowerings, without tests
+ * for a missing value (as TESTED below): it reads `t.length`, and `t` is a
+ * variable `clear` really empties. Node then throws, so the read is tested
+ * (GH #1199). The others read constants that surely hold a value, untested. */
+const LENGTH_TESTED = "a-cleared-variable";
+
 /** The same with a value on the left: that tuple, the same object. */
 const PRESENT: Record<string, string> = {
-  "a-cleared-variable": `${CLEARED}if (d.length > 5) clear(); const z: number[] = (t as T | undefined) ?? d; z.push(3); console.log(z === d, z.length, t.length);`,
+  "a-cleared-variable": `${CLEARED}if (d.length > 5) clear(); const z: number[] = (t as T | undefined) ?? d; z.push(3); console.log(z === d, z.length, t.length); clear(); try { console.log(t.length); } catch (e) { console.log((e as Error).name, (e as Error).message); }`,
   "a-cleared-field": `${FIELD("if (d.length > 5) o.t = undefined;")}const r = f(); r[0] = 7; console.log(r === d, o.t![0]);`,
   "an-element": `${T}l.push([1, 2]); const z: number[] = (l[0] as T | undefined) ?? d; z[0] = 8; console.log(z === d, l[0]![0]);`,
   "a-returned-value": `${GET("x: [1, 2]")}const f = (k: string): readonly number[] => (m[k] as T | undefined) ?? d; console.log(f("x") === d, f("x")[1]);`,
@@ -270,10 +276,10 @@ async function without(src: string, first: typeof build.first = null): Promise<s
 }
 
 describe("the second lowering", () => {
-  test.each(Object.entries({ ...ABSENT, ...PRESENT }))("is the program: %s", { timeout: 120_000 }, async (_name, src) => {
+  test.each(Object.entries({ ...ABSENT, ...PRESENT }))("is the program: %s", { timeout: 120_000 }, async (name, src) => {
     const before = await without(src);
     expect((await built(src)).bytes).not.toBe(before);
-    expect([build.lowerings, build.emitted]).toEqual([2, 1]);
+    expect([build.lowerings, build.emitted]).toEqual([name === LENGTH_TESTED ? 4 : 2, 1]);
   });
   // Two more lowerings, for the comparison alone; none of them is emitted.
   test.each(Object.entries(TESTED))("is the program where only it has a test: %s", { timeout: 120_000 }, async (_name, src) => {
@@ -389,6 +395,8 @@ export function size(c: boolean): number { const z: number[] = (m[c ? "x" : "y"]
   };
   test("keeps the default too", async () => {
     const { size } = await library("kept");
+    const node = (await import(join(scratch, "kept.ts"))) as { size(c: boolean): number };
+    expect([size!(1), size!(0)]).toEqual([node.size(true), node.size(false)]);
     expect([size!(1), size!(0)]).toEqual([2, 33]);
     expect(build.lowerings).toBe(2);
   });

@@ -33,6 +33,7 @@ import { pureReemittable } from "./operands.js";
 import { probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { testsMissing } from "./present.js";
+import { isThere } from "./surely-there.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
 import { undefKeyGuard, undefKeyThrow } from "./undef-guards.js";
 
@@ -507,7 +508,7 @@ export function undefWriteGuard(L: Lowerer, write: IrStmt): IrStmt {
   // ToPropertyKey of a key holding undefined is the text "undefined".
   if (write.kind === "recordKeySet") write = { ...write, key: undefinedAsText(write.key, write.loc) };
   // (backend/shared/missing/ tests a record written by a key, each operand at its place)
-  if (write.kind === "recordKeySet" && write.written === true && testsMissing(L)) return steadyKeyWrite(L, write);
+  if (write.kind === "recordKeySet" && write.written === true && (isThere(write.obj) || testsMissing(L))) return steadyKeyWrite(L, write);
   const obj = write.kind === "arraySet" ? write.arr : write.obj;
   if (!mayHoldSlotUndef(obj)) return write.kind === "recordKeySet" ? steadyKeyWrite(L, write) : write;
   // The current function's OWN this-binding, looked up without

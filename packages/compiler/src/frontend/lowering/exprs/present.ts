@@ -4,6 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { NOT_ITERABLE_MSG, NUMBER_STOP, type IrExpr, type IrType, type Missing } from "../../../ir/nodes.js";
+import { isThere } from "./surely-there.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
 
 /** May a test for a missing value of the kinds S119 lists be added here? Not in a
@@ -21,7 +22,7 @@ export function mayBeMissing(L: Lowerer, e: IrExpr): boolean {
   // (A caught value narrowed to a class is one: backend/shared/missing/proof.ts.)
   if (e.kind === "caughtNarrow" && e.type.kind === "object") return false;
   if (e.kind === "mapNew" || e.kind === "setNew" || (e.kind === "libCall" && e.fn.startsWith("big."))) return false;
-  return mayHoldSlotUndef(e) && testsMissing(L);
+  return mayHoldSlotUndef(e) && !isThere(e) && testsMissing(L);
 }
 
 /** `e`, or what `why` says where it is missing. */
