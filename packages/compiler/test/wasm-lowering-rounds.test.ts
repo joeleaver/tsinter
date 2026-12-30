@@ -37,7 +37,8 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("spread of a converted list") && "spread", refusalLifts.lifted("index record as fixed fields") && "index", refusalLifts.lifted("in beside a primitive") && "in", refusalLifts.lifted("module implemented by a file") && "files", refusalLifts.lifted("class instance as its structure") && "structure", refusalLifts.lifted("read of a tested list") && "list", refusalLifts.lifted("phantom field") && "phantom"].filter(Boolean).join("+") || "none";
+      // (`lifted` would note each form as used: refusal-lifts.ts.)
+      const on = [ownModules.on && "types", refusalLifts.offers("field of the records left") && "field", refusalLifts.offers("getter for a method") && "getter", refusalLifts.offers("spread of a converted list") && "spread", refusalLifts.offers("index record as fixed fields") && "index", refusalLifts.offers("in beside a primitive") && "in", refusalLifts.offers("module implemented by a file") && "files", refusalLifts.offers("class instance as its structure") && "structure", refusalLifts.offers("read of a tested list") && "list", refusalLifts.offers("phantom field") && "phantom"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {

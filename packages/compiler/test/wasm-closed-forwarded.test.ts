@@ -133,6 +133,16 @@ const arg = (s: string): string => { console.log("argument", s); return s; };
 try { none().pick(arg("a")); } catch (e) { console.log((e as Error).message); }
 try { api.pick(arg("b")); } catch (e) { console.log((e as Error).message); }
 export {};` },
+  // GH #1168: the call that writes `{}` has an instance of its own here too (exprs/empty-keys-loop.ts).
+  { id: "empty-argument-frozen-getter", src: `interface Lib { define<F extends { [k: string]: string }>(name: string, fields: F): string; readonly v: number }
+function define<F extends { [k: string]: string }>(name: string, fields: F): string {
+  let n = 0;
+  for (const k of Object.keys(fields)) if (fields[k] !== undefined) n++;
+  return name + n + "/" + Object.keys(fields).length;
+}
+const lib: Lib = Object.freeze({ get define() { return define; }, v: 1 });
+console.log(lib.define("one", { a: "x" }), lib.define("none", {}), Object.isFrozen(lib));
+export {};` },
   { id: "no-receiver", src: `${GETTER}const list: Api[] = [api];
 const at = (i: number): Api => list[i]!;
 for (const i of [0, 1]) try { console.log(at(i).pick(i)); } catch (e) { console.log((e as Error).name); }
@@ -342,7 +352,7 @@ console.log(over.get("a").a);
     };
     const round = new RefusedRound();
     expect(chooseLowering({}, () => false, lower, round)).toBe(refused);
-    expect(lastStep({}, round, lower, () => [choice("generic"), choice("forwarded")])).toEqual({ built: null, hint: null, lost: false, later: null });
+    expect(lastStep({}, round, lower, () => [choice("generic"), choice("forwarded")])).toEqual({ built: null, hint: null, lost: false, refusal: null, later: null });
     expect(tried).toEqual(["none", "none, shared", "generic, shared", "forwarded, shared"]);
   });
   test("a program that needs it", async () => {

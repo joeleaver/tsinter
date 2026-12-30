@@ -30,6 +30,7 @@ import { isUndefExpr, mayHoldSlotUndef } from "./exprs/undef-values.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
 import type { LowerSettings } from "./lowering-choice.js";
+import { MissingTests } from "./missing-tests.js";
 import { RecordFamilies } from "../types/record-families.js";
 import { passValidBeside } from "./pass-valid.js";
 import { TupleArms } from "./tuple-arms.js";
@@ -163,9 +164,15 @@ export function chooseKeepingDefaults(
   // makes of it. (`[]`: no gate is the kept defaults' own.)
   const emitted = options.emittedAlike ?? ((): boolean => true);
   const alike: LowerOptions = { ...options, emitterGrowth: (a, b) => (sameBesideDefaults(a, b) && emitted(a, b, options.libRoots !== undefined) ? [] : null) };
-  const kept = keptIfWhole(alike, chosen, () => {
-    const again = lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), closedSlots: new ClosedSlots("none"), recordFamilies: new RecordFamilies(null), keptDefaults: new KeptDefaults(true) });
-    return again.keptDefaults === true && onlyModule(again) && passValidBeside(again, chosen) ? again : null;
+  const lowerWith = (keep: boolean, untested: boolean): LowerResult =>
+    lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), closedSlots: new ClosedSlots("none"), recordFamilies: new RecordFamilies(null), keptDefaults: new KeptDefaults(keep), missingTests: new MissingTests(!untested) });
+  const kept = keptIfWhole(alike, chosen, {
+    // (onlyModule: `chosen` was lowered with neither of the two others on.)
+    baseline: (untested) => lowerWith(false, untested),
+    crossed: (untested, baseline) => {
+      const again = lowerWith(true, untested);
+      return again.keptDefaults === true && onlyModule(again) && passValidBeside(again, baseline) ? again : null;
+    },
   });
   if (kept === null || kept.module === null) return chosen;
   // (No crossing: nothing for the emitter to hold to a baseline.)

@@ -32,12 +32,13 @@ import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { chooseLowering, type LowerSettings } from "./lowering-choice.js";
 import { laterStep, lastStep, RefusedRound, type SlotsOf } from "./last-step.js";
 import { familyConversions, stampLostKeys, unsafeFamilies } from "./record-families.js";
-import { ClosedSlotChoice } from "./closed-slot-choice.js";
+import { ClosedSlotChoice, hasLiteralMembers } from "./closed-slot-choice.js";
 import { chooseKeepingDefaults, KeptDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
-import { lowerInRounds, type RoundSettings } from "./lowering-rounds.js";
+import { lowerInRounds, type RoundSettings, type StepLowerings } from "./lowering-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
+import { hasSharedChecks, runsEngine } from "../../ir/shared-checks.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
 import { Lowerer } from "./lowerer.js";
 
@@ -97,14 +98,20 @@ export function lowerToIr(
   /** What each round leaves for the step after the last one (last-step.ts). */
   const left = new Map<RoundSettings, RefusedRound>();
   const inStep = (round: RoundSettings) => (settings: LowerSettings): LowerResult => lower({ ...settings, keptDefaults: new KeptDefaults(false) }, round);
-  const slotsIn = (round: RoundSettings): SlotsOf => (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules);
+  const steps = (literals: boolean): StepLowerings => {
+    const slotsIn = (round: RoundSettings): SlotsOf => (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules, literals);
+    return {
+      first: (round, as) => lastStep(options, left.get(as)!, inStep(round), slotsIn(round)),
+      later: (later, round, as) => laterStep(later, left.get(as)!, inStep(round), slotsIn(round)),
+    };
+  };
   return lowerInRounds(program, options, () => options.dynamic !== true && !js(), (round) => {
     const refused = new RefusedRound();
     left.set(round, refused);
     return chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => lower(settings, round));
   }, {
-    first: (round, as) => lastStep(options, left.get(as)!, inStep(round), slotsIn(round)),
-    later: (later, round, as) => laterStep(later, left.get(as)!, inStep(round), slotsIn(round)),
+    ...steps(false),
+    withLiterals: () => (hasLiteralMembers(program) ? steps(true) : null),
   });
 }
 
@@ -291,6 +298,11 @@ function lowerSetUp(
     // A program that answered a class question develop refused checks its
     // subclass downcasts too (S122), from a lowering that marks them.
     let subclassChecks = false;
+    // THE ONE PLACE that decides whether the program tests for a missing Map,
+    // Set, bigint or symbol (GH #1199, SEMANTICS.md S119): not where it is
+    // built without the shared checks (S175), which only a lowered program
+    // shows. exprs/present.ts and the emitter follow it.
+    let uncheckedMissing = !settings.missingTests.on;
     let extrasLive = new LiveTypes();
     let matchRows = false;
     let keyedLive: ReadonlySet<string> = new Set();
@@ -312,6 +324,7 @@ function lowerSetUp(
         const emit = new Lowerer(program, entry, moduleOrder, dynamic, {
           reachable,
           classUnionChecks,
+          uncheckedMissing,
           extrasLive: live,
           matchRows,
           keyedLive,
@@ -385,6 +398,10 @@ function lowerSetUp(
       }
       if (!classUnionChecks && lowered !== null && checksClassUnions(lowered)) {
         classUnionChecks = true;
+        continue;
+      }
+      if (!uncheckedMissing && lowered !== null && !hasSharedChecks(lowered, () => runsEngine(lowered))) {
+        uncheckedMissing = true;
         continue;
       }
       // A core given named members that this pass's printers and key
@@ -473,7 +490,7 @@ function lowerSetUp(
   // Only a program with such a use is compared with another lowering of it.
   const compared = settings.ambientUnions.used || settings.keptDefaults.found;
   const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
-  const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : lowered;
+  const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings) } : lowered;
   settings.closedSlots.late = lateFields(emit)[0] ?? null;
   settings.closedSlots.added = emit.closedSlotKeys.seen;
   if (result.module !== null) {
@@ -491,6 +508,7 @@ function lowerSetUp(
     remainder: true,
     alreadyFlushed: emit.flushedSymbols,
     classUnionChecks: emit.classUnionChecks,
+    uncheckedMissing: emit.uncheckedMissing,
     extrasLive: emit.extrasLive,
     matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,

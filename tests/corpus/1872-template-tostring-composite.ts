@@ -30,3 +30,9 @@ console.log(String({ deep: { nested: "yes" } }));
 // A stored record read through a binding.
 const rec = { a: 1, b: "two" };
 console.log(`rec=${rec}`);
+
+// A tuple whose elements share one type prints as an array of them does.
+const quat: readonly [number, number, number, number] = [NaN, Infinity, -0, 0.5];
+console.log(`q=${quat}`, "q=" + quat, String(quat));
+const words: [string, string] = ["a", ""];
+console.log(`${words}|${[true, false] as [boolean, boolean]}`);

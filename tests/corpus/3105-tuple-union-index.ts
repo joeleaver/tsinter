@@ -23,3 +23,20 @@ console.log(recv()[at(2)], order.join(","));
 const triple: [string, string, string] = ["x", "y", "z"];
 const pos = (w: 1 | 2): string => triple[w];
 console.log(pos(1) + pos(2));
+
+// Any number indexes a tuple whose elements share one type: a loop
+// variable, a callback's parameter, read, written and updated. An index
+// that is no position reads undefined.
+type Vec = readonly [number, number, number];
+const minus = (a: Vec, b: Vec): number[] => [0, 1, 2].map((k) => a[k]! - b[k]!);
+console.log(minus([5, 7, 9], [1, 2, 3]));
+const sum: [number, number, number] = [1, 2, 3];
+const step: Vec = [10, 20, 30];
+for (let k = 0; k < 3; k++) sum[k] += step[k]!;
+for (let k = 2; k >= 0; k--) sum[k]++;
+for (let k = 0; k < sum.length; k++) sum[k] = sum[k]! * 2;
+console.log(sum);
+for (const i of [0, 3, -1, 0.5, NaN]) console.log(i, step[i], step[i] === undefined, step[i] ?? 77);
+const names: [string, string] = ["a", "b"];
+for (let i = 0; i < 2; i++) names[i] = `${names[i]}${i}`;
+console.log(names);

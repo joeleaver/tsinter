@@ -11,6 +11,7 @@
  *             pass is still made. */
 import type { LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
+import { notedIndexTargets } from "./index-targets.js";
 import { notedExtrasCores } from "./array-extras/live.js";
 import type { Asked } from "./array-extras/live-types.js";
 import type { PassMemory } from "../types/pass-memory.js";
@@ -111,9 +112,16 @@ export function describePass({ emit, result }: LoweredPass): Map<string, string>
     families: [...(emit.shapes.families?.shapes ?? [])],
     familiesLost: emit.shapes.families?.lost,
     unsafeFamilies: module === null ? null : unsafeFamilies(emit, module),
-    // They ask for another round (lowering-rounds.ts), phantom-lift.ts at the
-    // end of the pass.
-    lifts: [emit.refusalLifts.asked, emit.refusalLifts.ruledOut],
+    // What it noted in the objects that all passes of a lowering share. They
+    // only grow, so a pass that adds nothing leaves them as they are.
+    indexTargets: notedIndexTargets(emit),
+    foundPairs: emit.recordFamilies.found,
+    sharedTuples: [emit.tupleArms.found, emit.tupleArms.lost, emit.tupleArms.acted, emit.tupleArms.places],
+    // (ruledOut asks for another round, at the end of a pass: phantom-lift.ts.)
+    liftedRefusals: [emit.refusalLifts.asked, emit.refusalLifts.used, emit.refusalLifts.ruledOut],
+    ownModules: [emit.typeCtx.ownModules?.found, emit.typeCtx.ownModules?.foundFile],
+    leftOutMembers: [emit.generics.losesAny(), emit.generics.leftOut],
+    droppedVoid: emit.closedSlots?.voidParameters.found,
   };
   for (const [name, value] of Object.entries(asked)) parts.set(name, describe(value));
   return parts;

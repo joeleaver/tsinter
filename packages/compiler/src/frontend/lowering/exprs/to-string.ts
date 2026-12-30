@@ -2,8 +2,9 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { nodeClassLabel, IrExpr, IrType, STRING, isUnitType } from "../../../ir/nodes.js";
-import { locOf } from "../../program.js";
+import { isJsSourceFile, locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
+import { spreadSourceArray } from "./spread-source.js";
 import { asDynOperand } from "./unary.js";
 import { undefElse, undefinedAsText } from "./undef-values.js";
 import { unionArmsToString } from "./union-to-string.js";
@@ -188,12 +189,19 @@ function ensureStringOf(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
       // `${obj}` / String(obj): a plain data record has no toString of its
       // own (a func-typed `toString` FIELD would shadow the prototype's —
       // JS would call it, so that shape keeps the fence), and a TUPLE
-      // prints its elements like an array (not lowered — fenced) — every
-      // other record is Object.prototype.toString's constant.
+      // prints its elements like an array (fenced where they differ in
+      // type) — every other record is Object.prototype.toString's constant.
       const shape = L.shapes.get(e.type.shapeId);
       const nodeClass = shape ? nodeClassLabel(shape) : null;
       if (nodeClass !== null) {
         L.unsupported("SC1090", node, `string conversions of ${nodeClass} instances (Node prints '[object <class>]')`);
+      }
+      // A tuple whose elements share one joinable type prints as the array
+      // of them does (not in a JavaScript source: see tupleNumberIndices).
+      const elem = shape?.tuple === true ? shape.fields[0]?.type : undefined;
+      if (elem !== undefined && joinable(L, elem) && !isJsSourceFile(node.getSourceFile())) {
+        const arr = spreadSourceArray(L, e, elem, e.loc);
+        if (arr.type.kind === "array") return ensureStringOf(L, arr, node);
       }
       if (shape && !shape.tuple && !shape.fields.some((f) => f.name === "toString")) {
         return { kind: "toString", operand: e, type: STRING, loc: e.loc };

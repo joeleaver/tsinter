@@ -21,9 +21,10 @@
  * literal at the slot would not match the instance's parameter; such a
  * call keeps the width copy (or its refusal by name). It nests: a
  * literal inside such a literal (`hits: Object.freeze([])`) takes the
- * member's type from the outer slot. An argument of an interface member
- * with a closed slot takes the type the member's function gives it, the same
- * way (sole-member.ts). Everywhere else the literal keeps its checker
+ * member's type from the outer slot. A literal that is an argument of an
+ * interface member with a closed slot takes the type the member's function
+ * gives it, the same way (sole-member.ts; for a generic member only where
+ * calls/closed-slot.ts says so). Everywhere else the literal keeps its checker
  * contextual type. */
 import * as ts from "../ts7/adapter.js";
 import type { SoleMembers } from "./sole-member.js";

@@ -1,6 +1,6 @@
 /* StreamBuilder part: what a module whose runtime calls are all checked needs
  * from the stream runtime (GH #1051, assembler/errors/runtime-calls.ts). A
- * module without those checks (stray-throws.ts) has nothing of this.
+ * module without those checks (ir/shared-checks.ts) has nothing of this.
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";

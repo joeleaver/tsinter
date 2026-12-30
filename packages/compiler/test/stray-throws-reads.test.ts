@@ -1,5 +1,5 @@
 /* GH #1051, SEMANTICS.md S175: a module that is built without the shared
- * checks (stray-throws.ts) has a test for a pending exception only where one
+ * checks (ir/shared-checks.ts) has a test for a pending exception only where one
  * stood before those checks existed. stray-throws.test.ts compares it with the
  * module built while the checks are off for all, which can't see a check that
  * is written either way. So the number of times each function reads the

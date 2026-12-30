@@ -87,6 +87,11 @@ export class VoidParameters {
     if (!this.dropped.has(parameter)) this.dropped.set(parameter, { fn, borrowed: owner !== null });
   }
 
+  /** The parameters dropped so far, as plain data (../pass-check.ts). */
+  get found(): unknown {
+    return this.dropped;
+  }
+
   /** Every type that lost a void parameter, and every misplaced function. */
   losses(files: readonly ts.SourceFile[], lose: Lose): void {
     const { world } = this;

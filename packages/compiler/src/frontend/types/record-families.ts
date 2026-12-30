@@ -123,6 +123,13 @@ export class RecordFamilies {
     return this.families.size > 0;
   }
 
+  /** What this lowering found, as plain data (lowering/pass-check.ts). Every
+   * pass notes a place anew: the names there count once, as `lifts` asks. */
+  get found(): unknown {
+    const places = [...this.places].map(([at, names]) => [at, names && new Set(names.map((two) => two.join("\0")))]);
+    return [this.pairs, places, this.grew, this.unsafe];
+  }
+
   /** Notes that the program is refused at `loc` for values of the one shape
    * where the other is meant, for each of `shapes`; null where what is
    * refused there is not only that. Two that are no pair may still be of one

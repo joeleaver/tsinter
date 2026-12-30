@@ -95,6 +95,7 @@ export const HOIST_SLOTS: Partial<Record<IrExpr["kind"], HoistSlot[]>> = {
   dynTest: ["value"],
   // Type-only and tag-only nodes: one operand, nothing else to order.
   upcast: ["value"],
+  present: ["value"],
   downcast: ["value"],
   promiseVoidWiden: ["value"],
   instanceOf: ["value"],

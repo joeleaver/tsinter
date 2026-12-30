@@ -7,7 +7,7 @@ import { type LibHostState, setLibHost } from "../src/frontend/lib-host.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import type { FamilyChoice } from "../src/frontend/lowering/record-family-choice.js";
-import { lowerInRounds, type Round, ROUNDS, roundsWith, type RunRound, type Switch, type RoundSettings, stepAfter, type Tried, tryRounds } from "../src/frontend/lowering/lowering-rounds.js";
+import { lowerInRounds, type Round, ROUNDS, roundsWith, type RunRound, type Switch, type RoundSettings, stepAfter, toldOf, type Tried, tryRounds } from "../src/frontend/lowering/lowering-rounds.js";
 import { RefusedWithoutThem } from "../src/frontend/lowering/own-module-types.js";
 import { type Lift, RefusalLifts } from "../src/frontend/lowering/refusal-lifts.js";
 import { fibModule } from "./fixtures/fib-ir.js";
@@ -619,4 +619,11 @@ test("asking whether a refusal is lifted does not say its use was met", () => {
   const form = new RefusalLifts([S, C]);
   expect([form.offers(S), form.offers(G), [...form.used], form.lifted(S), form.takes(C), form.lifted(G), [...form.used]]).toEqual([true, false, [], true, true, false, [S, C]]);
   expect([lifts.takes(G), [...lifts.asked]]).toEqual([false, [G]]);
+});
+
+test("what the two goes of the step add to a refusal: the first hint stays, a value lost stands for the later refusal", () => {
+  const r = { module: null, diagnostics: [] } as unknown as LowerResult;
+  const of = (hint: string | null, lost: boolean, refusal: string | null) => ({ built: null, hints: new Map(hint === null ? [] : [[r, hint]]), refusals: new Map(refusal === null ? [] : [[r, refusal]]), lost: new Set(lost ? [r] : []) });
+  expect([toldOf([of("a", false, "b")], r), toldOf([of("a", false, "b"), of("a", false, "c")], r), toldOf([of("a", false, "b"), of("c", true, "d")], r), toldOf([of("a", true, "b"), of(null, false, "c")], r), toldOf([of(null, false, null)], r)])
+    .toEqual(["a; b", "a; c", "a; c", "a", null]);
 });

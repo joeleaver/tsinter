@@ -15,6 +15,12 @@
  *   forwarded   a generic one, given as an overloaded one is, by the name of
  *               a top-level generic function (forwarded-member.ts).
  *
+ * An overloaded member needs no interface: the literal of `const lib = { f }`
+ * is built for no declared type, and the property itself declares the member
+ * (`literalMember`). There each literal has a member of its own, so any number
+ * of them can hold `f`. Such members are covered only in the last lowerings of
+ * all (lowering/lowering-rounds.ts).
+ *
  * Which members are given is known only once the types are compiled:
  * `SoleMembers.slotOf` decides, once for each member. */
 import * as ts from "../ts7/adapter.js";
@@ -85,15 +91,21 @@ function overloadedFunction(checker: ts.TypeChecker, e: ts.Expression | ts.Short
   return readsItsCall(fn) ? null : fn;
 }
 
+/** The overloaded member that `prop` makes of a literal that is built for no
+ * declared type: the property is the member's own declaration. */
+export function literalMember(checker: ts.TypeChecker, prop: ts.ObjectLiteralElementLike): SoleMember | null {
+  const named = namedValue(prop);
+  const fn = named === null ? null : overloadedFunction(checker, named.name);
+  return fn === null ? null : { form: "overloaded", fn, getter: named!.getter };
+}
+
 /** The implementation `prop` gives the member declared at `d`. `plain`: the
  * function it writes, where a closed slot can hold that. */
 export function memberOf(checker: ts.TypeChecker, d: ts.Node, prop: ts.ObjectLiteralElementLike, plain: SoleFn | null): SoleMember | null {
   const member = checker.getSymbolAtLocation((d as ts.MethodSignature).name);
   if (member === undefined) return null;
   if (checker.declarationsOf(member).length > 1) {
-    const named = namedValue(prop);
-    const fn = named === null ? null : overloadedFunction(checker, named.name);
-    return fn === null ? null : { form: "overloaded", fn, getter: named!.getter };
+    return literalMember(checker, prop);
   }
   if (plain === null || readsItsCall(plain)) return null;
   // (Parameters typed by the interface are the interface's.)
@@ -107,9 +119,15 @@ export function memberOf(checker: ts.TypeChecker, d: ts.Node, prop: ts.ObjectLit
 export class SoleMembers {
   /** Every signature of an overloaded member and of its function. */
   private readonly overloads = new Map<ts.Node, ts.FunctionDeclaration>();
-  private readonly bodies = new Set<string>();
+  private readonly bodies = new Map<string, ts.FunctionDeclaration>();
+  /** Is one of the members a literal's own (`literalMember`)? */
+  readonly ofLiterals: boolean;
   /** The names of all the functions (soleName). */
   readonly names: ReadonlySet<string>;
+  /** The literals, written in the call of a generic member that is being
+   * lowered, that are built for its function, and the parameter's type
+   * (calls/closed-slot.ts). */
+  readonly forFunction = new Map<ts.Node, ts.Type>();
   /** What maps the types; set before anything asks for a slot. */
   ctx: TypeMapperCtx | null = null;
   /** What `slotOf` decided. */
@@ -119,9 +137,10 @@ export class SoleMembers {
 
   constructor(private readonly checker: ts.TypeChecker, readonly members: ReadonlyMap<ts.Node, SoleMember>) {
     this.names = new Set([...members.values()].map((m) => soleName(m.fn)));
+    this.ofLiterals = [...members.keys()].some((d) => ts.isObjectLiteralElementLike(d));
     for (const [d, m] of members) {
       if (m.form !== "overloaded") continue;
-      this.bodies.add(soleName(m.fn));
+      this.bodies.set(soleName(m.fn), m.fn);
       for (const of of [(d as ts.MethodSignature).name, m.fn.name!]) {
         const symbol = checker.getSymbolAtLocation(of);
         for (const s of symbol === undefined ? [] : checker.declarationsOf(symbol)) this.overloads.set(s, m.fn);
@@ -142,6 +161,11 @@ export class SoleMembers {
   /** Does `name` name the body of a function an overloaded member holds? */
   isBody(name: string): boolean {
     return this.bodies.has(name);
+  }
+
+  /** The overloaded functions that members hold, by the names of their bodies. */
+  get overloaded(): ReadonlyMap<string, ts.FunctionDeclaration> {
+    return this.bodies;
   }
 
   /** The function whose overloads `signatures` are, all of them. */
@@ -216,11 +240,15 @@ export class SoleMembers {
   }
 
   /** The type that the implementation gives the argument `e` of a call of
-   * one of these members, or undefined: `e` is no such argument. */
+   * one of these members, or a literal in `forFunction`. Undefined: `e` is
+   * neither. */
   argumentType(e: ts.Node): ts.Type | undefined {
-    if (this.members.size === 0) return undefined;
+    if (this.members.size === 0 && this.forFunction.size === 0) return undefined;
     let arg = e;
     while (ts.isParenthesizedExpression(arg.parent)) arg = arg.parent;
+    const built = this.forFunction.get(arg);
+    if (built !== undefined) return built;
+    if (this.members.size === 0) return undefined;
     const call = arg.parent;
     if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return undefined;
     const index = call.arguments.indexOf(arg as ts.Expression);

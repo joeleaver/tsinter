@@ -7,7 +7,7 @@
  * evaluates after the call, and at its end.
  *
  * A module whose stream hooks may throw a value that is no Error gets none of
- * them (stray-throws.ts): it has the checks written by hand alone.
+ * them (ir/shared-checks.ts): it has the checks written by hand alone.
  *
  * So while a user function of any other module runs, an exception is pending
  * only between a runtime call and the check directly after it, and a check can
