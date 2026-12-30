@@ -25,9 +25,22 @@ function checked(e: IrExpr): IrExpr {
   return at;
 }
 
-/** One use of a value as an argument: the functions it goes to, or null where
- * they are not known, and the parameter. */
-type Hold = (callees: readonly (IrFunction | undefined)[] | null, index: number) => boolean;
+/** Is the operand `key` of `e` only read there, as a list? */
+function isRead(e: Node, key: string): boolean {
+  switch (e["kind"]) {
+    case "arrayGet":
+    case "arrHasUndef":
+      return key === "arr";
+    case "isUndef":
+      return key === "operand";
+    case "forOf":
+      return key === "iterable";
+    case "arrIntrinsic":
+      return key === "receiver" && READS.has(e["method"] as string);
+    default:
+      return false;
+  }
+}
 
 /** Is every tuple of shape `shapeId` that is opened in `functions` only read
  * as a list? */
@@ -35,69 +48,59 @@ export function onlyReadAsLists(functions: IrFunction[], sources: FnValueSources
   const byName = new Map(functions.map((f) => [f.name, f]));
   /** The parameters that hold such a tuple, by function and index. */
   const params = new Map<string, { fn: IrFunction; localId: string }>();
-  const hold: Hold = (callees, index) => callees !== null && callees.every((fn) => {
-    const param = fn?.params[index];
-    if (fn === undefined || param === undefined) return false;
-    params.set(`${fn.name} ${index}`, { fn, localId: param.localId });
-    return true;
-  });
   const calleesOf = (e: IrExpr): readonly (IrFunction | undefined)[] | null => {
     if (e.kind === "call") return [byName.get(e.callee)];
     return e.kind === "callValue" && e.callee.type.kind === "func" ? sources.of(e.callee.type) : null;
   };
-  const opened = new Set<unknown>();
-  eachNode(functions, (node) => {
-    const e = node as unknown as IrExpr;
-    if (e.kind === "tupleOpen" && e.tuple.type.kind === "record" && e.tuple.type.shapeId === shapeId) opened.add(e);
-  });
-  let known = true;
-  eachNode(functions, (node) => {
-    eachArg(node as unknown as IrExpr, (e, value, i) => {
-      if (opened.delete(value)) known &&= hold(calleesOf(e), i);
+  /** Notes the parameters that argument `index` of the call `e` comes to;
+   * false where they are not all known. */
+  const passes = (e: IrExpr, index: number): boolean => {
+    const callees = calleesOf(e);
+    return callees !== null && callees.every((fn) => {
+      const param = fn?.params[index];
+      if (fn === undefined || param === undefined) return false;
+      params.set(`${fn.name} ${index}`, { fn, localId: param.localId });
+      return true;
     });
-  });
-  if (!known || opened.size > 0) return false;
+  };
+  /** Is every place in `fns` where a value that `held` names stands a read, or
+   * an argument of known functions? Judged by place: the lowering puts one
+   * node in several (`l[5] = 1` tests and writes the same `l`). */
+  const onlyRead = (fns: IrFunction[], held: (e: IrExpr) => boolean): boolean => {
+    let ok = true;
+    eachNode(fns, (node) => {
+      const e = node as unknown as IrExpr;
+      // What a check gives is judged where that stands.
+      if (e.kind === "call" && CHECK.test(e.callee)) return;
+      for (const [key, value] of Object.entries(node)) {
+        if (key === "type" || key === "loc") continue;
+        for (const [i, item] of (Array.isArray(value) ? value : [value]).entries()) {
+          if (!isExpr(item) || !held(checked(item))) continue;
+          ok &&= key === "args" ? passes(e, i) : isRead(node, key);
+        }
+      }
+    });
+    return ok;
+  };
+
+  const opened = (e: IrExpr): boolean => e.kind === "tupleOpen" && e.tuple.type.kind === "record" && e.tuple.type.shapeId === shapeId;
+  if (!onlyRead(functions, opened)) return false;
   // (a Map visits the entries added while it is walked)
-  for (const { fn, localId } of params.values()) if (!onlyRead(fn, localId, calleesOf, hold)) return false;
+  for (const { fn, localId } of params.values()) {
+    if (namedOtherwise(fn, localId) || !onlyRead([fn], (e) => e.kind === "varRef" && e.localId === localId)) return false;
+  }
   return true;
 }
 
-/** Calls `f` with each argument of the call `e`, the checks around it off. */
-function eachArg(e: IrExpr, f: (call: IrExpr, value: IrExpr, index: number) => void): void {
-  if (e.kind !== "callValue" && (e.kind !== "call" || CHECK.test(e.callee))) return;
-  e.args.forEach((arg, i) => f(e, checked(arg), i));
-}
+const isExpr = (x: unknown): x is IrExpr => typeof x === "object" && x !== null && "kind" in x;
 
-/** Does `fn` only read its parameter `localId`? A function it passes it on to
- * is one more to `hold`. */
-function onlyRead(fn: IrFunction, localId: string, calleesOf: (e: IrExpr) => readonly (IrFunction | undefined)[] | null, hold: Hold): boolean {
-  const reads = new Set<unknown>();
-  let ok = true;
-  const read = (value: IrExpr): void => {
-    reads.add(checked(value));
-  };
+/** Does `fn` name its local in another way than a use of its value: an
+ * assignment, a capture? */
+function namedOtherwise(fn: IrFunction, localId: string): boolean {
+  let found = false;
   eachNode([fn], (node) => {
-    const e = node as unknown as IrExpr | { kind: "forOf"; iterable: IrExpr };
-    if (e.kind === "arrayGet" || e.kind === "arrHasUndef") read(e.arr);
-    else if (e.kind === "isUndef") read(e.operand);
-    else if (e.kind === "arrIntrinsic" && READS.has(e.method)) read(e.receiver);
-    else if (e.kind === "forOf") read(e.iterable);
-    else {
-      eachArg(e, (call, value, i) => {
-        if (value.kind !== "varRef" || value.localId !== localId) return;
-        read(value);
-        ok &&= hold(calleesOf(call), i);
-      });
-    }
+    if (node["kind"] === "varRef") return;
+    found ||= Object.values(node).some((v) => v === localId || (Array.isArray(v) && v.includes(localId)));
   });
-  eachNode([fn], (node) => {
-    if (node["kind"] === "varRef" ? node["localId"] === localId && !reads.has(node) : names(node, localId)) ok = false;
-  });
-  return ok;
-}
-
-/** Does `node` name the local in another way than a read of it: an assignment,
- * a capture? */
-function names(node: Node, localId: string): boolean {
-  return Object.values(node).some((v) => v === localId || (Array.isArray(v) && v.includes(localId)));
+  return found;
 }
