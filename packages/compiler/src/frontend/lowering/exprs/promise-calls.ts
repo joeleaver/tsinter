@@ -5,6 +5,7 @@ import { DYN, IrExpr, IrType, VOID, arrayOf, isUnitType, typeEquals } from "../.
 import { unitEffects } from "../unit-values.js";
 import { locOf } from "../../program.js";
 import { errorRootedObjectOf } from "./typeof.js";
+import { afterStmts } from "./carried-tests.js";
 
 /** `Promise.reject(reason)` on THE Promise global: a pre-rejected
    * promise. The reason is pinned to the Error hierarchy (the executor
@@ -44,7 +45,7 @@ import { errorRootedObjectOf } from "./typeof.js";
     if (isUnitType(reason.type)) {
       const unit: IrExpr = { kind: "dynFrom", value: { kind: "unitLit", unit: reason.type.kind === "nullT" ? "null" : "undefined", type: reason.type, loc }, type: DYN, loc };
       const effects = unitEffects(reason, loc);
-      reason = effects.length === 0 ? unit : { kind: "seqExpr", stmts: effects, result: unit, type: DYN, loc };
+      reason = afterStmts(effects, unit, loc);
     }
     if (reason.type.kind === "dyn") {
       // The result only ever REJECTS, so the inner type is unobservable:

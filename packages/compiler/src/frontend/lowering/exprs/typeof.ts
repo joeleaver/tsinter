@@ -8,6 +8,7 @@ import { holdGetterRead, pureReemittable } from "./operands.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { probeLowerDyn, probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
+import { inPlaceOf } from "./carried-tests.js";
 
 /** `typeof e === "lit"` / `typeof e !== "lit"` where e is a catch
    * binding: the runtime kind test over the snapshot's tag. Only the
@@ -322,7 +323,7 @@ import { asDynOperand } from "./unary.js";
           "statically-decided 'typeof' tests over effectful operands (bind the value to a const first)",
         );
       }
-      return { kind: "boolLit", value: (tags.length !== 0) !== negated, type: BOOL, loc };
+      return inPlaceOf(value, { kind: "boolLit", value: (tags.length !== 0) !== negated, type: BOOL, loc });
     }
     const isTag = (tag: number): IrExpr => ({
       kind: "unionIsTag", unionId, tag, negated, value, type: BOOL, loc,

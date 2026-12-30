@@ -11,9 +11,11 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { dynUndefinedExpr } from "./binding-types.js";
 import { nodeThrowExpr } from "./lower-errors.js";
-import { present } from "./exprs/present.js";
+import { mayBeMissing, present, presentRecv } from "./exprs/present.js";
 import { locOf } from "../program.js";
 import { BOOL, DYN, F64, STRING, SYMBOL_T, UNDEFINED_T, typeKey, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
+import { withTest, withTestBehind } from "./exprs/carried-tests.js";
+import { pureReemittable } from "./exprs/operands.js";
 
 function recordField(L: Lowerer, t: ReturnType<Lowerer["mapTypeOf"]>, field: string) {
   if (t?.kind !== "record") return null;
@@ -55,6 +57,10 @@ export function lowerWeakRefNew(L: Lowerer, expr: ts.NewExpression, symbol: ts.S
     stmts.push({ kind: "varDecl", localId: d.id, init: target, loc });
     value = { kind: "varRef", localId: d.id, type: target.type, loc };
     stmts.push(weakTargetCheck(L, value, "WeakRef: invalid target", loc));
+  } else {
+    const why = { text: "WeakRef: invalid target" };
+    if (pureReemittable(target)) value = withTest(target, present(L, target, why));
+    else if (mayBeMissing(L, target)) value = withTestBehind(L, target, (read) => present(L, read, why));
   }
   const lit: IrExpr = { kind: "recordLit", fields: [{ name: "%weakref", value }], type: slot.rec, loc };
   return stmts.length === 0 ? lit : { kind: "seqExpr", stmts, result: lit, type: slot.rec, loc };
@@ -127,7 +133,7 @@ export function lowerWeakRefCall(L: Lowerer, call: ts.CallExpression, access: ts
   if (call.questionDotToken || access.questionDotToken) return null;
   if (ref !== null) {
     if (member !== "deref" || call.arguments.length !== 0) return null;
-    const receiver = L.lowerExpr(access.expression);
+    const receiver = presentRecv(L, access, L.lowerExpr(access.expression));
     const get: IrExpr = { kind: "recordGet", obj: receiver, shapeId: ref.rec.shapeId, field: "%weakref", type: ref.field.type, loc };
     const want = L.mapTypeOf(L.typeOf(call));
     return want === null ? get : L.coerceToExpected(get, want);
@@ -144,17 +150,22 @@ export function lowerWeakRefCall(L: Lowerer, call: ts.CallExpression, access: ts
   if (!ts.isObjectLiteralExpression(h)) {
     return L.noLowering("FinalizationRegistry.register with holdings other than an object literal", args[1]!);
   }
-  const stmts: IrStmt[] = [{ kind: "exprStmt", expr: L.lowerExpr(access.expression), loc }];
+  const stmts: IrStmt[] = [{ kind: "exprStmt", expr: presentRecv(L, access, L.lowerExpr(access.expression)), loc }];
   // Node evaluates every argument, then checks the target.
   let target = L.lowerExpr(args[0]!);
   if (target.type.kind === "jsval") target = { kind: "dynFromJsval", value: target, type: DYN, loc };
   let check: IrStmt | null = null;
+  const invalid = "FinalizationRegistry.prototype.register: invalid target";
   if (target.type.kind === "dyn" || target.type.kind === "symbol") {
     const d = L.declareHiddenLocal("%frTarget", target.type);
     stmts.push({ kind: "varDecl", localId: d.id, init: target, loc });
-    check = weakTargetCheck(L, { kind: "varRef", localId: d.id, type: target.type, loc }, "FinalizationRegistry.prototype.register: invalid target", loc);
+    check = weakTargetCheck(L, { kind: "varRef", localId: d.id, type: target.type, loc }, invalid, loc);
   } else if (target.type.kind !== "record" && target.type.kind !== "object" && target.type.kind !== "func" && target.type.kind !== "array" && target.type.kind !== "map" && target.type.kind !== "set") {
     return L.noLowering(`FinalizationRegistry.register of a '${L.fmt(target.type)}' target`, args[0]!);
+  } else if (mayBeMissing(L, target)) {
+    const d = L.declareHiddenLocal("%frTarget", target.type);
+    stmts.push({ kind: "varDecl", localId: d.id, init: target, loc });
+    check = { kind: "exprStmt", expr: present(L, { kind: "varRef", localId: d.id, type: target.type, loc }, { text: invalid }), loc };
   } else {
     stmts.push({ kind: "exprStmt", expr: target, loc });
   }

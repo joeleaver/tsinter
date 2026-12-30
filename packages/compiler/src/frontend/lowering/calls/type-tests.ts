@@ -7,6 +7,7 @@ import { locOf } from "../../program.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { holdGetterRead } from "../exprs/operands.js";
 import { isArrayKind } from "../isarray-narrowing.js";
+import { inPlaceOf } from "../exprs/carried-tests.js";
 
 /** `Array.isArray(v)` — a real runtime test on `unknown` values (the checked-dynamic tree's
  * array kind: dyn arrays answer true, bytes/objects/scalars false — exactly
@@ -54,7 +55,7 @@ import { isArrayKind } from "../isarray-narrowing.js";
         return { kind: "unionIsTag", unionId: arg.type.unionId, tag: arrayTags[0]!, negated: false, value: arg, type: BOOL, loc };
       }
       if (!opaque && freeRead && arrayTags.length === 0) {
-        return { kind: "boolLit", value: false, type: BOOL, loc };
+        return inPlaceOf(arg, { kind: "boolLit", value: false, type: BOOL, loc });
       }
       if (!opaque && freeRead && arrayTags.length > 1) {
         return arrayTags
@@ -73,7 +74,7 @@ import { isArrayKind } from "../isarray-narrowing.js";
     const isArray = isArrayKind(L, arg.type);
     if (isArray && mayHoldSlotUndef(arg)) return isUndefExpr(arg, true, loc);
     if (arg.kind === "varRef" || arg.kind === "recordGet" || arg.kind === "fieldGet") {
-      return { kind: "boolLit", value: isArray, type: BOOL, loc };
+      return inPlaceOf(arg, { kind: "boolLit", value: isArray, type: BOOL, loc });
     }
     L.unsupported(
       "SC1090",
