@@ -23,12 +23,14 @@
  * sealed, one accessor already decides the answer, so no data field is
  * asked about (nor stopped on). */
 import {
-  BOOL, F64, JSVAL, STRING, arrayOf, isUnitType,
+  BOOL, F64, JSVAL, STRING, arrayOf, isUnitType, messageClassName, messageText,
   type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import { dualMembersOf } from "./dual-shape.js";
 import { plainFieldPresent } from "./exprs/holes.js";
+import { asDynOperand } from "./exprs/unary.js";
+import type { Presence, PresenceTable } from "./integrity-presence.js";
 import type { Lowerer } from "./lowerer.js";
 import { orderedPresence } from "./record-order/key-walk.js";
 import { orderedShape } from "./record-order/shape.js";
@@ -82,23 +84,48 @@ export function descendantsOf(info: ClassInfo): ClassInfo[] {
   return out;
 }
 
-/** How V8 names a class's instance in a message: `#<C>`, or `[object
- * Object]` for an anonymous class. */
-const instanceName = (c: ClassInfo): string => (c.def.jsName ? `#<${c.def.jsName}>` : "[object Object]");
+/** How V8 names `o`, an instance of exactly `c`, in a message: the text of
+ * the first of the class's steps (class-message-steps.ts) whose member `o`
+ * has, else its class's name. A field is a member once it is a property of
+ * `o` (integrity-presence.ts). */
+function instanceName(L: Lowerer, o: IrExpr, c: ClassInfo, presence: PresenceTable, loc: SrcLoc): IrExpr {
+  let out: IrExpr = str(messageText(messageClassName(c.def)), loc);
+  const pick = (cond: IrExpr, then: IrExpr, else_: IrExpr): IrExpr => ({ kind: "ternary", cond, then, else_, type: STRING, loc });
+  for (const { member, when, text, noFunction } of [...(c.def.messageSteps ?? [])].reverse()) {
+    const type = c.fields.get(member);
+    if (when !== "prototype" && type === undefined) continue;
+    let has: IrExpr = str(text, loc);
+    if (type !== undefined && noFunction !== undefined && noFunction !== text) {
+      const self: IrType = { kind: "object", className: c.def.name };
+      const obj: IrExpr = o.type.kind === "object" && o.type.className !== c.def.name ? { kind: "downcast", value: o, type: self, loc } : o;
+      const value = asDynOperand({ kind: "fieldGet", obj, className: c.def.name, field: member, type, loc });
+      has = pick({ kind: "dynTest", test: "function", value, type: BOOL, loc }, has, str(noFunction, loc));
+    }
+    if (out.kind === "strLit" && has.kind === "strLit" && out.value === has.value) continue;
+    const p = when === "prototype" ? null : presence.presenceOf(c.def.name, member);
+    out = p === null ? has : pick(isProperty(o, p, loc), has, out);
+  }
+  return out;
+}
+
+/** "The class field whose presence `p` records is a property of `o`". */
+const isProperty = (o: IrExpr, p: Presence, loc: SrcLoc): IrExpr => ({
+  kind: "bin", op: ">", left: { kind: "typedLevel", value: o, defined: p.mask, ...(p.word !== undefined ? { word: p.word } : {}), type: F64, loc }, right: num(p.above, loc), type: BOOL, loc,
+});
 
 /** The receiver's name in Node's messages: `#<Object>` for a record,
  * `[object Array]` for a tuple, and for a class instance its RUN-TIME
  * class's (an instanceOf chain over the static class's subclasses, the
  * most derived tested first). */
-export function receiverName(L: Lowerer, o: IrExpr, loc: SrcLoc): IrExpr {
+export function receiverName(L: Lowerer, o: IrExpr, presence: PresenceTable, loc: SrcLoc): IrExpr {
   const t = o.type;
   if (t.kind === "record") return str(L.shapes.get(t.shapeId)?.tuple === true ? "[object Array]" : "#<Object>", loc);
   if (t.kind !== "object") throw new Error("lowerer bug: receiverName of a non-composite");
   const info = L.classes.get(t.className);
   if (info === undefined) throw new Error(`lowerer bug: receiverName of unknown class ${t.className}`);
-  let out = str(instanceName(info), loc);
+  let out = instanceName(L, o, info, presence, loc);
   for (const d of descendantsOf(info)) {
-    out = { kind: "ternary", cond: { kind: "instanceOf", value: o, className: d.def.name, type: BOOL, loc }, then: str(instanceName(d), loc), else_: out, type: STRING, loc };
+    out = { kind: "ternary", cond: { kind: "instanceOf", value: o, className: d.def.name, type: BOOL, loc }, then: instanceName(L, o, d, presence, loc), else_: out, type: STRING, loc };
   }
   return out;
 }
@@ -210,7 +237,7 @@ export interface WriteSite {
    * it is a property of the instance only once the instance's presence
    * word (`word`: a spill word, absent the level slot's), masked by
    * `mask`, is above `above`. Absent: always a property. */
-  presence?: { mask: number; above: number; word?: number };
+  presence?: Presence;
 }
 
 /** SEMANTICS.md S156: the bits of a class instance's level slot that
@@ -218,8 +245,9 @@ export interface WriteSite {
  * the level sits above them. */
 export const PRESENCE_MASK = 2 ** 30 - 1;
 
-/** The `%ti` write helper for `site`: (o) or (o, k) → bool. */
-export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
+/** The `%ti` write helper for `site`: (o) or (o, k) → bool. `table` is the
+ * program's one presence table. */
+export function writeHelper(L: Lowerer, site: WriteSite, table: PresenceTable, loc: SrcLoc): string {
   const t = site.type;
   const keyed = site.field === null;
   const tag = t.kind === "record" ? `r:${t.shapeId}` : t.kind === "object" ? `c:${t.className}` : null;
@@ -234,7 +262,7 @@ export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
     const refuse = (message: IrExpr): IrStmt => sloppy
       ? ret(bool(false, loc), loc)
       : { kind: "throw", value: { kind: "libCall", fn: "error.new", args: [message], type: { kind: "object", className: "%TypeError" }, loc }, loc };
-    const recv = (): IrExpr => receiverName(L, o, loc);
+    const recv = (): IrExpr => receiverName(L, o, table, loc);
     const yes = ret(bool(true, loc), loc);
     /** The decision once presence is known (null: present). */
     const decide = (present: IrExpr | null, key: IrExpr): IrStmt[] => {
@@ -267,10 +295,7 @@ export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
     const what = site.op === "delete" ? "a delete" : "a write";
     if (t.kind === "object") {
       const p = site.presence;
-      const present: IrExpr | null = p === undefined ? null : {
-        kind: "bin", op: ">", left: { kind: "typedLevel", value: o, defined: p.mask, ...(p.word !== undefined ? { word: p.word } : {}), type: F64, loc }, right: num(p.above, loc), type: BOOL, loc,
-      };
-      return [...body, ...decide(present, k)];
+      return [...body, ...decide(p === undefined ? null : isProperty(o, p, loc), k)];
     }
     const shape = L.shapes.get((t as IrType & { kind: "record" }).shapeId)!;
     const declared = shape.fields.filter((f) => isPropField(f.name, f.internal));
