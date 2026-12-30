@@ -3764,7 +3764,8 @@ k: Knob = { label: "k", get scale() { return 1; } }` answers `[ 'scale', 'label'
 spelling, `[ 'label', 'scale' ]`), exactly as a data literal `{ label: "k", scale: 1 }` of the same type
 does. GH #132's creation-order slot does not reach these records: a shape carrying accessors and an
 optional member (or an index signature) refuses every key surface by name (SC1090), so no record of
-such a shape answers in an order the slot would have fixed. `Object.values` / `Object.entries` over
+such a shape answers in an order the slot would have fixed (a width copy that carries accessors, S125's
+GH #1366 amendment, does keep its source's order in the slot). `Object.values` / `Object.entries` over
 accessor records refuse by name (Node calls the getters in key order). **Tested by:** corpus 3102 and
 3103, `packages/compiler/test/pw-getters.test.ts`.
 
@@ -12494,6 +12495,19 @@ lanes) and corpus 3011-const-arrow-fresh-tuple (amendment (M) (B)),
 (H-EXIT-13, a deferred `let` assigned a parameter's dynamic value, which
 refused before (K)); `packages/compiler/test/npm-declared-dynamic.test.ts`
 (DD-12, a module global holding a package's result).
+
+**Amendment (GH #1366; wasm and wasm-native): a copy carries its source's accessors.** A copy of a record
+whose member is a get/set accessor, to a type whose data member of that name may be undefined, holds the
+source's getter and setter and runs neither while it is made. A read calls the getter, a write the setter
+(Node's TypeError where there is only a getter), `delete` removes both; `in`, `Object.keys`, `for...in`,
+spread, `JSON.stringify` and `console.log` answer as Node, and so does the copy seen through `unknown`.
+Which copies refuse is unchanged. Still not Node's answer: a write through a live view (`unknown` / `any`)
+lands in the copy and ends the accessor, where Node calls the setter or throws; a target with an index
+signature (#1375), and one whose member is `unknown` over a setter, still lose the member;
+`JSON.stringify` of a type that reaches itself and `structuredClone` still leave it out; a getter whose
+answer would itself need a copy to fit the member is not carried. Two literals of one accessor type that
+spell their members in different orders list them in the type's one order (S041).
+**Tested by:** `packages/compiler/test/getter-refusals.test.ts` (GRF-1366).
 
 ## S128 — A dynamic value in a contained typed slot is the dynamic value itself, checked only where a value must enter typed storage; a fresh value of exactly the slot's shape is a typed copy *(wasm and wasm-native)*
 

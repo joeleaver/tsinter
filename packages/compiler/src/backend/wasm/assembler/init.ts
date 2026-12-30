@@ -112,7 +112,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
   "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
-  "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "carriedLive", "tplLive", "typedDynLive",
+  "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
   "bytesDyn",
   "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
@@ -442,6 +442,10 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.fnAdaptersLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "closure" && adapters.has(rec["fnName"] as string)) || rec["kind"] === "arityWiden");
   // Units U3 + U4 (review): globalThis taken as a dynamic value — every
   // reflection helper stops on its box (dyn.globalReflectGuard).
+  // GH #1366: a record that carries accessors crosses with accessor cells.
+  if (!asm.objModelLive && (mod.records ?? []).some((r) => r.fields.some((f) => f.internal === true && accessorSlotProp(f.name) !== null))) {
+    asm.objModelLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "dynFrom");
+  }
   asm.globalBoxLive = asm.objModelLive && asm.irNodeReachable(mod, (rec) => {
     if (rec["kind"] !== "libCall" || rec["fn"] !== "om.builtinValue") return false;
     const a = (rec["args"] as { kind?: string; value?: unknown }[] | undefined)?.[0];
@@ -458,9 +462,6 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
         (rec["fn"] === "dyn.objCreateNullProto" || rec["fn"].startsWith("http.") || rec["fn"].startsWith("https.")),
     );
   asm.accessorsLive = asm.objModelLive || asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsOp" && rec["op"] === "defineGetter");
-  // GH #1366: records that carry accessors make cells too, where nothing else does.
-  asm.carriedLive = !asm.accessorsLive && (mod.records ?? []).some((r) => r.fields.some((f) => f.internal === true && accessorSlotProp(f.name) !== null));
-  asm.accessorsLive ||= asm.carriedLive;
   asm.tplLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "jsOp" && rec["op"] === "tplStrings") || rec["kind"] === "tplStringsDyn");
   {
     const unionHasBytes = (id: string): boolean => (mod.unions ?? []).some((u) => u.id === id && u.arms.some((arm) => arm.kind === "bytes"));

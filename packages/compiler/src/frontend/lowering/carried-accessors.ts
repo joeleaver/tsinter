@@ -54,7 +54,7 @@ function getterFits(L: Lowerer, from: IrType, to: IrType): boolean {
  * crosses in the parameter's own slot)? */
 function setterFits(L: Lowerer, from: IrType, to: IrType): boolean {
   const takes = armsOf(L, to);
-  return armsOf(L, from).every((a) => takes.some((b) => typeEquals(a, b)) || (a.kind === "undefinedT" && isPlainScalar(to)));
+  return armsOf(L, from).every((a) => takes.some((b) => typeEquals(a, b)) || (a.kind === "undefinedT" && ["f64", "string", "bool", "record", "array"].includes(to.kind)));
 }
 
 /** `%dual.<n>(g) -> slot closure`: `g` itself where the types agree, else a

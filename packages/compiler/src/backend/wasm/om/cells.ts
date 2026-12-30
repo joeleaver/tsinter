@@ -12,10 +12,10 @@ export const omCellsPart = {
   /* ── accessor cells ─────────────────────────────────────────────────── */
 
   /** A fresh accessor cell from getter and setter boxes (either may be the
-   * undefined box). */
-  pushCell(c: Code, get: number, set: number): void {
+   * undefined box). `mark`: a carried accessor's (dyn-carried-cells.ts). */
+  pushCell(c: Code, get: number, set: number, mark = 0): void {
     c.i32Const(DK.JSVAL);
-    c.f64Const(0);
+    c.f64Const(mark);
     c.localGet(get);
     c.localGet(set);
     c.structNew(this.accT());

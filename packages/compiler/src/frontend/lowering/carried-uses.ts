@@ -9,7 +9,7 @@
  *   JSON          the value's dynamic copy, whose getters the serializer
  *                 calls where it reaches them (depth first, in key order)
  *   dynamic view  reads call the getter; a write lands in the record and ends
- *                 the accessor (a setter does not run through `unknown`)
+ *                 the accessor (a view's write does not run a setter)
  *
  * The integrity pass has run: a write it guards keeps its guard, and the
  * accessor is asked before it (a setter runs on a frozen value too). */
@@ -227,8 +227,7 @@ function viewWrite(cx: Cx, r: Node): IrStmt[] | null {
 }
 
 /** A view's reads of a carried member's halves, by the hidden keys the entry
- * table asks for (backend/wasm/dyn-carried-cells.ts): the getter itself, and
- * whether there is a setter. */
+ * table asks for (backend/wasm/dyn-carried-cells.ts). */
 function viewHalves(cx: Cx, fn: IrFunction): IrStmt[] {
   const t = fn.captures?.[0]?.type;
   const members = t?.kind === "record" ? cx.carried.get(t.shapeId) : undefined;
@@ -236,16 +235,12 @@ function viewHalves(cx: Cx, fn: IrFunction): IrStmt[] {
   const { loc } = fn;
   const x = ref(fn.captures![0]!.localId, t, loc);
   const k = ref(fn.params[0]!.localId, STRING, loc);
-  const when = (key: string, slot: string, value: IrExpr): IrStmt => ifThen(
-    { kind: "logical", op: "&&", left: { kind: "strEq", negated: false, left: k, right: str(key, loc), type: BOOL, loc }, right: holds(cx, x, t.shapeId, slot, loc), type: BOOL, loc },
-    [ret(liftOut(cx.L, value, loc), loc)], loc);
-  return [...members].flatMap((m) => {
-    const type = cx.L.shapes.get(t.shapeId)!.fields.find((f) => f.name === getSlot(m))!.type;
-    return [
-      when(`\0get:${m}`, getSlot(m), { kind: "recordGet", obj: x, shapeId: t.shapeId, field: getSlot(m), type, loc }),
-      when(`\0set:${m}`, setSlot(m), boolLit(true, loc)),
-    ];
-  });
+  return [...members].flatMap((m) => [["\0get:", getSlot(m)], ["\0set:", setSlot(m)]].map(([prefix, slot]) => {
+    const type = cx.L.shapes.get(t.shapeId)!.fields.find((f) => f.name === slot)!.type;
+    const half: IrExpr = { kind: "recordGet", obj: x, shapeId: t.shapeId, field: slot!, type, loc };
+    const asked: IrExpr = { kind: "strEq", negated: false, left: k, right: str(prefix + m, loc), type: BOOL, loc };
+    return ifThen({ kind: "logical", op: "&&", left: asked, right: holds(cx, x, t.shapeId, slot!, loc), type: BOOL, loc }, [ret(liftOut(cx.L, half, loc), loc)], loc);
+  }));
 }
 
 /** The field reads an order note makes to ask whether the key is new. */
@@ -268,51 +263,61 @@ function sourceRead(cx: Cx, n: Node): string | null {
   return `${kind}:${loc.file}:${loc.start}:${loc.end}:${String(n["shapeId"] ?? n["unionId"])}:${String(n["field"])}:${typeKey(n["type"] as IrType)}`;
 }
 
+type Place = readonly [owner: Node, key: string];
+
+/** Every node under `at`, parents first; `visit` answers whether to go on
+ * below. */
+function each(at: unknown, visit: (owner: Node, key: string, child: Node) => boolean): void {
+  if (at === null || typeof at !== "object") return;
+  for (const [key, child] of Object.entries(at)) {
+    if (key === "type" || key === "loc") continue;
+    if (!isNode(child) || visit(at as Node, key, child)) each(child, visit);
+  }
+}
+
 /** A read the lowering repeats (a default or a coalescing tests the field
  * and then reads it again, free for a plain field) runs its getter once:
- * the test keeps the answer, the branches take it. Only the lowering puts
+ * the first keeps the answer, the others take it. Only the lowering puts
  * two reads at one place of the source. */
 function readOnce(cx: Cx, fn: IrFunction): void {
   let n = 0;
-  const each = (at: unknown, visit: (owner: Node, key: string, child: Node) => boolean): void => {
-    if (at === null || typeof at !== "object") return;
-    for (const [key, child] of Object.entries(at)) {
-      if (key === "type" || key === "loc") continue;
-      if (!isNode(child) || visit(at as Node, key, child)) each(child, visit);
-    }
-  };
-  const share = (host: Node, first: string, rest: readonly string[]): void => {
-    const box: Node = { test: host[first] };
-    each(box, (owner, key, test) => {
+  const share = (first: Place, rest: readonly Place[]): void => {
+    /** Visits the node at a place and those under it. */
+    const under = ([owner, key]: Place, visit: (at: Place, child: Node) => boolean): void => {
+      const top = owner[key];
+      if (isNode(top) ? visit([owner, key], top) : true) each(top, (o, k, c) => visit([o, k], c));
+    };
+    under(first, ([owner, key], test) => {
+      if (cx.fieldOnly.has(test)) return false;
       const at = sourceRead(cx, test);
-      if (at === null || cx.fieldOnly.has(test)) return !cx.fieldOnly.has(test);
-      const again: [Node, string][] = [];
-      for (const part of rest) {
-        const holder: Node = { part: host[part] };
-        each(holder, (o, k, c) => {
-          if (cx.fieldOnly.has(c)) return false;
-          if (sourceRead(cx, c) !== at) return true;
-          again.push([o === holder ? host : o, o === holder ? part : k]);
-          return false;
-        });
-      }
+      if (at === null) return true;
+      const again: Place[] = [];
+      for (const part of rest) under(part, (place, c) => {
+        if (cx.fieldOnly.has(c)) return false;
+        if (sourceRead(cx, c) !== at) return true;
+        again.push(place);
+        return false;
+      });
       if (again.length === 0) return true;
       const e = test as unknown as IrExpr;
       const id = `%car${n++}`;
       fn.locals.push({ id, name: id, type: e.type, mutable: true });
       const kept = ref(id, e.type, e.loc);
       for (const [o, k] of again) o[k] = kept;
-      const once: IrExpr = { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: id, init: e, loc: e.loc }], result: kept, type: e.type, loc: e.loc };
-      if (owner === box) host[first] = once;
-      else owner[key] = once;
+      owner[key] = { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: id, init: e, loc: e.loc }], result: kept, type: e.type, loc: e.loc };
       return true;
     });
   };
-  each({ body: fn.body }, (_owner, _key, node) => {
-    if (node["kind"] === "ternary" || node["kind"] === "if") share(node, "cond", ["then", "else_"]);
-    else if (node["kind"] === "logical") share(node, "left", ["right"]);
+  const visit = (owner: Node, key: string, node: Node): boolean => {
+    const on = (...keys: string[]): Place[] => keys.map((k) => [node, k]);
+    if (node["kind"] === "ternary" || node["kind"] === "if") share([node, "cond"], on("then", "else_"));
+    else if (node["kind"] === "logical") share([node, "left"], on("right"));
+    else if (node["kind"] === "strConcat" && node["undefNaN"] !== undefined) for (const side of on("left", "right")) share(side, on("undefNaN"));
+    // A loop's test that there is something to walk stands before it.
+    if (node["kind"] === "if" && Array.isArray(owner)) share([node, "cond"], [[owner, String(Number(key) + 1)]]);
     return true;
-  });
+  };
+  each({ body: fn.body }, visit);
 }
 
 type Rules = { stmt: (cx: Cx, r: Node) => IrStmt[] | null; expr: ((cx: Cx, r: Node) => IrExpr | null) | null };

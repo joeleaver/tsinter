@@ -8,7 +8,7 @@ import { Code } from "../code.js";
 import { F64, I32, type FieldType } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, OBJ_PROTO, OBJ_PROTO_PLAIN, EQ_HEAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import { emitCellValue, emitSetterOnly } from "../dyn-carried-cells.js";
+import { emitCarriedAnswer } from "../dyn-carried-cells.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynLinkedObjectsPart = {
@@ -224,14 +224,6 @@ export const dynLinkedObjectsPart = {
         c.return_();
         c.end();
       }
-      if (this.carriedLive) {
-        c.localGet(1);
-        emitSetterOnly(this, c);
-        c.ifVoid();
-        c.globalGet(this.undefinedGlobal());
-        c.return_();
-        c.end();
-      }
       c.localGet(0);
       c.call(this.thisPush());
       c.localGet(1);
@@ -378,13 +370,10 @@ export const dynLinkedObjectsPart = {
    * #1366) answers what its getter does. Nothing elsewhere. */
   guardCell(c: Code): void {
     if (!this.accessorsLive) return;
-    if (this.carriedLive) {
-      emitCellValue(this, c);
-      return;
-    }
     c.call(
       this.cached("cellGuard", [this.dynRef()], [this.dynRef()], (idx) => {
         const x = new Code();
+        if (this.objModelLive) emitCarriedAnswer(this, x, 1);
         x.localGet(0);
         this.isAccessorCell(x);
         x.ifVoid();
@@ -392,7 +381,7 @@ export const dynLinkedObjectsPart = {
         x.unreachable();
         x.end();
         x.localGet(0);
-        this.mb.setBody(idx, [], x.bytes());
+        this.mb.setBody(idx, this.objModelLive ? [this.dynRef()] : [], x.bytes());
       }),
     );
   },

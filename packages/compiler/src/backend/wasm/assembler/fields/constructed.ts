@@ -250,7 +250,6 @@ export class AssemblerConstructed {
   readonly iterCursorsLive!: boolean;
   /** Unit A2: the module defines an island getter (jsOp defineGetter). */
   readonly accessorsLive!: boolean;
-  readonly carriedLive!: boolean;
   /** Unit A2: the module calls the island's `Object.create`. */
   readonly objCreateLive!: boolean;
   /** Units U3 + U4 (objmodel.ts): the module reaches an object-model op. */

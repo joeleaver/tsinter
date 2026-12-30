@@ -57,6 +57,40 @@ for (const o of [plain, g, bad]) {
 }
 `,
   ),
+  row(
+    "GRF-1366a a copy to an optional member carries the getter and setter: reads, writes, keys, prints, JSON, a copy of the copy, unknown",
+    `let kept = 3; let calls = 0;
+type P = { v?: number; n?: number }; type O = { a?: P; z?: string };
+const ro = { get v(): number { calls++; return kept; }, n: 1 };
+const rw = { get v(): number { calls++; return kept; }, set v(x: number) { kept = x * 2; }, n: 1 };
+const inner = { a: ro, z: "z" };
+const count = (what: string): void => { console.log(what, calls); calls = 0; };
+const reads = (p: P): void => { const { v = 9 } = p; count(\`\${v} \${p.v ?? -1} \${p.v === undefined}\`); let r = "a"; r += p.v; count(r); };
+const keys = (p: P): void => { const ks: string[] = []; for (const k in p) ks.push(k); count(\`\${ks} \${Object.keys(p)} \${"v" in p}\`); };
+const prints = (p: P): void => { console.log(p, [p]); count("log"); count(JSON.stringify(p)); const q = { ...p }; kept++; count(\`\${JSON.stringify(q)} \${q.v}\`); };
+const again = (p: { v?: number }): number | undefined => p.v;
+const unk = (u: unknown): void => { console.log(u, typeof u, Object.keys(u as object)); count("unknown"); count(JSON.stringify(u)); };
+const nested = (o: O): void => { console.log(o); count(\`\${o.a!.v} \${JSON.stringify(o)}\`); };
+for (const f of [reads, keys, prints]) { f(ro); f(rw); }
+count(String(again(ro))); unk(ro as P); unk(rw as P); nested(inner);
+const write = (p: P): void => { try { p.v = 5; count("wrote " + kept); } catch (e) { count((e as Error).message); } };
+write(rw); write(ro); write({ v: 1 });
+`,
+  ),
+  row(
+    "GRF-1366b the carried getter's throw is caught, a frozen or deleted member answers as Node, a setter alone reads undefined",
+    `type P = { v?: number; n?: number }; let got = 0;
+const bad = { get v(): number { throw new Error("no v"); }, n: 1 };
+const json = (p: P): string => { try { return JSON.stringify(p); } catch (e) { return (e as Error).message; } };
+const read = (p: P): string => { try { return String(p.v); } catch (e) { return (e as Error).message; } };
+console.log(json(bad), read(bad));
+const set1 = { get v(): number { return got; }, set v(x: number) { got = x; }, n: 1 };
+const frozen = (p: P): void => { Object.freeze(p); p.v = 4; try { p.n = 4; } catch (e) { console.log((e as Error).message, got); } };
+frozen(set1);
+const cut = (p: P): void => { delete p.v; console.log(p.v, "v" in p, p); p.v = 6; console.log(p, got); };
+cut({ get v(): number { return 1; }, n: 2 } as { readonly v: number; n: number });
+`,
+  ),
   // Node warns of new Buffer (DEP0005), and no lane prints that.
   { ...row(
     "GRF-03 new Buffer of no string: the encoding's getter runs after the first argument, before the throw",

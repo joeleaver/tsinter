@@ -20,25 +20,20 @@ export const dynFromPart = {
   /** With member `name`'s box on the stack: the accessor cell instead where
    * the record in local 0 carries an accessor for it (GH #1366). */
   carriedDynMember(c: Code, shape: IrRecordShape, name: string, loc: SrcLoc | undefined): void {
-    const get = shape.fields.find((f) => f.internal === true && f.name === `%get:${name}`);
-    if (!this.carriedLive || get?.type.kind !== "func") return;
+    const halves = [`%get:${name}`, `%set:${name}`].flatMap((at) => shape.fields.find((f) => f.internal === true && f.name === at) ?? []);
     const info = this.recordInfo(shape.id, loc, false);
-    if (info === null || info.tuple) return;
-    const box = this.dynFnBox(get.type, loc);
-    if (box === null) return;
-    const slot = (at: string): void => {
+    if (halves.length !== 2 || info === null || info.tuple) return;
+    const boxes = halves.map((f) => (f.type.kind === "func" ? this.dynFnBox(f.type, loc) : null));
+    if (boxes.includes(null)) return;
+    halves.forEach((f, i) => {
       c.localGet(0);
-      c.structGet(info.struct, info.fieldIndex.get(at)!);
-    };
-    slot(get.name);
-    this.pushStrLitInto(c, name);
-    c.refNull(this.strType);
-    c.i32Const(0);
-    c.i32Const(0);
-    c.call(box);
-    slot(`%set:${name}`);
-    this.emitIsUndefOnStack(shape.fields.find((f) => f.name === `%set:${name}`)!.type, c);
-    c.i32Eqz();
+      c.structGet(info.struct, info.fieldIndex.get(f.name)!);
+      this.pushStrLitInto(c, name);
+      c.refNull(this.strType);
+      c.i32Const(0);
+      c.i32Const(i);
+      c.call(boxes[i]!);
+    });
     emitCarriedCell(this.dyn, c);
   },
 

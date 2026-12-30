@@ -591,7 +591,7 @@ export const dynViewsPart = {
       c.localGet(KX);
       c.localGet(0);
       c.localGet(KX);
-      c.call(this.carriedLive ? viewCell(this) : this.viewGetK());
+      c.call(this.objModelLive ? viewCell(this) : this.viewGetK());
       c.call(this.objPut());
       c.localGet(I);
       c.i32Const(1);
