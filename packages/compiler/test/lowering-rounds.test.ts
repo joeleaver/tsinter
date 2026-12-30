@@ -140,13 +140,15 @@ interface Walks {
   /** Other mistakes: those a lowering reports. */
   says?: (on: string) => string[];
   from?: number;
+  /** The later lifts; default LIFTS. */
+  later?: readonly Lift[];
 }
 const LIFTS = [S, "newer", "newest"] as unknown as Lift[];
 const N = "newer", M = "newest";
 function walked(how: Walks): { ran: string[]; sets: (readonly Switch[])[]; tried: Tried } {
   const ran: string[] = [];
   const sets: (readonly Switch[])[] = [];
-  const tried = tryWalks(ROUNDS, LIFTS, how.from ?? 1, (on, mayStop) => {
+  const tried = tryWalks(ROUNDS, how.later ?? LIFTS, how.from ?? 1, (on, mayStop) => {
     const name = nameOf(on);
     ran.push(name);
     sets.push(on);
@@ -222,6 +224,9 @@ describe("a later lift is on in all the rounds, walked again in their order", ()
     expect(says({ needs: [S], says: (on) => (on === "S" ? ["S125"] : []) })).toEqual([S]);
     expect(says({ needs: [S], says: (on) => (on === "S" ? ["mistake", "S125"] : ["mistake"]) })).toEqual([S, "mistake"]);
     expect(says({ needs: [S], says: (on) => (on.includes("S") ? ["SC9001"] : []) })).toEqual([S]);
+    // What a walk with the fill leaves out is named all the same (GH #1318).
+    expect(says({ needs: [P], later: LATER, says: () => ["mistake"] })).toEqual([P, "mistake"]);
+    expect(says({ needs: [S, P], later: LATER, says: () => ["mistake"] })).toEqual([P, "mistake"]);
   });
 
   test("a module says where its walk goes on", () => {

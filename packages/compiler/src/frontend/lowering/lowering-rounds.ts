@@ -55,11 +55,12 @@
  * WHAT THE LATER WALKS AND THE SECOND BUILD MAY CHANGE. In the first build no
  * later walk runs for a program that the first walk lowers, also where its module
  * fails afterwards: the driver goes on in the same walk (tryWalks). Where a later
- * walk is refused as well, it only chooses what the program says (refusalOf), and
- * all it leaves is TupleLists.asked, which can only start the second build. That
- * one runs only where the first gave no program at all, so none that is given is
- * ever replaced, not even one whose module an engine would not load. In it a
- * later walk can run also where the first build's first walk had a module.
+ * walk is refused as well, it can at most choose what the program says
+ * (refusalOf), and all it leaves is TupleLists.asked, which can only start the
+ * second build. That one runs only where the first gave no program at all, so none
+ * that is given is ever replaced, not even one whose module an engine would not
+ * load. In it a later walk can run also where the first build's first walk had a
+ * module.
  *
  * THE RULE FOR ANY NEW FORM: one that was refused, or lowered to invalid IR, is
  * compiled only behind a lift or in such a second build after a failure. With
@@ -106,7 +107,11 @@
  * That is the first walk's answer. A later walk's, found the same way, is given
  * where it is a part of it: the uses it compiled are then not what is wrong.
  * Anything else it says can be of the lift's own making (the search has S125
- * refuse a copy), and is not given.
+ * refuse a copy), and is not given. Nor is what a walk with the fill says
+ * (UNHEARD): whether a cast may fill its tuple is told from the whole program,
+ * and a statement that is refused is not in it. `t.map(g) as P3` with a refused
+ * `f.call(null, t)` beside it that shortens `t` looks fine until that is written
+ * as `f(t)`. So the cast is named from the start.
  * What a walk says is worked out before the next one starts, while the tables
  * hold what its own rounds left: it can take one more lowering of the first
  * round (tryRounds).
@@ -159,6 +164,10 @@ export const ROUNDS: readonly Round[] = [
 
 /** The lifts that came after the rounds. */
 export const LATER: readonly Lift[] = [SEARCH, MAP_FILL];
+
+/** The lifts whose walks have no say in what a refused program says (the
+ * header). */
+const UNHEARD: readonly Lift[] = [MAP_FILL];
 
 /** The rounds there were before this list, the first four. `refusal` knows them
  * by place, and a module of theirs is final (the header). */
@@ -359,7 +368,7 @@ export function tryWalks(rounds: readonly Round[], later: readonly Lift[], from:
   const first = walk(0, 1);
   if (first.built !== null || asked === 0) return first;
   const refusal = settledNow(first.refusal);
-  /** What the further walks say that are refused. */
+  /** What the further walks say that are refused, the unheard left out. */
   const others: (() => LowerResult)[] = [];
   /** The walk with `lifts`, or null where its first round throws. */
   const again = (lifts: number): Tried | null => {
@@ -387,7 +396,7 @@ export function tryWalks(rounds: readonly Round[], later: readonly Lift[], from:
     const tried = again(on);
     if (tried === null) continue;
     best = tried;
-    if (tried.built === null) others.push(settledNow(tried.refusal));
+    if (tried.built === null && !later.some((lift, i) => within(1 << i, on) && UNHEARD.includes(lift))) others.push(settledNow(tried.refusal));
   }
   for (let lift = 1; best.built !== null && lift <= on; lift <<= 1) {
     if (lift === last || !within(lift, on)) continue;

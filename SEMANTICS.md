@@ -16112,8 +16112,8 @@ between is read, measured and written as the list it is, in a program that does
 not build without that: `(xs as [A, B])[1]` past its end is `undefined`, and
 `(xs as [A, B]).length` is its own length. **A program that builds without it is
 left as it is, and there `(xs as [A, B]).length` is 2, the type's length,
-whatever the list's is, also where the list is missing and Node throws (GH
-#1385).** An element read or write is only in such a program where the build
+whatever the list's is (GH #1385).** (Where the list is missing it throws as
+Node does.) An element read or write is only in such a program where the build
 leaves out the code around it.
 Where the list may also be `undefined` or `null`, and the checker has ruled
 that out, reading or measuring what is missing throws Node's TypeError. So
