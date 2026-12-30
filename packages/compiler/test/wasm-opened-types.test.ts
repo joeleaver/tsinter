@@ -1,7 +1,8 @@
 /* Library-made objects through an interface and back (GH #1055 part 3, #1173):
  * the interface as a union of the record types that pass through it
- * (frontend/types/opened-types.ts, lowering/opened-choice.ts). Each program
- * is refused by develop's own rounds: by itself, or by a generic interface member. */
+ * (frontend/types/opened-types.ts, lowering/opened-choice.ts). Only a program
+ * that is refused without the opening is tried: by itself, or by a generic
+ * interface member as well. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -11,80 +12,7 @@ const gen: Gen = { get(k: string) { return { n: k.length }; }, v: 1 };
 console.log(gen.get("ab").n);
 `;
 
-/** Refuses the program without the slots of literals' members (S173). */
-const LITERAL = `function get(f: "x"): number;
-function get(f: "t"): string;
-function get(f: string): number | string { return f === "x" ? 1 : "s"; }
-const lib = { get };
-console.log(lib.get("x"), lib.get("t"), lib.get === get);
-`;
-
 const RIGHT: readonly Row[] = [
-  { id: "opened-s1", src: `${GENERIC}// playweft shape
-interface Token { readonly shape: "sphere" | "capsule" | "box"; }
-type Real =
-  | Readonly<{ shape: "sphere"; radius: number; }>
-  | Readonly<{ shape: "capsule"; radius: number; height: number; }>
-  | Readonly<{ shape: "box"; size: readonly number[]; }>;
-const madeShapes = new WeakSet<object>();
-const made = <S extends Real>(s: S): S => { madeShapes.add(s); return s; };
-const isMade = (s: unknown): s is Real => typeof s === "object" && s !== null && madeShapes.has(s);
-const SHAPES = {
-  sphere(radius: number): Real { return made(Object.freeze({ shape: "sphere", radius: radius })); },
-  capsule(radius: number, height: number): Real { return made(Object.freeze({ shape: "capsule", radius: radius, height: height })); },
-  box(size: readonly [number, number, number]): Real { return made(Object.freeze({ shape: "box", size: Object.freeze(size.slice()) })); },
-};
-const dimsOf = (s: Real): number[] => {
-  if (s.shape === "sphere") return [s.radius];
-  if (s.shape === "capsule") return [s.radius, s.height];
-  return s.size.slice();
-};
-const need: (s: unknown, verb: string) => asserts s is Real = (s, verb) => { if (!isMade(s)) throw new TypeError(verb + " asks about a shape"); };
-interface Pw { sphere(r: number): Token; capsule(r: number, h: number): Token; box(s: readonly [number, number, number]): Token }
-const pw: Pw = { sphere: SHAPES.sphere, capsule: SHAPES.capsule, box: SHAPES.box };
-interface Physics { overlap(shape: Token): string }
-const physics: Physics = { overlap(shape: Token): string { need(shape, "overlap"); return shape.shape + ":" + dimsOf(shape).join(); } };
-const ball = pw.sphere(2);
-console.log(physics.overlap(ball), physics.overlap(pw.capsule(1, 3)), physics.overlap(pw.box([1, 2, 3])));
-console.log(Object.isFrozen(ball), ball.shape);
-try { physics.overlap({ shape: "sphere" }); } catch (e) { console.log((e as Error).message); }
-` },
-  { id: "opened-t1", src: `${GENERIC}// compare interface with union, no WeakMap
-interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-let last: Real | null = null;
-interface Bank { coin(c: number): Token; same(t: Token): boolean }
-const bank: Bank = { coin(c: number): Real { const r: Real = { kind: "coin", cents: c }; last = r; return r; }, same(t: Token): boolean { return t === last; } };
-const a = bank.coin(5), b = bank.coin(6);
-console.log(bank.same(a), bank.same(b));
-` },
-  { id: "opened-literal-stop", src: `${LITERAL}interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-let last: Real | null = null;
-interface Bank { coin(c: number): Token; same(t: Token): boolean }
-const bank: Bank = { coin(c: number): Real { const r: Real = { kind: "coin", cents: c }; last = r; return r; }, same(t: Token): boolean { return t === last; } };
-const a = bank.coin(5), b = bank.coin(6);
-console.log(bank.same(a), bank.same(b));
-` },
-  { id: "opened-literal-refused", src: `${LITERAL}interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("not a token"); };
-interface Bank { coin(c: number): Token; note(c: number): Token }
-const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; }, note(c: number): Real { return { cents: c, serial: "x", kind: "note" }; } };
-const amount = (r: Real): number => (r.kind === "coin" ? r.cents : r.serial.length);
-const sum = (ts: readonly Token[]): number => { let n = 0; for (const t of ts) { need(t); n += amount(t); } return n; };
-console.log(sum([bank.coin(5), bank.note(6)]), sum([]));
-` },
-  { id: "opened-t2", src: `${GENERIC}// WeakMap and compare as the interface
-interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-interface Bank { coin(c: number): Token; note(c: number): Token }
-const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; }, note(c: number): Real { return { cents: c, serial: "x", kind: "note" }; } };
-const a = bank.coin(5), b = bank.note(6);
-const seen = new WeakMap<object, number>(); seen.set(a, 1);
-const list: Token[] = [a, b];
-console.log(seen.get(a), seen.has(b), list[0] === a, list.includes(b), list.indexOf(b), new Set<Token>([a, a, b]).size, a === b);
-` },
   { id: "opened-t4", src: `// writes both ways
 interface Token { kind: "coin" | "note"; count: number }
 type Real = { kind: "coin"; count: number; cents: number } | { kind: "note"; count: number; serial: string };
@@ -98,17 +26,6 @@ const bank: Bank = {
 };
 const a = bank.coin(5); a.count += 1; bank.bump(); bank.up(a);
 console.log(a.count, all[0]!.count, JSON.stringify(all));
-` },
-  { id: "opened-t5", src: `${GENERIC}// another interface of the same structure
-interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-interface Bank { coin(c: number): Token; note(c: number): Token }
-const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; }, note(c: number): Real { return { cents: c, serial: "x", kind: "note" }; } };
-const a = bank.coin(5), b = bank.note(6);
-interface Other { readonly kind: "coin" | "note" }
-const o: Other = { kind: "coin" };
-const f = (x: Other): string => x.kind;
-console.log(f(o), f(a));
 ` },
   { id: "opened-t7", src: `${GENERIC}// a lying assertion, only the shared field read
 interface Token { readonly kind: "coin" | "note" }
@@ -167,62 +84,6 @@ const bank: Bank = {
 const p: Pos = { x: 1, y: 2 };
 const a = bank.a(p); p.x = 9;
 console.log(bank.use(a), bank.use(bank.b()), bank.use(bank.c()));
-` },
-  { id: "opened-t6", src: `// with a generic member, so the plain lowering is refused
-interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("not a token"); };
-interface Field { readonly name: string; readonly width: number }
-interface Bank { choice<Names extends string>(name: string): Field & { readonly names?: Names }; coin(c: number): Token; cents(t: Token): number }
-const made = new WeakSet<object>();
-const keep = <T extends Real>(t: T): T => { made.add(t); return t; };
-const real = (t: unknown): t is Real => typeof t === "object" && t !== null && made.has(t);
-const amount = (r: Real): number => (r.kind === "coin" ? r.cents : r.serial.length);
-const bank: Bank = {
-  choice(name: string) { return { name, width: 5 }; },
-  coin(c: number): Real { return keep(Object.freeze({ kind: "coin", cents: c })); },
-  cents(t: Token): number { if (!real(t)) throw new TypeError("not made here"); return amount(t); },
-};
-console.log(bank.choice<"red" | "blue">("team").width);
-const a = bank.coin(5);
-console.log(bank.cents(a), made.has(a));
-try { bank.cents({ kind: "coin" }); } catch (e) { console.log((e as Error).message); }
-` },
-  { id: "opened-t6-generic", src: `${GENERIC}// with a generic member, so the plain lowering is refused
-interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("not a token"); };
-interface Field { readonly name: string; readonly width: number }
-interface Bank { choice<Names extends string>(name: string): Field & { readonly names?: Names }; coin(c: number): Token; cents(t: Token): number }
-const made = new WeakSet<object>();
-const keep = <T extends Real>(t: T): T => { made.add(t); return t; };
-const real = (t: unknown): t is Real => typeof t === "object" && t !== null && made.has(t);
-const amount = (r: Real): number => (r.kind === "coin" ? r.cents : r.serial.length);
-const bank: Bank = {
-  choice(name: string) { return { name, width: 5 }; },
-  coin(c: number): Real { return keep(Object.freeze({ kind: "coin", cents: c })); },
-  cents(t: Token): number { if (!real(t)) throw new TypeError("not made here"); return amount(t); },
-};
-console.log(bank.choice<"red" | "blue">("team").width);
-const a = bank.coin(5);
-console.log(bank.cents(a), made.has(a));
-try { bank.cents({ kind: "coin" }); } catch (e) { console.log((e as Error).message); }
-` },
-  { id: "opened-c4-generic", src: `${GENERIC}// real key order through the interface, declared order
-interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-interface Bank { coin(c: number): Token; note(c: number): Token }
-const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; }, note(c: number): Real { return { kind: "note", cents: c, serial: "x" }; } };
-const a = bank.coin(5), b = bank.note(6), p: Token = { kind: "coin" };
-console.log(a, b, p, JSON.stringify([a, b, p]), "cents" in p, "cents" in b);
-` },
-  { id: "opened-s3c-generic", src: `${GENERIC}// in
-interface Token { readonly kind: "coin" | "note";  }
-type Real = Readonly<{ kind: "coin"; cents: number;  }> | Readonly<{ kind: "note"; cents: number; serial: string;  }>;
-interface Bank { coin(c: number): Token }
-const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; } };
-const a = bank.coin(5);
-console.log("cents" in a, "serial" in a, "kind" in a);
 ` },
   { id: "opened-m2b", src: `// two interfaces over the same members, no ===
 interface Kind { readonly kind: "coin" | "note" }
@@ -337,37 +198,6 @@ const five = bank.coin(5);
 console.log(five.kind, bank.known(five));
 console.log(bank.weigh(five));
 ` },
-  // Opening maps the types of the pair early: the members of `Note | Coin` keep
-  // their order, by which the copy finds its member (#701).
-  { id: "opened-order", src: `${GENERIC}interface Token { kind: string }
-type Note = { kind: string; cents: number; serial: string };
-type Coin = { kind: string; cents: number };
-const first: Token = { kind: "t" };
-console.log(first.kind);
-const n: Note = { kind: "n", cents: 1, serial: "x" }; console.log(n.serial);
-const store: (Note | Coin)[] = [n, { kind: "c", cents: 2 }];
-console.log(structuredClone(store));
-interface Bank { coin(c: number): Token; note(c: number): Token }
-const bank: Bank = { coin(c: number): Coin { return { kind: "coin", cents: c }; }, note(c: number): Note { return { kind: "coin", cents: c, serial: "s" }; } };
-if (gen.v > 5) console.log(bank.coin(1).kind, bank.note(1).kind);
-` },
-  // The same where a later pass adds a slot to one of the members (S125).
-  { id: "opened-order-slot", src: `${GENERIC}interface Token { kind: string }
-type Note = { kind: string; cents: number; serial: string }; type Coin = { kind: string; cents: number };
-class A {
-  q0: { h0: number } = { h0: 0 };
-  q1: { h1: number } = { h1: 1 };
-  n: Note = { kind: "n", cents: 1, serial: "x" };
-  s: (Note | Coin)[] = JSON.parse('[{"kind":"n","cents":1,"serial":"x"},{"kind":"c","cents":2}]');
-}
-const a = new A(); console.log(a.n.serial, a.s);
-class B { k = 0; kind = "c"; cents = 2; } class D extends B { extra = 1; }
-const take = (b: B) => { const { k, ...r } = b; console.log(k, r); return r; };
-take(new B()); take(new D());
-interface Bank { coin(c: number): Token; note(c: number): Token }
-const bank: Bank = { coin(c: number): Coin { return { kind: "coin", cents: c }; }, note(c: number): Note { return { kind: "coin", cents: c, serial: "s" }; } };
-if (gen.v > 5) console.log(bank.coin(1).kind, bank.note(1).kind);
-` },
 ];
 
 /** The same programs with a generic interface member as well: closed slots and
@@ -378,20 +208,10 @@ const BOTH: readonly Row[] = RIGHT.filter((r) => ["opened-t4", "opened-t8", "ope
 const MEMBER = /a value narrowed to one member of a union holds another member/;
 const SLOT = /the result cannot convert to/;
 
-/** Each stops by a name that develop's programs stop by too: a plain object is
- * none of the members (s6, s5b), or lacks the member's own field (s5, p1); a
- * member of the same layout is another member (e1, e1b, e3b); s4 writes the
- * variable behind the checker's back. And the attempt is dropped, for what a
- * union of records can't do yet: Object.keys and spread. */
+/** Each stops by a name that develop's programs stop by too: a plain object
+ * lacks the member's own field (s5, p1), or a member of the same layout is
+ * another member (e1, e1b, e3b). */
 const STOPS: readonly Row[] = [
-  { id: "opened-s6", src: `${GENERIC}interface Token { readonly kind: "coin" | "note"; }
-type Real = Readonly<{ kind: "coin"; cents: number; }> | Readonly<{ kind: "note"; cents: number; serial: string; }>;
-const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("not a token"); };
-const weight = (r: Real): number => (r.kind === "coin" ? 1 : 2);
-const weigh = (t: Token): number => { need(t); return weight(t); };
-const plain: Token = { kind: "coin" };
-console.log(weigh(plain));
-`, fence: { text: /is not representable in the target union/, stdout: "2\n" } },
   { id: "opened-s5-generic", src: `${GENERIC}// lying assertion, field read
 interface Token { readonly kind: "coin" | "note";  }
 type Real = Readonly<{ kind: "coin"; cents: number;  }> | Readonly<{ kind: "note"; cents: number; serial: string;  }>;
@@ -403,17 +223,6 @@ console.log(weigh(plain));
 const plain2: Token = { kind: "note" };
 console.log(weigh(plain2));
 `, fence: { text: MEMBER, stdout: "2\n" } },
-  { id: "opened-s5b-generic", src: `${GENERIC}// a plain member of the interface's own layout
-interface Token { readonly kind: "coin" | "dot";  }
-type Real = Readonly<{ kind: "coin"; cents: number;  }> | Readonly<{ kind: "dot";  }>;
-const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("not a token"); };
-const weight = (r: Real): string => (r.kind === "coin" ? "c" + r.cents : "dot");
-const weigh = (t: Token): string => { need(t); return weight(t); };
-interface Bank { coin(c: number): Token; dot(): Token }
-const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; }, dot(): Real { return { kind: "dot" }; } };
-console.log(weigh(bank.coin(3)), weigh(bank.dot()), weigh({ kind: "dot" }));
-console.log(weigh({ kind: "coin" }));
-`, fence: { text: /is not representable in the target union/, stdout: "2\n" } },
   { id: "opened-e1", src: `// same layout
 interface Token { readonly kind: "coin" | "bar" }
 type Coin = { kind: "coin"; cents: number }; type Bar = { kind: "bar"; grams: number };
@@ -487,21 +296,58 @@ console.log(cents(bank.coin(3)));
 const plain: Token = { kind: "coin" };
 console.log(cents(plain));
 `, fence: { text: /'t' was narrowed to 'Real'/, stdout: "2\nc3\n" } },
-  { id: "opened-s4-generic", src: `${GENERIC}// writes both ways
-interface Token { kind: "coin" | "note"; count: number;  }
-type Real = { kind: "coin"; count: number; cents: number;  } | { kind: "note"; count: number; serial: string;  };
-let last: Real = { kind: "note", count: 0, serial: "s" };
-interface Bank { coin(c: number): Token; bump(): void; read(t: Token): number }
-const need: (t: unknown) => asserts t is Real = (t) => { if (t === null) throw new TypeError("no"); };
-const bank: Bank = {
-  coin(c: number): Real { last = { kind: "coin", count: 1, cents: c }; return last; },
-  bump(): void { last.count += 10; },
-  read(t: Token): number { need(t); return t.count; },
+];
+
+/** Built without the opening, as some round builds them: each keeps its stop. */
+const KEPT: readonly Row[] = [
+  { id: "opened-s1", src: `${GENERIC}// playweft shape
+interface Token { readonly shape: "sphere" | "capsule" | "box"; }
+type Real =
+  | Readonly<{ shape: "sphere"; radius: number; }>
+  | Readonly<{ shape: "capsule"; radius: number; height: number; }>
+  | Readonly<{ shape: "box"; size: readonly number[]; }>;
+const madeShapes = new WeakSet<object>();
+const made = <S extends Real>(s: S): S => { madeShapes.add(s); return s; };
+const isMade = (s: unknown): s is Real => typeof s === "object" && s !== null && madeShapes.has(s);
+const SHAPES = {
+  sphere(radius: number): Real { return made(Object.freeze({ shape: "sphere", radius: radius })); },
+  capsule(radius: number, height: number): Real { return made(Object.freeze({ shape: "capsule", radius: radius, height: height })); },
+  box(size: readonly [number, number, number]): Real { return made(Object.freeze({ shape: "box", size: Object.freeze(size.slice()) })); },
 };
-const a = bank.coin(5);
-a.count += 1; bank.bump();
-console.log(a.count, last.count, bank.read(a));
-`, fence: { text: MEMBER, stdout: "2\n" } },
+const dimsOf = (s: Real): number[] => {
+  if (s.shape === "sphere") return [s.radius];
+  if (s.shape === "capsule") return [s.radius, s.height];
+  return s.size.slice();
+};
+const need: (s: unknown, verb: string) => asserts s is Real = (s, verb) => { if (!isMade(s)) throw new TypeError(verb + " asks about a shape"); };
+interface Pw { sphere(r: number): Token; capsule(r: number, h: number): Token; box(s: readonly [number, number, number]): Token }
+const pw: Pw = { sphere: SHAPES.sphere, capsule: SHAPES.capsule, box: SHAPES.box };
+interface Physics { overlap(shape: Token): string }
+const physics: Physics = { overlap(shape: Token): string { need(shape, "overlap"); return shape.shape + ":" + dimsOf(shape).join(); } };
+const ball = pw.sphere(2);
+console.log(physics.overlap(ball), physics.overlap(pw.capsule(1, 3)), physics.overlap(pw.box([1, 2, 3])));
+console.log(Object.isFrozen(ball), ball.shape);
+try { physics.overlap({ shape: "sphere" }); } catch (e) { console.log((e as Error).message); }
+`, fence: { text: SLOT, stdout: "2\n" } },
+  { id: "opened-s6", src: `${GENERIC}interface Token { readonly kind: "coin" | "note"; }
+type Real = Readonly<{ kind: "coin"; cents: number; }> | Readonly<{ kind: "note"; cents: number; serial: string; }>;
+const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("not a token"); };
+const weight = (r: Real): number => (r.kind === "coin" ? 1 : 2);
+const weigh = (t: Token): number => { need(t); return weight(t); };
+const plain: Token = { kind: "coin" };
+console.log(weigh(plain));
+`, fence: { text: /is not representable in the target union/, stdout: "2\n" } },
+  { id: "opened-s5b-generic", src: `${GENERIC}// a plain member of the interface's own layout
+interface Token { readonly kind: "coin" | "dot";  }
+type Real = Readonly<{ kind: "coin"; cents: number;  }> | Readonly<{ kind: "dot";  }>;
+const need: (t: unknown) => asserts t is Real = (t) => { if (typeof t !== "object" || t === null) throw new TypeError("not a token"); };
+const weight = (r: Real): string => (r.kind === "coin" ? "c" + r.cents : "dot");
+const weigh = (t: Token): string => { need(t); return weight(t); };
+interface Bank { coin(c: number): Token; dot(): Token }
+const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; }, dot(): Real { return { kind: "dot" }; } };
+console.log(weigh(bank.coin(3)), weigh(bank.dot()), weigh({ kind: "dot" }));
+console.log(weigh({ kind: "coin" }));
+`, fence: { text: /is not representable in the target union/, stdout: "2\n" } },
   { id: "opened-s3-generic", src: `${GENERIC}// observers
 interface Token { readonly kind: "coin" | "note";  }
 type Real = Readonly<{ kind: "coin"; cents: number;  }> | Readonly<{ kind: "note"; cents: number; serial: string;  }>;
@@ -633,24 +479,14 @@ console.log(user.other(bank.coin(5))); console.log(user.worth(bank.coin(5)));
 `, refuses: /SC1090/, refusesHint: /dropped for .*main\.ts:7: the value still has no place there/ },
 ];
 
-/** Key order as in any union of records (S041). */
-const ORDER: Row =
-  { id: "opened-t3-generic", src: `${GENERIC}// print and JSON
-interface Token { readonly kind: "coin" | "note" }
-type Real = Readonly<{ kind: "coin"; cents: number }> | Readonly<{ kind: "note"; cents: number; serial: string }>;
-interface Bank { coin(c: number): Token; note(c: number): Token }
-const bank: Bank = { coin(c: number): Real { return { kind: "coin", cents: c }; }, note(c: number): Real { return { cents: c, serial: "x", kind: "note" }; } };
-const a = bank.coin(5), b = bank.note(6);
-console.log(a, b); console.log([a], { b }); console.log(JSON.stringify([a, b]), JSON.stringify(a)); console.log(\`\${a.kind}\`);
-`, gap: { issue: "#733", stdout: "2\n{ kind: 'coin', cents: 5 } { kind: 'note', cents: 6, serial: 'x' }\n[ { kind: 'coin', cents: 5 } ] { b: { kind: 'note', cents: 6, serial: 'x' } }\n[{\"kind\":\"coin\",\"cents\":5},{\"kind\":\"note\",\"cents\":6,\"serial\":\"x\"}] {\"kind\":\"coin\",\"cents\":5}\ncoin\n" } };
 describe("an opened interface gives Node's answer", () => {
   for (const backend of ["wasm", "wasm-native"] as const) {
-    test.each([...RIGHT, ...BOTH, ORDER])(`$id (${backend})`, (row) => check(row, backend));
+    test.each([...RIGHT, ...BOTH])(`$id (${backend})`, (row) => check(row, backend));
   }
 });
 
 describe("what opening does not lift keeps its name", () => {
   for (const backend of ["wasm", "wasm-native"] as const) {
-    test.each([...STOPS, ...REFUSED])(`$id (${backend})`, (row) => check(row, backend));
+    test.each([...STOPS, ...KEPT, ...REFUSED])(`$id (${backend})`, (row) => check(row, backend));
   }
 });

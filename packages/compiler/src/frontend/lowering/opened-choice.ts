@@ -2,48 +2,32 @@
  * #1173): ONE more lowering of a program that develop's own rounds (1 to 6 of
  * lowering-rounds.ts) refuse, after the last step.
  *
- * WHEN.
- *   (a) Everything refused the program, and a lowering noted a pair.
- *   (b) The module to be kept, one of a round after those six or of the last
- *       step, holds a stop of alwaysStops at a noted place. It is not final
- *       then. (The stop for a parameter alone notes no place without opened
- *       types, as they do not remove it. With them it notes one, where the
- *       parameter is of an opened type: it ends every call as well.)
- * Never in a program with JavaScript or --dynamic (a refusal there is a stop
- * at run time), nor in a build that the driver starts again after a module
- * failed.
+ * WHEN. Everything refused the program, and a lowering noted a pair. A program
+ * that a lowering builds keeps that module, and its stops. Never in a program
+ * with JavaScript or --dynamic (a refusal there is a stop at run time), nor in
+ * a build that the driver starts again after a module failed.
  *
  * WITH WHOSE SETTINGS.
- *   (b) exactly those of the lowering that made the module, with the types it
- *       noted opened.
- *   (a) the first round, in the step's order, in which a lowering noted a pair:
- *       those of its last refused lowering of the step, or of its plain one
- *       where the step has none, with all the pairs noted in that round.
- *       The step has none where a refusal is left that closed slots cannot
- *       lift. Here one that is of a noted pair counts as lifted, by the
- *       opening: if closed slots lift every other, the attempt has them, at the
- *       first level that may build the program by the step's own test, and
- *       with those of literals (S173) only where none without them may. A
- *       second go of the step, with those of literals, is part of the step.
+ * Those of the first round, in the step's order, in which a lowering noted a
+ * pair: of its last refused lowering of the step, or of its plain one where the
+ * step has none, with all the pairs noted in that round. The step has none
+ * where a refusal is left that closed slots cannot lift. Here one that is of a
+ * noted pair counts as lifted, by the opening: if closed slots lift every other,
+ * the attempt has them, at the first level that may build the program by the
+ * step's own test, and with those of literals (S173) only where none without
+ * them may. A second go of the step, with those of literals, is part of the
+ * step.
  * KNOWN LIMIT: there is no search over rounds. A program that needs opened
- * types and the settings of another round stays refused, or keeps its stop, as
- * without them. Nor is a module opened that was made against another one (the
- * crossing beside a baseline that builds, kept defaults).
+ * types and the settings of another round stays refused, as without them.
  *
  * WHAT IS KEPT. The lowering with opened types where it is whole by the terms
  * its settings had, has the members of its unions in the order they had
- * (types/opened-order.ts), holds no stop of alwaysStops at a noted place, and none at
- * a place where the module before it had none; none at all where everything was
- * refused before it. Places are compared, not counts:
- * one helper serves several lines, with the position of the first. Else the
- * module, or the refusal, before it stands. A refusal says which line dropped
- * the attempt; a built module has no place to say it. A checked way back from
- * the opened type (S122) is no such stop: it ends only a program whose value is
- * none of the narrower types.
- *
- * With everything refused before it, any stop of alwaysStops drops it, also one
- * that has nothing to do with the opening: there is no module to compare with,
- * and the program would build and then stop.
+ * (types/opened-order.ts) and holds no stop of alwaysStops, also none that has
+ * nothing to do with the opening: there is no module to compare with, and the
+ * program would build and then stop. Else the refusal stands, and says which
+ * line dropped the attempt. A checked way back from the opened type (S122) is
+ * no such stop: it ends only a program whose value is none of the narrower
+ * types.
  *
  * And it has to hold after the lowering. The backend gives up a module that
  * checks a dynamic value into an opened type (OpenedCheck), and after that or
@@ -56,10 +40,7 @@
  * which has the tuple's order), and a dynamic value takes the first member that
  * fits. So the record types have the
  * ids they have in the lowering whose settings it has (ShapeRegistry.keepIds),
- * and then each union is compared with that lowering's.
- *
- * An opened module takes the place of the one before it for the driver too:
- * its nextRound, refusedBefore and refusedAs are that one's. */
+ * and then each union is compared with that lowering's. */
 import type { IrModule, SrcLoc } from "../../ir/nodes.js";
 import { OpenedTypes, type PassIds } from "../types/opened-types.js";
 import { RecordFamilies } from "../types/record-families.js";
@@ -132,35 +113,22 @@ export class OpenedChoice {
     return result;
   }
 
-  /** The attempt. `before`: the module to be kept, null where all are refused.
-   * `placeOf`: the place of a round in the list; `again`: runs a lowering with
-   * fresh settings of the round. */
-  attempt(before: LowerResult | null, placeOf: (round: RoundSettings) => number, again: (round: RoundSettings, run: (fresh: RoundSettings) => OpenedAttempt) => OpenedAttempt): OpenedAttempt {
+  /** The attempt, where all are refused. `placeOf`: the place of a round in the
+   * list; `again`: runs a lowering with fresh settings of the round. */
+  attempt(placeOf: (round: RoundSettings) => number, again: (round: RoundSettings, run: (fresh: RoundSettings) => OpenedAttempt) => OpenedAttempt): OpenedAttempt {
+    const noted = this.made.filter((m) => m.opened.found).sort((a, b) => placeOf(a.round) - placeOf(b.round))[0];
+    if (noted === undefined) return NONE;
     const notes = new OpenedTypes(null);
-    let from: Made | undefined;
-    let ids: PassIds | null;
-    if (before?.module) {
-      from = this.made.find((m) => m.result.module === before.module);
-      if (from === undefined || !from.opened.found || from.settings.keptDefaults.on || before.module.crossingOnly !== undefined) return NONE;
-      const { places } = from.opened;
-      if (![...alwaysStops(before.module).keys()].some((at) => places.has(at))) return NONE;
-      notes.absorb(from.opened);
-      ids = from.opened.idsIn(before.module);
-    } else {
-      const noted = this.made.filter((m) => m.opened.found).sort((a, b) => placeOf(a.round) - placeOf(b.round))[0];
-      if (noted === undefined) return NONE;
-      const own = this.made.filter((m) => placeOf(m.round) === placeOf(noted.round));
-      for (const m of own) notes.absorb(m.opened);
-      const [plain, ...others] = own.filter((m) => !m.inStep && m.result.module === null);
-      from = own.filter((m) => m.inStep && m.result.module === null).at(-1) ?? (plain && (this.withSlots(plain, others, notes) ?? plain));
-      if (from === undefined) return NONE;
-      ids = from.opened.idsIn(null) ?? noted.opened.idsIn(null);
-    }
+    const own = this.made.filter((m) => placeOf(m.round) === placeOf(noted.round));
+    for (const m of own) notes.absorb(m.opened);
+    const [plain, ...others] = own.filter((m) => !m.inStep && m.result.module === null);
+    const from = own.filter((m) => m.inStep && m.result.module === null).at(-1) ?? (plain && (this.withSlots(plain, others, notes) ?? plain));
+    if (from === undefined) return NONE;
+    const ids = from.opened.lastIds ?? noted.opened.lastIds;
     const { openedTypes } = this.options;
     if (openedTypes === false) return NONE;
     if (openedTypes !== undefined) return { built: null, hint: this.dropped(notes, openedTypes.why, openedTypes.loc) };
-    const chosen = from;
-    return again(chosen.round, (round) => this.open(chosen, round, notes, ids, before));
+    return again(from.round, (round) => this.open(from, round, notes, ids));
   }
 
   /** `plain`, with the closed slots that lift every refusal of it and of the
@@ -188,7 +156,7 @@ export class OpenedChoice {
     return null;
   }
 
-  private open({ settings: s, result: refused }: Made, round: RoundSettings, notes: OpenedTypes, ids: PassIds | null, before: LowerResult | null): OpenedAttempt {
+  private open({ settings: s, result: refused }: Made, round: RoundSettings, notes: OpenedTypes, ids: PassIds | null): OpenedAttempt {
     const settings: KeepingSettings = {
       ambientUnions: new AmbientUnions(s.ambientUnions.on),
       tupleArms: new TupleArms(s.tupleArms.share),
@@ -199,32 +167,27 @@ export class OpenedChoice {
     };
     const opened = new OpenedTypes(notes);
     opened.keptIds = ids;
-    const base = before ?? refused;
     let hint: string | null = null;
     const drop = (why: string, loc?: SrcLoc): null => {
       hint = this.dropped(notes, why, loc);
       return null;
     };
-    const nothing = refused.module === null ? refused : { ...refused, module: null };
-    // (Null too where the lowering throws. `nothing` has no module, so no
+    // (Null too where the lowering throws. `refused` has no module, so no
     // comparison asks for either of the two without the tests for missing
     // values.)
-    const built = (settings.ambientUnions.on ? crossedIfWhole : keptIfWhole)(this.options, nothing, { baseline: () => nothing, crossed: () => {
+    const built = (settings.ambientUnions.on ? crossedIfWhole : keptIfWhole)(this.options, refused, { baseline: () => refused, crossed: () => {
       const result = this.lowerWith(settings, round, opened);
       if (result.module === null) return drop(result.diagnostics[0]?.message ?? "refused", result.diagnostics[0]?.loc);
       const unsafe = opened.unsafe ?? (settings.recordFamilies.on ? settings.recordFamilies.unsafe : null);
       if (unsafe !== null) return drop(unsafe);
       if (!opened.ordered.has(result.module)) return drop("a union there could take a dynamic value as another of its members");
-      const had = before?.module ? alwaysStops(before.module) : null;
-      for (const [at, loc] of alwaysStops(result.module)) {
-        if (notes.places.has(at) || opened.places.has(at) || had?.has(at) !== true) return drop("the value still has no place there", loc);
-      }
-      const whole = s.judge?.isWhole(result, settings, base) ?? settings.tupleArms.isWhole(result, base);
+      const [stop] = alwaysStops(result.module).values();
+      if (stop !== undefined) return drop("the value still has no place there", stop);
+      const whole = s.judge?.isWhole(result, settings, refused) ?? settings.tupleArms.isWhole(result, refused);
       return whole ? result : drop(s.judge?.loss ?? "it would change something else in the program");
     } });
     if (built === null) return { built, hint: hint ?? drop("the lowering failed") ?? hint };
-    const { nextRound, refusedBefore, newForms, refusedAs = refused.diagnostics } = before ?? {};
-    return { built: { ...built, openedTypes: true, refusedAs, ...(nextRound !== undefined ? { nextRound } : {}), ...(refusedBefore !== undefined ? { refusedBefore } : {}), ...(newForms !== undefined ? { newForms } : {}) }, hint: null };
+    return { built: { ...built, openedTypes: true }, hint: null };
   }
 
   private dropped(notes: OpenedTypes, why: string, loc?: SrcLoc): string {

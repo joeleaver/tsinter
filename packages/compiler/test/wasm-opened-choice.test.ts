@@ -2,7 +2,7 @@
  * made-up lowerings. The programs are in wasm-opened-types.test.ts. */
 import { describe, expect, test } from "vitest";
 import { RecordFamilies } from "../src/frontend/types/record-families.js";
-import { AmbientUnions, crossedIfWhole } from "../src/frontend/lowering/ambient-union-rounds.js";
+import { AmbientUnions } from "../src/frontend/lowering/ambient-union-rounds.js";
 import { type ClosedSlotChoice, ClosedSlots } from "../src/frontend/lowering/closed-slot-choice.js";
 import { KeptDefaults } from "../src/frontend/lowering/keep-default.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
@@ -12,16 +12,16 @@ import { OpenedChoice } from "../src/frontend/lowering/opened-choice.js";
 import { ordersShown } from "../src/frontend/types/opened-order.js";
 import { atKey, TupleArms } from "../src/frontend/lowering/tuple-arms.js";
 
-/** The attempt over made-up lowerings: the kept module has a stop at "noted",
- * the one with opened types stops at `places`. `ordered`: were its unions shown
- * to keep their order? `tests`: has the kept one the tests for missing values? */
+/** The attempt over made-up lowerings: the program is refused, and the lowering
+ * with opened types stops at `places`. `ordered`: were its unions shown to keep
+ * their order? `tests`: has the refused one the tests for missing values? */
 function attempted(places: readonly string[], ordered = true, tests = true): boolean {
   const at = (name: string) => ({ file: name, start: 0, end: 0 });
   const stopping = (names: readonly string[]): LowerResult => ({
     module: { functions: [{ body: names.map((n) => ({ kind: "runtimeFence", message: "'f' through a 'g' slot (the result cannot convert to 'x')", always: true, loc: at(n) })) }] },
     diagnostics: [], runtimeFences: [],
   }) as unknown as LowerResult;
-  const first = stopping(["noted", "other"]);
+  const refused = { module: null, diagnostics: [], runtimeFences: [] } as unknown as LowerResult;
   const choice = new OpenedChoice({}, (_settings, _round, opened) => {
     if (opened.on) {
       const result = stopping(places);
@@ -30,7 +30,7 @@ function attempted(places: readonly string[], ordered = true, tests = true): boo
     }
     (opened as unknown as { pairs: Map<string, Map<string, unknown>> }).pairs.set("wide", new Map([["narrow", {}]]));
     opened.places.add(atKey(at("noted")));
-    return first;
+    return refused;
   }, () => () => [], () => false, () => 1);
   const round = {} as RoundSettings;
   choice.lower({
@@ -38,20 +38,15 @@ function attempted(places: readonly string[], ordered = true, tests = true): boo
     recordFamilies: new RecordFamilies(null), keptDefaults: new KeptDefaults(false), missingTests: new MissingTests(tests),
     judge: { isWhole: () => true, loss: null } as unknown as ClosedSlotChoice,
   }, round, false);
-  return choice.attempt(first, () => 0, (r, run) => run(r)).built !== null;
+  return choice.attempt(() => 0, (r, run) => run(r)).built !== null;
 }
 
 describe("the attempt is kept", () => {
-  test("where it takes the noted stop away and makes none", () => expect(attempted(["other"])).toBe(true));
+  test("where it has no stop that comes whatever value does", () => expect(attempted([])).toBe(true));
   test("not where the noted stop is still there", () => expect(attempted(["noted"])).toBe(false));
-  test("not where the order of a union is not shown", () => expect(attempted(["other"], false)).toBe(false));
-  test("not where it stops at a new place", () => expect(attempted(["other", "new"])).toBe(false));
-  test("not from a lowering without the tests for missing values", () => expect(attempted(["other"], true, false)).toBe(false));
-  test("a crossing over a refused baseline keeps its module, by which the attempt finds it", () => {
-    const refused = { module: null, diagnostics: [], runtimeFences: [] } as unknown as LowerResult;
-    const crossed = { ...refused, module: { functions: [] } } as unknown as LowerResult;
-    expect(crossedIfWhole({}, refused, { baseline: () => refused, crossed: () => crossed })?.module).toBe(crossed.module);
-  });
+  test("not where the order of a union is not shown", () => expect(attempted([], false)).toBe(false));
+  test("not where it stops at another place", () => expect(attempted(["other"])).toBe(false));
+  test("not from a lowering without the tests for missing values", () => expect(attempted([], true, false)).toBe(false));
 });
 
 describe("the order of a union's members", () => {

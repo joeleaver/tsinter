@@ -30,7 +30,7 @@ import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteDropped } from "../thenables/dropped-arguments.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
-import { noteOpening, noteStrandedParams } from "../opened-types.js";
+import { noteOpening } from "../opened-types.js";
 
 export const lwFnAdaptersPart = {
   /** Interned `%fn.width.<n>(f)` — the function-RETURN width adapter: a
@@ -248,7 +248,6 @@ export const lwFnAdaptersPart = {
     if (toT.ret.kind === "void" && fromT.ret.kind === "jsval") return null;
     if ((strandParams || strandRet) && (holdsIndexTarget(this, fromT) || holdsIndexTarget(this, toT))) return null;
     if (strandRet) noteOpening(this, fromT.ret, toT.ret, loc);
-    if (strandParams) noteStrandedParams(this, fromT, toT, loc);
     const key = `fnadapt:${typeKey(fromT)}:${typeKey(toT)}`;
     const existing = this.retagHelpers.get(key);
     if (existing) return existing;

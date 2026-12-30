@@ -206,9 +206,7 @@ export function keptIfWhole(options: LowerOptions, baseline: LowerResult, compar
       if (crossed === null || crossed.module === null) return null;
       const verdict = judgeAsWithoutTests(options, baseline, crossed, compared);
       if (verdict === null) return null;
-      // (Else the very module that was lowered: opened-choice.ts knows it by
-      // identity.)
-      if (verdict.crossingOnly !== undefined) crossed = { ...crossed, module: { ...crossed.module, ...verdict } };
+      crossed = { ...crossed, module: { ...crossed.module, ...verdict } };
     } catch {
       // Whatever this lowering died of, the program has its baseline. An
       // exception of the baseline itself was thrown before.

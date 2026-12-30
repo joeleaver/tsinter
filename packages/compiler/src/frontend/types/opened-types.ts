@@ -93,9 +93,8 @@ export class OpenedTypes {
   /** The modules of passes with opened types whose unions were all shown to
    * have the order they have without (opened-order.ts). */
   readonly ordered = new WeakSet<IrModule>();
-  /** The ids of each pass that noted a pair: by its module, and the last's. */
-  private readonly ids = new WeakMap<IrModule, PassIds>();
-  private lastIds: PassIds | null = null;
+  /** The ids of the last pass that noted a pair. */
+  lastIds: PassIds | null = null;
   /** The ids that a lowering with opened types gives again, so that every union
    * keeps the order of its members. */
   keptIds: PassIds | null = null;
@@ -125,17 +124,6 @@ export class OpenedTypes {
   /** The wide types noted, for a message. */
   get wide(): readonly string[] {
     return [...this.shown];
-  }
-
-  /** A pass is over. */
-  noteIds(m: IrModule | null, ids: PassIds): void {
-    this.lastIds = ids;
-    if (m !== null) this.ids.set(m, ids);
-  }
-
-  /** The ids in the module `m` of this lowering, or in its last pass. */
-  idsIn(m: IrModule | null): PassIds | null {
-    return (m === null ? undefined : this.ids.get(m)) ?? this.lastIds;
   }
 
   /** A pass with opened types gave `m`: are its unions in the order of the
@@ -246,12 +234,6 @@ export class ShapeOpenings {
       const name = a.kind === "record" ? this.names.of(a.shapeId) : null;
       return name !== null && this.table.isPart(name);
     });
-  }
-
-  /** Do `arms` hold an opened type and one of its narrower ones? */
-  holdPair(arms: readonly IrType[]): boolean {
-    const names = arms.flatMap((a) => (a.kind === "record" ? [this.names.of(a.shapeId)] : [])).filter((n) => n !== null);
-    return names.some((wide) => names.some((narrow) => this.table.isPair(wide, narrow)));
   }
 
   /** The arms of the record type `shapeId` where it is opened, else null.

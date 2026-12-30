@@ -114,7 +114,7 @@ export function lowerToIr(
   }, {
     ...steps(false),
     withLiterals: () => (hasLiteralMembers(program) ? steps(true) : null),
-    opened: (before, placeOf, again) => choice.attempt(before, placeOf, again),
+    opened: (placeOf, again) => choice.attempt(placeOf, again),
   });
 }
 

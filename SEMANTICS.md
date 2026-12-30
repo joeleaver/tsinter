@@ -17572,7 +17572,7 @@ into them.
 `wasm-record-families-integer-keys.test.ts` and `wasm-late-rest-rounds.test.ts`; the
 older gaps are measured, not pinned.
 
-## S181 — An interface that objects of other record types pass through is a union of them, in a program that is refused or stops there otherwise *(wasm and wasm-native)*
+## S181 — An interface that objects of other record types pass through is a union of them, in a program that is refused otherwise *(wasm and wasm-native)*
 
 ```ts
 interface Token { readonly kind: "coin" | "note" }
@@ -17590,8 +17590,8 @@ console.log(bank.worth(bank.coin(5)));   // 5
 ```
 
 The library makes a `Real`, gives it out as a `Token`, and takes it back. A `Token` has no
-place for `cents`, so the result was a stop (S122), a copy (S125) or a refused read. Such a
-program (GH #1055, #1173) is compiled once more with the interface **opened**: `Token` is the
+place for `cents`, so the result is a stop (S122), a copy (S125) or a refused read. A program
+(GH #1055, #1173) that is refused for it is compiled once more with the interface **opened**: `Token` is the
 union of the plain record `{ kind }` and the two types of `Real`
 (`frontend/types/opened-types.ts`). The object itself goes through, so `===`, `WeakSet`, `WeakMap`,
 `Object.isFrozen`, printing, `in` and writes through either type answer as in Node.
@@ -17604,14 +17604,14 @@ Types go by their structure: another interface with the same fields is opened wi
 optional fields differ, the types are a record family (S179).
 
 **Which programs.** Only one that the compiler's first six rounds
-(`frontend/lowering/lowering-rounds.ts`) refuse, so a program that they build keeps its code, and its
-stop. It is one compilation after all others, also after record families, where everything
-refused the program or the module to be kept stops at such a place whatever value comes. It is
-kept only if that stop is gone, no method that takes an opened type stops every call for its
-parameter (`worth(t: Real)` where the interface says `worth(t: Token)`: such a program is refused, or
-stops, as before), and there is no stop of these kinds at a place that had none; else the module, or
-the refusal, stands as before, and a refusal says at which line the attempt failed. `Object.keys`, a
-spread or a rest of a value of an opened interface fail it: a union of records has none of them yet.
+(`frontend/lowering/lowering-rounds.ts`) and all after them refuse, so a program that is built
+without the opening keeps its code, and its stops: a result that stops at such a place (S122) stays
+that stop. It is one compilation after all others, also after record families. It is kept only if
+it has no stop that ends every call of a function whatever value comes (such a stop at the
+interface, or a method that takes an opened type and stops every call for its parameter:
+`worth(t: Real)` where the interface says `worth(t: Token)`); else the refusal stands as before,
+and says at which line the attempt failed. `Object.keys`, a spread or a rest of a value of an
+opened interface fail it: a union of records has none of them yet.
 
 **Dynamic values.** A dynamic value checked into a union takes the first member that fits (GH #701).
 So the attempt is kept only if every union of two or more object types is shown to have its members

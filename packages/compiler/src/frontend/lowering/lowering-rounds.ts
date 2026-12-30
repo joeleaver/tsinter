@@ -168,9 +168,7 @@
  * way.
  *
  * LAST OF ALL, opened types (opened-choice.ts): one lowering with the settings
- * of one that is there already, where everything refused the program or where a
- * module of round 7 or later, or of the step, holds one of the stops it is for.
- * A module of rounds 1 to 6 is never looked at.
+ * of one that is there already, where everything refused the program.
  *
  * Within a round nothing is known of the others: its lowering makes all of its
  * own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
@@ -564,17 +562,14 @@ export function lowerInRounds(
     settingsBy.set(result, settings);
     return { result, ...noted(on, settings) };
   }, options.dynamic === true, options.newForms === false || (options.startupCrash ?? null) !== null, noFiles);
-  /** The attempt with opened types: `before` is the module to be kept, null
-   * where there is none. */
-  const opening = (before: LowerResult | null): OpenedAttempt =>
-    step?.opened === undefined || from > 1 || options.lastStep === false || !refusalsStand() ? { built: null, hint: null }
-      : step.opened(before, (r) => placeOf.get(r)!, (r, run) => {
+  /** The attempt with opened types, where everything refused the program. */
+  const opening = (): OpenedAttempt =>
+    step?.opened === undefined || !refusalsStand() ? { built: null, hint: null }
+      : step.opened((r) => placeOf.get(r)!, (r, run) => {
         const settings = settingsOf(rounds[placeOf.get(r)!]!);
         return linked(settings, () => run(settings));
       });
-  /** The module of a round after develop's six, or of the step. */
-  const settled = (module: LowerResult): LowerResult => opening(module).built ?? module;
-  if (tried.built !== null) return tried.built.newForms === true ? settled(tried.built) : tried.built;
+  if (tried.built !== null) return tried.built;
   // Here every round is refused, and none has run again for what to say.
   if (step === undefined || from > 1 || options.lastStep === false) return tried.refusal();
   /** The settings for `on`, and those of the round `as` refused. */
@@ -595,7 +590,7 @@ export function lowerInRounds(
   const built = made.at(-1)!.built;
   if (built === null) {
     const refused = tried.refusal();
-    const opened = opening(null);
+    const opened = opening();
     if (opened.built !== null) return { ...opened.built, refusedAs: refused.diagnostics };
     const said = [toldOf(made, refused), opened.hint].filter((h) => h !== null).join("; ");
     return said === "" ? refused : withHint(refused, said);
@@ -610,5 +605,5 @@ export function lowerInRounds(
     }
     return null;
   });
-  return settled(said === undefined ? built : { ...built, refusedAs: said });
+  return said === undefined ? built : { ...built, refusedAs: said };
 }

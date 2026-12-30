@@ -5,7 +5,6 @@
 import type { IrModule, IrType, SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import * as ts from "../ts7/adapter.js";
-import { placeKey } from "../types/opened-types.js";
 import { completeTypes } from "../types/known-optional.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -21,16 +20,6 @@ export function noteOpening(L: Lowerer, a: IrType, b: IrType, loc: SrcLoc): void
   if (from.length === 1 && to.length > 0) L.openedTypes.note(from[0]!, to, loc, shapes);
 }
 
-/** Notes that no call at `loc` can convert its arguments, where one is of an
- * opened type: such a lowering is not kept. Opening does not lift this stop, so
- * a lowering without opened types notes nothing for it. */
-export function noteStrandedParams(L: Lowerer, from: IrType & { kind: "func" }, to: IrType & { kind: "func" }, loc: SrcLoc): void {
-  const { opened } = L.shapes;
-  if (opened === null) return;
-  const isOpened = (t: IrType | undefined): boolean => t?.kind === "union" && opened.holdPair(L.unions.get(t.unionId)?.arms ?? []);
-  if (to.params.some((t, i) => i < from.params.length && !L.coercibleValue(t, from.params[i]!) && (isOpened(t) || isOpened(from.params[i])))) L.openedTypes.places.add(placeKey(loc));
-}
-
 /** Notes that the program is refused at `loc` for a value of type `a` used
  * with, or as, a `b`. */
 export function noteUse(L: Lowerer, a: IrType, b: IrType, loc: SrcLoc): void {
@@ -43,7 +32,7 @@ export function notePassOver(L: Lowerer, m: IrModule | null): void {
   const { opened } = L.shapes;
   if (opened === null && !L.openedTypes.found) return;
   const ids = { shapes: L.shapes.givenIds(), unions: L.unions.givenIds() };
-  if (opened === null) L.openedTypes.noteIds(m, ids);
+  if (opened === null) L.openedTypes.lastIds = ids;
   else if (m !== null) L.openedTypes.noteOrder(m, ids, opened);
 }
 
