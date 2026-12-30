@@ -68,8 +68,10 @@
  *    That is no pair of its own: a program that only another form builds is
  *    built as it was before this one. Refused both ways, it says what the first
  *    try said, like any form. But once the rule for dynamic values has refused a
- *    module (types/phantom-crossings.ts), here or in the last step, there is no
- *    such form in any lowering after, and the program says what it said then.
+ *    module (types/phantom-crossings.ts), or the look at every place the slot is
+ *    met has (phantom-slots.ts; "the rule" below is either), here or in the last
+ *    step, there is no such form in any lowering after, and the program says
+ *    what it said then.
  * The last step has both, each pair's rounds with it before those without
  * (Tried.steps). To take it out, the second rule goes too.
  *

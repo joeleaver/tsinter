@@ -32,6 +32,7 @@ import { recordKeyResultOk, checkedDynKeyGet } from "./keyed-reads.js";
 import { arrayUnionAt, arrayUnionLength } from "./array-union.js";
 import { chainPending } from "./optional-chain.js";
 import { assertedRecvGuardFor } from "./narrowing.js";
+import { phantomAnswers, phantomRead } from "./phantom-read.js";
 
 /** `this.<m>` as the whole initializer of a field of a class in a compiled
  * npm package's JavaScript (drizzle's `$default = this.$defaultFn`). */
@@ -318,6 +319,9 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
    * `null` alone is stored as the null/undefined union — unionArmReads).
    * An arm of `ruledOut` (armsRuledOut) is not asked: a value of one that
    * reaches the read stops by name (unionArmReads).
+   * A phantom field's arm answers what the checker declares there, and not
+   * its slot, which has no more than undefined (phantom-read.ts); each arm's
+   * read then gives undefined at the join (unionArmReads).
    * Returns null when any arm cannot answer — the caller owns the fence
    * message. The caller (the property/element dispatch) maybeNarrows. */
   export function lowerUnionKeyedRead(L: Lowerer, expr: ts.Expression,
@@ -329,6 +333,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     const def = L.unions.get(unionId);
     if (!def) return null;
     const arms = ruledOut === null ? def.arms : def.arms.filter((a) => !ruledOut.has(a));
+    const phantoms = literalField === null ? null : phantomAnswers(L, expr, literalField);
     // Pass 1: per-arm declared answers, joined into the result type.
     const joinArms: IrType[] = [];
     const seen = new Set<string>();
@@ -361,7 +366,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       const declared =
         literalField !== null ? shape.fields.find((f) => f.name === literalField)?.type : undefined;
       if (declared) {
-        if (!pushAnswer(declared)) return null;
+        if (!(phantoms ?? [declared]).every(pushAnswer)) return null;
         continue;
       }
       // Runtime keys can reach the declared fields through the keyed-read
@@ -419,6 +424,10 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       const declared =
         literalField !== null ? shape.fields.find((f) => f.name === literalField)?.type : undefined;
       if (declared) {
+        if (phantoms !== null) {
+          retags = true;
+          continue;
+        }
         if (!surfaces(declared)) {
           if (declared.kind !== "union" || type.kind !== "union") return null;
           retags = true;
@@ -508,7 +517,7 @@ function unionArmReads(
       const read: IrExpr = declared
         ? { kind: "recordGet", obj, shapeId, field, type: declared, loc }
         : { kind: "recordKeyGet", obj, shapeId, key: { kind: "strLit", value: field, type: STRING, loc }, overflowOnly: true, type, loc };
-      const answer = L.coerceToExpected(read, type);
+      const answer = L.coerceToExpected(declared ? phantomRead(L, read, () => type) : read, type);
       if (!typeEquals(answer.type, type)) return null;
       result = result === null ? answer : {
         kind: "ternary",
