@@ -8,7 +8,10 @@
  *
  * The getter's own two rounds: the first leaves the types of own `declare
  * module` blocks off, and the programs built there stop, are refused or answer
- * wrongly with them on. */
+ * wrongly with them on.
+ *
+ * The keys of a spread in a map slot (#1323) have no round of their own: that
+ * lift is on in a second walk over the same rounds. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -153,6 +156,37 @@ const GETTER_PROGRAMS: [round: number, seen: string[], rows: Row[]][] = [
   ]],
 ];
 
+/** #1323: refused without the lift. */
+const KEYS = `const f = (c: boolean, v: object): Record<string, unknown> => (c ? { ...v, k: 1 } : { k: 2 });
+console.log(f(true, JSON.parse('{"b":1}') as object), f(false, {}));
+`;
+/** A `declare module` block with a type too large to map (types/map-type.ts):
+ * 2^19 paths, and each ends in a record that reaches the first again. */
+const HUGE = `declare module "@x/h" {
+${Array.from({ length: 19 }, (_, i) => `type L${i} = { a?: L${i + 1}; b?: L${i + 1} };`).join("\n")}
+type L19 = { first?: L0 };
+export interface H { x: number; big?: L0 }
+}
+`;
+/** The round is the one each has without its `f`. */
+const KEYS_PROGRAMS: typeof GETTER_PROGRAMS = [
+  [1, ["none: refused", "keys: built"], [
+    // With the getter lifted, the record would come out empty (S178, #1355).
+    { id: "one-keys-beside-a-getter-never-called", dynamic: true, files: { "lib.ts": API + PLAIN + NEVER },
+      src: `export {};\n${KEYS}const m = await import("./lib.ts");\nconsole.log(Object.keys(m.api).length, typeof m.api.press, JSON.stringify(m.api.at));` },
+  ]],
+  // The round with the types finds one of them too large. Without them it is no
+  // type of the program's, in the second walk as in the first.
+  [1, ["none: refused", "types: refused", "keys: built"], [
+    { id: "one-keys-beside-a-huge-type", entry: "main.js",
+      files: { "s.ts": `${KEYS}export {};\n`, "t.ts": `/// <reference path="./h.d.ts" />\nexport {};\n`, "h.d.ts": HUGE },
+      src: `import "./s.ts";\nimport "./t.ts";\n/** @param {import("@x/h").H} h */\nfunction f(h) { return h.x; }\ntry { console.log(f({ x: 1 })); } catch (e) { console.log("caught"); }` },
+  ]],
+  [5, ["none: refused", "field+getter: refused", "keys: refused", "field+getter+keys: built"], [
+    { id: "five-keys-and-a-getter", src: PRESS + KEYS },
+  ]],
+];
+
 /** The module of `row`, and the lowerings it took. */
 async function moduleOf(row: Row, which: string): Promise<{ bytes: Buffer; seen: string[] }> {
   const dir = join(scratch, `${row.id}-${which}`);
@@ -184,8 +218,8 @@ for (const [round, seen, rows] of PROGRAMS) {
   });
 }
 
-for (const [round, seen, rows] of GETTER_PROGRAMS) {
-  describe(`built in round ${round}, one of the getter's: ${seen.length} lowerings`, () => {
+for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...KEYS_PROGRAMS]) {
+  describe(`built in round ${round}, ${rows[0]!.id} and the like: ${seen.length} lowerings`, () => {
     for (const row of rows) {
       for (const backend of ["wasm", "wasm-native"] as const) {
         test(`${row.id} (${backend})`, async () => {
@@ -206,10 +240,10 @@ describe("with --dynamic the types stay off", () => {
       expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, "field+getter: built"]);
     }, 120_000);
     test(`after rounds that end with ${how}, and none builds`, async () => {
-      lowered.fails = { field: how, "field+getter": how, "field+getter+keys": how };
+      lowered.fails = { field: how, "field+getter": how };
       // The driver reports what a lowering throws, or throws it on.
       await expect(moduleOf(row(`dynamic-all-${how}`), "p")).rejects.toThrow("a test's");
-      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`, `field+getter+keys: ${how}`]);
+      expect(lowered.seen).toEqual(["lowered", "none: refused", `field: ${how}`, `field+getter: ${how}`]);
     }, 120_000);
   }
 });

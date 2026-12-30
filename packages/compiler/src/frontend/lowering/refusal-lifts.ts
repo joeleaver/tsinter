@@ -14,8 +14,8 @@
  * rounds and why they are in that order). A program that meets no such use is
  * lowered as if there were no lifts.
  *
- * TO LIFT ANOTHER REFUSAL: add its name to Lift and its rounds to ROUNDS
- * (lowering-rounds.ts says how), and where the refusal is about to be made,
+ * TO LIFT ANOTHER REFUSAL: add its name to Lift and have it on in the second
+ * walk (lowering-rounds.ts LATER), and where the refusal is about to be made,
  * compile the use only `if (L.refusalLifts.takes("name"))`. Ask before anything
  * that leaves a trace in the lowering (mapping a type numbers its unions): the
  * refusing lowering can be the one that is kept.

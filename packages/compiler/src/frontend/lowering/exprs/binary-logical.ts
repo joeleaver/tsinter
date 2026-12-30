@@ -17,7 +17,7 @@ import { boolArmOnlyFalse } from "./conditional.js";
 import { dynamicArms } from "./object-literal-generic.js";
 import { bindOnce } from "./operands.js";
 import { andOfUnion } from "./logical-union.js";
-import { defaultInSlotMap, intoSlotMap, slotMapType, throughOwnType } from "./slot-map.js";
+import { defaultInSlotMap, fillsMapSlot, slotMapType } from "./slot-map.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { isUnitSeq, unitEffects } from "../unit-values.js";
 
@@ -134,17 +134,19 @@ export function lowerLogicalAndOr(
       type: JSVAL, loc,
     };
   }
-  const own = L.mapTypeOf(L.typeOf(expr));
   // An object built for the map the slot wants keeps its keys (#1323): the
   // default of `(c ? { ...v } : null) || {}`, the right of `s && (c ? { ...v } : {})`.
-  const inMap = op === ts.SyntaxKind.BarBarToken ? defaultInSlotMap(L, expr, own, left, right, loc) : null;
-  if (inMap !== null) return inMap;
-  const withMap = op === ts.SyntaxKind.AmpersandAmpersandToken ? slotMapType(L, expr, own, [{ node: expr.right, value: right }]) : null;
-  if (withMap !== null && own !== null) {
-    throughOwnType(L, expr, own);
-    right = intoSlotMap(L, expr.right, right, own, withMap);
+  let withMap: IrType | null = null;
+  if (fillsMapSlot(L, expr)) {
+    const own = L.mapTypeOf(L.typeOf(expr));
+    if (op === ts.SyntaxKind.BarBarToken) {
+      const inMap = defaultInSlotMap(L, expr, own, left, right, loc);
+      if (inMap !== null) return inMap;
+    } else {
+      withMap = slotMapType(L, expr, own, [{ node: expr.right, value: right }]);
+      if (withMap !== null) right = L.coerceInto(expr.right, right, withMap);
+    }
   }
-  const target = withMap ?? own;
   if (left.type.kind === "union" || right.type.kind === "union") {
     // JS value semantics over a union: the deciding test is the ARM
     // value's ToBoolean (a per-union helper), and the result is the
@@ -154,6 +156,7 @@ export function lowerLogicalAndOr(
     // Everything else (`u && flag`, whose value would need a wider
     // re-tagged union) stays fenced — in CONDITION position those
     // shapes lower through lowerCondition's bool descent instead.
+    const target = withMap ?? L.mapTypeOf(L.typeOf(expr));
     // `u && X` whose result leaves out u's always-truthy arms
     // (logical-union.ts): the shared shape below would coerce them.
     if (
@@ -266,6 +269,7 @@ export function lowerLogicalAndOr(
     // types the RESULT as one union both operands coerce into — the
     // same lift the union-operand path above takes, arriving here
     // with two plain arm values instead.
+    const target = withMap ?? L.mapTypeOf(L.typeOf(expr));
     if (target?.kind === "union") {
       L.requireTruthyUnion(target.unionId, expr);
       return {

@@ -348,7 +348,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     const evolved = evolvedArrayType(L, decl);
     const given = decl.initializer;
     // (Without an annotation the local has the type its initializer has.)
-    const declared = decl.type !== undefined ? (L.mapTypeOf(L.typeOf(decl.name)) ?? undefined) : undefined;
+    const declared = decl.type !== undefined ? () => L.mapTypeOf(L.typeOf(decl.name)) ?? undefined : undefined;
     try {
       init = evolved !== null ? L.lowerExprExpecting(decl.initializer, evolved) : declaredListMap(L, decl) ?? inSlot(L, given, declared, () => L.lowerExpr(given));
     } catch (e) {

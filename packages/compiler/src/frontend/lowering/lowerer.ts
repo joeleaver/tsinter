@@ -114,16 +114,12 @@ export class Lowerer extends LowererTypeState {
   readonly keptDefaults: KeptDefaults;
   readonly lostDefaults = new WeakMap<IrExpr, ts.BinaryExpression | null>();
   keepsDefault = false;
-  /** The slots being filled, by the expression whose value goes in (exprs/slot-map.ts). */
+  /** The slots being filled, by the expression whose value goes in; none in a
+   * lowering without the lift (exprs/slot-map.ts). */
   readonly slots = new Map<ts.Expression, Slot>();
   /** The spreads built for a map beside a typed record, and the type they are
    * judged by (exprs/slot-map.ts entersMap, width-collect.ts noteSpreadExit). */
   readonly besideRecord = new WeakMap<object, IrType>();
-  /** The expressions built as a slot's map, and the type each had else (exprs/slot-map.ts). */
-  readonly replacedTypes = new WeakMap<ts.Expression, IrType>();
-  /** The object literals held in a local, by the read of it (exprs/slot-map.ts
-   * intoSlotMap): what an exit of the read is judged by. */
-  readonly heldLiterals = new WeakMap<object, IrExpr>();
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
   /** LowererMode.generics, and the generic functions this pass gave an

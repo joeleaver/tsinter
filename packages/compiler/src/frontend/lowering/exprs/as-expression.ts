@@ -221,7 +221,7 @@ export function jsonDocCopyDrops(L: Lowerer, value: ts.Expression, target: IrTyp
           ((narrowed.kind === "dyn" || (L.sharedDynamic && narrowed.kind === "jsval")) && isJsSourceFile(expr.getSourceFile())));
       if (!bridged) L.unsupported("SC1063", expr);
     }
-    const inner = inSlot(L, expr.expression, castSlot(L, expr), () => L.lowerExpr(expr.expression));
+    const inner = inSlot(L, expr.expression, () => castSlot(L, expr), () => L.lowerExpr(expr.expression));
     if (inner.type.kind !== "dyn" && inner.type.kind !== "jsval") {
       // A STATIC value cast `as any` is the explicit island entrance.
       const targetTs0 = L.checker.getTypeFromTypeNode(expr.type);
