@@ -2,7 +2,7 @@
  * dynamic value (GH #1317).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { messageClassName, typeKey } from "../../../../ir/nodes.js";
+import { messageClassName, messageText, typeKey, type IrMessageStep } from "../../../../ir/nodes.js";
 import type { ClassMeta } from "../../../shared/class-graph.js";
 import { CI_PRE, CLASS_VT } from "../../classes.js";
 import type { Code } from "../../code.js";
@@ -12,15 +12,14 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const dynViewTextPart = {
-  /** `(d) -> str`: V8's text for the class instance view `d` holds, `#<C>`,
-   * or `[object Object]` for one of a class without a name or with a
-   * `toString` of its own or inherited; null for any other view. The
-   * instance's RUN-TIME class decides, not the class whose factory made the
-   * view: that can be its base's (a class expression registered after it).
-   * A class in a hierarchy is told by its instance's vt, a standalone one by
-   * the view's type key, as emitViewOfClassTest does. (A static `name`
-   * changes nothing here, in V8 too.) Null too for a class
-   * whose instances don't tell (IrClassDef.toStringMember "unsure"). */
+  /** `(d) -> str`: V8's text for the class instance view `d` holds, by its
+   * class's steps (IrClassDef.messageSteps) and name; null for any other
+   * view, and where a step is "unsure". The instance's RUN-TIME class
+   * decides, not the class whose factory made the view: that can be its
+   * base's (a class expression registered after it). A class in a hierarchy
+   * is told by its instance's vt, a standalone one by the view's type key,
+   * as emitViewOfClassTest does. (A static `name` changes nothing here, in
+   * V8 too.) */
   classViewTextHelper(): number {
     if (this.classViewTextFn !== null) return this.classViewTextFn;
     const idx = this.mb.declareFunc(this.mb.funcType([this.dyn.dynRef()], [this.strRef]), "%w.dyn.classViewText");
@@ -30,15 +29,16 @@ export const dynViewTextPart = {
     const id = this.wlocal(w, I32);
     const answer = (metas: ClassMeta[], idOf: (m: ClassMeta) => number): void => {
       for (const meta of metas) {
-        const { toStringMember } = meta.def;
-        const name = messageClassName(meta.def);
         c.localGet(id);
         c.i32Const(idOf(meta));
         c.i32Eq();
         c.ifVoid();
-        if (toStringMember === "late") this.lateToStringText(c, meta);
-        if (toStringMember === "unsure") c.refNull(this.strType);
-        else this.pushStrLitInto(c, toStringMember === true || name === "" ? "[object Object]" : `#<${name}>`);
+        const steps = meta.def.messageSteps ?? [];
+        const settled = steps.findIndex((s) => s.when !== "late");
+        for (const s of settled < 0 ? steps : steps.slice(0, settled)) this.lateMemberText(c, meta, s);
+        const last = steps[settled];
+        if (last?.when === "unsure") c.refNull(this.strType);
+        else this.pushStrLitInto(c, last?.text ?? messageText(messageClassName(meta.def)));
         c.return_();
         c.end();
       }
@@ -69,21 +69,21 @@ export const dynViewTextPart = {
   },
 
   /** In that helper: answers for an instance of `meta` that something gave
-   * its `toString`, read off the instance's own slot. */
-  lateToStringText(c: Code, meta: ClassMeta): void {
+   * the step's member, read off the instance's own slot. */
+  lateMemberText(c: Code, meta: ClassMeta, { member, text }: IrMessageStep): void {
     const name = meta.def.name;
     const info = this.classes.info(name, undefined, true);
     if (info === null) return; // no emitted shape, so no instances
-    const at = info.fieldIndex.get("toString");
-    const type = info.fieldType.get("toString");
-    if (at === undefined || type === undefined) throw new Error(`class '${name}' has no 'toString' slot`);
+    const at = info.fieldIndex.get(member);
+    const type = info.fieldType.get(member);
+    if (at === undefined || type === undefined) throw new Error(`class '${name}' has no '${member}' slot`);
     this.dyn.viewField(c, (x) => x.localGet(0), VIEW_TOKEN);
     c.refCast(info.struct);
     c.structGet(info.struct, at);
     this.emitIsUndefOnStack(type, c);
     c.i32Eqz();
     c.ifVoid();
-    this.pushStrLitInto(c, "[object Object]");
+    this.pushStrLitInto(c, text);
     c.return_();
     c.end();
   },
@@ -92,6 +92,6 @@ export const dynViewTextPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     classViewTextHelper: (typeof dynViewTextPart)["classViewTextHelper"];
-    lateToStringText: (typeof dynViewTextPart)["lateToStringText"];
+    lateMemberText: (typeof dynViewTextPart)["lateMemberText"];
   }
 }

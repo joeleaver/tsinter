@@ -42,7 +42,7 @@ import { classValueRef, memberNameGuards } from "./statics.js";
    * name only; a getter has no lowering). In Node that static decides, never
    * the class's place, so this stays the narrow rule it always was: the
    * name of a variable, a parameter, an `=` or an identifier key, else "". */
-  function nameBesideStatic(expr: ts.ClassExpression): string {
+  export function nameBesideStatic(expr: ts.ClassExpression): string {
     let p: ts.Node = expr.parent;
     while (ts.isParenthesizedExpression(p)) p = p.parent;
     const plain = ts.isPropertyAssignment(p) ? ts.isIdentifier(p.name)

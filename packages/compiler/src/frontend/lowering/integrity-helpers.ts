@@ -23,13 +23,13 @@
  * sealed, one accessor already decides the answer, so no data field is
  * asked about (nor stopped on). */
 import {
-  BOOL, F64, JSVAL, STRING, arrayOf, isUnitType, messageClassName,
+  BOOL, F64, JSVAL, STRING, arrayOf, isUnitType, messageClassName, messageText,
   type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
-import { prototypeHasToString } from "./class-to-string-member.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import { dualMembersOf } from "./dual-shape.js";
 import { plainFieldPresent } from "./exprs/holes.js";
+import { asDynOperand } from "./exprs/unary.js";
 import type { Presence, PresenceTable } from "./integrity-presence.js";
 import type { Lowerer } from "./lowerer.js";
 import { orderedPresence } from "./record-order/key-walk.js";
@@ -84,18 +84,28 @@ export function descendantsOf(info: ClassInfo): ClassInfo[] {
   return out;
 }
 
-/** How V8 names `o`, an instance of exactly `c`, in a message: `#<C>`, or
- * `[object Object]` for an anonymous class and for an instance with a
- * `toString` that is not Object.prototype's: one on its class's prototypes,
- * or a field that is its property by now (integrity-presence.ts). */
+/** How V8 names `o`, an instance of exactly `c`, in a message: the text of
+ * the first of the class's steps (class-message-steps.ts) whose member `o`
+ * has, else its class's name. A field is a member once it is a property of
+ * `o` (integrity-presence.ts). */
 function instanceName(L: Lowerer, o: IrExpr, c: ClassInfo, presence: PresenceTable, loc: SrcLoc): IrExpr {
-  const plain = str("[object Object]", loc);
-  const name = messageClassName(c.def);
-  if (name === "" || prototypeHasToString(L, c)) return plain;
-  const named = str(`#<${name}>`, loc);
-  if (!c.fields.has("toString")) return named;
-  const p = presence.presenceOf(c.def.name, "toString");
-  return p === null ? plain : { kind: "ternary", cond: isProperty(o, p, loc), then: plain, else_: named, type: STRING, loc };
+  let out: IrExpr = str(messageText(messageClassName(c.def)), loc);
+  const pick = (cond: IrExpr, then: IrExpr, else_: IrExpr): IrExpr => ({ kind: "ternary", cond, then, else_, type: STRING, loc });
+  for (const { member, when, text, noFunction } of [...(c.def.messageSteps ?? [])].reverse()) {
+    const type = c.fields.get(member);
+    if (when !== "prototype" && type === undefined) continue;
+    let has: IrExpr = str(text, loc);
+    if (type !== undefined && noFunction !== undefined && noFunction !== text) {
+      const self: IrType = { kind: "object", className: c.def.name };
+      const obj: IrExpr = o.type.kind === "object" && o.type.className !== c.def.name ? { kind: "downcast", value: o, type: self, loc } : o;
+      const value = asDynOperand({ kind: "fieldGet", obj, className: c.def.name, field: member, type, loc });
+      has = pick({ kind: "dynTest", test: "function", value, type: BOOL, loc }, has, str(noFunction, loc));
+    }
+    if (out.kind === "strLit" && has.kind === "strLit" && out.value === has.value) continue;
+    const p = when === "prototype" ? null : presence.presenceOf(c.def.name, member);
+    out = p === null ? has : pick(isProperty(o, p, loc), has, out);
+  }
+  return out;
 }
 
 /** "The class field whose presence `p` records is a property of `o`". */

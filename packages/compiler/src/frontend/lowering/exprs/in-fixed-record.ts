@@ -3,7 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, type IrExpr, type IrStmt, type IrType, STRING, type SrcLoc, UNDEFINED_T, isUnitType } from "../../../ir/nodes.js";
-import { toStringMayBeUnsure } from "../class-to-string-member.js";
+import { messageMayBeUnsure } from "../class-message-steps.js";
 import { programUsesSymbols } from "../objmodel/keys.js";
 import { orderedPresence } from "../record-order/key-walk.js";
 import { plainFieldPresent } from "./holes.js";
@@ -67,8 +67,8 @@ export function lowerKeyInFixedRecord(L: Lowerer, expr: ts.BinaryExpression, loc
   const recv = L.lowerExpr(expr.right);
   if (recv.type.kind !== "record" || !fixed(recv.type)) return null;
   const thrower = key.type.kind === "dyn" && mayHoldSlotUndef(recv);
-  // Its text names an object key by whether that has a `toString`.
-  if (thrower && toStringMayBeUnsure(L)) return null;
+  // Its text names an object key by its class and its own members.
+  if (thrower && messageMayBeUnsure(L)) return null;
   const shape = L.shapes.get(recv.type.shapeId)!;
   const has = (r: IrExpr, k: IrExpr): IrExpr => otherKeyIn(L, r, shape, keyText(L, k, expr.left, loc), (read) => fieldPresent(L, read, loc), loc, true);
   return heldFirst(L, key, [recv], "%rkk", loc, (k) => {

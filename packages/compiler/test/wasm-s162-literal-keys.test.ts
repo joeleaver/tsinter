@@ -587,8 +587,13 @@ const more = { "a-b": class { n = 1; toString() { return "x"; } }, "c-d": class 
 const cold = new more["a-b"](); Object.freeze(cold); try { cold.n = 2; } catch (e) { console.log((e as Error).message); }
 class Up { n = 1; constructor() { Object.freeze(this); try { this.n = 2; } catch (e) { console.log((e as Error).message); } } } class Down extends Up { toString = () => "d"; }
 try { new Down(); } catch (e) { console.log((e as Error).message); } console.log(JSON.stringify(more["c-d"].name));` },
-  { id: "1317-inherited", src: `${K1317}\nconsole.log(isSize("large"));\nconsole.log(isSize("toString"));`,
-    fence: { text: /^tsinter: unsupported: 'in' with a key naming an Object\.prototype member the record does not own \(Node answers true .* SEMANTICS\.md S015\) \[SC1090 at [^\]]*main\.ts:2\]$/, stdout: "true\n" } },
+  // before the stop: a `constructor` of a frozen instance's own that is no function takes the class's name out of the message, as in Node
+  { id: "1317-inherited", src: `${K1317}\nimport { Null, Text } from "./m.js"; const a = new Null(); Object.freeze(a); try { a.n = 2; } catch (e) { console.log((e as Error).message); }
+const b = new Text(); Object.freeze(b); try { b.n = 2; } catch (e) { console.log((e as Error).message); }
+console.log(isSize("large"));\nconsole.log(isSize("toString"));`,
+    files: { "m.js": `const o = { "a-b": class { constructor() { this.n = 1; this.constructor = null; } } }; export const Null = o["a-b"];
+class B { constructor() { this.n = 1; this.constructor = "x"; } } export class Text extends B {}\n` },
+    fence: { text: /^tsinter: unsupported: 'in' with a key naming an Object\.prototype member the record does not own \(Node answers true .* SEMANTICS\.md S015\) \[SC1090 at [^\]]*main\.ts:2\]$/, stdout: `${"Cannot assign to read only property 'n' of object '[object Object]'\n".repeat(2)}true\n` } },
   { id: "1317-narrower", src: `const wide = { a: 1, b: 2 }; const has = (r: { a: number }, k: string): boolean => k in r;\nconsole.log(has(wide, "a"));\nconsole.log(has(wide, "b"));`,
     fence: { text: /^tsinter: unsupported: 'in' with a key this record may have lost in a copy \(SEMANTICS\.md S125\) \[SC1090 at [^\]]*main\.ts:1\]$/, stdout: "true\n" } },
 ];
