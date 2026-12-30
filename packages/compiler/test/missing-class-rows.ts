@@ -1,6 +1,7 @@
 /* GH #1199 (SEMANTICS.md S119): a missing generator, class value, record,
  * tuple, codec and weak target. Each row is a rule: Node's text, the operands
- * that run before it, and that a value which is there still works. */
+ * that run before it, and that a value which is there still works. The last is
+ * about where a loop's one test stands (backend/shared/missing/once.ts). */
 import type { Row } from "./two-lane-rows.js";
 
 const HEAD = `const arg = <T>(s: string, v: T): T => { console.log("arg " + s); return v; };
@@ -51,4 +52,20 @@ t("encode", () => miss<TextEncoder>().encode(arg("s", "x"))); t("decode", () => 
 t("promise", () => { void new Promise<number>(miss<(r: (v: number) => void) => void>()); return 0; });
 t("map", () => wm.set(miss<O>(), arg("v", 1)).get(o)); t("symbol or object", () => either.set(miss<O | symbol>(), arg("v", 1)).get(o)); t("set", () => ws.add(miss<O>()).has(o)); t("there", () => wm.set(o, 2).get(o));
 t("weak ref", () => new WeakRef<O>(miss<O>())); t("deref", () => miss<WeakRef<O>>().deref()); t("register", () => { fr.register(miss<O>(), { n: arg("held", 2) }); return 0; });`),
+  row("tuple or record in a loop, tested once", `type P = [number, number, number]; type R = Record<string, number>; const p: P = [1, 2, 3], up = miss<P>(), ur = miss<R>(), ks = ["a", "b", "c"];
+const both = (name: string, f: (p: P) => unknown): void => { t(name, () => f(p)); t("missing " + name, () => f(up)); };
+both("bound", (p) => { let s = 0; for (let i = 0; i < p.length; i++) s += p[i]!; return s; });
+both("inner bound", (p) => { let s = 0; for (let k = 0; k < 2; k++) { console.log(k); for (let i = 0; i < p.length; i++) s += k ^ i; } return s; });
+both("after a call", (p) => { let s = 0; for (let i = 0; arg("i", i) < p.length; i++) s++; return s; });
+both("zero times", (p) => { let s = 0; for (let k = 0; k < 0; k++) s += p.length; return s; });
+both("start seen", (p) => { let i = 9; try { for (i = 0; i < p.length; i++); } catch (e) { console.log(String(e)); } return i; });
+both("too early", (p) => { const g = (): number => { let s = 0; for (let i = first; i < p.length; i++) s++; return s; }; if (ks.length === 3) return g(); const first = 1; return first; });
+both("changed", (p) => { let s = 0; for (let i = 0; i < p.length; i++) { s++; if (i === 1) p = up; } return s; });
+both("changed by a closure", (p) => { const drop = (): void => { p = up; }; let s = 0; for (let i = 0; i < p.length; i++) { s++; if (i === 1) drop(); } return s; });
+both("left early", (p) => { let s = 0; out: for (let k = 0; k < 3; k++) { if (k === 1) break out; try { s += p.length; } finally { console.log("fin", k); } } return s; });
+class H { p: P = [4, 5, 6]; } const held = (h: H): number => { let s = 0; for (let i = 0; i < h.p.length; i++) { s++; if (i === 1) h.p = up; } return s; }; t("field changed", () => held(new H()));
+const mk = (): R => ({ a: 1, b: 2 }), each = (name: string, f: (r: R) => unknown): void => { t(name, () => f(mk())); t("missing " + name, () => f(ur)); };
+each("read by a key", (r) => { let s = 0; for (const k of ks) { console.log(k); if (k !== "c") s += r[k]!; } return s; });
+each("written by a key", (r) => { for (const k of ks) r[arg("k", k)] = arg("v", 1); return Object.keys(r); });
+each("dropped by the key", (r) => { const o = r; for (let i = 0; i < 2; i++) r[(r = ur, "a")] = 5; return o.a; });`),
 ];

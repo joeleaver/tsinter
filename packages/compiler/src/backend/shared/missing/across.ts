@@ -60,6 +60,8 @@ export function proveModule(mod: IrModule): ModuleProof {
   for (const fn of mod.functions) eachNode(fn.body, (n) => (found ||= judged(n["type"] as IrType | undefined)));
   if (!found) {
     const alone = new Map<IrFunction, (e: IrExpr) => boolean>();
+    // (once.ts asks for tuples and records too)
+    let written: ReadonlySet<string> | null = null;
     return {
       of(fn) {
         let ask = alone.get(fn);
@@ -69,10 +71,10 @@ export function proveModule(mod: IrModule): ModuleProof {
         }
         return ask;
       },
-      once: () => false,
+      once: (fn, id) => writtenOnce((written ??= writtenLocals(mod, new Map(mod.functions.map((f) => [f.name, f])))), fn, id),
       kept: () => false,
       answers: () => false,
-      missReads: false,
+      missReads: mod.undefSlots === true,
     };
   }
   const byName = new Map(mod.functions.map((fn) => [fn.name, fn]));
@@ -172,13 +174,16 @@ export function proveModule(mod: IrModule): ModuleProof {
       if (locals === undefined) asked.set(fn.name, (locals = localsOf(fn)));
       return isPresent(e, locals, across);
     },
-    once: (fn, id) => !written.has(at(fn.name, id)) && (id === "this.0" || fn.locals.some((l) => l.id === id && l.tdz !== true)),
+    once: (fn, id) => writtenOnce(written, fn, id),
     kept: (read) =>
       across.kept.has(read.kind === "fieldGet" ? across.fieldKey(read["className"] as string, read["field"] as string) : recordKey(read["shapeId"] as string, read["field"] as string)),
     answers: (name) => across.results.has(name),
     missReads: mod.undefSlots === true,
   };
 }
+
+const writtenOnce = (written: ReadonlySet<string>, fn: IrFunction, id: string): boolean =>
+  !written.has(at(fn.name, id)) && (id === "this.0" || fn.locals.some((l) => l.id === id && l.tdz !== true));
 
 /** The locals some statement assigns after their declaration, a captured one
  * wherever it is captured. */

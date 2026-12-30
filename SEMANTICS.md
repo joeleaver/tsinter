@@ -10853,7 +10853,8 @@ TextEncoder, TextDecoder or StringDecoder throws at its use, a missing object
 given to `WeakMap.set`, `WeakSet.add`, `new WeakRef` or
 `FinalizationRegistry.register` as a missing symbol does, and a missing record
 at `r[k]` and `r[k] = v`, naming the key. A missing tuple throws at `t.length`,
-in a `for…of` and in every destructuring, the empty pattern included.
+in a `for…of` and in every destructuring, the empty pattern included. `r[k]` and
+`t.length` in a loop are tested once, like a typed array.
 In library mode a missing string, boolean or typed array given to a host
 function, or a missing typed array answered to the host where the interface says
 `list<u8>`, stops by name (S122).
