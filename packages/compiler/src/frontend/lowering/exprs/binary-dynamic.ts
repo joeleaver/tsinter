@@ -17,6 +17,22 @@ import {
 import { viewableClass } from "../class-views.js";
 import { isJsSourceFile } from "../../program.js";
 
+/** A typed value as the one dynamic value it is to dynamic code, so that the
+ * whole-dyn strict equality answers identity as Node does; null where a value
+ * has no such box. A class instance (`picked === a`, where `picked` came out
+ * of a dynamic `a || b`) is its live view (class-views.ts), one per instance;
+ * a RegExp (`BLOCK_RE === CJKT_WIDE_RE` over a regex read back out of an
+ * `any[]`) is shared by reference, its one island box. */
+export function boxedForEquality(L: Lowerer, e: IrExpr): IrExpr | null {
+  if (!L.sharedDynamic || e.type.kind === "dyn") return null;
+  if (e.type.kind === "regex" && L.regexSharesIntoDynamic()) {
+    return { kind: "dynFromJsval", value: L.jsvalLiftExpr(e, e.loc), type: DYN, loc: e.loc };
+  }
+  if (viewableClass(L, e.type) === null) return null;
+  const box = L.coerceToExpected(e, DYN);
+  return box.type.kind === "dyn" ? box : null;
+}
+
 // Operators with a checked-dynamic (dyn) operand, both operands already
 // lowered.
 export function lowerDynBinary(
@@ -52,40 +68,17 @@ export function lowerDynBinary(
     // normalizePricing filter): a guarded kind test + payload compare,
     // JS-exact (strict equality never coerces; a non-matching dyn kind
     // answers false). dyn vs dyn keeps the fence below.
-    // A class instance beside a dynamic value (`picked === a`, where
-    // `picked` came out of a dynamic `a || b`): the instance is its
-    // live view (class-views.ts), one dynamic value per instance, so
-    // the whole-dyn strict equality answers identity as Node does.
-    if (L.sharedDynamic) {
-      const typedSide = left.type.kind === "dyn" ? right : left;
-      // A RegExp beside a dynamic value (`BLOCK_RE === CJKT_WIDE_RE`
-      // over a regex read back out of an `any[]`): shared by reference
-      // into dynamic code (its one island box), so the whole-dyn strict
-      // equality answers identity as Node does.
-      if (typedSide.type.kind === "regex" && L.regexSharesIntoDynamic()) {
-        const asDyn: IrExpr = { kind: "dynFromJsval", value: L.jsvalLiftExpr(typedSide, typedSide.loc), type: DYN, loc: typedSide.loc };
-        return {
-          kind: "dynScalarEq",
-          left: typedSide === left ? asDyn : left,
-          right: typedSide === right ? asDyn : right,
-          ...(negated ? { negated: true as const } : {}),
-          type: BOOL,
-          loc,
-        };
-      }
-      if (typedSide.type.kind !== "dyn" && viewableClass(L, typedSide.type) !== null) {
-        const asDyn = L.coerceToExpected(typedSide, DYN);
-        if (asDyn.type.kind === "dyn") {
-          return {
-            kind: "dynScalarEq",
-            left: typedSide === left ? asDyn : left,
-            right: typedSide === right ? asDyn : right,
-            ...(negated ? { negated: true as const } : {}),
-            type: BOOL,
-            loc,
-          };
-        }
-      }
+    const typedSide = left.type.kind === "dyn" ? right : left;
+    const asDyn = boxedForEquality(L, typedSide);
+    if (asDyn !== null) {
+      return {
+        kind: "dynScalarEq",
+        left: typedSide === left ? asDyn : left,
+        right: typedSide === right ? asDyn : right,
+        ...(negated ? { negated: true as const } : {}),
+        type: BOOL,
+        loc,
+      };
     }
     const dynSide = left.type.kind === "dyn" ? left : right;
     const scalarSide = dynSide === left ? right : left;

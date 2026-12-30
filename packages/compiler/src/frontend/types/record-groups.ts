@@ -4,6 +4,7 @@
  * discovery caps, and the signals the walk throws. */
 import * as ts from "../ts7/adapter.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
+import { WalkTable } from "./pass-memory.js";
 
 /** Thrown at a back-reference to an interface on the stack; its own frame
  * catches it (mapRecordType). Not an Error: control flow only. */
@@ -12,7 +13,7 @@ export class GroupSignal {
 }
 
 /** Interfaces whose group could not map as one: they walk per path. */
-export const groupFallback = new WeakSet<ts.Type>();
+export const groupFallback = new WalkTable<ts.Type>("record group mapped per path");
 
 /** Lowerer hook frames active (withMapperHook), and the depth each
  * record frame on the stack entered at. A GroupSignal never crosses a
