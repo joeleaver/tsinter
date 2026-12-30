@@ -2,15 +2,14 @@
  * length is known, so each of its items is an argument of its own. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import type { IrExpr, IrStmt, IrType, SrcLoc } from "../../../ir/nodes.js";
+import type { IrExpr, IrStmt, IrType } from "../../../ir/nodes.js";
 import { typeKey } from "../../../ir/nodes.js";
-import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
-import { npmStaticPackageOfPath } from "../../npm-static.js";
 import { locOf } from "../../program.js";
-import { descendantsOf } from "../integrity-helpers.js";
+import type { ClassInfo } from "../classes/class-info.js";
 import { droppableStatic, pureReemittable } from "../exprs/operands.js";
 import { presentIterableObject } from "../exprs/present.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { extensionHoldsFunction } from "./function-holders.js";
 import { v8ListSpreadMessage, v8Source } from "./call-printer.js";
 
 /** One argument of a call being completed:
@@ -113,44 +112,20 @@ export function argumentInto(L: Lowerer, arg: Exclude<Argument, { spread: unknow
     L.unsupported("SC1090", arg.from, `spreading an 'any' item of a tuple into a '${L.fmt(type)}' parameter`);
   }
   // A function entering dynamic code takes its name from that expression too.
-  if (dynamic(type)) refuseFunctionItem(L, arg.from, arg.ir.type);
+  if (dynamic(type) && holdsFunction(L, arg.ir.type)) {
+    L.unsupported("SC1090", arg.from, "spreading a function in a tuple into an 'any' parameter (its name would be lost)");
+  }
   return L.coerceInto(arg.from, arg.ir, type);
 }
 
-const FUNCTION_ITEM = "spreading a function in a tuple into an 'any' parameter (its name would be lost)";
-
-/** The items that hold an instance of a class, checked again when every class
- * is known: a class expression that extends the item's may come later. */
-const classItems = new WeakMap<Lowerer, { type: IrType; loc: SrcLoc }[]>();
-
-/** Refuses an item of type `t` that can be, or hold, a function. */
-function refuseFunctionItem(L: Lowerer, spread: ts.SpreadElement, t: IrType): void {
-  if (reaches(L, t, "func")) L.unsupported("SC1090", spread, FUNCTION_ITEM);
-  if (!reaches(L, t, "object")) return;
-  // A package's own code stops where it runs, which a refusal at the end of
-  // the build cannot do.
-  if (npmStaticPackageOfPath(spread.getSourceFile().fileName) !== null) L.unsupported("SC1090", spread, FUNCTION_ITEM);
-  const items = classItems.get(L) ?? [];
-  items.push({ type: t, loc: locOf(spread) });
-  classItems.set(L, items);
-}
-
-/** refuseFunctionItem for the classes registered since. */
-export function finishClassItems(L: Lowerer): void {
-  for (const { type, loc } of classItems.get(L) ?? []) {
-    if (reaches(L, type, "func")) L.pushDiag(unsupportedDiag("SC1090", loc, FUNCTION_ITEM));
-  }
-  classItems.delete(L);
-}
-
-/** Can a value of type `t` be, or hold, one of type kind `kind`? An instance
- * may be one of any subclass known so far. */
-function reaches(L: Lowerer, t: IrType, kind: IrType["kind"], seen = new Set<string>()): boolean {
-  if (t.kind === kind) return true;
+/** Can a value of type `t` be, or hold, a function? An instance may
+ * be one of any class that extends its own. */
+function holdsFunction(L: Lowerer, t: IrType, seen = new Set<string>()): boolean {
+  if (t.kind === "func") return true;
   const key = typeKey(t);
   if (seen.has(key)) return false;
   seen.add(key);
-  const go = (u: IrType): boolean => reaches(L, u, kind, seen);
+  const go = (u: IrType): boolean => holdsFunction(L, u, seen);
   switch (t.kind) {
     case "record": {
       const shape = L.shapes.get(t.shapeId);
@@ -165,7 +140,12 @@ function reaches(L: Lowerer, t: IrType, kind: IrType["kind"], seen = new Set<str
       return (L.unions.get(t.unionId)?.arms ?? []).some(go);
     case "object": {
       const info = L.classes.get(t.className);
-      return info !== undefined && [info, ...descendantsOf(info)].some((c) => c.def.fields.some((f) => go(f.type)));
+      if (info === undefined) return false;
+      if ([...info.fields.values()].some(go)) return true;
+      for (let c: ClassInfo | null = info; c !== null; c = c.base) {
+        for (const [name, m] of c.methods) if (name.startsWith("get:") && go(m.ret)) return true;
+      }
+      return extensionHoldsFunction(L, info);
     }
     default:
       return false;

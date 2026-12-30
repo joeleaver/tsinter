@@ -34,6 +34,8 @@ interface Out {
 interface Row {
   id: string;
   src: string;
+  /** The program's other files, by name. */
+  files?: Record<string, string>;
 }
 
 const ROWS: Row[] = [
@@ -128,13 +130,44 @@ const ROWS: Row[] = [
       'const fn = fs[0]!;\n' +
       'said(() => fn(...pair()));',
   },
+  {
+    id: "GH1319-03 a refused spread in a JavaScript file stops where it runs, whenever the class that refuses it is met",
+    files: {
+      "k.ts": "export class K { v = 1; }\nexport const tup = (): [K, number] => [new K(), 8];",
+      "m.js":
+        'import { tup } from "./k.ts";\n' +
+        "export function ok() { return 1; }\n" +
+        "export class U { /** @param {any} a @param {number} n */ f(a, n) { return a.v + n; } }\n" +
+        "export function bad() { const u = new U(); return u.f(...tup()); }",
+    },
+    src:
+      'import { ok, bad } from "./m.js";\n' +
+      'import { K } from "./k.ts";\n' +
+      "class G<T> extends K { constructor(public cb: T) { super(); } }\n" +
+      "const three = (): number => 3;\n" +
+      "console.log(ok(), new G(three).cb());\n" +
+      "if (process.argv.length > 99) console.log(bad());",
+  },
 ];
+
+/** Refused by name: the function in a subclass's field would lose its name.
+ * The subclass is a class expression below the call. */
+const REFUSED: Row = {
+  id: "GH1319-04 an instance whose subclass holds a function, into an 'any' parameter",
+  src:
+    "class K { v = 1; }\n" +
+    "const name = (a: any, n: number): string => String(a.cb?.name) + n;\n" +
+    "const go = (k: K): string => { const t: [K, number] = [k, 8]; return name(...t); };\n" +
+    "const M = class extends K { cb = (): number => 3; };\n" +
+    "console.log(go(new M()));",
+};
 
 function write(row: Row, backend: string): string {
   const dir = join(scratch, `${row.id.split(" ")[0]}-${backend}`);
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, "main.ts");
   writeFileSync(entry, row.src + "\n");
+  for (const [name, text] of Object.entries(row.files ?? {})) writeFileSync(join(dir, name), text + "\n");
   return entry;
 }
 
@@ -171,6 +204,10 @@ async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
 describe("tuple spreads into array literals and calls (wasm lane vs Node)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
     await check(row, "wasm");
+  });
+  test(REFUSED.id, async () => {
+    const res = await compile(write(REFUSED, "refused"), { outPath: join(scratch, "refused.wasm"), outDir: scratch, backend: "wasm" });
+    expect(res.ok ? [] : res.diagnostics.map((d) => d.message)).toEqual([expect.stringContaining("spreading a function in a tuple into an 'any' parameter")]);
   });
 });
 
