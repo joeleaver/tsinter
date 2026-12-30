@@ -2,9 +2,10 @@
  * every function body records the copy sites, dynamic crossings, writes,
  * identity tests, escapes and binding uses into the pass state. */
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
-import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
+import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MERGE_HELPER, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
 import type { Mode, Site, WidthCx } from "./width-cx.js";
 import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, isSpread, noteDynSearch, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
+import { isUnitConstant, noteDynEquality, noteUnseen, settleUnseen } from "./width-unseen.js";
 
 /** Visits `n`; `mode` says where a VALUE found directly here sits in
  * its nearest kinded parent: a transparent position ("t"), a read-only
@@ -53,6 +54,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       outer["localId"] === lid.slice(0, -"%spec.t".length);
     const specView = repoint || /^%view\./.test(cx.curFn);
     escape(cx, t, mode === "w", viewArg, specView);
+    if (parent?.["kind"] === "call" && MERGE_HELPER.test(parent["callee"] as string)) cx.mergeArgs.push({ t, view: viewArg, spec: specView });
   }
   if (k === "varRef" && parent) {
     // A pass-through check answers its argument: the use is its own
@@ -118,6 +120,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     });
   }
   noteDynNode(cx, r, parent, pkey);
+  noteUnseen(cx, r);
   let kids: readonly string[] = Object.hasOwn(TRANSPARENT, k) ? TRANSPARENT[k]! : [];
   let rest: Mode = PRINT_KINDS.has(k) || KEYS_KINDS.has(k) ? "r" : "w";
   switch (k) {
@@ -143,7 +146,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
         kids = ["args"];
       } else if (transparentCallee(cx, callee)) kids = ["args"];
       else if (ORDER_HELPER.test(callee)) kids = ["args"]; // bookkeeping: lets nothing go, observes nothing
-      else if (PRINT_HELPER.test(callee) || KEYS_HELPER.test(callee)) rest = "r";
+      else if (PRINT_HELPER.test(callee) || KEYS_HELPER.test(callee) || MERGE_HELPER.test(callee)) rest = "r";
       break;
     }
     case "recordGet":
@@ -490,19 +493,11 @@ function noteDynNode(cx: WidthCx, r: Record<string, unknown>, parent: Record<str
       else if (JS_WRITING_OPS.has(op) && (args.slice(1).some((a) => passesJs(cx, a)) || r["recvThis"] === true)) noteDynWrite(cx, null);
       // `l.includes(x)` over a dynamic array (an `unknown[]`, an `object[]`).
       if ((op === "callMethod" || op === "optCallMethod") && DYN_IDENTITY.has(r["name"] as string) && args[0] && args[1]) noteDynSearch(cx, args[0], args[1]);
+      // (Beside the constant `null` or `undefined` it is a test for that
+      // value, which no copy answers differently: GH #1330.)
       if (op === "eq" || op === "neq") {
-        cx.dynIdentity = true;
-        cx.dynIdentityOps.push(null);
-        // An operand that is a typed composite's view (or marshal) is an
-        // identity test on that type: a copy of it compares unequal where
-        // JavaScript's one object compares equal (U1a).
-        for (const a of args) {
-          const viewed = a.kind === "call" && /^%view\.\d+$/.test(a.callee) ? a.args[0] : a.kind === "jsMarshal" ? a.value : undefined;
-          if (viewed !== undefined && isComposite(viewed.type)) {
-            cx.identity.add(tkey(viewed.type));
-            if (viewed.type.kind === "union") for (const arm of cx.L.unions.get(viewed.type.unionId)?.arms ?? []) cx.identity.add(tkey(arm));
-          }
-        }
+        if (args.some(isUnitConstant)) cx.nullTests.push(args);
+        else noteDynEquality(cx, args);
       }
       return;
     }
@@ -578,4 +573,5 @@ export function collectUses(cx: WidthCx): void {
       visit(cx, st, "t", null, "");
     });
   }
+  settleUnseen(cx);
 }
