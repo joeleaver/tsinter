@@ -3,28 +3,20 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { emitWasmModule, surveyWasmModule, WasmUnsupportedError } from "../backend/wasm/emitter.js";
-import { checkerPanicDiag, iceDiag, isCheckerPanic } from "../diagnostics/registry/process.js";
+import { checkerPanicDiag, isCheckerPanic } from "../diagnostics/registry/process.js";
 import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
-import { wasmLibArityDiag, wasmLibAsyncExportDiag, wasmLibCapabilityDiag, wasmLibExportUnresolvedDiag, wasmLibGenericExportDiag, wasmLibSignatureDiag } from "../diagnostics/registry/wasm-library.js";
-import {
-  type IrType,
-  type SrcLoc,
-  typeEquals,
-  wasmLibClassType,
-  wasmLibListClass,
-  type IrWasmLib,
-  type IrWasmLibClass,
-} from "../ir/nodes.js";
-import { validateModule } from "../ir/validate/module.js";
+import { wasmLibAsyncExportDiag, wasmLibCapabilityDiag, wasmLibExportUnresolvedDiag, wasmLibGenericExportDiag } from "../diagnostics/registry/wasm-library.js";
+import type { IrModule } from "../ir/nodes.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import { LibHostState, setLibHost } from "../frontend/lib-host.js";
-import { DEFAULT_MAX_DEPTH, loadWasmProfile, type WasmLibProfile } from "../library/wasm-profile.js";
+import { loadWasmProfile, type WasmLibProfile } from "../library/wasm-profile.js";
 import { BUDGET_LEFT_EXPORT, BUDGET_SET_EXPORT } from "../backend/wasm/lib-budget.js";
 import type { CompileOptions, WasmLibContract, CompileResult } from "./options.js";
-import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, hasAdded, noteAdded } from "./kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
 import { backendRefusalDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
-import { WASMLIB_IMPORT_CAPABILITY, WASMLIB_KIND_RE, wasmLibIrRefusals } from "./wasm-library-refusals.js";
+import { type LibraryEntry, setLibraryBoundary } from "./wasm-library-boundary.js";
+import { WASMLIB_IMPORT_CAPABILITY, WASMLIB_KIND_RE } from "./wasm-library-refusals.js";
 
 export async function compileWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }): Promise<CompileResult> {
   return buildProgram(async (added) => {
@@ -69,6 +61,8 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
   const host = new LibHostState(profile);
   setLibHost(host);
   let lowered: LowerResult;
+  /** The lowering that must build before `lowered` may. */
+  let plain: LowerResult | null;
   let sourceTexts: Map<string, string>;
   try {
     const fe = frontendOrGate(entryPath, opts.npmStatic);
@@ -109,105 +103,21 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
       }
       noteAdded(added, lowered, () => fe.sourceTexts());
       if (lowered.module === null) return fail(lowered.diagnostics);
-      took.genericValues = lowered.withoutGenericValues !== undefined;
+      plain = plainFirst(lowered);
+      // (Of kept defaults that fail, the next module is the one without them.)
+      took.genericValues = (plain ?? lowered).withoutGenericValues !== undefined;
       took.refusedAs = lowered.refusedAs ?? null;
-      const mod = lowered.module;
-      // The exports' IR functions and classes.
-      const fnByName = new Map(mod.functions.map((f) => [f.name, f]));
-      const exports: IrWasmLib["exports"] = [];
-      for (const name of exportNames) {
-        const info = entryInfo.get(name)!;
-        const fn = fnByName.get(name);
-        if (fn === undefined) {
-          diags.push(wasmLibExportUnresolvedDiag(name, "the export did not lower to a compiled function", info.loc));
-          continue;
-        }
-        const what = `library export '${name}'`;
-        const declared = profile?.exports.get(name);
-        const params: IrWasmLibClass[] = [];
-        if (declared !== undefined && declared.params.length !== fn.params.length) {
-          diags.push(wasmLibSignatureDiag(what, `has ${fn.params.length} parameter(s), the profile ${declared.params.length}`, info.loc));
-          continue;
-        }
-        let bad = false;
-        fn.params.forEach((p, i) => {
-          const cls = declared !== undefined ? (declared.params[i]!.cls as IrWasmLibClass) : wasmLibDefaultClass(p.type);
-          const t = cls === null ? null : wasmLibClassType(cls);
-          if (cls === null || t === null || !typeEquals(t, p.type)) {
-            bad = true;
-            diags.push(wasmLibSignatureDiag(what, `parameter ${i + 1} ('${p.name}') is '${p.type.kind}', which ${cls === null ? "has no class" : `does not fit class ${cls}`}`, info.loc));
-          } else params.push(cls);
-        });
-        const rt = fn.returnType;
-        let result: IrWasmLibClass | null = null;
-        if (declared !== undefined ? declared.result !== null : rt.kind !== "void") {
-          result = declared !== undefined ? (declared.result as IrWasmLibClass) : wasmLibDefaultClass(rt);
-          const t = result === null ? null : wasmLibClassType(result);
-          if (result === null || t === null || !typeEquals(t, rt)) {
-            bad = true;
-            diags.push(wasmLibSignatureDiag(what, `the result is '${rt.kind}', which ${result === null ? "has no class" : `does not fit class ${result}`}`, info.loc));
-          }
-        } else if (rt.kind !== "void") {
-          bad = true;
-          diags.push(wasmLibSignatureDiag(what, `returns '${rt.kind}', but the profile declares no result`, info.loc));
-        }
-        if (bad) continue;
-        let constant = constants.get(name);
-        if (constant !== undefined && result !== null) {
-          // SEMANTICS.md S143 at compile time: a constant that does not fit
-          // its integer class refuses (it would be the fence on every call).
-          if (result === "s64" || result === "u64" || typeof constant === "string") constant = undefined;
-          else if (result === "s32" || result === "u32") {
-            const [lo, hi] = result === "s32" ? [-2147483648, 2147483647] : [0, 4294967295];
-            if (typeof constant !== "number" || !Number.isInteger(constant) || constant < lo || constant > hi) {
-              diags.push(wasmLibSignatureDiag(what, `returns the constant ${String(constant)}, which is not a ${result} (SEMANTICS.md S143)`, info.loc));
-              continue;
-            }
-          }
-        }
-        const buffers = info.buffers.filter((i) => params[i] === "list<u8>");
-        exports.push({ name, fnName: name, params, ...(buffers.length > 0 ? { buffers } : {}), result, ...(constant !== undefined && result !== null ? { constant } : {}) });
+      const entry: LibraryEntry = { profile, host, exportNames, entryInfo, constants, entryLoc };
+      // The one without its kept defaults first (plainFirst): a failure of
+      // that one is none of the defaults'.
+      if (plain !== null) {
+        added.defaults.crossed = false;
+        const wrong = setLibraryBoundary(plain.module!, entry);
+        if (wrong.length > 0) return fail(wrong);
+        added.defaults.crossed = true;
       }
-      diags.push(...wasmLibIrRefusals(mod, profile));
-      if (diags.length > 0) return fail(diags);
-      mod.wasmLib = {
-        exports,
-        imports: host.imports(),
-        report: profile?.report ?? null,
-        alloc: profile?.alloc ?? null,
-        maxDepth: profile?.maxDepth ?? DEFAULT_MAX_DEPTH,
-        budget: profile?.budget ?? false,
-        initialize: profile === null,
-      };
-      // SC4025: the wasm-level arity cap (wasm-bindgen's JS closures take at
-      // most 8), counted on every import a call reaches; a pointer class is
-      // two wasm parameters.
-      if (profile?.maxImportParams != null) {
-        const limit = profile.maxImportParams;
-        const seenArity = new Set<string>();
-        const visit = (node: unknown): void => {
-          if (Array.isArray(node)) {
-            for (const n of node) visit(n);
-            return;
-          }
-          if (node === null || typeof node !== "object") return;
-          const o = node as { kind?: unknown; module?: string; name?: string; loc?: SrcLoc };
-          if (o.kind === "hostCall" && o.module !== "tsinter:memory") {
-            const key = `${o.module}.${o.name}`;
-            const imp = mod.wasmLib!.imports.find((i) => i.module === o.module && i.name === o.name);
-            if (imp !== undefined && !seenArity.has(key)) {
-              seenArity.add(key);
-              const arity = imp.params.reduce((n, c) => n + (c === "string" || c.startsWith("list<") ? 2 : 1), 0);
-              if (arity > limit) diags.push(wasmLibArityDiag(key, arity, limit, o.loc ?? entryLoc));
-            }
-          }
-          for (const v of Object.values(o)) if (v !== null && typeof v === "object") visit(v);
-        };
-        for (const f of mod.functions) visit(f.body);
-        if (diags.length > 0) return fail(diags);
-      }
-      const validation = validateModule(mod);
-      if (validation.length > 0) return fail(validation.map((v) => iceDiag(v.message, v.loc)));
+      const wrong = setLibraryBoundary(lowered.module, entry);
+      if (wrong.length > 0) return fail(wrong);
       sourceTexts = fe.sourceTexts();
     } finally {
       fe.dispose();
@@ -218,22 +128,32 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
   const mod = lowered.module!;
   await mkdir(opts.outDir, { recursive: true });
   const wasmPath = opts.outPath.endsWith(".wasm") ? opts.outPath : `${opts.outPath.replace(/\.exe$/i, "")}.wasm`;
-  let bytes: Uint8Array;
-  try {
-    bytes = emitWasmModule(mod, sourceTexts);
-  } catch (err) {
-    if (!(err instanceof WasmUnsupportedError)) throw err;
-    const m = WASMLIB_KIND_RE.exec(err.kind ?? "");
-    if (m !== null) {
-      const [cap, why] =
-        m[2] !== undefined
-          ? ["top-level await", "module evaluation must finish inside the first export call"]
-          : (WASMLIB_IMPORT_CAPABILITY[m[1]!] ?? [`the '${m[1]}' runtime import`, "a library module imports only its host modules"]);
-      return { ok: false, diagnostics: [wasmLibCapabilityDiag(cap, why, err.loc ?? entryLoc)], sourceTexts };
+  /** The bytes of `m`, or why it has none. */
+  const emit = (m: IrModule): Uint8Array | CompileResult => {
+    try {
+      const bytes = emitWasmModule(m, sourceTexts);
+      return addedModuleRuns(added, bytes) ? bytes : { ok: false, diagnostics: [], sourceTexts };
+    } catch (err) {
+      if (!(err instanceof WasmUnsupportedError)) throw err;
+      const needs = WASMLIB_KIND_RE.exec(err.kind ?? "");
+      if (needs !== null) {
+        const [cap, why] =
+          needs[2] !== undefined
+            ? ["top-level await", "module evaluation must finish inside the first export call"]
+            : (WASMLIB_IMPORT_CAPABILITY[needs[1]!] ?? [`the '${needs[1]}' runtime import`, "a library module imports only its host modules"]);
+        return { ok: false, diagnostics: [wasmLibCapabilityDiag(cap, why, err.loc ?? entryLoc)], sourceTexts };
+      }
+      return { ok: false, diagnostics: [backendRefusalDiag(err, entryPath)], sourceTexts, wasmSurvey: surveyWasmModule(m) };
     }
-    return { ok: false, diagnostics: [backendRefusalDiag(err, entryPath)], sourceTexts, wasmSurvey: surveyWasmModule(mod) };
+  };
+  if (plain !== null) {
+    added.defaults.crossed = false;
+    const without = emit(plain.module!);
+    if (!(without instanceof Uint8Array)) return without;
+    added.defaults.crossed = true;
   }
-  if (!addedModuleRuns(added, bytes)) return { ok: false, diagnostics: [], sourceTexts };
+  const bytes = emit(mod);
+  if (!(bytes instanceof Uint8Array)) return bytes;
   await mkdir(dirname(wasmPath), { recursive: true });
   await writeFile(wasmPath, bytes);
   const w = mod.wasmLib!;
@@ -260,21 +180,4 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
     ...(lowered.narrowingAssert !== undefined ? { narrowingAssert: lowered.narrowingAssert } : {}),
     ...(lowered.narrowingOverlay !== undefined ? { narrowingOverlay: lowered.narrowingOverlay } : {}),
   };
-}
-
-function wasmLibDefaultClass(t: IrType): IrWasmLibClass | null {
-  switch (t.kind) {
-    case "f64":
-      return "f64";
-    case "bool":
-      return "bool";
-    case "bigint":
-      return "s64";
-    case "string":
-      return "string";
-    case "bytes":
-      return wasmLibListClass(t.elem);
-    default:
-      return null;
-  }
 }
