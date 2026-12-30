@@ -4,14 +4,14 @@
  * PromiseLike declaration its parameters are contextually typed by, bound
  * to void. */
 import * as ts from "../../ts7/adapter.js";
-import { RoundTable } from "../../types/pass-memory.js";
+import { WalkTable } from "../../types/pass-memory.js";
 import type { Lowerer } from "../lowerer.js";
 import { type IrExpr, type IrType, VOID } from "../../../ir/nodes.js";
 import { type ThenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
 
 type ThenFn = ts.MethodDeclaration | ts.FunctionExpression | ts.ArrowFunction;
 
-const thenMethods = new RoundTable<ts.Node>("thenable's then");
+const thenMethods = new WalkTable<ts.Node>("thenable's then");
 
 /** A generic method lowered as a thenable's `then` (lambdaSignature refuses
  * every other generic lambda). */
