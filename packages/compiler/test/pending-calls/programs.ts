@@ -125,7 +125,7 @@ console.log(new DOMException("m", "AbortError").name, o.a);`,
 }
 try { console.log("ran on", go()); } catch (e) { console.log("caught", (e as Error).name); }`,
   // A literal list of pairs, which nothing tests for a missing one (S119).
-  "search-params-of-literal-pairs": `function go(): string { return new URLSearchParams([["a", "b"], ["c", "d"]]).toString(); }
+  "search-params-of-literal-pairs": `function go(): string { return new URLSearchParams([["a", "b"], ["c", "d"]] as string[][]).toString(); }
 try { console.log("ran on", go()); } catch (e) { console.log("caught", (e as Error).name); }`,
   "set-exit-code": `process.exitCode = 4;
 console.log("end");`,
