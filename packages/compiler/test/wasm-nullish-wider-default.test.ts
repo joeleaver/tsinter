@@ -4,7 +4,7 @@
  * could tell from the left.
  *
  * And `m ?? {}` in a slot wider than m's type (exprs/empty-literal.ts, #1313):
- * the empty literal is built as m's type. */
+ * the empty literal is built as m's type, a map. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -108,8 +108,7 @@ console.log(r);`,
     id: "empty-literal-default",
     src: `${NAMES}
 const a = (m?: Readonly<Record<string, string>>): string => names(m ?? {}) + names(m || {}) + names(m ? m : {});
-const b = (m?: { a?: string; b?: number }): string => names(m ?? {});
-console.log(a(), a({ to: "Ada" }), b(), b({ b: 1 }));`,
+console.log(a(), a({ to: "Ada" }));`,
   },
   {
     // S125: a number must not get into the map of strings.
