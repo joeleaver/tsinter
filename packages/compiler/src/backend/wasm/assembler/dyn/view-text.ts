@@ -2,7 +2,7 @@
  * dynamic value (GH #1317).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { typeKey } from "../../../../ir/nodes.js";
+import { messageClassName, typeKey } from "../../../../ir/nodes.js";
 import type { ClassMeta } from "../../../shared/class-graph.js";
 import { CI_PRE, CLASS_VT } from "../../classes.js";
 import type { Code } from "../../code.js";
@@ -30,14 +30,15 @@ export const dynViewTextPart = {
     const id = this.wlocal(w, I32);
     const answer = (metas: ClassMeta[], idOf: (m: ClassMeta) => number): void => {
       for (const meta of metas) {
-        const { jsName, toStringMember } = meta.def;
+        const { toStringMember } = meta.def;
+        const name = messageClassName(meta.def);
         c.localGet(id);
         c.i32Const(idOf(meta));
         c.i32Eq();
         c.ifVoid();
         if (toStringMember === "late") this.lateToStringText(c, meta);
         if (toStringMember === "unsure") c.refNull(this.strType);
-        else this.pushStrLitInto(c, toStringMember === true || !jsName ? "[object Object]" : `#<${jsName}>`);
+        else this.pushStrLitInto(c, toStringMember === true || name === "" ? "[object Object]" : `#<${name}>`);
         c.return_();
         c.end();
       }

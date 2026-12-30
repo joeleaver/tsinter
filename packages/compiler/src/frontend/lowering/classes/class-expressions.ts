@@ -9,6 +9,7 @@ import { isJsSourceFile } from "../../program.js";
 import { nsUndefRead } from "../namespaces/ambient-reads.js";
 import type { ClassInfo } from "./class-info.js";
 import { refuseLegacyDecorators, decoratorNodesOf, guaranteedDecorationThrow } from "./decorators.js";
+import { mayDeclareStaticName } from "./shape.js";
 import { classValueRef, memberNameGuards } from "./statics.js";
 
 /** NamedEvaluation's answer for a class expression's `.name`: its own
@@ -34,6 +35,20 @@ import { classValueRef, memberNameGuards } from "./statics.js";
     // `export default (class {})`: NamedEvaluation names it "default"
     if (ts.isExportAssignment(p) && p.isExportEquals !== true) return "default";
     return "";
+  }
+
+/** What `.name` answers for a class expression whose own static `name` it
+   * does not read (statics.ts reads a static field through the class's own
+   * name only; a getter has no lowering). In Node that static decides, never
+   * the class's place, so this stays the narrow rule it always was: the
+   * name of a variable, a parameter, an `=` or an identifier key, else "". */
+  function nameBesideStatic(expr: ts.ClassExpression): string {
+    let p: ts.Node = expr.parent;
+    while (ts.isParenthesizedExpression(p)) p = p.parent;
+    const plain = ts.isPropertyAssignment(p) ? ts.isIdentifier(p.name)
+      : ts.isBinaryExpression(p) ? p.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      : ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isExportAssignment(p);
+    return expr.name !== undefined || plain ? namedEvaluationName(expr) : "";
   }
 
 const NAMING_ASSIGNMENTS: ReadonlySet<ts.SyntaxKind> = new Set([
@@ -90,14 +105,17 @@ function writtenName(name: ts.PropertyName): string {
         );
       }
     }
+    const placeName = namedEvaluationName(expr);
+    const jsName = mayDeclareStaticName(expr) ? nameBesideStatic(expr) : placeName;
     L.collectingExprClasses.add(expr);
     try {
-      L.collectClassShapeInner(expr, namedEvaluationName(expr));
+      L.collectClassShapeInner(expr, jsName);
     } finally {
       L.collectingExprClasses.delete(expr);
     }
     const info = L.classes.get(L.classNamer(expr));
     if (!info) throw new PoisonError(); // collection poisoned and reported
+    if (placeName !== jsName) info.def.placeName = placeName;
     L.exprClassInfoByNode.set(expr, info);
     L.exprClasses.push(info);
     L.onExprClassCollected?.(info);
