@@ -17,7 +17,8 @@ import type { Asked } from "./array-extras/live-types.js";
 import type { PassMemory } from "../types/pass-memory.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
 import { unsafeFamilies } from "./record-families.js";
-import { lateFieldKeys, lateFields } from "./record-order/undecided.js";
+import { lateFieldKeys } from "./record-order/late-rounds.js";
+import { lateFields } from "./record-order/undecided.js";
 
 /** Why a pass with new array member types is made again. */
 export type MadeAgain = Asked | PassMemory;

@@ -31,15 +31,36 @@
  * takes no further pass at all, so a program that builds without them is what it was; there
  * the key stays lost (GH #1066). */
 import type { IrModule } from "../../../ir/nodes.js";
+import { completeTypes, keepsUndefinedKeys, optionalFieldKey, ShapeNames } from "../../types/known-optional.js";
 import type { Lowerer } from "../lowerer.js";
 import type { LowerResult } from "../lower-api.js";
 import { unnotedShapes } from "./makers.js";
-import { lateFieldKeys } from "./undecided.js";
+import { testable } from "./shape.js";
+import { lateFields } from "./undecided.js";
 
 /** One finished pass. */
 export interface LatePass {
   readonly emit: Lowerer;
   readonly result: LowerResult;
+}
+
+/** The late fields a further pass can know as optional from the start, by
+ * their names in every pass (optionalFieldKey). None of a shape whose records
+ * could not keep a key holding undefined all the same, and none of one that
+ * something in `mod`, the pass's module, may make without noting its keys
+ * (makers.ts). */
+export function lateFieldKeys(L: Lowerer, mod: IrModule): string[] {
+  const names = new ShapeNames(completeTypes(L));
+  const late = lateFields(L).filter(({ shape }) =>
+    keepsUndefinedKeys(shape) && !shape.fields.some((f) => f.optional === true && !testable(f.type)));
+  const byShape = new Map<string, Set<string>>();
+  for (const { shape, field } of late) byShape.set(shape.id, (byShape.get(shape.id) ?? new Set()).add(field));
+  const unnoted = unnotedShapes(L, mod, byShape);
+  return late.flatMap(({ shape, field }) => {
+    if (unnoted.has(shape.id)) return [];
+    const name = names.of(shape.id);
+    return name === null ? [] : [optionalFieldKey(name, field)];
+  });
 }
 
 /** Every round adds a field, so this is only a guard. */
