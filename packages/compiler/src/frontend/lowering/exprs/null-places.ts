@@ -21,7 +21,7 @@ const K = ts.SyntaxKind;
 
 /** The operators that take both operands' values as they are. */
 const OPERATORS: ReadonlySet<ts.SyntaxKind> = new Set([
-  K.PlusToken, K.MinusToken, K.AsteriskToken, K.SlashToken, K.PercentToken,
+  K.PlusToken, K.MinusToken, K.AsteriskToken, K.SlashToken, K.PercentToken, K.AsteriskAsteriskToken,
   K.LessThanToken, K.LessThanEqualsToken, K.GreaterThanToken, K.GreaterThanEqualsToken,
   K.EqualsEqualsEqualsToken, K.ExclamationEqualsEqualsToken, K.EqualsEqualsToken, K.ExclamationEqualsToken,
 ]);
