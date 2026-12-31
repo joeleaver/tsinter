@@ -4,7 +4,7 @@
  * encodings in ByteWriter. The instruction methods live in parts under
  * codeb/, and the settings they read in codeb/state.ts. */
 import { ByteWriter } from "./bytes.js";
-import { ourMem } from "./codeb/state.js";
+import { emission } from "./codeb/state.js";
 import { installPart } from "../../partial-class/install-part.js";
 import { codeControlPart } from "./codeb/control.js";
 import { codeMemoryPart } from "./codeb/memory.js";
@@ -16,7 +16,7 @@ export class Code {
 
   /** memarg: alignment exponent, then (multi-memory) the memory index
    * flagged by bit 6 when it is not 0, then the offset. */
-  memarg(align: number, off: number, mem: number = ourMem): void {
+  memarg(align: number, off: number, mem: number = emission.ourMem): void {
     if (mem === 0) {
       this.w.uleb(align);
     } else {

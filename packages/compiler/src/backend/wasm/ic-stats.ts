@@ -52,6 +52,7 @@
  * Every counter's global is made when the module starts (the Assembler's
  * constructor), so a counter reads 0 in a module that never reaches it. */
 import type { Code } from "./code.js";
+import { emission } from "./codeb/state.js";
 import { I64, type ModuleBuilder } from "./module.js";
 
 /** Is the stats mode on for this build? Read per build (the variable is the
@@ -65,8 +66,11 @@ const COUNTERS = ["dyn-allocs", "ic-hits", "ic-misses", "shapes", "ic-megas", "s
 type Counter = (typeof COUNTERS)[number];
 
 /** The module being built's counter globals, and the `$dyn` type index
- * once the module mints it (-1 before). Null outside the stats mode. */
-let stats: { globals: Record<Counter, number>; dynType: number } | null = null;
+ * once the module mints it (-1 before): codeb/state.ts's `icStats`. */
+export interface IcStats {
+  globals: Record<Counter, number>;
+  dynType: number;
+}
 
 /** Arms the counters for the module `mb` builds (stats mode only), before
  * anything can mint the box type. */
@@ -79,22 +83,17 @@ export function armIcStats(mb: ModuleBuilder): void {
       w.sleb64(0n);
     });
   }
-  stats = { globals, dynType: -1 };
-}
-
-/** Clears the counters; emitWasmModule calls it when the build ends. */
-export function clearIcStats(): void {
-  stats = null;
+  emission.icStats = { globals, dynType: -1 };
 }
 
 /** dyn.ts dynT: the `$dyn` box type's index, once minted. */
 export function noteDynType(typeIndex: number): void {
-  if (stats !== null) stats.dynType = typeIndex;
+  if (emission.icStats !== null) emission.icStats.dynType = typeIndex;
 }
 
 function bump(c: Code, name: Counter): void {
-  if (stats === null) return;
-  const g = stats.globals[name];
+  if (emission.icStats === null) return;
+  const g = emission.icStats.globals[name];
   c.globalGet(g);
   c.i64Const(1n);
   c.i64Add();
@@ -105,7 +104,7 @@ function bump(c: Code, name: Counter): void {
  * box counter when that is the box type. The operands already on the
  * stack are untouched. */
 export function countDynAlloc(c: Code, typeIndex: number): void {
-  if (stats === null || typeIndex !== stats.dynType) return;
+  if (emission.icStats === null || typeIndex !== emission.icStats.dynType) return;
   bump(c, "dyn-allocs");
 }
 
@@ -153,7 +152,7 @@ export function countArgVec(c: Code): void {
  * render buffer adds every code unit it moves to — undefined outside the
  * stats mode, where the buffer emits no counting code. */
 export function inspUnitsGlobal(): number | undefined {
-  return stats?.globals["insp-units"];
+  return emission.icStats?.globals["insp-units"];
 }
 
 /** shapes.ts: a shape made. */
@@ -175,11 +174,11 @@ export interface IcStatsReportDeps {
 
 /** The report lines, written to stderr. Emitted at the end of `_start`. */
 export function emitIcStatsReport(c: Code, deps: IcStatsReportDeps): void {
-  if (stats === null) return;
+  if (emission.icStats === null) return;
   for (const name of COUNTERS) {
     deps.pushStrLit(c, `tsinter-stats: ${name} `);
     c.call(deps.stage);
-    c.globalGet(stats.globals[name]);
+    c.globalGet(emission.icStats.globals[name]);
     c.f64ConvertI64U();
     c.call(deps.f64ToStr);
     c.call(deps.stage);

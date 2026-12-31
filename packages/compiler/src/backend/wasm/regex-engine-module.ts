@@ -12,7 +12,7 @@
  * matcher inside its module (wasm-native runs that module translated), so
  * the run time and the build time decide a pattern with one code base. */
 import { A, Fn, I32, type X } from "./asm.js";
-import { currentOurMemoryIndex, setOurMemoryIndex, swapZeroTailTypes } from "./codeb/state.js";
+import { nestedModule } from "./codeb/state.js";
 import { ModuleBuilder, type ValType } from "./module.js";
 import { RegexCompilerBuilder } from "./regex-compiler.js";
 import { RegexInterpreterBuilder } from "./regex-interpreter.js";
@@ -27,19 +27,9 @@ export interface RegexEngineModule {
 let memo: RegexEngineModule | null = null;
 
 export function regexEngineModule(): RegexEngineModule {
-  if (memo !== null) return memo;
-  // Built on first use, possibly in the middle of a program's own walk —
-  // whose memory index (1 in a module that carries the island engine) a
-  // fresh ModuleBuilder and its emit() reset to 0: restore it.
-  const ourMem = currentOurMemoryIndex();
-  // Likewise the program's identity-hash zero-tail types (codeb/state.ts).
-  const tails = swapZeroTailTypes(new Map());
-  try {
-    return buildModule();
-  } finally {
-    setOurMemoryIndex(ourMem);
-    swapZeroTailTypes(tails);
-  }
+  // Built on first use, possibly in the middle of a program's own walk.
+  memo ??= nestedModule(buildModule);
+  return memo;
 }
 
 /** Tests only: forget the built module, so the next use builds it again
@@ -90,9 +80,8 @@ function buildModule(): RegexEngineModule {
   d("reBc", [R], [ref(re.bcType)], ($, p) => $.get(re.regexType, 2, p(0)));
   d("capGet", [CAP, I32], [I32], ($, p) => $.aget(interp.capType, p(0), p(1)));
   d("capLen", [CAP], [I32], ($, p) => $.alen(p(0)));
-  memo = {
+  return {
     bytes: mb.emit(),
     types: { str: strT, bc: re.bcType, cap: interp.capType, regex: re.regexType, strArr: re.strArrType },
   };
-  return memo;
 }

@@ -2,7 +2,7 @@
  * named one) and the bulk memory instructions.
  *
  * Installed on Code.prototype by installPart (code.ts). */
-import { ourMem } from "./state.js";
+import { emission } from "./state.js";
 import type { Code } from "../code.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -112,7 +112,7 @@ export const codeMemoryPart = {
   },
 
   /** memory.copy (dest, src, n) — memmove semantics. */
-  memoryCopy(dst: number = ourMem, src: number = ourMem): void {
+  memoryCopy(dst: number = emission.ourMem, src: number = emission.ourMem): void {
     this.w.u8(0xfc);
     this.w.uleb(10);
     this.w.uleb(dst);
@@ -123,7 +123,7 @@ export const codeMemoryPart = {
   memoryFill(): void {
     this.w.u8(0xfc);
     this.w.uleb(11);
-    this.w.uleb(ourMem);
+    this.w.uleb(emission.ourMem);
   },
 
   /** memory.init (dest, srcOffset, n) from passive data segment `seg`. */
@@ -131,17 +131,17 @@ export const codeMemoryPart = {
     this.w.u8(0xfc);
     this.w.uleb(8);
     this.w.uleb(seg);
-    this.w.uleb(ourMem);
+    this.w.uleb(emission.ourMem);
   },
 
   memorySize(): void {
     this.w.u8(0x3f);
-    this.w.uleb(ourMem);
+    this.w.uleb(emission.ourMem);
   },
 
   memoryGrow(): void {
     this.w.u8(0x40);
-    this.w.uleb(ourMem);
+    this.w.uleb(emission.ourMem);
   },
 
   /** The island bridge's loads and stores on the ENGINE's memory
