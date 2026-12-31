@@ -8,11 +8,12 @@ import { nodeThrowExpr } from "../lower-errors.js";
 import { tupleRecvCopy } from "../containers/tuple-receivers.js";
 import { tupleUnderArrayType } from "../tuple-array-casts.js";
 import { v8Source } from "../calls/call-printer.js";
-import { presentIterable } from "./present.js";
+import { presentIterable, presentRecv } from "./present.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
 import { holdOperands } from "./operand-hold.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
 import { isLengthConstant, lengthConstant, withSettledRecv } from "../tuple-length.js";
+import { carriesTests, runTests, untested, withTestBehind } from "./carried-tests.js";
 
 export function undefRecvGuard(L: Lowerer, operand: IrExpr, member: string, loc: SrcLoc): IrExpr {
   return undefThrowGuard(L, operand, `Cannot read properties of undefined (reading '${member}')`, loc);
@@ -125,7 +126,7 @@ export function lowerMemberRecv(L: Lowerer, access: ts.PropertyAccessExpression)
       // The tuple is checked here, where Node reads the method off it; its
       // positions are copied once the arguments have run.
       const want = L.mapTypeOf(L.typeOf(access.expression));
-      const tuple = access.questionDotToken ? value : undefRecvGuardFor(L, access, value);
+      const tuple = access.questionDotToken ? value : presentRecv(L, access, undefRecvGuardFor(L, access, value));
       return tupleRecvCopy(L, access, tuple, want?.kind === "array" ? want.elem : undefined);
     }
     const receiver = tupleUnderArrayType(L, access.expression, value);
@@ -145,6 +146,7 @@ function mayHoldStrAt(e: IrExpr): boolean {
 export function undefRecvGuardFor(L: Lowerer, access: ts.PropertyAccessExpression, receiver: IrExpr): IrExpr {
   if (access.expression.kind === ts.SyntaxKind.ThisKeyword) return receiver;
   const k = receiver.type.kind;
+  if (k === "bytes" || k === "arraybuffer" || k === "url" || k === "searchParams") return presentRecv(L, access, receiver);
   if (k !== "string" && k !== "array" && k !== "record" && k !== "object" && k !== "regex") return receiver;
   if ((receiver.kind === "strIntrinsic" && receiver.undefOob === undefined && !mayHoldStrAt(receiver)) || receiver.kind === "regexIntrinsic") return receiver;
   // A BINDING read (a variable, a field of one) keeps its own shape — the
@@ -163,7 +165,7 @@ export function undefRecvGuardFor(L: Lowerer, access: ts.PropertyAccessExpressio
  * spread copies anyway, so the call costs nothing in complexity); a source
  * V8's spelling does not cover meets a named fence. */
 export function undefIterGuard(L: Lowerer, src: IrExpr, spelling: string | null /* the whole V8 message */, loc: SrcLoc): IrExpr {
-  if (src.type.kind === "map" || src.type.kind === "set") return presentIterable(L, src, spelling);
+  if (src.type.kind === "map" || src.type.kind === "set" || src.type.kind === "bytes") return presentIterable(L, src, spelling);
   if (!mayHoldSlotUndef(src) || (src.type.kind !== "array" && src.type.kind !== "string" && src.type.kind !== "func")) return src;
   if (src.kind === "closure") return src;
   const t = src.type;
@@ -246,7 +248,10 @@ export function undefFenceGuard(L: Lowerer, e: IrExpr, message: string, loc: Src
  * `build(check(first), later)` where every argument evaluates before the
  * check runs — later arguments with effects bind to hidden locals first. */
 export function checkAfterArgs(L: Lowerer, first: IrExpr, later: IrExpr[], loc: SrcLoc, check: (e: IrExpr) => IrExpr, build: (first: IrExpr, later: IrExpr[]) => IrExpr): IrExpr {
-  if (!mayHoldSlotUndef(first) || later.every(droppableStatic)) return build(check(first), later);
+  if (!mayHoldSlotUndef(first) || later.every(droppableStatic)) {
+    const held = later.some(carriesTests) ? withTestBehind(L, first, () => later.flatMap(runTests)) : first;
+    return build(check(held), untested(later));
+  }
   const { stmts, values } = holdOperands(L, [first, ...later], "%arg", loc);
   const result = build(check(values[0]!), values.slice(1));
   return { kind: "seqExpr", stmts, result, type: result.type, loc };

@@ -29,6 +29,7 @@ import { plainFieldPresent } from "../exprs/holes.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { accessorMemberOrder } from "../accessor-members.js";
+import { afterStmts, runTests } from "../exprs/carried-tests.js";
 
   /** The interned keys-array helper over a FIXED record shape: a call of a
    * lifted helper whose body pushes each declared field name in first-seen
@@ -226,11 +227,10 @@ import { accessorMemberOrder } from "../accessor-members.js";
   export function objectIsDisjointFalse(left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr {
     const stmts: IrStmt[] = [];
     for (const e of [left, right]) {
-      if (!droppableStatic(e)) stmts.push({ kind: "exprStmt", expr: e, loc });
+      if (droppableStatic(e)) stmts.push(...runTests(e));
+      else stmts.push({ kind: "exprStmt", expr: e, loc });
     }
-    const answer: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
-    if (stmts.length === 0) return answer;
-    return { kind: "seqExpr", stmts, result: answer, type: BOOL, loc };
+    return afterStmts(stmts, { kind: "boolLit", value: false, type: BOOL, loc }, loc);
   }
 
 /** `r.f(args)` where `r` is a record and `f` a func-typed field: an

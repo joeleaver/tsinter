@@ -6,6 +6,7 @@ import { unitEffects } from "../unit-values.js";
 import { droppableStatic, bindOnce, holdGetterRead, mayRunGetter, pureReemittable } from "./operands.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+import { afterStmts, inPlaceOf } from "./carried-tests.js";
 
 /** `v === undefined` / `v !== null` — the narrowing tests for unit-armed
    * unions. A union operand compared with a unit literal lowers to a
@@ -26,7 +27,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
     const other = unit === left ? right : left;
     if (other.kind === "unitLit") {
       // Two unit literals (`undefined === undefined`): statically decided.
-      return { kind: "boolLit", value: (other.unit === unit.unit) !== negated, type: BOOL, loc };
+      return inPlaceOf([left, right], { kind: "boolLit", value: (other.unit === unit.unit) !== negated, type: BOOL, loc });
     }
     if (other.type.kind === "union") {
       const tag = L.armTag(other.type.unionId, unit.type);
@@ -47,7 +48,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
         // callback's effects are observable) rides one throwaway tag
         // test; droppable reads fold to the bare literal.
         const answer: IrExpr = { kind: "boolLit", value: negated, type: BOOL, loc };
-        if (droppableStatic(other)) return answer;
+        if (droppableStatic(other)) return inPlaceOf(other, answer);
         const evalOnce: IrExpr = {
           kind: "unionIsTag", unionId: other.type.unionId, tag: 0, negated: false, value: other, type: BOOL, loc,
         };
@@ -101,7 +102,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
    * true`. */
   function foldKeepingOperand(L: Lowerer, other: IrExpr, answer: boolean, loc: SrcLoc): IrExpr | null {
     const lit: IrExpr = { kind: "boolLit", value: answer, type: BOOL, loc };
-    if (droppableStatic(other)) return lit;
+    if (droppableStatic(other)) return inPlaceOf(other, lit);
     let evalOnce: IrExpr | null = null;
     const k = other.type.kind;
     // A boolean slot's undefined (S119) is not a real boolean: `&&` would
@@ -162,7 +163,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
       // after the operand's effects (`(f(), null) == null`, GH #163).
       const value: IrExpr = { kind: "boolLit", value: !negated, type: BOOL, loc };
       const effects = unitEffects(other, loc);
-      return effects.length === 0 ? value : { kind: "seqExpr", stmts: effects, result: value, type: BOOL, loc };
+      return afterStmts(effects, value, loc);
     }
     if (other.type.kind === "dyn") {
       // `v != null` on unknown: one dyn kind test covers both units.
@@ -193,7 +194,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
       }
       if (tags.length === 0) {
         // No unit arms: never null-ish (defensive — the fold below).
-        return { kind: "boolLit", value: negated, type: BOOL, loc };
+        return inPlaceOf(other, { kind: "boolLit", value: negated, type: BOOL, loc });
       }
       const isTag = (tag: number, value: IrExpr): IrExpr => ({
         kind: "unionIsTag", unionId: ut.unionId, tag, negated, value, type: BOOL, loc,

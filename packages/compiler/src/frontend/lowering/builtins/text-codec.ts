@@ -4,9 +4,11 @@ import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { locOf } from "../../program.js";
 import { droppableStatic } from "../exprs/operands.js";
+import { presentRecv } from "../exprs/present.js";
 import { undefinedAsAbsent } from "../exprs/undef-values.js";
 import { foldedArgGuard, type ArgGuard } from "../exprs/literal-arg.js";
 import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
+import { inPlaceOf } from "../exprs/carried-tests.js";
 
 /** The WHATWG encoder pair, COMPOSED: `new TextDecoder().decode(bytes)`
    * and `new TextEncoder().encode(s)` — the encoder object between the two
@@ -164,13 +166,13 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/n
     if (ts.isNewExpression(recv)) {
       ctorOpts = checkTextCodecCtor(L, recv, cls);
       if (cls === "TextDecoder") label = textDecoderLabelGuard(L, recv);
-    } else receiverEffect = L.lowerExpr(recv);
+    } else receiverEffect = presentRecv(L, access, L.lowerExpr(recv));
     // The label's check runs as the decoder is made: before the input.
     const withReceiver = (e: IrExpr): IrExpr =>
       label !== null
         ? { kind: "seqExpr", stmts: [...label.bind, ...label.check], result: e, type: e.type, loc }
         : receiverEffect === null || droppableStatic(receiverEffect)
-          ? e
+          ? inPlaceOf(receiverEffect ?? [], e)
           : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: receiverEffect, loc }], result: e, type: e.type, loc };
     if (cls === "TextDecoder") {
       if (call.arguments.length === 0) {

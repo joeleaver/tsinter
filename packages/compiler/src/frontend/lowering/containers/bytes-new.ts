@@ -20,10 +20,12 @@ import {
 import { optionalNumber } from "../stdlib-members/shared.js";
 import { argGuard } from "../exprs/literal-arg.js";
 import { readLater } from "../exprs/operand-hold.js";
-import { mayBeMissing } from "../exprs/present.js";
+import { mayBeMissing, present } from "../exprs/present.js";
+import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { isGlobalUndefined, isUndefExpr, mayHoldSlotUndef, undefElse } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
 import { typedNewCrossKind } from "../typed-ctor-value.js";
+import { afterStmts } from "../exprs/carried-tests.js";
 
 /* ── typed arrays / Buffer ─────────────────────────────────────────────── */
 
@@ -202,7 +204,7 @@ export function arrayBufferView(L: Lowerer, args: readonly ts.Expression[], what
     ? { kind: "boolLit", value: ix.hasLen === "present", type: BOOL, loc }
     : ix.hasLen;
   const result = build([abRef, ix.off, hasLen, ix.len]);
-  return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
+  return afterStmts(stmts, result, loc);
 }
 
 /** A view construction's `(byteOffset?, length?)` arguments, evaluated in
@@ -271,7 +273,7 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
     args = [ix.off, ix.len, ix.hasLen];
   }
   const result: IrExpr = { kind: "bytesIntrinsic", method: "dataViewNew", receiver: recv, args, bytesKind: "DataView", type: BYTES_U8, loc };
-  return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BYTES_U8, loc };
+  return afterStmts(stmts, result, loc);
 }
 
 /** `new DataView(x.buffer, byteOffset?, byteLength?)` (stdlib provenance).
@@ -298,7 +300,8 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
     if (L.sharedDynamic && L.mapTypeOf(L.typeOf(bufNode))?.kind === "arraybuffer") {
       const ab = L.lowerExpr(bufNode);
       if (ab.type.kind === "arraybuffer") {
-        const receiver: IrExpr = { kind: "libCall", fn: "ab.asView", args: [ab], type: BYTES_U8, loc };
+        const tested = present(L, ab, { after: "First argument to DataView constructor must be an ArrayBuffer" });
+        const receiver: IrExpr = { kind: "libCall", fn: "ab.asView", args: [tested], type: BYTES_U8, loc };
         return dataViewNewOf(L, receiver, args.slice(1), loc);
       }
     }
@@ -354,7 +357,7 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
         hint,
       );
     }
-    const receiver = L.lowerExpr(bufNode.expression);
+    const receiver = lowerMemberRecv(L, bufNode);
     return dataViewNewOf(L, receiver, args.slice(1), loc);
   }
 

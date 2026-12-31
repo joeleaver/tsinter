@@ -2,8 +2,13 @@
  * undefined though its type does not say so: the default is kept where the
  * value enters an array the tuple can be, or a union with that tuple in it
  * (GH #1026, frontend/lowering/keep-default.ts). The program is lowered a
- * second time for it, and stays as it was where the second is not as whole. */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+ * second time for it, and stays as it was where the second is not as whole.
+ * Where the build has a further module to go on to, beside a generic function
+ * in an `any` slot or an ambient union that crosses, the first lowering is
+ * built before the second (GH #1387).
+ *
+ * The last test has a finished module that does not validate (GH #1399). */
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
@@ -17,11 +22,21 @@ const build = vi.hoisted(() => ({
   emitted: 0,
   /** Keep no default, as if there were no such lowering. */
   never: false,
-  /** What the first module emitted ends in. */
-  first: null as null | "refused" | "dies" | "no module",
+  /** What the module emitted as number `failAt` ends in. */
+  fails: null as null | "refused" | "dies" | "no module" | "over a limit",
+  failAt: 1,
   /** Do this to the functions of the second lowering. */
   alter: null as null | ((functions: IrFunction[]) => void),
 }));
+
+/** A function with an array.new_fixed of 10001 operands: V8 takes 10000, and
+ * wasmtime 47 loads it. */
+const OVER_A_LIMIT = new Uint8Array([
+  ...[0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 7, 2, 0x60, 0, 0, 0x5e, 0x7f, 1, 3, 2, 1, 0],
+  ...[10, 0xae, 0x9c, 1, 1, 0xaa, 0x9c, 1, 0], // 20014 bytes: one body of 20010, no locals
+  ...Array.from({ length: 20002 }, (_, i) => (i % 2 === 0 ? 0x41 : 0)), // i32.const 0
+  ...[0xfb, 8, 1, 0x91, 0x4e, 0x1a, 0x0b],
+]);
 
 vi.mock("../src/frontend/lowering/keep-default.js", async (original) => {
   const real = await original<typeof import("../src/frontend/lowering/keep-default.js")>();
@@ -38,9 +53,10 @@ vi.mock("../src/frontend/lowering/keep-default.js", async (original) => {
 vi.mock("../src/backend/wasm/emitter.js", async (original) => {
   const real = await original<typeof import("../src/backend/wasm/emitter.js")>();
   const emitWasmModule: typeof real.emitWasmModule = (...args) => {
-    if (++build.emitted === 1 && build.first !== null) {
-      if (build.first === "refused") throw new real.WasmUnsupportedError("a test's");
-      if (build.first === "dies") throw new Error("in the emitter");
+    if (++build.emitted === build.failAt && build.fails !== null) {
+      if (build.fails === "refused") throw new real.WasmUnsupportedError("a test's");
+      if (build.fails === "dies") throw new Error("in the emitter");
+      if (build.fails === "over a limit") return OVER_A_LIMIT;
       return new Uint8Array([1, 2, 3]);
     }
     return real.emitWasmModule(...args);
@@ -49,7 +65,7 @@ vi.mock("../src/backend/wasm/emitter.js", async (original) => {
 });
 
 beforeEach(() => {
-  Object.assign(build, { lowerings: 0, emitted: 0, never: false, first: null, alter: null });
+  Object.assign(build, { lowerings: 0, emitted: 0, never: false, fails: null, failAt: 1, alter: null });
 });
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-keep-default-"));
@@ -73,9 +89,16 @@ const ABSENT: Record<string, string> = {
   "a-union-beside-a-shared-tuple": `${CLEARED}const a: number[] = t; a[0] = 9; clear(); const z: T | number[] = (t as T | undefined) ?? d; console.log(z === d, a[0]);`,
 };
 
+/** The two of PRESENT that are compared by two more lowerings, without tests
+ * for a missing value (as TESTED below; GH #1199). One reads `t.length`, and
+ * `t` is a variable `clear` really empties: Node then throws. The other reads
+ * a constant in a function, which could run before the constant is there.
+ * The rest read theirs behind its line, untested. */
+const READ_TESTED = new Set(["a-cleared-variable", "a-returned-value"]);
+
 /** The same with a value on the left: that tuple, the same object. */
 const PRESENT: Record<string, string> = {
-  "a-cleared-variable": `${CLEARED}if (d.length > 5) clear(); const z: number[] = (t as T | undefined) ?? d; z.push(3); console.log(z === d, z.length, t.length);`,
+  "a-cleared-variable": `${CLEARED}if (d.length > 5) clear(); const z: number[] = (t as T | undefined) ?? d; z.push(3); console.log(z === d, z.length, t.length); clear(); try { console.log(t.length); } catch (e) { console.log((e as Error).name, (e as Error).message); }`,
   "a-cleared-field": `${FIELD("if (d.length > 5) o.t = undefined;")}const r = f(); r[0] = 7; console.log(r === d, o.t![0]);`,
   "an-element": `${T}l.push([1, 2]); const z: number[] = (l[0] as T | undefined) ?? d; z[0] = 8; console.log(z === d, l[0]![0]);`,
   "a-returned-value": `${GET("x: [1, 2]")}const f = (k: string): readonly number[] => (m[k] as T | undefined) ?? d; console.log(f("x") === d, f("x")[1]);`,
@@ -164,15 +187,25 @@ function h(): () => T | bigint { const d = 5n; console.log(d + 1n); return () =>
  * emitter refuses without the default. */
 const GENERIC = `const d0 = [0]; const get = async (i: number): Promise<T> => l[i]!; const o: { a: any; b: number } = { a: <X>(x: X): number => { const f = async (): Promise<number[]> => { const z: number[] = ((await get(0)) as T | undefined) ?? d0; await null; return z; }; f(); return 1; }, b: 1 }; console.log(o.b);`;
 /** The build of these goes on to the program without the generic function,
- * which is right. With the default kept the emitter would refuse nothing, and
- * the build never came to it. */
+ * which is right. With the default kept the emitter would refuse nothing, so
+ * the module without it is built first, and its refusal counts. */
 const GENERIC_REFUSED: Record<string, string> = {
   "a-generic-function-and-a-weak-set": `${MAY_THROW["a-weak-set"]!} ${GENERIC}`,
   "a-generic-function-and-a-stream": `${MAY_THROW["a-stream-and-no-closure-made"]!} ${GENERIC}`,
 };
-/** The first module builds, and is the program: no second is tried. */
+/** The first module builds, so the second is the program. */
 const GENERIC_BUILDS: Record<string, string> = {
   "a-generic-function-that-builds": `type T = [number, number]; const l: T[] = [[1, 2]]; const d = [0]; const o: { a: any; b: number } = { a: <X>(x: X): X => x, b: 1 }; const z: number[] = (l[0] as T | undefined) ?? d; console.log(z === d, z.length, o.b, o.a(4));`,
+};
+
+/** The default beside what gives the build a further module to go on to
+ * (GH #1387). */
+const GENERIC_VALUE = "const o: { a: any } = { a: <X>(x: X): X => x }; console.log(o.a(4));";
+const CROSSING = "declare function amb(x: number): { n: number } | number; (globalThis as unknown as Record<string, unknown>).amb = (x: number): number => x; const a = amb(3); console.log(typeof a === \"number\" ? a : a.n);";
+const BESIDE: Record<string, string> = {
+  "a-generic-function": `${ABSENT["an-element"]!} ${GENERIC_VALUE}`,
+  "a-crossing": `${ABSENT["an-element"]!} ${CROSSING}`,
+  "a-generic-function-and-a-crossing": `${ABSENT["an-element"]!} ${GENERIC_VALUE} ${CROSSING}`,
 };
 
 /** What stays as it was. */
@@ -239,7 +272,7 @@ const LOST: Row[] = [
 const rows = (kind: string, programs: Record<string, string>): Row[] => Object.entries(programs).map(([name, src]) => ({ id: `${kind}-${name}`, src }));
 
 describe.each(["wasm", "wasm-native"] as const)("a default behind a tuple's cast (%s)", (backend) => {
-  for (const row of [...rows("absent", ABSENT), ...rows("present", PRESENT), ...rows("kept", KEPT), ...rows("same", SAME), ...rows("may-throw", MAY_THROW), ...rows("tested", { ...TESTED, "a-default-that-throws": THROWING_DEFAULT }), ...rows("generic", { ...GENERIC_REFUSED, ...GENERIC_BUILDS }), ...rows("once", ONCE)]) {
+  for (const row of [...rows("absent", ABSENT), ...rows("present", PRESENT), ...rows("kept", KEPT), ...rows("same", SAME), ...rows("may-throw", MAY_THROW), ...rows("tested", { ...TESTED, "a-default-that-throws": THROWING_DEFAULT }), ...rows("generic", { ...GENERIC_REFUSED, ...GENERIC_BUILDS }), ...rows("beside", BESIDE), ...rows("once", ONCE)]) {
     test(row.id, { timeout: 120_000 }, () => check(row, backend));
   }
   for (const row of LOST) test(row.id, { timeout: 120_000 }, () => check(row, backend));
@@ -262,18 +295,18 @@ async function built(src: string): Promise<{ bytes: string }> {
   if (!res.ok) throw new Error(res.diagnostics.map((x) => `${x.code} ${x.message}`).join("\n"));
   return { bytes: readFileSync(res.binaryPath!).toString("base64") };
 }
-async function without(src: string, first: typeof build.first = null): Promise<string> {
-  Object.assign(build, { never: true, first, emitted: 0 });
+async function without(src: string, fails: typeof build.fails = null): Promise<string> {
+  Object.assign(build, { never: true, fails, emitted: 0 });
   const { bytes } = await built(src);
-  Object.assign(build, { never: false, first: null, lowerings: 0, emitted: 0 });
+  Object.assign(build, { never: false, fails: null, lowerings: 0, emitted: 0 });
   return bytes;
 }
 
 describe("the second lowering", () => {
-  test.each(Object.entries({ ...ABSENT, ...PRESENT }))("is the program: %s", { timeout: 120_000 }, async (_name, src) => {
+  test.each(Object.entries({ ...ABSENT, ...PRESENT }))("is the program: %s", { timeout: 120_000 }, async (name, src) => {
     const before = await without(src);
     expect((await built(src)).bytes).not.toBe(before);
-    expect([build.lowerings, build.emitted]).toEqual([2, 1]);
+    expect([build.lowerings, build.emitted]).toEqual([READ_TESTED.has(name) ? 4 : 2, 1]);
   });
   // Two more lowerings, for the comparison alone; none of them is emitted.
   test.each(Object.entries(TESTED))("is the program where only it has a test: %s", { timeout: 120_000 }, async (_name, src) => {
@@ -311,28 +344,52 @@ describe("the second lowering", () => {
     expect((await built(src)).bytes).toBe(before);
     expect(build.lowerings).toBe(1);
   });
-  test.each([
-    ...Object.entries(GENERIC_REFUSED).map(([name, src]) => [name, src, 2] as const),
-    ...Object.entries(GENERIC_BUILDS).map(([name, src]) => [name, src, 1] as const),
-  ])("is not made beside a generic function's: %s", { timeout: 120_000 }, async (_name, src, emitted) => {
+  // The first two lowerings and what compares them; then the same again of the
+  // program without the generic function.
+  test.each(Object.entries(GENERIC_REFUSED))("is left out where the first is refused beside a generic function: %s", { timeout: 120_000 }, async (name, src) => {
     const before = await without(src);
     expect((await built(src)).bytes).toBe(before);
-    expect([build.lowerings, build.emitted]).toEqual([1, emitted]);
+    expect([build.lowerings, build.emitted], name).toEqual([name.endsWith("a-weak-set") ? 8 : 4, 2]);
+  });
+  test.each(Object.entries({ ...GENERIC_BUILDS, ...BESIDE }))("is the program where the first builds: %s", { timeout: 120_000 }, async (name, src) => {
+    const before = await without(src);
+    expect((await built(src)).bytes).not.toBe(before);
+    expect([build.lowerings, build.emitted], name).toEqual([name.includes("crossing") ? 3 : 2, 2]);
   });
   // The crossing of an ambient union (GH #1001) is built first. Where that
   // fails, the program without it is the one a second lowering is held to.
   test("is held to the program without the crossing where that one fails", { timeout: 120_000 }, async () => {
-    const crossing = "declare function amb(x: number): { n: number } | number; (globalThis as unknown as Record<string, unknown>).amb = (x: number): number => x; const a = amb(3); console.log(typeof a === \"number\" ? a : a.n);";
     for (const [name, src, kept] of [["a-weak-set", MAY_THROW["a-weak-set"]!, false], ["an-element", ABSENT["an-element"]!, true]] as const) {
-      const program = `${src} ${crossing}`;
+      const program = `${src} ${CROSSING}`;
       const crossed = await without(program);
-      expect((await built(program)).bytes, name).toBe(crossed);
+      expect((await built(program)).bytes === crossed, name).toBe(!kept);
       const before = await without(program, "refused");
       expect(before, name).not.toBe(crossed);
-      build.first = "refused";
+      Object.assign(build, { fails: "refused", emitted: 0 });
       expect((await built(program)).bytes === before, name).toBe(!kept);
       expect(build.emitted, name).toBe(2);
     }
+  });
+  // The first fails: the default is kept in the program without the generic
+  // function, which is built without the default first too.
+  test("is held to the program without the generic function where the first fails", { timeout: 120_000 }, async () => {
+    const src = `${ABSENT["an-element"]!} const o: { a: any } = { a: <X>(x: X): X => x };`;
+    const before = await without(src, "refused");
+    build.fails = "refused";
+    expect((await built(src)).bytes).not.toBe(before);
+    expect(build.emitted).toBe(3);
+    Object.assign(build, { emitted: 0 });
+    await check({ id: "beside-a-generic-function-that-fails", src }, "wasm");
+  });
+  // The second fails: back to the first, with the generic function and the
+  // crossing it has.
+  test.each(["a-generic-function", "a-generic-function-and-a-crossing"])("goes back to the first beside %s", { timeout: 120_000 }, async (name) => {
+    const src = BESIDE[name]!;
+    const before = await without(src);
+    expect(before).not.toBe(await without(src, "refused"));
+    Object.assign(build, { fails: "refused", failAt: 2 });
+    expect((await built(src)).bytes).toBe(before);
+    expect(build.emitted).toBe(3);
   });
   test("is not made for a coverage report", () => {
     const entry = join(scratch, "covered.ts");
@@ -340,15 +397,15 @@ describe("the second lowering", () => {
     expect(analyze(entry, { backend: "wasm" }).coverage.diagnostics).toEqual([]);
     expect(build.lowerings).toBe(1);
   });
-  test.each(["refused", "dies", "no module"] as const)("goes back to the first where its build fails later: %s", { timeout: 120_000 }, async (first) => {
+  test.each(["refused", "dies", "no module"] as const)("goes back to the first where its build fails later: %s", { timeout: 120_000 }, async (fails) => {
     const src = ABSENT["an-element"]!;
     const before = await without(src);
-    build.first = first;
+    build.fails = fails;
     expect((await built(src)).bytes).toBe(before);
     expect([build.lowerings, build.emitted]).toEqual([3, 2]);
   });
   test("does not hide a failure of the program's own", async () => {
-    build.first = "refused";
+    build.fails = "refused";
     await expect(built(ONCE["no-such-default"]!)).rejects.toThrow("a test's");
     expect([build.lowerings, build.emitted]).toEqual([1, 1]);
   });
@@ -368,9 +425,10 @@ test("a library with a profile and a generic function stays as it was", { timeou
   const before = await bytes("profile-without");
   Object.assign(build, { never: false, lowerings: 0, emitted: 0 });
   expect((await bytes("profile")).equals(before)).toBe(true);
-  // With the generic function, without it, that with the default kept, and
-  // those two again without a test for the WeakSet, to compare them.
-  expect([build.lowerings, build.emitted]).toEqual([5, 2]);
+  // With the generic function, that with the default kept, and those two again
+  // without a test for the WeakSet, to compare them; then the same four
+  // without the generic function.
+  expect([build.lowerings, build.emitted]).toEqual([8, 2]);
 });
 
 describe("a library", () => {
@@ -389,13 +447,41 @@ export function size(c: boolean): number { const z: number[] = (m[c ? "x" : "y"]
   };
   test("keeps the default too", async () => {
     const { size } = await library("kept");
+    const node = (await import(join(scratch, "kept.ts"))) as { size(c: boolean): number };
+    expect([size!(1), size!(0)]).toEqual([node.size(true), node.size(false)]);
     expect([size!(1), size!(0)]).toEqual([2, 33]);
-    expect(build.lowerings).toBe(2);
+    // (Two more without tests, to compare: `size` reads the constant `m`.)
+    expect(build.lowerings).toBe(4);
   });
-  test.each(["refused", "dies", "no module"] as const)("goes back to the first where its build fails later: %s", async (first) => {
-    build.first = first;
+  test.each(["refused", "dies", "no module"] as const)("goes back to the first where its build fails later: %s", async (fails) => {
+    build.fails = fails;
     const { size } = await library("later");
     expect(size!(1)).toBe(2);
-    expect([build.lowerings, build.emitted]).toEqual([3, 2]);
+    expect([build.lowerings, build.emitted]).toEqual([5, 2]);
+  });
+});
+
+describe("a finished module that does not validate", () => {
+  const entry = join(scratch, "finished.ts");
+  const out = join(scratch, "finished.wasm");
+  const compiled = async (fails: typeof build.fails, library: boolean): Promise<string> => {
+    writeFileSync(entry, "export function one(): number { return 1; }\n");
+    rmSync(out, { force: true }); // a refusal would leave an earlier build's
+    Object.assign(build, { fails, emitted: 0 });
+    const res = await compile(entry, { backend: "wasm", outPath: out, outDir: scratch, ...(library ? { library: {} } : {}) });
+    expect([res.ok, build.emitted]).toEqual([existsSync(out), 1]);
+    return res.ok ? "built" : res.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n");
+  };
+  test.each([["an executable", false], ["a library", true]] as const)("is refused, unless the no may be only this engine's: %s", async (_name, library) => {
+    expect(await compiled("no module", library)).toBe("SC3001 the wasm lane cannot run this module yet: the module does not validate (wasm:the module does not validate)");
+    expect(WebAssembly.validate(OVER_A_LIMIT)).toBe(false);
+    expect(await compiled("over a limit", library)).toBe("built");
+    // An engine without WasmGC takes none of the emitter's modules.
+    const validate = vi.spyOn(WebAssembly, "validate").mockReturnValue(false);
+    try {
+      expect(await compiled(null, library)).toBe("built");
+    } finally {
+      validate.mockRestore();
+    }
   });
 });

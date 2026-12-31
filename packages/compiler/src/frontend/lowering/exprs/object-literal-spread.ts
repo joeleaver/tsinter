@@ -23,6 +23,7 @@ import { pureReemittable } from "./operands.js";
 import type { ObjectLiteralBuild } from "./object-literal-build.js";
 import { heldSpreadSource, holdEarlierEntry, holdSpreadSource, lowerConditionalSpreadMember, lowerUnionSourceSpread, spreadDisjointFromEarlier } from "./object-literal-spread-arms.js";
 import { isLengthConstant } from "../tuple-length.js";
+import { carriesTests, inPlaceOf } from "./carried-tests.js";
 
 // A spread member of the field-by-field desugar: a conditional spread
 // (lowerConditionalSpreadMember), a spread of an optional record
@@ -263,6 +264,7 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
           };
         }
       }
+      else if (carriesTests(earlier)) value = inPlaceOf(earlier, value);
       fields[at] = { name: f.name, value };
     } else fields.push({ name: f.name, value });
   }

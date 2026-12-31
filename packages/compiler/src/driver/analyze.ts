@@ -1,31 +1,46 @@
 /* analyze(): the frontend's verdict on a program, without a build. */
 
 import { provenanceSources } from "../frontend/provenance-registry.js";
+import type { LowerResult, TupleLists } from "../frontend/lowering/lower-api.js";
 import type { AnalyzeResult, AnalyzeOptions } from "./options.js";
-import type { LowerResult } from "../frontend/lowering/lower-api.js";
-import { PhantomsRuledOut } from "../frontend/lowering/phantom-lift.js";
 import { frontendOrGate } from "./frontend.js";
 import { checkBackendOption } from "./backend-option.js";
 
 /** Analysis without codegen: how much of the program compiles statically.
- * Unlike compile(), lowering diagnostics are data here, not failure. A program
- * that compile() builds only with its phantom fields (kept-defaults-build.ts)
- * is analyzed with them. */
+ * Unlike compile(), lowering diagnostics are data here, not failure. */
 export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeResult {
   checkBackendOption(opts.backend);
-  const without = analyzeOnce(entryPath, opts, false);
-  if (without.lowered?.module !== null || without.lowered.asksPhantoms !== true) return without.result;
-  try {
-    const withThem = analyzeOnce(entryPath, opts, true);
-    if (withThem.lowered !== null && withThem.lowered.module !== null) return withThem.result;
-  } catch (e) {
-    if (!(e instanceof PhantomsRuledOut)) throw e;
+  // As a build does (kept-defaults-build.ts buildProgram): lists under a tuple
+  // type are compiled only in a program that is refused without, and phantom
+  // fields only in one that is refused then too.
+  const lists: TupleLists = { on: false, asked: false };
+  const { result, lowered } = analyzeOnce(entryPath, opts, lists, false);
+  /** The analysis with one of the two on, or null where it failed. */
+  const again = (tupleLists: TupleLists, phantomFields: boolean): Analyzed | null => {
+    try {
+      return analyzeOnce(entryPath, opts, tupleLists, phantomFields);
+    } catch {
+      return null;
+    }
+  };
+  if (result.coverage.diagnostics.length > 0 && lists.asked) {
+    const withLists = again({ on: true, asked: false }, false);
+    if (withLists?.result.coverage.diagnostics.length === 0) return withLists.result;
   }
-  return without.result;
+  if (lowered?.module === null && lowered.asksPhantoms === true) {
+    const withPhantoms = again({ on: false, asked: false }, true);
+    if (withPhantoms !== null && withPhantoms.lowered !== null && withPhantoms.lowered.module !== null) return withPhantoms.result;
+  }
+  return result;
 }
 
 /** One analysis, and its lowering, if it came to one. */
-function analyzeOnce(entryPath: string, opts: AnalyzeOptions, phantomFields: boolean): { readonly result: AnalyzeResult; readonly lowered: LowerResult | null } {
+interface Analyzed {
+  readonly result: AnalyzeResult;
+  readonly lowered: LowerResult | null;
+}
+
+function analyzeOnce(entryPath: string, opts: AnalyzeOptions, tupleLists: TupleLists, phantomFields: boolean): Analyzed {
   // Both WasmGC lanes (the only ones since N4) lower the same way;
   // `opts.backend` names which of the two the caller means.
   const fe = frontendOrGate(entryPath, opts.npmStatic);
@@ -76,6 +91,7 @@ function analyzeOnce(entryPath: string, opts: AnalyzeOptions, phantomFields: boo
     const lowered = fe.lower({
       dynamic: opts.dynamic ?? false,
       coverage: true,
+      tupleLists,
       ...(phantomFields ? { phantomFields } : {}),
     });
     const provenance = provenanceSources();

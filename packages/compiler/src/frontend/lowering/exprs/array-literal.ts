@@ -12,6 +12,7 @@ import { unitOnlyUnion } from "../../types/type-queries.js";
 import { lowerTernary } from "./conditional.js";
 import { spreadSourceArray } from "./spread-source.js";
 import { undefIterGuard } from "./undef-guards.js";
+import { presentGenerator, presentIterableObject } from "./present.js";
 import { freshLiteralSlotType } from "../../types/fresh-literal-slot.js";
 import { genDrainCall } from "../gen-drain.js";
 import { genIterableOpenCall } from "../lower-iterables.js";
@@ -217,15 +218,16 @@ import { genIterableOpenCall } from "../lower-iterables.js";
         // — an infinite iterator loops forever, exactly Node), and the
         // spread machinery copies like any array source.
         if (src.type.kind === "object") {
-          const drained = L.classIteratorDrainCall(src, locOf(el), type.elem);
+          const drained = L.classIteratorDrainCall(presentIterableObject(L, src, v8ArraySpreadMessage(el.expression)), locOf(el), type.elem);
           if (drained) src = drained;
         }
         // `[...gen()]`, and `[...it]` over a class or record whose
         // [Symbol.iterator]() answers a generator: the protocol runs to
         // exhaustion into a fresh array (gen-drain.ts).
         if (src.type.kind === "generator" || src.type.kind === "object" || src.type.kind === "record") {
-          const opened = src.type.kind === "generator" ? (src as IrExpr & { type: IrType & { kind: "generator" } }) : genIterableOpenCall(L, src, locOf(el));
-          const drained = opened ? genDrainCall(L, opened, type.elem, locOf(el)) : null;
+          const itself = src.type.kind === "generator";
+          const opened = itself ? (src as IrExpr & { type: IrType & { kind: "generator" } }) : genIterableOpenCall(L, src, locOf(el), v8ArraySpreadMessage(el.expression));
+          const drained = opened ? genDrainCall(L, presentGenerator(L, opened, itself ? v8ArraySpreadMessage(el.expression) : { opened: true }), type.elem, locOf(el)) : null;
           if (drained) src = drained;
         }
         // `[...s]` on a STRING spreads its code-point characters (the
@@ -239,8 +241,8 @@ import { genIterableOpenCall } from "../lower-iterables.js";
         // `[...typedArray]` (its element values, not its bytes) and `[...tuple]` (`["-id", id, ...NAMES]` over `readonly
         // [string, string]`) drain into a fresh array; it then spreads, or
         // lifts, below like any `T[]` source.
-        if (src.type.kind === "set" || src.type.kind === "map") src = undefIterGuard(L, src, v8ArraySpreadMessage(el.expression), locOf(el));
-        src = spreadSourceArray(L, src, type.elem, locOf(el));
+        if (src.type.kind === "set" || src.type.kind === "map" || src.type.kind === "bytes") src = undefIterGuard(L, src, v8ArraySpreadMessage(el.expression), locOf(el));
+        src = spreadSourceArray(L, src, type.elem, locOf(el), v8ArraySpreadMessage(el.expression));
         // A same-family array whose ELEMENT lifts (string[] into a
         // (string | symbol)[] literal — per-element wrap/width copy):
         // the interned width helper reshapes before the spread copies.

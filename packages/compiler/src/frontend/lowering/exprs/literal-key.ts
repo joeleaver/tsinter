@@ -13,6 +13,7 @@ import { BOOL, F64, type IrExpr, type IrStmt, STRING, type SrcLoc } from "../../
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
 import { undefinedAsText } from "./undef-values.js";
+import { afterStmts, testedNow } from "./carried-tests.js";
 
 /** The property-name spelling of a constant (ToPropertyKey). */
 const spell = (v: string | number): string => String(v);
@@ -231,10 +232,10 @@ export function receiverThenKey(L: Lowerer, at: ts.ElementAccessExpression, obj:
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };
   };
-  const o = readableAfter(L, at.expression, obj, [key]) ? obj : bind("%rko", obj);
+  const o = readableAfter(L, at.expression, obj, [key]) ? (pureReemittable(key) ? obj : testedNow(obj, stmts)) : bind("%rko", obj);
   const k = pureReemittable(key) ? key : bind("%rkk", key);
   const result = f(o, k);
-  return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
+  return afterStmts(stmts, result, loc);
 }
 
 /** The text every key stop ends with; an argument's stop (literal-arg.ts)

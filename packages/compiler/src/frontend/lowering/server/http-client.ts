@@ -24,6 +24,7 @@ import type { HttpClientFnBinding } from "./client-fn.js";
 import { atHeaderKey, checkedHeaders, headerKeyGuard, staticHeaderKeyOf } from "./h2-headers.js";
 import { stripParensAndCasts } from "./http2-module.js";
 import { lowerCallbackArg, boolLit } from "./shared.js";
+import { testedNow } from "../exprs/carried-tests.js";
 
 /** http.request(options[, cb]) / http.get(options[, cb]) — the client.
  * The options argument must be an OBJECT LITERAL; the lowered keys are
@@ -434,7 +435,8 @@ export function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member:
   const held: IrStmt[] = [];
   if (headerChecks.length > 0) {
     const hold = (e: IrExpr | null): IrExpr | null => {
-      if (e === null || readableLater(L, e)) return e;
+      if (e === null) return e;
+      if (readableLater(L, e)) return testedNow(e, held);
       const t = L.declareHiddenLocal("%opt", e.type);
       held.push({ kind: "varDecl", localId: t.id, init: e, loc });
       return { kind: "varRef", localId: t.id, type: e.type, loc };

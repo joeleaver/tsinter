@@ -6,6 +6,8 @@
  * bigint s64, boolean bool, string string, the typed arrays their lists. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
+import { testsMissing } from "./exprs/present.js";
+import { undefFenceGuard } from "./exprs/undef-guards.js";
 import { PoisonError } from "./lower-errors.js";
 import { locOf } from "../program.js";
 import { typeEquals, VOID, WASMLIB_MEMORY_FNS, wasmLibClassType, wasmLibListClass, type IrExpr, type IrType, type IrWasmLibClass } from "../../ir/nodes.js";
@@ -141,6 +143,9 @@ function lowerMemCall(L: Lowerer, expr: ts.CallExpression, name: string): IrExpr
   return { kind: "hostCall", module: MEMORY_MODULE, name, args, type: m!.result, loc };
 }
 
+/** The host's parameter is 0 or 1. */
+const NO_BOOLEAN = "a boolean holding undefined given to the host, which takes true or false (Node would pass undefined — SEMANTICS.md S119 (a))";
+
 export function lowerHostCall(L: Lowerer, expr: ts.CallExpression): IrExpr | null {
   const memFn = memTargetOf(L, expr.expression);
   if (memFn !== null) return lowerMemCall(L, expr, memFn);
@@ -157,7 +162,10 @@ export function lowerHostCall(L: Lowerer, expr: ts.CallExpression): IrExpr | nul
     L.pushDiag(wasmLibSignatureDiag(`host import ${key}`, `this call passes ${expr.arguments.length} argument(s), the import takes ${imp.params.length}`, loc));
     throw new PoisonError();
   }
-  const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, wasmLibClassType(imp.params[i]!)));
+  const args = expr.arguments.map((a, i) => {
+    const arg = L.lowerExprExpecting(a, wasmLibClassType(imp.params[i]!));
+    return arg.type.kind === "bool" && testsMissing(L) ? undefFenceGuard(L, arg, NO_BOOLEAN, locOf(a)) : arg;
+  });
   const type = imp.result === null ? VOID : wasmLibClassType(imp.result);
   const buffer = imp.result === "list<u8>" && isNamedBuffer(L.typeOf(expr));
   return { kind: "hostCall", module: target.module, name: target.name, args, ...(buffer ? { bytesKind: "Buffer" as const } : {}), type, loc };

@@ -2,7 +2,8 @@
  * narrowing or a cast owes. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, IrExpr, IrStmt, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { BOOL, IrExpr, IrStmt, type IrType, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { locOf } from "../../program.js";
 import { readsWhole } from "./reads-whole.js";
 import { checkedBridge } from "../narrowing-checked.js";
 import { soleAncestorArm } from "../lower-class-unions.js";
@@ -195,6 +196,28 @@ export function assertedRecvGuard(L: Lowerer, node: ts.Expression, inner: IrExpr
   }
   if (member === null) return inner;
   return assertedRecvGuardFor(L, inner, member, loc);
+}
+
+type ListType = IrType & { kind: "array" };
+
+/** `value`, the receiver `node` of a member access typed a tuple (a cast or a
+ * type guard says so, GH #1318), as the list it is; null where it is none, or
+ * where this build does not compile such a use (refusal-lifts.ts). A list that
+ * may be null or undefined is one too, unless the access is `optional` (`?.`):
+ * checked, as an assertion to the list's type would be, so a member read of
+ * what is missing throws Node's TypeError. */
+export function listUnderTupleRecv(L: Lowerer, node: ts.Expression, value: IrExpr, optional: boolean): (IrExpr & { type: ListType }) | null {
+  const { type } = value;
+  const arms = type.kind === "union" && !optional ? (L.unions.get(type.unionId)?.arms ?? []) : [type];
+  const present = arms.filter((a) => !isUnitType(a));
+  const list = present[0];
+  // Asked before anything leaves a trace: without the lift the lowering is the
+  // one there would be without this function.
+  if (present.length !== 1 || list?.kind !== "array" || !L.refusalLifts.takes("list under a tuple type")) return null;
+  if (type.kind !== "union") return value as IrExpr & { type: ListType };
+  const loc = locOf(node);
+  const callee = L.narrowedArmHelper(type.unionId, list, loc);
+  return callee === null ? null : { kind: "call", callee, args: [assertedRecvGuard(L, node, value, loc)], type: list, loc };
 }
 
 /** assertedRecvGuard's check for a known member name: Node's TypeError

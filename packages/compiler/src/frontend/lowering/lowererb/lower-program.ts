@@ -38,6 +38,7 @@ import { lowerProtoMethods, stampProtoMethods } from "../proto-literal/methods.j
 import type { Lowerer } from "../lowerer.js";
 import { finishThrownLifts } from "../stmts/throw-value.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
+import { placeTests } from "../exprs/carried-tests.js";
 
 export const lwLowerProgramPart = {
   lowerProgram(): LowerResult {
@@ -233,6 +234,7 @@ export const lwLowerProgramPart = {
     liveProcessEnv(this, functions);
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
+    placeTests(functions);
     normalizeUnitSeqs(functions);
     // GH #1137: every body is lowered, so every class the program names is
     // there now.

@@ -8133,6 +8133,12 @@ given its own promise. Given any other value it fulfils with undefined where Nod
 value, which only code reading the promise through `any` can see: a known bug (#767), not a chosen
 difference (a program built through closed slots stops by name there, S172); a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
 `wasm-thenable-stops.test.ts` and `wasm-void-places.test.ts`.)
+An object spread that enters the slot of a map through a `?:`, `??`, `||` or `&&` whose type names not all its
+keys (`(c, v: object): Record<string, unknown> => c ? { ...v } : {}`) keeps only the named ones: a silent wrong
+answer, a known gap (#1323). A callable `then` is lost with them, and the object is no thenable. Only a program
+that is refused for this conversion is compiled with the keys kept, as in Node, and only where the place says
+which slot it fills (`exprs/slot-map.ts`): `m["x"] = c ? { ...v } : {}` loses them there too. A callable `then`
+is kept with them, and the stop above applies. (Rows of `wasm-nullish-wider-default.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
 register the typed adoption cells. Node adopts a promise resolved with a promise through the spec's thenable
@@ -10698,7 +10704,19 @@ it.
 (i) **The translator trusts a valid module.** `wasm2c` assumes the
 module's types and stack discipline hold; the lane validates every module
 with the engine's own `WebAssembly.validate` before translating, and an
-invalid one refuses (`wasm2c:the module does not validate`).
+invalid one refuses (`wasm2c:the module does not validate`). The wasm lane
+refuses it too (`wasm:the module does not validate`), unless the "no" may be
+only that of the engine the compiler runs on: one that lacks a feature the
+module uses, or V8's limits on `array.new_fixed` and `br_table`, which
+wasmtime does not have (`driver/module-loads.ts`). Only V8's error text tells
+a limit from a mistake, so a module over most limits that both engines have
+(a struct of more than 10000 fields, a function of more than 1000 parameters)
+still builds on the wasm lane, though neither loads it; a function of more than
+7654321 bytes or 50000 locals is refused. A build the wasm lane refuses writes
+no module, but does not delete one that an earlier build left at the output
+path. The wasm-native lane writes the module to its output directory before it
+validates it, so there the refused `.wasm` stays, and so does an earlier
+build's executable.
 
 **Tested by:** `tests/harness/wasmnative-differential.test.ts` (the whole
 corpus against Node; `SCRIPTC_WASMNATIVE_GC_STRESS=n` runs it with the
@@ -10861,8 +10879,50 @@ a missing symbol given to `WeakMap.set`, `WeakSet.add`, `new WeakRef` or
 `FinalizationRegistry.register` throws Node's TypeError once the arguments
 have run, and a `bigint` operator is (l) below. A program whose stream
 hooks may throw a value that is no Error has none of what GH #1199 added (S175).
-The same reads of the other kinds (typed arrays, URLs, generators, the library's
-handles) still trap where Node throws, past every `try`/`catch`.
+A typed array, Buffer, DataView, ArrayBuffer, URL or URLSearchParams throws them
+too, for every member, element, iteration, spread and destructuring. A missing
+argument answers as in Node: `a.set(u)` throws `Cannot convert undefined or
+null to object`, `Buffer.concat`, `Buffer.from`, `equals`, `compare`, `copy`,
+`indexOf`, `write`, `fileURLToPath` and their like throw `ERR_INVALID_ARG_TYPE`
+after the arguments have run, `new DataView(u)` throws its TypeError, a missing
+`fill` value is zeros, `new Uint8Array(u)` and `new URLSearchParams(u)` are
+empty, a missing `join` separator is `,` and a missing base of a URL is none.
+The generated code tests such a value only where the program doesn't show it to
+be there, and once for a loop that can't change it: a loop that isn't too
+long is there twice, with the tests and without.
+A missing generator throws at `g.next()`, `for…of`, `[...g]` and `yield* g`; one
+that a `[Symbol.iterator]()` answers throws `Result of the Symbol.iterator method
+is not an object`. A missing class value throws at `new C()` (`C is not a
+constructor`) and `v instanceof C` once the operands have run, and at a static
+member (`C.s`, `C.m()`, `C.s = v`) or its name (`C.name`). A missing Promise executor, WeakRef,
+TextEncoder, TextDecoder or StringDecoder throws at its use, a missing object
+given to `WeakMap.set`, `WeakSet.add`, `new WeakRef` or
+`FinalizationRegistry.register` as a missing symbol does, and a missing record
+at `r[k]` and `r[k] = v`, naming the key, and at `Object.defineProperty(r, k, …)`
+once the arguments have run. A missing tuple throws at `t.length`, at a method
+(`t.map(f)`, naming it), in a `for…of`, in a spread and in every destructuring,
+the empty pattern included. A missing instance of a class with
+`[Symbol.iterator]()`, or a missing record with one, is not iterable (`x is not
+iterable`); where this tier does not spell the source, the text is V8's for a
+value (`undefined is not iterable (cannot read property
+Symbol(Symbol.iterator))`), and so it is for a tuple's spread. Two texts differ
+from Node's here. Spread into a user function's call as anything but its last
+argument (`f(...i, 3)`), a missing instance reads `i is not iterable (cannot read
+property undefined)`, as in `f(...i)`, where Node has the text for a value, and
+so does a missing array. `const [a, b] = (undefined as unknown as I)` has the
+text for a value, where Node says only `undefined is not iterable`. A missing tuple
+read straight off a cast to an array (`(t as readonly T[]).length`, `[i]`,
+`[...(t as readonly T[])]`), or copied into an array of a wider element type,
+throws where S125 makes the copy and names its first position (`reading '0'`);
+Node throws at the first use and names that. `r[k]` and
+`t.length` in a loop are tested once, like a typed array.
+In library mode a missing string, boolean or typed array given to a host
+function, or a missing typed array answered to the host where the interface says
+`list<u8>`, stops by name (S122).
+Still a trap where Node throws, past every `try`/`catch`: a missing handle of the
+library (a timer, a stream, a readline interface), and a missing typed array
+given to a library function other than these (a file, socket or stream that is
+written, `zlib`, `TextDecoder.decode`, `Atomics.wait`).
 
 **A namespace's exported variable without an initializer** (`namespace M { export let x:
 T; }`) is `undefined` in Node from the moment the namespace's first block runs
@@ -10954,8 +11014,10 @@ one, through one shared cold path per message. What ends the program at a
 named fence instead (S122) is what Node's text cannot be spelled for: a
 `for…of` over an array whose iterable is not a variable/member/literal-index
 read, a spread source V8's spelling does not cover, a call through a callee
-that is not a plain name, member chain or simple element access, and a destructuring of a source V8
-spells some other way. None of them traps bare.
+that is not a plain name, member chain or simple element access, a destructuring of a source V8
+spells some other way, a `yield*` over a generator or an array that is not a plain name or
+`a || b` of names (V8 prints a run of `(intermediate value)`), a `new` whose callee V8 spells
+some other way, and a symbol-keyed member of an array-extending interface. None of them traps bare.
 
 (h) **`+` of a string-typed value holding `undefined` and a non-string.**
 `m[1] + 1`, `xs[3] + true` and `xs[3] + xs[4]` (both undefined) are the
@@ -15596,6 +15658,40 @@ the key the program really holds decides, as in Node:
 - dynamic values (patterns over `any`, `in` on `unknown`) use the key as
   it is.
 
+**`k in m` for a key whose type names no literal** (GH #1317; a string,
+number, boolean, a union of those with or without null and undefined, or
+`any` where the program does not name `Symbol`) over a record without an
+index signature answers from the record's own fields in the same way, and
+stops by name in the two cases below that apply to `in`: a name of
+`Object.prototype` the record does not own (S015), and a key the record may
+have lost in a copy (S125). A key or a record that stops elsewhere stops
+here too: a key asserted to a union that has no place for its value
+(`k as string` holding a number, which stops in a template too), and a
+program that deletes a typed record's field through `any` or adds one
+(`delete z.a`; `z.q = 1`, S115), which stops at that line beside `"a" in r`
+as well. A function with properties (`Object.assign(f, { tag: 1 })`) is no
+such record, for it has `call`, `name` and `length` too: `k in f` stays
+refused, and in a copy of `f` at the type `{ tag: number }` every key but
+`tag` stops (S125, a name of `Object.prototype` by S015). Two copies answer
+false where Node answers true, as `"b" in r` with the key written out does:
+a class at a record type (`const r: { tag: number } = C`) for a static
+member the type does not have (GH #670, S125), and a copy of `f` at a type
+with an optional `name` or `length` for that key. The program names `Symbol` where its text has the word: with the
+name spelled by an escape (`S\u0079mbol("q")`) an `any` key that holds a
+symbol throws "Cannot convert a Symbol value to a string" where Node
+answers, as `Object.hasOwn(z, k)` does. Unlike the accesses above, it is
+compiled only in a program that is refused without it, and never in
+JavaScript, where it stays a stop by name. Where the record is missing,
+Node's TypeError names the key. A class instance as an `any` key is named
+there as in the message of `list.sort(x)` for an `x` that is no function,
+and so not always by Node's name for its class: a class expression, a
+mixin's class, a generic class, a class in a namespace and a default export
+by the compiler's name for it (`#<cx10.>`); an instance of a class
+expression that went through a slot typed as its base class by the base's;
+and one whose class declares, or whose instances get, a `toString` or
+`constructor` property of their own may get `#<C>` where Node writes
+`[object Object]`, or the reverse.
+
 **Any number indexes a tuple whose positions share one type** (GH #1174):
 `v[i]`, `v[i] = x`, `v[i] += x` and `v[i]++` on a `[number, number, number]`
 or a `readonly` one. The read has the type of an element, as an array's has,
@@ -16149,26 +16245,34 @@ const z: number[] = (list[0] as T | undefined) ?? d; // d, as in Node
 `z` is `d` itself (GH #1026). This holds where the value enters an array the
 tuple can be, or a union with that tuple in it, and the default is `null`,
 another literal, or the name of a variable or parameter. The program is
-compiled without that first and, where it has such a `??`, once more with it.
-The second is used only if it builds and compiles nothing another way but such
-a `??` and the variable it reads: the rest of the code must be the same, the
-same functions must be able to throw, and each function must have as many
-tests for a pending exception (that number is not compared in a library). Where
-the emitter refuses the first, there is no program to compare these last two
-with, and the second is used without them. Else the default is lost as before. One such case is a closure that keeps the default of a
-variable declared after it: that variable is then checked for initialization
-at each read, and a function that could throw nothing before can throw for the
-check. The default is lost too where it is an expression (`?? [0]`, `?? f()`)
-or a narrowed variable, where the value enters nothing of a known type (a
-template, `any`), and in a program that is compiled again to share its tuples,
-for an ambient union (S115), or for a generic function in an `any` slot
-(S165). A program that needs a closed slot (S173) is refused where it has such
-a `??`, with the errors it has without the slot.
+compiled without that first and, where it has such a `??`, once more with it
+and all else the same: its ambient unions (S115) and the generic functions in
+its `any` slots (S165) compiled as in the first. The second is used only if it
+builds and compiles nothing another way but such a `??` and the variable it
+reads: the rest of the code must be the same, the same functions must be able to
+throw, and each function must have as many tests for a pending exception (that
+number is not compared in a library). Else the default is lost as before. One
+such case is a closure that keeps the default of a variable declared after it:
+that variable is then checked for initialization at each read, and a function
+that could throw nothing before can throw for the check. The default is lost too
+where it is an expression (`?? [0]`, `?? f()`) or a narrowed variable, where the
+value enters nothing of a known type (a template, `any`), and in a program that
+is compiled again to share its tuples. A program that needs a closed slot (S173)
+is refused where it has such a `??`, with the errors it has without the slot.
+
+Where the emitter refuses the first, there is no program to compare what can
+throw with, and the second is used without that. A program with an ambient
+union that crosses, or with a generic function in an `any` slot, is another
+matter: if its first fails, the program without the crossing or without those
+functions takes its place (S115, S165). There the second is used only if the
+first builds, and the program that takes its place keeps the defaults it would
+lose on the same terms, compared with itself (GH #1387).
 
 Where the default was lost, later code met undefined, and code behind a test
 of the result (`if (z)`) did not run. Now it meets the default and runs. **It
 does what the same code does with the default written alone, `z = d`: known
-stops and known wrong answers included, in that code or later.** So a program whose left is undefined, and whose output was
+stops, known wrong answers and stack overflows past `catch` included, in that
+code or later.** So a program whose left is undefined, and whose output was
 right all the same, can now
 
 - stop in that code: `z.map(f)` where `d` has holes (S119 (b)), a tuple whose
@@ -16181,6 +16285,9 @@ right all the same, can now
   `d` is a regular expression's match (GH #1038), and throws for a tuple and
   an array of equal contents in a union (GH #1064); a `??` in that code can
   lose its own default, where its left is no tuple (the rest of GH #1026).
+
+This goes for a program with such an ambient union or generic function too; it
+lost its default until GH #1387.
 
 A program that was refused without the default, for an `await` on the left of
 such a `??`, can build now. It has the known gaps of any program that builds,
@@ -16317,6 +16424,58 @@ elements, shared or a copy, the check that `t` is initialized runs ahead of
 `x`: read before `t`'s declaration, the ReferenceError comes before what `x`
 does, or although `x` awaits past the declaration (#1020).
 
+**A `map` result under a tuple type is a tuple only where its length is
+certain (GH #1318).** `t.map(f) as T` fills a `T` of n positions with the
+results, in order, where the receiver certainly has n items: a tuple of n
+positions, or an array literal of n elements without a spread or a hole.
+Every other list under a tuple type (`s.split("=") as [string, string]`, a
+`filter`, a `map` of a list) still has no way into a tuple's slot and is
+refused (SC2002), as is a result whose items have another type than the
+positions. In Node `map` leaves holes where the callback shortens the
+receiver, and calls it with the index and the list whatever its type says.
+So the callback and the receiver have to be plain to see, and the cast is
+refused like any other list there (SC2002) unless
+
+- the callback is a function written at the call, a name that is bound to one
+  for good (a declaration or a `const`, never assigned), or a built-in that
+  takes no more than the callback's type names (`Math.round`, `String`). It
+  has no parameter beyond that type, no rest parameter and no `arguments`. A
+  function out of a list, a field, a parameter, a call or an `any` may take
+  more than its type says;
+- a callback with the list as its third parameter only reads the length or
+  elements of it, as GH #122 allows (any other is refused by name there, cast
+  or not);
+- no code holds a tuple of the receiver's type as an array that could change
+  its length. The tuple may be held as an array, itself (above) or as a copy
+  of other elements (S125), where that array is only read, in place, in a
+  local or in the parameter of one known function (a constructor, `new X(t)`,
+  is not one): by index, `length`, a spread, `for...of`, `join`, `slice`,
+  `indexOf` or `includes`, or handed on in the same way;
+- no tuple of the receiver's type crosses into or out of an `any` as a copy
+  (S115). What `JSON.parse` answers may, where the call is the whole
+  initializer, argument or returned value, so that nothing else holds it;
+- the same holds for every tuple type that a tuple of the receiver's type is
+  copied into or from (`const w: [A | B, A] = t`, by itself or inside a
+  record, a list, a union or a function's parameters and result), and none is
+  copied into a type that is neither a tuple nor an array.
+
+A cast in a union's slot (`c ? (t.map(f) as T) : null`, a field `p?: T`)
+still stops at run time in a program that builds without the fill.
+
+A list that a cast or a type guard puts under a tuple type without a slot in
+between is read, measured and written as the list it is, in a program that does
+not build without that: `(xs as [A, B])[1]` past its end is `undefined`, and
+`(xs as [A, B]).length` is its own length. **A program that builds without it is
+left as it is, and there `(xs as [A, B]).length` is 2, the type's length,
+whatever the list's is (GH #1385).** (Where the list is missing it throws as
+Node does.) An element read or write is only in such a program where the build
+leaves out the code around it.
+Where the list may also be `undefined` or `null`, and the checker has ruled
+that out, reading or measuring what is missing throws Node's TypeError. So
+does writing to `undefined`; a write to `null` stops the program by name, as
+`list![1] = v` does (S122). In a union with any other type it is not told apart from
+the tuple.
+
 **Tested by:** `packages/compiler/test/wasm-tuple-open.test.ts` (one
 object through bindings, closures, fields, class members, generics,
 callbacks, Maps, generators and dynamic views; freezes, seals and named
@@ -16336,7 +16495,8 @@ that is left out); `wasm-tuple-arms.test.ts` (unions and `??`),
 second compilation);
 `wasm-nullish-wider-default.test.ts`
 and `wasm-s125-dyn-identity.test.ts` (writes to and identity tests on what a
-`??` gives); corpus 3278.
+`??` gives); `pw-tuple-walks-keys.test.ts` (PWT-F: `map` results and lists
+under a tuple type); corpus 3278.
 
 ## S165 — A generic function in an `any` or `unknown` field of an object literal is one instance over dynamic values, in a program that holds every such function or none *(wasm and wasm-native)*
 
@@ -17344,8 +17504,9 @@ console.log("end");
 ```
 
 Such a program doesn't test for a missing Map, Set, WeakMap, WeakSet, `bigint`,
-`symbol`, Error or RegExp either, nor for a missing array where only GH #1199
-added the test (`a.sort()`, `a.length = n`; S119): a caller wouldn't know of the
+`symbol`, Error, RegExp, generator, class value or codec either, nor for a missing
+array, tuple or record where only GH #1199 added the test (`a.sort()`,
+`a.length = n`, `t.length`, `r[k]`; S119): a caller wouldn't know of the
 TypeError. What reads one behaves as it did before those tests existed (GH #1259):
 the program ends at a null trap, past every `try`/`catch`. (`a.length = -1` throws
 its RangeError first, and `"message" in e` answers `true`.) `BigInt(x)` hands the

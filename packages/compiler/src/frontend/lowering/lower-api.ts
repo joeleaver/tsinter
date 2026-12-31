@@ -140,21 +140,31 @@ export interface LowerResult {
    * (keep-default.ts). One that fails after the lowering is built again
    * without (LowerOptions.keptDefaults). */
   keptDefaults?: boolean;
+  /** Set beside keptDefaults: the lowering this one was compared with, which
+   * loses those defaults. */
+  withoutKeptDefaults?: LowerResult;
+  /** The lowering loses a default that keep-default.ts looked at keeping. */
+  lostDefaults?: boolean;
   /** Set on the module of a refused program that was lowered again with
    * shared tuples (lowering-choice.ts), closed slots or record families
    * (last-step.ts): what the program is refused with without them, for a
    * module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
+  /** Set on a refusal that is the driver's to word: the module, which lacks
+   * exports of the library (lower-entry.ts refusedForNoInfer). */
+  lacksExports?: LowerResult;
   /** Set on a module of a round newer than the oldest four
    * (lowering-rounds.ts): the number of the round to go on from if the module
-   * fails after the lowering (LowerOptions.fromRound), which is the second of
-   * the module's own pair; one past the last of all rounds where that is not
-   * left to try. */
+   * fails after the lowering (LowerOptions.fromRound), as tryWalks counts them
+   * (lowering-walks.ts): the second of the module's own pair, or one past the
+   * last of a walk where that is not left to try. */
   nextRound?: number;
   /** Set beside nextRound by a lowering from the first round on: what the
    * program is refused with in the rounds before the module's, for a failure
    * after the lowering. For a module of the new forms' pair or of a later
-   * one, in the rounds before that pair. Left out where that is an exception. */
+   * one, in the rounds before that pair. Left out where that is an exception, or
+   * a module that lacks exports. One with `lift` set says it only where that is
+   * the driver's to word. */
   refusedBefore?: ScrDiagnostic[];
   /** Set on a module of the new forms' pair of rounds or of a later one
    * (lowering-rounds.ts). */
@@ -163,6 +173,20 @@ export interface LowerResult {
    * the whole build comes to nothing, it is worth one with them
    * (LowerOptions.phantomFields). */
   asksPhantoms?: true;
+  /** Set on a module that only a later lift gave (lowering-walks.ts), which an
+   * engine must take. `older`: how many later lifts there were before the
+   * newest that came on (LowerOptions.laterLifts). `driverSays`: the program
+   * was refused only for a module that lacks exports. */
+  lift?: { readonly older: number; readonly driverSays: boolean };
+}
+
+/** Lists under a tuple type (refusal-lifts.ts, GH #1318), in one build. */
+export interface TupleLists {
+  /** Are they compiled? */
+  readonly on: boolean;
+  /** Set by a lowering that met one and did not compile it, also by one that
+   * then threw. */
+  asked: boolean;
 }
 
 export interface LowerOptions {
@@ -203,6 +227,9 @@ export interface LowerOptions {
   ambientUnions?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
+  /** How many of the later lifts there are (lowering-rounds.ts LATER, from its
+   * start); left out, all. */
+  laterLifts?: number;
   /** The number of the first round to try (lowering-rounds.ts), for a program
    * whose module of an earlier round failed: that one and what follows it in
    * its pair, no other. Left out, all rounds from the first. */
@@ -215,9 +242,11 @@ export interface LowerOptions {
    * added: the crossing, the kept defaults or a library's generic values
    * (lowering-rounds.ts). */
   newForms?: boolean;
-  /** Every lowering has the phantom fields on: the build after one that came to
-   * nothing without them (lowering-rounds.ts). */
+  /** Every lowering has the phantom fields on: the last whole build of a program
+   * that comes to nothing without them (lowering-rounds.ts). */
   phantomFields?: boolean;
+  /** Left out, lists under a tuple type are not compiled. */
+  tupleLists?: TupleLists;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */

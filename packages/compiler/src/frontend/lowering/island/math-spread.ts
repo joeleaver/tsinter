@@ -12,6 +12,7 @@ import { undefFenceGuard, undefIterGuard, undefThrowGuard } from "../exprs/undef
 import { toNumberCanon } from "../exprs/undef-values.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
 import { mathConvert, mathOperand } from "./method-calls.js";
+import { afterStmts, testedNow } from "../exprs/carried-tests.js";
 
 export type MathSpreadName = "max" | "min" | "hypot";
 
@@ -49,7 +50,7 @@ export function lowerMathSpread(L: Lowerer, call: ts.CallExpression, name: MathS
       loc,
     }));
   }
-  return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: F64, loc };
+  return afterStmts(stmts, result, loc);
 }
 
 /** A dynamic argument's conversion can run user code (a valueOf), which
@@ -58,7 +59,7 @@ export function lowerMathSpread(L: Lowerer, call: ts.CallExpression, name: MathS
  * copy. Answers the reads. */
 function evaluateFirst(L: Lowerer, raw: IrExpr[], stmts: IrStmt[]): IrExpr[] {
   return raw.map((e): IrExpr => {
-    if (e.kind === "numLit" || e.kind === "strLit" || e.kind === "boolLit") return e;
+    if (e.kind === "numLit" || e.kind === "strLit" || e.kind === "boolLit") return testedNow(e, stmts);
     if (isLengthConstant(e)) return holdLengths(L, e, stmts, e.loc);
     const init: IrExpr = e.type.kind === "array" ? { kind: "arrayLit", elems: [e], spreads: [0], type: e.type, loc: e.loc } : e;
     const t = L.declareHiddenLocal("%mathArg", e.type);
@@ -81,7 +82,7 @@ function spreadNumbers(L: Lowerer, spread: ts.SpreadElement, name: MathSpreadNam
   const spelled = v8Source(spread.expression);
   const message = !atCall ? v8ListSpreadMessage(spread.expression) : spelled === null ? null : `${spelled} is not iterable (cannot read property undefined)`;
   const guarded = (): IrExpr => {
-    if (src.type.kind === "array") return undefIterGuard(L, src, message, loc);
+    if (src.type.kind === "array" || src.type.kind === "bytes") return undefIterGuard(L, src, message, loc);
     if (message !== null) return undefThrowGuard(L, src, message, loc);
     return undefFenceGuard(L, src, "iterating a value holding undefined (Node throws a catchable TypeError: <the source> is not iterable — SEMANTICS.md S119 (a)) [SC1090 at an iteration]", loc);
   };

@@ -12,6 +12,8 @@ import { decidedKeeping } from "../lower-class-unions.js";
 import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";
 import { isArrayKind } from "../isarray-narrowing.js";
+import { slotMapType, unitBesideMap } from "./slot-map.js";
+import { afterStmts, inPlaceOf } from "./carried-tests.js";
 
 /** `c ? a : b` — see the inline comments. `expected` plays the contextual
    * array type's role when the caller knows the slot's array type and tsc's
@@ -74,7 +76,7 @@ import { isArrayKind } from "../isarray-narrowing.js";
       // literals) sit untaken in compiled JS. A boolLit carries no
       // effects, so dropping the condition read loses nothing.
       if (cond.kind === "boolLit") {
-        return L.lowerExpr(cond.value ? expr.whenTrue : expr.whenFalse);
+        return inPlaceOf(cond, L.lowerExpr(cond.value ? expr.whenTrue : expr.whenFalse));
       }
       // A condition decided but for a class-union narrowing it keeps
       // (SEMANTICS.md S122): the narrowing runs, then only the chosen arm.
@@ -199,7 +201,8 @@ import { isArrayKind } from "../isarray-narrowing.js";
       // themselves (a context- or sibling-built literal arm can carry a
       // tagged element type the checker's own type doesn't spell).
       const own = L.mapTypeOf(L.typeOf(expr));
-      const useCtx =
+      const withMap = slotMapType(L, expr, own, [{ node: expr.whenTrue, value: thenRaw }, { node: expr.whenFalse, value: elseRaw }]);
+      const useCtx = !unitBesideMap(L, expr, withMap, own, ctxMapped) &&
         (ctxMapped?.kind === "record" || ctxMapped?.kind === "union" || ctxMapped?.kind === "object") &&
         (own === null ||
           (own.kind === "union" && !typeEquals(own, ctxMapped) && !L.inLogicalLeftPosition(expr)));
@@ -261,7 +264,7 @@ import { isArrayKind } from "../isarray-narrowing.js";
             : (anyJoin ??
               (useCtx && ctxMapped
                 ? ctxMapped
-                : L.irTypeOf(expr)));
+                : (withMap ?? L.irTypeOf(expr))));
       // Each arm flows into the ternary's type through the slot-coercion
       // path: union arms wrap, dyn slots reject the non-dyn arm with
       // SC1101, mismatched record shapes get SC2002; coerceInto is
@@ -369,7 +372,7 @@ import { isArrayKind } from "../isarray-narrowing.js";
     if (isUnitType(e.type)) {
       const value: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc: e.loc };
       const effects = unitEffects(e, e.loc);
-      return effects.length === 0 ? value : { kind: "seqExpr", stmts: effects, result: value, type: BOOL, loc: e.loc };
+      return afterStmts(effects, value, e.loc);
     }
     L.badType(node, L.typeOf(node));
   }

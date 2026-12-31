@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
+import { undefCallSpreadGuard } from "../exprs/undef-guards.js";
 import { F64, typeEquals, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import {
   num,
@@ -30,7 +31,8 @@ import {
 function insertedItems(L: Lowerer, nodes: readonly ts.Expression[], arrT: IrType & { kind: "array" }, loc: SrcLoc): IrExpr | null {
   if (nodes.some((a) => ts.isSpreadElement(a))) {
     if (nodes.length !== 1) return null;
-    const v = L.lowerExpr((nodes[0] as ts.SpreadElement).expression);
+    const from = (nodes[0] as ts.SpreadElement).expression;
+    const v = undefCallSpreadGuard(L, L.lowerExpr(from), from, loc);
     if (!typeEquals(v.type, arrT)) return null;
     return { kind: "arrIntrinsic", method: "slice", receiver: v, args: [], type: arrT, loc };
   }

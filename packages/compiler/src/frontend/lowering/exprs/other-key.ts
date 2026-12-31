@@ -23,10 +23,13 @@ import {
   accessorSlotProp, isInternalField, isUnitType, typeEquals, typeKey,
 } from "../../../ir/nodes.js";
 import { OBJECT_PROTO_NAMES } from "./in-proto.js";
-import { type FencePart, literalKeyFence, siteLine, stopStmt, strIs } from "./literal-key.js";
+import { type FencePart, S162, literalKeyFence, siteLine, stopStmt, strIs } from "./literal-key.js";
 import { isUndefExpr, undefinedAsText } from "./undef-values.js";
 import { checkAnswers, convertAnswer, unitIn } from "./other-key-answer.js";
 import { undefKeyGuard } from "./undef-guards.js";
+
+/** The end of the stop for an inherited name where the key's type names none. */
+const S015 = "(Node answers true through the prototype chain, which this tier does not model — SEMANTICS.md S015)";
 
 const ret = (value: IrExpr, loc: SrcLoc): IrStmt => ({ kind: "return", value, loc });
 const bool = (value: boolean, loc: SrcLoc): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });
@@ -72,7 +75,7 @@ function surfaced(L: Lowerer, e: IrExpr, t: IrType, loc: SrcLoc, done: (v: IrExp
 }
 
 function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: string, type: IrType, loc: SrcLoc,
-  fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr | null, what: string, undef: "get" | "in", wholeTuple = false): string {
+  fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr | null, what: string, undef: "get" | "in", wholeTuple = false, anyKey = false): string {
   // One helper per file: each stop names the file, and the line the
   // calling read passes.
   const key = `${key0}@${loc.file}`;
@@ -113,7 +116,7 @@ function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: stri
       when(present(L, v, loc), fieldAnswer(v), loc),
     );
   }
-  body.push(when(protoName(L, k, loc), [literalKeyFence(`${what} a key naming an Object.prototype member the record does not own`, loc, lineParam(loc))], loc));
+  body.push(when(protoName(L, k, loc), [literalKeyFence(`${what} a key naming an Object.prototype member the record does not own`, loc, lineParam(loc), anyKey ? S015 : S162)], loc));
   if (wholeTuple) body.push(tupleCheckStmt(r, loc));
   // settleOtherKeys puts the lost keys' stop before the last statement.
   body.push(miss !== null ? ret(miss, loc) : literalKeyFence(`${what} a key the record does not have, whose undefined does not fit the type of the read`, loc, lineParam(loc)));
@@ -126,7 +129,7 @@ function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: stri
     body,
     loc,
   });
-  L.otherKeys.set(name, { shapeId: shape.id, what });
+  L.otherKeys.set(name, { shapeId: shape.id, what, anyKey });
   return name;
 }
 
@@ -178,13 +181,14 @@ export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key:
   return { kind: "call", callee, args: [obj, atHelper(key), siteLine(L, loc)], type: t, loc };
 }
 
-/** `k in r`, for a key that is not the one its type named. `has` answers
- * for a declared field's read. */
-export function otherKeyIn(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, has: (read: IrExpr) => IrExpr, loc: SrcLoc): IrExpr {
-  const callee = internOther(L, `in:${shape.id}`, shape, "", BOOL, loc,
+/** `k in r`, for a key that is not the one its type named, or (`anyKey`)
+ * for one whose type names none: only its stops' texts differ. `has`
+ * answers for a declared field's read. */
+export function otherKeyIn(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, has: (read: IrExpr) => IrExpr, loc: SrcLoc, anyKey = false): IrExpr {
+  const callee = internOther(L, `in:${shape.id}${anyKey ? ":any" : ""}`, shape, "", BOOL, loc,
     (read) => [ret(has(read), loc)],
     () => [ret(bool(true, loc), loc)],
-    bool(false, loc), "'in' with", "in");
+    bool(false, loc), "'in' with", "in", false, anyKey);
   return { kind: "call", callee, args: [obj, atHelper(key), siteLine(L, loc)], type: BOOL, loc };
 }
 
@@ -224,6 +228,11 @@ const KEEPS_KEYS = new Set([
   "classRef", "selfRef", "arityWiden", "dynFrom",
 ]);
 
+/** The same, for the helpers of a key whose type names none (`anyKey`): a
+ * record that Object.freeze and the like answer is their argument. The other
+ * helpers stop there, as they did before there was that form. */
+const KEEPS_KEYS_ANY = new Set([...KEEPS_KEYS, "typedIntegrity"]);
+
 /** An interned lowering helper (`%rec.width.3`): a record it builds or
  * writes to gets its fields from the arguments. `%init.<n>` is a module's
  * own top-level code. */
@@ -232,13 +241,18 @@ const HELPER = /^%(?!init\.)[a-z][a-z0-9]*(\.[A-Za-z]+)*\.\d+$/;
 /** Finishes the helpers above over the finished function list. */
 export function settleOtherKeys(L: Lowerer, functions: readonly IrFunction[]): void {
   if (L.otherKeys.size === 0 && !L.otherKeyStores) return;
-  const { lost, copied, stores } = keysLeftBehind(L, functions);
+  const { lost, copied, stores } = keysLeftBehind(L, functions, KEEPS_KEYS);
+  const lostAny = [...L.otherKeys.values()].some((h) => h.anyKey) ? keysLeftBehind(L, functions, KEEPS_KEYS_ANY).lost : lost;
   for (const fn of functions) {
     const helper = L.otherKeys.get(fn.name);
-    const names = helper === undefined ? undefined : lost.get(helper.shapeId);
+    let names = helper === undefined ? undefined : (helper.anyKey ? lostAny : lost).get(helper.shapeId);
     if (helper === undefined || names === undefined) continue;
+    // A copy of a function with properties (isCallableShape) lost `name`, `length` and the methods too.
+    if (helper.anyKey && names !== "any" && names.has("%call")) names = "any";
     L.runtimeFences.noteStop(`key ${fn.loc.file} ${helper.what} ${names === "any" ? "any" : [...names].sort().join()}`);
-    const stop = literalKeyFence(`${helper.what} a key this record may have lost in a copy (S125)`, fn.loc, lineParam(fn.loc));
+    const stop = helper.anyKey
+      ? literalKeyFence(`${helper.what} a key this record may have lost in a copy`, fn.loc, lineParam(fn.loc), "(SEMANTICS.md S125)")
+      : literalKeyFence(`${helper.what} a key this record may have lost in a copy (S125)`, fn.loc, lineParam(fn.loc));
     const k: IrExpr = { kind: "varRef", localId: "k.0", type: STRING, loc: fn.loc };
     if (names === "any") fn.body.splice(-1, 1, stop);
     else fn.body.splice(-1, 0, when(anyOf(k, names, fn.loc), [stop], fn.loc));
@@ -279,8 +293,9 @@ function exactFits(body: readonly IrStmt[]): Set<string> {
 /** Per record shape, the keys a value of it may have had in Node besides
  * its own ("any" where they are not known by name): every copy into the
  * shape counts, the runtime's and a dynamic value's too. With the shapes
- * any copy reads or makes, and the writes of other keys. */
-function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
+ * any copy reads or makes, and the writes of other keys. `keepsKeys`: the
+ * expression kinds that leave no key behind. */
+function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[], keepsKeys: ReadonlySet<string>): {
   lost: Map<string, Names>; copied: Set<string>; stores: (IrStmt & { kind: "block" })[];
 } {
   const lost = new Map<string, Names>([...L.keysLeftOut].map((id) => [id, "any"]));
@@ -407,7 +422,7 @@ function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
       }
     } else if (kind === "recordSet") built(r["shapeId"] as string);
     const type = r["type"] as IrType | undefined;
-    if (type !== undefined && typeof kind === "string" && r["loc"] !== undefined && !KEEPS_KEYS.has(kind) && !exactExit(r)) unknown(type);
+    if (type !== undefined && typeof kind === "string" && r["loc"] !== undefined && !keepsKeys.has(kind) && !exactExit(r)) unknown(type);
     for (const key of Object.keys(r)) if (key !== "type" && key !== "loc") walk(r[key]);
   };
   for (const fn of functions) {

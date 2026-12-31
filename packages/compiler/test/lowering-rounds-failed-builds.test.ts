@@ -2,7 +2,7 @@
  * lowering-rounds.ts) they go on through, and what the program is refused
  * with, over lowerings made up here. The rounds: lowering-rounds.test.ts. */
 import { describe, expect, test } from "vitest";
-import { addedOptions, buildProgram, noteAdded } from "../src/driver/kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, buildProgram, noteAdded } from "../src/driver/kept-defaults-build.js";
 import type { CompileResult } from "../src/driver/options.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import { lowerInRounds, type Round, ROUNDS } from "../src/frontend/lowering/lowering-rounds.js";
@@ -11,7 +11,7 @@ import { fibModule } from "./fixtures/fib-ir.js";
 import { T, F, G, N, M, nameOf, NO_FILES, TWO } from "./made-up-rounds.js";
 
 describe("a build that fails after the lowering", () => {
-  const says = (ok: boolean, what: string): CompileResult => ({ ok, what }) as unknown as CompileResult;
+  const says = (ok: boolean, what: string): CompileResult => ({ ok, what, diagnostics: [] }) as unknown as CompileResult;
   const REFUSED = [{ code: "SC1090" }] as unknown as LowerResult["diagnostics"];
   /** A program with a module in each round from `at` on, of which the one of
    * round `works` builds; the crossing's module is of the round before the one
@@ -174,7 +174,7 @@ describe("a build that fails after the lowering", () => {
       const { name = "refused" } = lowered as { name?: string };
       log.push(name);
       const ok = (name === "6" && six === "builds") || (name === "step" && step === "builds");
-      return (ok ? { ok, what: name } : { ok, diagnostics: lowered.refusedAs ?? lowered.diagnostics }) as unknown as CompileResult;
+      return ok ? says(ok, name) : ({ ok, diagnostics: lowered.refusedAs ?? lowered.diagnostics } as unknown as CompileResult);
     });
     return { log, result };
   };
@@ -199,5 +199,110 @@ describe("a build that fails after the lowering", () => {
     const refused = { ok: false, diagnostics: REFUSED, sourceTexts: new Map() };
     expect(await building(5, ROUNDS.length + 1).result).toEqual(refused);
     expect(await building(5, ROUNDS.length + 1, { throws: true }).result).toEqual(refused);
+  });
+
+  test("lists under a tuple type: one more build with them, only where one was met and nothing else builds", async () => {
+    /** The first round has a module; with the lists off the one of round 2
+     * builds if `off`, with them on the one of round 3 if `on`. */
+    const run = async (how: { met: boolean; off?: boolean; on?: boolean; throws?: boolean }) => {
+      const tried: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const { fromRound, tupleLists } = addedOptions(added);
+        const round = fromRound ?? 1;
+        tried.push(`${tupleLists.on ? "on" : "off"} ${round}`);
+        if (how.met && !tupleLists.on && round === 1) tupleLists.asked = true;
+        if (how.throws === true && !tupleLists.on) throw new Error("failed off");
+        noteAdded(added, { nextRound: round < 3 ? round + 1 : ROUNDS.length + 1 } as unknown as LowerResult, () => new Map());
+        return says(tupleLists.on ? how.on === true && round === 3 : how.off === true && round === 2, tried.at(-1)!);
+      }).catch((e: unknown) => (e as Error).message);
+      return { tried, result };
+    };
+    const off = ["off 1", "off 2", "off 3"];
+    const on = ["on 1", "on 2", "on 3"];
+    expect(await run({ met: true, off: true, on: true })).toEqual({ tried: ["off 1", "off 2"], result: says(true, "off 2") });
+    expect(await run({ met: false, on: true })).toEqual({ tried: off, result: says(false, "off 1") });
+    expect(await run({ met: true, on: true })).toEqual({ tried: [...off, ...on], result: says(true, "on 3") });
+    expect(await run({ met: true, on: true, throws: true })).toEqual({ tried: ["off 1", ...on], result: says(true, "on 3") });
+    // Neither builds: what the first said.
+    expect(await run({ met: true })).toEqual({ tried: [...off, ...on], result: says(false, "off 1") });
+    expect(await run({ met: true, throws: true })).toEqual({ tried: ["off 1", ...on], result: "failed off" });
+  });
+
+  test("lists and phantom fields, both asked for: the lists' build, then one with the phantom fields alone", async () => {
+    const loads = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
+    /** `works`: the build whose module loads; the others' does not. `asks`: by the
+     * first build, or only by the one with the lists. */
+    const run = async (works: string | null, asks: "none" | "lists" = "none") => {
+      const tried: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const { phantomFields, tupleLists } = addedOptions(added);
+        const at = [tupleLists.on && "lists", phantomFields === true && "phantoms"].filter(Boolean).join("+") || "none";
+        tried.push(at);
+        tupleLists.asked = true;
+        noteAdded(added, (at === asks ? { asksPhantoms: true } : {}) as unknown as LowerResult, () => new Map());
+        return says(at !== "none" && addedModuleRuns(added, at === works ? loads : Uint8Array.of(1)), at);
+      });
+      return { tried, result };
+    };
+    const all = ["none", "lists", "phantoms"];
+    expect(await run("lists")).toEqual({ tried: ["none", "lists"], result: says(true, "lists") });
+    expect(await run("phantoms")).toEqual({ tried: all, result: says(true, "phantoms") });
+    expect(await run(null)).toEqual({ tried: all, result: says(false, "none") });
+    expect(await run(null, "lists")).toEqual({ tried: ["none", "lists"], result: says(false, "none") });
+  });
+
+  test("the build with the lists: what it gives must load, and it comes after the one without the newest lift", async () => {
+    const loads = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
+    /** Without the lists a later lift gives a module that no engine takes, and
+     * without that lift the program is refused; with them the module is `bytes`. */
+    const run = async (bytes: Uint8Array) => {
+      const tried: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const { laterLifts, tupleLists } = addedOptions(added);
+        tried.push(`${tupleLists.on ? "on" : "off"} ${laterLifts ?? "all"}`);
+        if (!tupleLists.on) tupleLists.asked = true;
+        const lifted = !tupleLists.on && laterLifts === undefined;
+        noteAdded(added, (lifted ? { lift: { older: 1, driverSays: false } } : {}) as unknown as LowerResult, () => new Map());
+        if (!tupleLists.on && !lifted) return says(false, "refused");
+        return says(addedModuleRuns(added, tupleLists.on ? bytes : Uint8Array.of(1)), tried.at(-1)!);
+      });
+      return { tried, result };
+    };
+    const tried = ["off all", "off 1", "on all"];
+    expect(await run(loads)).toEqual({ tried, result: says(true, "on all") });
+    expect(await run(Uint8Array.of(1))).toEqual({ tried, result: says(false, "refused") });
+  });
+
+  test("a later lift's module that fails makes nothing wait, and what it left of its walk comes next", async () => {
+    // Round 5 of the first later walk, of 13 numbers a walk, with the crossing.
+    const tried: string[] = [];
+    const result = await buildProgram(async (added) => {
+      const o = addedOptions(added);
+      tried.push(`${o.fromRound ?? 1}${o.ambientUnions ? "" : " uncrossed"}${o.lastStep === false ? " no step" : ""}`);
+      const crossed = o.ambientUnions && o.fromRound === undefined;
+      if (o.fromRound === undefined && !crossed) {
+        noteAdded(added, { module: null } as unknown as LowerResult, () => new Map());
+        return says(false, "refused");
+      }
+      noteAdded(added, { nextRound: o.fromRound === undefined ? 19 : 26, lift: { older: 0, driverSays: false }, ambientUnions: crossed } as unknown as LowerResult, () => new Map());
+      return says(!crossed, "19");
+    });
+    expect({ tried, result }).toEqual({ tried: ["1", "1 uncrossed", "19"], result: says(true, "19") });
+  });
+
+  test("where the step had to wait, the walks come with it", async () => {
+    const tried: string[] = [];
+    const result = await buildProgram(async (added) => {
+      const o = addedOptions(added);
+      tried.push(`${o.fromRound ?? 1}${o.ambientUnions ? "" : " uncrossed"}${o.lastStep === false ? " no step" : ""}`);
+      const again = tried.length > 3;
+      // The crossing's module is of round 5; round 6 is refused. With the step,
+      // a later walk has a module in its round 5, and only its round 6 builds.
+      if (o.ambientUnions && o.fromRound === undefined) noteAdded(added, { nextRound: 6, ambientUnions: true } as unknown as LowerResult, () => new Map());
+      else if (again) noteAdded(added, { nextRound: o.fromRound === undefined ? 19 : 26, lift: { older: 0, driverSays: false } } as unknown as LowerResult, () => new Map());
+      else noteAdded(added, { module: null } as unknown as LowerResult, () => new Map());
+      return says(o.fromRound === 19, `${o.fromRound ?? 1}`);
+    });
+    expect({ tried, result }).toEqual({ tried: ["1", "1 uncrossed no step", "6", "1", "1 uncrossed", "19"], result: says(true, "19") });
   });
 });

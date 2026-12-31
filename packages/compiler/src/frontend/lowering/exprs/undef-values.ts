@@ -5,6 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { bindOnce, pureReemittable } from "./operands.js";
 import { readableLater } from "./operand-hold.js";
+import { afterStmts, testedNow } from "./carried-tests.js";
 
 /** Unit U (SEMANTICS.md S119): a value TypeScript types as a plain `T`
  * can still hold its slot kind's undefined — an array read past the end,
@@ -47,11 +48,18 @@ export function mayHoldSlotUndef(e: IrExpr): boolean {
 
 /** The kinds whose uses the missing-value pass checks (backend/shared/
  * missing/): a read of one says that it is known to hold a value. */
-const CHECKED_LATER: ReadonlySet<IrType["kind"]> = new Set(["map", "set", "bigint", "symbol", "regex"]);
+const CHECKED_LATER: ReadonlySet<IrType["kind"]> = new Set(["map", "set", "bigint", "symbol", "regex", "bytes", "arraybuffer", "url", "searchParams"]);
 
 /** GH #101: reads undefElse hands its continuation — known to hold a
  * value, so nothing under them re-tests for undefined. */
 const definedReads = new WeakSet<IrExpr>();
+
+/** A copy of `e` that answers mayHoldSlotUndef as `e` does. */
+export function copyRead<T extends IrExpr>(e: T): T {
+  const copy = { ...e };
+  if (definedReads.has(e)) definedReads.add(copy);
+  return copy;
+}
 
 /** GH #101 (SEMANTICS.md S119): an observer of `e` that answers otherwise
  * where `e` holds its slot's undefined — `onUndef` there (its result type
@@ -102,12 +110,12 @@ export function undefTextSubject(L: Lowerer, recv: IrExpr, s: IrExpr, loc: SrcLo
     stmts.push({ kind: "exprStmt", expr: e, loc });
     return { ...e.value, known: true };
   };
-  const r = recv.kind === "present" ? tested(recv) : readableLater(L, recv, [s]) ? recv : bind(recv);
-  const sr = pureReemittable(s) ? s : bind(s);
+  const r = recv.kind === "present" ? tested(recv) : readableLater(L, recv, [s]) ? testedNow(recv, stmts) : bind(recv);
+  const sr = pureReemittable(s) ? testedNow(s, stmts) : bind(s);
   const yes = build(r, { kind: "strLit", value: "undefined", type: STRING, loc });
   const no = build(r, sr);
   const result: IrExpr = { kind: "ternary", cond: isUndefExpr(sr, false, loc), then: yes, else_: no, type: no.type, loc };
-  return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
+  return afterStmts(stmts, result, loc);
 }
 
 /** Unit U: a string value whose undefined reads as the text "undefined"

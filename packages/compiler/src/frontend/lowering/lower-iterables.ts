@@ -30,7 +30,7 @@
  * returns of `[Symbol.iterator]()` methods. */
 import * as ts from "../ts7/adapter.js";
 import type { FnCtx } from "./fn-ctx.js";
-import { notePassMemory } from "../types/pass-memory.js";
+import { WalkTable } from "../types/pass-memory.js";
 import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, F64, ITERATOR_SLOT, ITER_CURSOR, IrExpr, type IrGlobal, IrStmt, IrType, STRING, SrcLoc, VOID, iteratorSlotOf, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
@@ -42,6 +42,7 @@ import { dynWalk, iterClose } from "./stmts/dynamic-walk.js";
 import { dynamicWalkMayClose } from "./class-view-iter.js";
 import { dynUndefinedExpr } from "./binding-types.js";
 import { asDynOperand } from "./exprs/unary.js";
+import { presentIterableObject } from "./exprs/present.js";
 import { lowerDestructuringAssign } from "./stmts/destructuring-assign.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -67,9 +68,10 @@ export function classGenIteratorOf(L: Lowerer, t: IrType): ClassGenIterator | nu
 
 /** `recv[Symbol.iterator]()` — GetIterator — as an ordinary method call
  * answering the generator (a generator method's call is its gen-spawn
- * wrapper: the body runs at the first next(), exactly JS). */
-export function classGenIteratorOpenCall(L: Lowerer, cgi: ClassGenIterator, recv: IrExpr, loc: SrcLoc): IrExpr & { type: GenType } {
-  return accessorCall(L, cgi.className, "sym:iterator", recv, [], cgi.genT, loc) as IrExpr & { type: GenType };
+ * wrapper: the body runs at the first next(), exactly JS). A missing `recv`
+ * throws `message` (presentIterableObject's). */
+export function classGenIteratorOpenCall(L: Lowerer, cgi: ClassGenIterator, recv: IrExpr, loc: SrcLoc, message: string | null): IrExpr & { type: GenType } {
+  return accessorCall(L, cgi.className, "sym:iterator", presentIterableObject(L, recv, message), [], cgi.genT, loc) as IrExpr & { type: GenType };
 }
 
 /** A RECORD whose shape carries the `[Symbol.iterator]()` slot
@@ -84,17 +86,17 @@ export function recordGenIteratorOf(L: Lowerer, t: IrType): GenType | null {
 /** GetIterator over a GENERATOR-BACKED iterable — a class whose
  * `[Symbol.iterator]()` answers a generator (classGenIteratorOf), or an
  * iterable record (recordGenIteratorOf): the method call answering the
- * generator the protocol then drives. `recv` is evaluated once. Null for
- * any other value. */
-export function genIterableOpenCall(L: Lowerer, recv: IrExpr, loc: SrcLoc): (IrExpr & { type: GenType }) | null {
+ * generator the protocol then drives. `recv` is evaluated once; missing, it
+ * throws `message` (presentIterableObject's). Null for any other value. */
+export function genIterableOpenCall(L: Lowerer, recv: IrExpr, loc: SrcLoc, message: string | null): (IrExpr & { type: GenType }) | null {
   const cgi = classGenIteratorOf(L, recv.type);
-  if (cgi) return classGenIteratorOpenCall(L, cgi, recv, loc);
+  if (cgi) return classGenIteratorOpenCall(L, cgi, recv, loc, message);
   const genT = recordGenIteratorOf(L, recv.type);
   if (genT === null || recv.type.kind !== "record") return null;
   const slotT = iteratorSlotOf(L.shapes.get(recv.type.shapeId)!)!;
   return {
     kind: "callValue",
-    callee: { kind: "recordGet", obj: recv, shapeId: recv.type.shapeId, field: ITERATOR_SLOT, type: slotT, loc },
+    callee: { kind: "recordGet", obj: presentIterableObject(L, recv, message), shapeId: recv.type.shapeId, field: ITERATOR_SLOT, type: slotT, loc },
     args: [],
     type: genT,
     loc,
@@ -243,11 +245,10 @@ export function markIteratorMethodCtx(ctx: FnCtx): void {
 /** An object literal's non-generator `[Symbol.iterator]()` function
  * (its method, or a function/arrow value), marked before lowerLambda
  * builds it so its body's context is marked like a class method's. */
-const iteratorLambdas = new WeakSet<ts.Node>();
+const iteratorLambdas = new WalkTable<ts.Node>("iterator function");
 
 export function markIteratorLambda(node: ts.Node): void {
-  if (!iteratorLambdas.has(node)) notePassMemory("iterator function");
-  iteratorLambdas.add(node);
+  iteratorLambdas.set(node, true);
 }
 
 export function isIteratorLambda(node: ts.Node): boolean {

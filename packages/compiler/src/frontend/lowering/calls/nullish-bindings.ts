@@ -22,8 +22,7 @@ import { dynFallbackType } from "../binding-types.js";
     const namesSym = (e: ts.Node): boolean =>
       ts.isIdentifier(e) && e.text === symText && L.peekValueSymbol(e) === sym;
     const scanTarget = (t: ts.Expression): void => {
-      let e: ts.Expression = t;
-      while (ts.isParenthesizedExpression(e)) e = e.expression;
+      const e = stripValueWrappers(t);
       if (namesSym(e)) {
         written = true;
         return;

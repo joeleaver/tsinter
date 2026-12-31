@@ -14,6 +14,8 @@ import { builtinTokenUseOk } from "../exprs/builtin-tokens.js";
 import { isMatchSliceType, lowerGroupsProjection, matchResultNamedGroupsOf } from "../exprs/regex-groups.js";
 import { requiresDynamicDiag } from "../../../diagnostics/registry/dynamic.js";
 import { checkerStringSource, staticStringPattern, patternKeyNameOf } from "./destructure-common.js";
+import { presentPattern } from "../exprs/present.js";
+import { isThere } from "../exprs/surely-there.js";
 import { destructureNullishMessage, undefDestrCheck } from "./destructure-nullish.js";
 import { isVarDeclared } from "./hoisting.js";
 import { enginePatternSpec } from "./jsval-patterns.js";
@@ -262,6 +264,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
         };
       }
     }
+    if (ts.isObjectBindingPattern(decl.name)) init = presentPattern(L, init, destructureNullishMessage(decl, "undefined"));
     const tmp = L.declareHiddenLocal("%destr", init.type);
     out.push({ kind: "varDecl", localId: tmp.id, init, loc });
     // Unit U (SEMANTICS.md S119): a record, class or union slot holding undefined
@@ -277,6 +280,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
     // runtime kind wording — exactly V8's CallPrinter behavior. Only the
     // DYN pattern arm consumes this.
     const src = decl.initializer!;
+    const there = isThere(init) || !mayHoldSlotUndef(init);
     const dynSpell = ts.isIdentifier(src)
       ? `${src.text} is not iterable`
       : ts.isCallExpression(src) && ts.isIdentifier(src.expression)
@@ -284,7 +288,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
         : undefined;
     L.lowerBindingPattern(
       decl.name as ts.ArrayBindingPattern | ts.ObjectBindingPattern,
-      () => ({ kind: "varRef", localId: tmp.id, type: init.type, loc }),
+      () => ({ kind: "varRef", localId: tmp.id, ...(there ? { known: true as const } : {}), type: init.type, loc }),
       init.type,
       isLet,
       out,

@@ -474,3 +474,61 @@ test("H-CORPUS-2788 the typed-views corpus program", async () => {
   expect(r.stderr).toBe("");
   expect(r.exitCode).toBe(0);
 });
+
+// GH #1321: a list searched for a value of a dynamic type. The number after
+// `typeof id === "number"` is the case of GH #1331.
+test("#1321 includes and indexOf of an unknown value: every kind of it, fromIndex, order, a missing list", async () => {
+  const r = await runRow("i1321-values", `const KINDS = ["a", "1"], NUMS: readonly number[] = [1, NaN, 0], FLAGS = [true], MIX: (string | number | null)[] = ["a", NaN, null];
+const none: string[] = [], some = ["a", none[0]!];
+const values: any[] = ["a", "1", 1, NaN, -0, true, false, null, undefined, {}, ["a"], 10n, /a/, new Error("a")];
+for (const v of values) console.log(KINDS.includes(v), NUMS.includes(v), FLAGS.includes(v), MIX.includes(v), some.includes(v), KINDS.indexOf(v), NUMS.indexOf(v), MIX.indexOf(v), some.indexOf(v));
+const isKind = (w: unknown): boolean => Array.isArray(w) && KINDS.includes(w[0]);
+const second = (w: unknown): boolean => { if (!Array.isArray(w)) return false; const k: unknown = w[0]; return typeof k === "string" && KINDS.includes(k); };
+const idIn = (w: unknown): number => { if (!Array.isArray(w)) return -1; const id: unknown = w[0]; return typeof id === "number" && NUMS.includes(id) ? id : -1; };
+for (const w of [["a"], ["z"], [1], [7], [], "a"]) console.log(isKind(w), second(w), idIn(w));
+const say = <T,>(s: string, v: T): T => { console.log(s); return v; };
+const from = (x: any, i?: number): boolean => MIX.includes(x, i);
+console.log(say("list", KINDS).includes(say("value", values[0])), from("a"), from("a", 1), from(NaN, 1), from("a", -3), from(null, -1), from(null, 3));
+const gone: string[][] = []; try { console.log(gone[0]!.includes(say("not read", values[0]))); } catch (e) { console.log(String(e)); }
+export {};`);
+  expect(r.stderr).toBe("");
+  expect(r.stdout.trimEnd().split("\n")).toEqual([
+    "true false false true true 0 -1 0 0", "true false false false false 1 -1 -1 -1", "false true false false false -1 0 -1 -1",
+    "false true false true false -1 -1 -1 -1", "false true false false false -1 2 -1 -1", "false false true false false -1 -1 -1 -1",
+    "false false false false false -1 -1 -1 -1", "false false false true false -1 -1 2 -1", "false false false false true -1 -1 -1 1",
+    "false false false false false -1 -1 -1 -1", "false false false false false -1 -1 -1 -1", "false false false false false -1 -1 -1 -1",
+    "false false false false false -1 -1 -1 -1", "false false false false false -1 -1 -1 -1", "true true -1",
+    "false false -1", "false false 1", "false false -1",
+    "false false -1", "false false -1", "list",
+    "value", "true true false true true true false", "TypeError: Cannot read properties of undefined (reading 'includes')",
+  ]);
+});
+
+test("#1321 objects, functions, regexes and class instances are found by identity, bigints by value", async () => {
+  const r = await runRow("i1321-identity", `type R = { n: number }; class C { n = 1; }
+const r: R = { n: 1 }, c = new C(), a = [1], f = (): number => 1, x = /x/, none: R[] = [];
+const rs = [{ n: 1 }, r, none[0]!], cs = [new C(), c], as = [[1], a], fs = [(): number => 1, f], xs = [/x/, x], bs = [3n, 10n];
+const values: any[] = [r, c, a, f, x, 10n, undefined, null, 10, { n: 1 }];
+for (const v of values) console.log(rs.indexOf(v), cs.indexOf(v), as.indexOf(v), fs.indexOf(v), xs.indexOf(v), bs.indexOf(v), rs.includes(v), cs.includes(v), bs.includes(v), rs.includes(v, 2));
+export {};`);
+  expect(r.stderr).toBe("");
+  expect(r.stdout.trimEnd().split("\n")).toEqual([
+    "1 -1 -1 -1 -1 -1 true false false false", "-1 1 -1 -1 -1 -1 false true false false", "-1 -1 1 -1 -1 -1 false false false false",
+    "-1 -1 -1 1 -1 -1 false false false false", "-1 -1 -1 -1 1 -1 false false false false", "-1 -1 -1 -1 -1 1 false false true false",
+    "2 -1 -1 -1 -1 -1 true false false true", "-1 -1 -1 -1 -1 -1 false false false false", "-1 -1 -1 -1 -1 -1 false false false false",
+    "-1 -1 -1 -1 -1 -1 false false false false",
+  ]);
+});
+
+test("#1321 indexOf of undefined over an array with holes stops, as for a typed undefined (S119); every other search answers", async () => {
+  const entry = join(scratch, "i1321-holes.ts");
+  await writeFile(entry, `const L = new Array<string>(2); L[1] = "a"; const at = (x: any): number => L.indexOf(x), has = (x: any): boolean => L.includes(x);
+console.log(at("a"), at("b"), has(undefined), has("a"));
+console.log(at(undefined));
+export {};\n`);
+  const res = await compile(entry, { outPath: join(scratch, "i1321-holes.wasm"), outDir: scratch, backend: "wasm", dynamic: true });
+  if (!res.ok) throw new Error(res.diagnostics.map((d) => d.message).join(" | "));
+  const run = await runWasmToTrap(res.binaryPath);
+  expect(String(run.stdout)).toBe("1 -1 true true\n");
+  expect(String(run.stderr)).toMatch(/^tsinter: unsupported: Array\.prototype\.indexOf over an array that may hold holes .*S119/);
+});

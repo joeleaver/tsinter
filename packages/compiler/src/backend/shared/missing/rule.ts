@@ -24,13 +24,33 @@ export type Rule =
   | "mixed"
   /** TypeError with this message, once every operand has run (`checked`). */
   | { late: string }
+  /** An element access: Node's TypeError naming the index, once every
+   * operand has run (`checked`). */
+  | { element: "read" | "set" }
+  /** A record's access by a key: the same, naming the key. */
+  | { key: "read" | "set" }
+  /** The ArrayBuffer of a view: without one the view is a new empty typed
+   * array, whatever the offset and the length say (`checked`). */
+  | "view"
+  /** What `d.set(source, offset)` and `buf.write(string, offset, length)` take
+   * from: Node looks at the numbers first, then throws for a missing one
+   * (`checked`). */
+  | "source"
+  /** The list of Buffer.concat: Node's TypeError where it, or an element of
+   * it, is missing (`checked`). */
+  | "list"
+  /** The rows of `new URLSearchParams(rows)`: without them it is empty, and
+   * a missing row is Node's TypeError (`checked`). */
+  | "pairs"
   | Missing;
 
 /** The rules tested once every operand has run: the operation's node lists
  * such operands (`checked`), and the operation tests them itself. */
-export type LateRule = "mixed" | { late: string };
+export type LateRule = "mixed" | "view" | "source" | "list" | "pairs" | { late: string } | { element: "read" | "set" } | { key: "read" | "set" };
 
-export const isLate = (rule: LateRule | Missing): rule is LateRule => rule === "mixed" || "late" in rule;
+const LATE: ReadonlySet<Rule> = new Set<LateRule>(["mixed", "view", "source", "list", "pairs"]);
+
+export const isLate = (rule: LateRule | Missing): rule is LateRule => typeof rule === "string" || "late" in rule || "element" in rule || "key" in rule;
 
 /** The kinds whose missing value is null. The others hold it as a number
  * pattern (f64, bool) or a tagged value. */
@@ -108,5 +128,5 @@ export function every<const K extends string>(rule: Rule, keys: readonly K[]): R
 
 /** Does the check have to act on this rule? */
 export function acts(rule: Rule): rule is LateRule | Missing {
-  return rule === "mixed" || typeof rule === "object";
+  return typeof rule === "object" || LATE.has(rule);
 }
