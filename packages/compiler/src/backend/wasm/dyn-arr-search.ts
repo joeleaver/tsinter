@@ -3,6 +3,7 @@
  * `%w.dyn.invoke:<method>` (dyn.ts invokeRaw) that scan the elements
  * without changing them. Moved out of dyn.ts unchanged (GH #214 H0a); the
  * frame they emit into is dyn-arr-invoke.ts's. */
+import { JOIN_CYCLE, JOIN_TOO_DEEP } from "./dynb/array-text.js";
 import { DK, DYN_KIND } from "./dynb/layout.js";
 import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
 import { I32 } from "./module.js";
@@ -198,9 +199,18 @@ export function emitJoin(f: ArrInvokeFrame): void {
   // an array already being joined answers "".
   c.localGet(0);
   c.call(b.joinEnter());
-  c.i32Eqz();
+  c.localTee(B);
+  c.i32Const(JOIN_CYCLE);
+  c.i32Eq();
   c.ifVoid();
   b.boxStr(c, (x) => x.localGet(MSG));
+  c.return_();
+  c.end();
+  c.localGet(B);
+  c.i32Const(JOIN_TOO_DEEP);
+  c.i32Eq();
+  c.ifVoid();
+  c.refNull(dynT);
   c.return_();
   c.end();
   c.i32Const(0);

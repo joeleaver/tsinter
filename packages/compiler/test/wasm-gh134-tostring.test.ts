@@ -9,6 +9,9 @@
  * object. Sites that still convert through the total helper refuse by
  * name rather than answer "[object Object]".
  *
+ * The DEEP rows: arrays nested past the depth limit of the conversion
+ * (SEMANTICS.md S183).
+ *
  * Every row equals Node (spawned at test time), on the wasm lane and, in
  * the second describe, on the wasm-native lane. */
 import { execFile, spawnSync } from "node:child_process";
@@ -461,6 +464,65 @@ console.log("before", String(g));
 console.log("%s", g);`,
     fence: { text: /util.format's %s over an object whose toString is a getter is not supported yet/, stdout: "before G\n" },
   },
+  // ── arrays nested deep (SEMANTICS.md S183) ─────────────────────────
+  // Node throws from about 3,046 levels on, this tier past 8,000: the rows
+  // stay under the one or go far past the other.
+  {
+    id: "DEEP-01 each conversion of an array nested 100,000 deep throws a RangeError the program catches",
+    src: `const nest = (d: number, inner: any): any => { let l: any = inner; for (let i = 0; i < d; i++) l = [l]; return l; };
+const t = (name: string, f: () => unknown): void => { try { f(); console.log(name, "ran"); } catch (e) { console.log(name, e instanceof RangeError, (e as Error).message); } };
+const l: any = nest(100000, 1);
+const u: unknown = l;
+const xs: unknown[] = [l, 2];
+const o: any = { "1": 5 };
+t("String", () => String(u));
+t("template", () => \`\${u}\`);
+t("concat", () => "x" + l);
+t("toString", () => l.toString());
+t("join", () => l.join("-"));
+t("Number", () => Number(u));
+t("times", () => l * 2);
+t("less", () => l < 2);
+t("key", () => o[l]);
+t("list join", () => xs.join(";"));
+t("list String", () => String(xs));
+// The state after a throw: the same array, a shallow one, a cycle.
+t("again", () => String(u));
+console.log(String(nest(2000, 7)), nest(2000, [1, [2, 3], null]).join("-"));
+const c: any = [1, 2]; c.push([c, 3]);
+console.log(String(c), c.join("-"), String(c));`,
+  },
+  {
+    id: "DEEP-02 a user toString inside nested arrays: order, a throw from the bottom, a conversion inside it, the state afterwards",
+    src: `const nest = (d: number, inner: any): any => { let l: any = inner; for (let i = 0; i < d; i++) l = [l]; return l; };
+const log: string[] = [];
+const say = (n: string): any => ({ toString() { log.push(n); return n; } });
+const m: any = [say("a"), [say("b"), [undefined, say("c"), null], say("d")], [], [[]], say("e")];
+console.log(String(m), m.join("-"), log.join(""));
+const boom: any = { toString() { throw new TypeError("boom"); } };
+const deep: any = nest(1000, [1, boom, say("never")]);
+for (let i = 0; i < 2; i++) { try { console.log(String(deep)); } catch (e) { console.log((e as Error).message); } }
+// Inside a conversion, the outer arrays are still in progress: "" for them,
+// text for others; a deep one throws here, caught or not.
+const outer: any = [];
+let far: any = nest(100000, 1);
+const inner: any = { toString() {
+  let r = "[" + String(outer) + "|" + String([4, [5]]) + "|";
+  try { r += String(far); } catch (e) { r += (e as Error).name; }
+  return r + "|" + String([6, outer, 7]) + "]";
+} };
+outer.push(1, [2, inner], 3);
+console.log(String(outer));
+console.log(outer.join(";"));
+const bad: any = [0, [{ toString() { return String(far); } }]];
+try { console.log(String(bad)); } catch (e) { console.log((e as Error).name); }
+far = [8, 9];
+console.log(String(bad), String(outer), log.length);
+// An array that shrinks or grows while its elements convert.
+const sh: any = [1, [2, 3, 4], 5];
+sh[1][0] = { toString() { sh[1].length = 1; sh.push(6); return "s"; } };
+console.log(String(sh), String(sh));`,
+  },
 ];
 
 function write(row: Row, backend: string): string {
@@ -522,6 +584,46 @@ async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
     : await nativeRun(res.binaryPath!);
   expect(got, row.id).toEqual(node);
 }
+
+/** Node throws at a depth of its own, so these rows state their text. */
+const LIMIT = `const nest = (d: number): any => { let l: any = 1; for (let i = 0; i < d; i++) l = [l]; return l; };
+const t = (f: () => unknown): void => { try { console.log(f()); } catch (e) { console.log(e instanceof RangeError, (e as Error).message); } };
+t(() => String(nest(8000)));
+t(() => String(nest(8001)));
+t(() => nest(8000).join("-"));
+t(() => nest(8001).join("-"));
+`;
+
+describe.for(["wasm", "wasm-native"] as const)("arrays nested to the depth limit (SEMANTICS.md S183), %s lane", (backend) => {
+  const runRow = async (id: string, src: string): Promise<Out> => {
+    const entry = write({ id, src }, backend);
+    const dir = join(entry, "..");
+    const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
+    if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
+    if (backend === "wasm-native") return nativeRun(res.binaryPath!);
+    return runWasm(res.binaryPath!).then(
+      (r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode }),
+      () => runWasmToTrap(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 })),
+    );
+  };
+
+  test("8,000 levels convert, one more throws", async () => {
+    const got = await runRow("DEEP-LIMIT", LIMIT);
+    const error = "true Maximum call stack size exceeded\n";
+    expect(got).toEqual({ stdout: `1\n${error}1\n${error}`, stderr: "", exitCode: 0 });
+  }, 600_000);
+
+  test("a site that can't throw stops by name", async () => {
+    const got = await runRow("DEEP-STOP", `let l: any = 1; for (let i = 0; i < 8001; i++) l = [l];
+const o: any = {};
+console.log("before", o.hasOwnProperty(l[0]));
+try { o.hasOwnProperty(l); } catch { console.log("caught"); }
+console.log("not reached");`);
+    expect(got.stdout).toBe("before false\n");
+    expect(got.stderr.split("\n")[0]).toMatch(/^tsinter: unsupported: converting arrays nested more than 8000 deep to a string at this site is not supported/);
+    expect(got.exitCode).toBe(1);
+  }, 600_000);
+});
 
 describe("GH #134: own toString / valueOf conversions (wasm lane vs Node)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
