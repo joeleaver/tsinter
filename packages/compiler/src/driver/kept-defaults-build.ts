@@ -13,12 +13,14 @@
  *
  * Around both, a module that fails after the lowering may name a round of the
  * lowering to go on from (frontend/lowering/lowering-rounds.ts says which do):
- * while there is such a round, the program is built again from it on. */
+ * while there is such a round, the program is built again from it on. Where all
+ * fail and a later lift had come on, the program is built as before there was
+ * that lift, and this is the answer (the same header). */
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import { hasFallback } from "../frontend/lowering/keep-default.js";
 import { leavesRound } from "../frontend/lowering/lowering-rounds.js";
-import { type AmbientUnionBuild, buildAmbientUnions, crossedModuleRuns } from "./ambient-union-build.js";
+import { type AmbientUnionBuild, buildAmbientUnions, engineTakes } from "./ambient-union-build.js";
 import type { IrModule } from "../ir/nodes.js";
 import type { CompileResult } from "./options.js";
 
@@ -47,6 +49,8 @@ export interface AddedLowerings {
 /** Which rounds one build may take its module from, and what its lowerings
  * said of that. */
 interface RoundsBuild {
+  /** LowerOptions.laterLifts. */
+  readonly laterLifts: number | undefined;
   /** LowerOptions.fromRound. */
   readonly from: number | undefined;
   /** The first round its lowerings leave to try (LowerResult.nextRound); 0
@@ -55,12 +59,27 @@ interface RoundsBuild {
   /** What a failure of the last module is to say in place of its own
    * (LowerResult.refusedBefore). */
   refused: CompileResult | null;
+  /** Must an engine take the last module? */
+  mustLoad: boolean;
+  /** Did none take it? */
+  unloadable: boolean;
+  /** Is it for the driver to say what is wrong with the last module, although a
+   * later lift gave it (LowerResult.lift)? */
+  driverSays: boolean;
+  /** The most later lifts there were before one that gave a module
+   * (LowerResult.lift); null where none did. */
+  older: number | null;
 }
 
-export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>): Promise<CompileResult> {
+/** `laterLifts`: LowerOptions.laterLifts, for the build without the newest. */
+export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>, laterLifts?: number): Promise<CompileResult> {
   /** What a build came to: its result, or the exception it ended in. */
   type End = { readonly result: CompileResult } | { readonly error: unknown };
   const succeeded = (end: End): boolean => "result" in end && end.result.ok;
+  /** Did the compiler itself fail: an exception, an internal error, a module
+   * that no engine takes? */
+  const broke = (end: End, rounds: RoundsBuild): boolean =>
+    rounds.unloadable || "error" in end || (!end.result.ok && end.result.diagnostics.some((d) => d.code === "SC9001"));
   const buildFrom = async (rounds: RoundsBuild): Promise<End> => {
     let end: End;
     try {
@@ -68,24 +87,30 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
     } catch (error) {
       end = { error };
     }
+    if (broke(end, rounds)) rounds.driverSays = false;
     return succeeded(end) || rounds.refused === null ? end : { result: rounds.refused };
   };
-  let rounds: RoundsBuild = { from: undefined, next: 0, refused: null };
+  const starting = (from: number | undefined): RoundsBuild =>
+    ({ laterLifts, from, next: 0, refused: null, mustLoad: false, unloadable: false, driverSays: false, older: null });
+  let rounds = starting(undefined);
   const first = await buildFrom(rounds);
+  const { older, driverSays } = rounds;
   let end = first;
   while (!succeeded(end) && rounds.next > 0 && leavesRound(rounds.next)) {
-    rounds = { from: rounds.next, next: 0, refused: null };
+    rounds = starting(rounds.next);
     end = await buildFrom(rounds);
   }
-  // Failed every way: as the first build did.
+  // Failed every way: as the program without the newest lift, if one came on
+  // (a round to go on from is of the same walk); else as the first build did.
+  if (!succeeded(end) && older !== null && !driverSays) return buildProgram(build, older);
   if (!succeeded(end)) end = first;
   if ("error" in end) throw end.error;
   return end.result;
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number } =>
-  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}) });
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; laterLifts?: number } =>
+  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}), ...(a.rounds.laterLifts !== undefined ? { laterLifts: a.rounds.laterLifts } : {}) });
 
 /** Notes which of them the lowering has. */
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
@@ -94,6 +119,10 @@ export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: 
   const next = lowered.nextRound ?? 0;
   if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
   a.rounds.refused = lowered.refusedBefore !== undefined ? { ok: false, diagnostics: lowered.refusedBefore, sourceTexts: sourceTexts() } : null;
+  a.rounds.mustLoad = lowered.lift !== undefined;
+  a.rounds.unloadable = false;
+  a.rounds.driverSays = lowered.lift?.driverSays === true;
+  if (lowered.lift !== undefined) a.rounds.older = Math.max(a.rounds.older ?? 0, lowered.lift.older);
 }
 
 /** The lowering without the kept defaults of `lowered`, where that one has to
@@ -109,6 +138,14 @@ export function plainFirst(lowered: LowerResult): LowerResult | null {
  * the program without it, and nothing else. */
 export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.defaults.crossed;
 
-/** Does an engine take the module (crossedModuleRuns)? */
-export const addedModuleRuns = (a: AddedLowerings, bytes: Uint8Array): boolean =>
-  crossedModuleRuns(a.unions, bytes) && crossedModuleRuns(a.defaults, bytes);
+/** May the module go out? One with the crossing, with kept defaults, or that
+ * only a later lift gave (lowering-rounds.ts) must be one that an engine takes:
+ * where it is not, that is a failure of the emitter that no check before it
+ * reports. `trial`: the module is only built because another is to take its
+ * place (plainFirst). That one is asked about itself, so for the lift this one
+ * need not load. */
+export function addedModuleRuns(a: AddedLowerings, bytes: Uint8Array, trial = false): boolean {
+  const runs = !(hasAdded(a) || (a.rounds.mustLoad && !trial)) || engineTakes(bytes);
+  a.rounds.unloadable = !runs;
+  return runs;
+}

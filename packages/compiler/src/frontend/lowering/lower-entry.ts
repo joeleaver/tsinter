@@ -29,6 +29,7 @@ import { chooseLowering } from "./lowering-choice.js";
 import { chooseKeepingDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import { lowerInRounds, type RoundSettings } from "./lowering-rounds.js";
+import { seeingThroughNoInfer } from "../ts7/no-infer.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import { hasSharedChecks, runsEngine } from "../../ir/shared-checks.js";
@@ -94,8 +95,23 @@ export function lowerToIr(
   // A refused program is lowered again with more switched on; each time with
   // all the choices below.
   return lowerInRounds(program, options, () => options.dynamic !== true && !hasJs(program, moduleOrder, options), (round) =>
-    chooseKeepingDefaults(options, (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower),
-      (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round })));
+    refusedForNoInfer(options, round, seeingThroughNoInfer(round.refusalLifts.lifted(NO_INFER), () =>
+      chooseKeepingDefaults(options, (lower) => chooseLowering(options, () => hasJs(program, moduleOrder, options), lower),
+        (settings) => lowerValues(program, entry, moduleOrder, options, cycles, { ...settings, ...round })))));
+}
+
+const NO_INFER = "type inside a NoInfer";
+
+/** `lowered`, refused if it lacks an export of a library and met a `NoInfer`.
+ * Nothing in the program calls an export, so a `NoInfer` in its signature only
+ * leaves it out, and the driver refuses the module. Refused here, the program
+ * is lowered again with the lift. What is wrong with it is still the driver's
+ * to say, of this module where no other takes its place. */
+function refusedForNoInfer(options: LowerOptions, round: RoundSettings, lowered: LowerResult): LowerResult {
+  if (options.libRoots === undefined || lowered.module === null || !round.refusalLifts.asked.has(NO_INFER)) return lowered;
+  const there = new Set(lowered.module.functions.map((f) => f.name));
+  if (options.libRoots.every((name) => there.has(name))) return lowered;
+  return { module: null, diagnostics: [], runtimeFences: lowered.runtimeFences, stats: lowered.stats, lacksExports: lowered };
 }
 
 /** What is on in one lowering, for every pass of it (LowererMode). */

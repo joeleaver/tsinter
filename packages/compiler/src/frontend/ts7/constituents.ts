@@ -18,28 +18,39 @@
  * request would give, since the registry holds one object per id until its
  * snapshot is disposed. The map is weak and goes with the registry.
  *
+ * What is remembered is TypeScript's answer. A lowering that sees through
+ * NoInfer (no-infer.ts) is handed it looked through, like every other type a
+ * type answers with (its alias's arguments, an indexed access's object).
+ *
  * The array is shared by every caller from then on. getTypes() is typed
  * readonly; freezing makes a caller that casts that away fail loudly instead
  * of changing the next caller's answer. */
 
 import type { Checker, Type } from "typescript/unstable/sync";
+import { constituentsThroughNoInfer, seesThroughNoInfer, throughNoInfer } from "./no-infer.js";
 
 type FetchTypes = (source: Type, method: string, handles?: readonly unknown[]) => readonly Type[];
+type FetchType = (source: Type, method: string, handle?: unknown) => Type | undefined;
 
 /** Makes getTypes() on `checker`'s types ask the server once per type. Doing
  * it again for the same checker (Ts7Program.withChecker) changes nothing. */
 export function rememberConstituents(checker: Checker): void {
-  const registry = (checker as unknown as { objectRegistry: { fetchTypes: FetchTypes } }).objectRegistry;
+  const registry = (checker as unknown as { objectRegistry: { fetchTypes: FetchTypes; fetchType: FetchType } }).objectRegistry;
   if (Object.hasOwn(registry, "fetchTypes")) return;
   const fetch: FetchTypes = registry.fetchTypes.bind(registry);
+  const fetchOne: FetchType = registry.fetchType.bind(registry);
+  registry.fetchType = (source, method, handle) => throughNoInfer(fetchOne(source, method, handle));
   const answers = new WeakMap<Type, readonly Type[]>();
   registry.fetchTypes = (source, method, handles) => {
-    if (method !== "getTypesOfType") return fetch(source, method, handles);
+    if (method !== "getTypesOfType") {
+      const types = fetch(source, method, handles);
+      return seesThroughNoInfer() ? types.map(throughNoInfer) : types;
+    }
     let parts = answers.get(source);
     if (parts === undefined) {
       parts = Object.freeze(fetch(source, method, handles));
       answers.set(source, parts);
     }
-    return parts;
+    return constituentsThroughNoInfer(source, parts);
   };
 }

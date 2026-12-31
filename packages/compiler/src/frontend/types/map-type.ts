@@ -6,6 +6,7 @@
  * mappers bump two counters through bumpContextResolutions and
  * bumpMapRecordBackRefs). */
 import * as ts from "../ts7/adapter.js";
+import { namesNoInfer } from "../ts7/no-infer.js";
 import { type IrType, DYN, JSVAL } from "../../ir/nodes.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import {
@@ -271,6 +272,7 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   if (mapped !== undefined) return mapped;
   mapped = mapUnionType(ctx, unions, widened);
   if (mapped !== undefined) return mapped;
+  if (namesNoInfer(type)) ctx.noInferRefused?.();
   return null;
 }
 
