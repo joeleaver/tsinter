@@ -4,6 +4,7 @@
  * artifacts).
  *
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
+import { factoriesDue, lowerDueFactories } from "../calls/generic-factories.js";
 import { isRelativeSpecifier } from "../../shared.js";
 import * as ts from "../../ts7/adapter.js";
 import { noteErrorViewEdges } from "../class-error-views.js";
@@ -387,7 +388,12 @@ export const lwProgramPart = {
     // (the export-map resolution reports them as SC4002 later).
     for (const root of extraRoots ?? []) this.onEdge?.(root);
     const drainQueue = (): void => {
-      while (queue.length > 0) {
+      while (queue.length > 0 || factoriesDue(this)) {
+        if (queue.length === 0) {
+          lowerDueFactories(this);
+          drainInstances();
+          continue;
+        }
         // A body-level poison outside the per-statement catches (a fenced
         // constructor/method parameter default lowered by declareParams):
         // discovery only needs the edges the body fired before poisoning —

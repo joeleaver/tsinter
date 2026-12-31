@@ -78,6 +78,15 @@ export class ShapeRegistry {
     return id;
   }
 
+  /** TRIAL #1177: a shape of its own whose fields the caller adds later. No
+   * type and no field list finds it. */
+  mintOpen(): IrRecordShape {
+    const shape: IrRecordShape = { id: `r${this.shapes.length}`, fields: [] };
+    this.byId.set(shape.id, shape);
+    this.shapes.push(shape);
+    return shape;
+  }
+
   /** Forgets the placeholder minted for `t` (a recursive group's mapping
    * failed): the empty entry stays pending — referenced by nothing
    * finalized, it prunes at module assembly — and a later mapping of `t`

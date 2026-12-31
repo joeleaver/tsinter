@@ -1,5 +1,6 @@
 /* collectGlobals' module-scope declarations that register no global storage
  * (modules/globals.ts dispatches here). */
+import { isFactoryDecl } from "../calls/generic-factories.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
@@ -125,6 +126,7 @@ export function collectStoragelessDecl(
     return false;
   })();
   if (classified) return true;
+  if (isConst && isFactoryDecl(L, decl)) return true;
   // `const f = <T>(x: T) => x` at file scope: a generic function
   // value binding — no global exists (the binding is never read;
   // calls and pinned references monomorphize against the

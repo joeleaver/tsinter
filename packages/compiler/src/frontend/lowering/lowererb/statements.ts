@@ -3,6 +3,7 @@
  * patterns, switch, try, loops and conditions.
  *
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
+import { lowerFactoryDecl } from "../calls/generic-factories.js";
 import * as ts from "../../ts7/adapter.js";
 import { blockedBindingUseDiag } from "../../../diagnostics/registry/type-rules.js";
 import {
@@ -301,6 +302,10 @@ export const lwStatementsPart = {
   lowerVarDecl(this: Lowerer, decl: ts.VariableDeclaration, isLet: boolean): IrStmt | null {
     // SEMANTICS.md S161: a prototype literal lowers to nothing, on any arm.
     if (isProtoLiteralDecl(this, decl)) return null;
+    if (!isLet) {
+      const made = lowerFactoryDecl(this, decl);
+      if (made !== undefined) return made;
+    }
     // Unit U2a (dyn-arm.ts): a binding on the dynamic arm holds the
     // dynamic value itself (a jsval local), shared as in Node.
     // A local initialized from a value already on the arm joins it, for as

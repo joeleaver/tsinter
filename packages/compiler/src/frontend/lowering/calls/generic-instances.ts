@@ -1,6 +1,7 @@
 /* Generic function instances: the bounds on instantiation (MAX_GENERIC_DEPTH
  * over the chain of instances lowering now, MAX_GENERIC_FN_INSTANCES), the
  * generic function and instance records, and a generic call's instance. */
+import { askFactory } from "./generic-factories.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrType, JSVAL } from "../../../ir/nodes.js";
@@ -126,6 +127,8 @@ export interface GenericFnInfo {
    * (iterable-params.ts), not implicit-any ones: an argument binds its own
    * static type or refuses by name, and no all-dyn default instance exists. */
   iterableParams?: true;
+  /** TRIAL #1177: the literal a factory returns (generic-factories.ts). */
+  factory?: true;
 }
 
 export interface GenericInstance {
@@ -358,7 +361,8 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
         ...(opts?.emptyLiterals ? { emptyLiterals: opts.emptyLiterals } : {}),
       };
       info.instances.set(key, inst);
-      L.instantiationQueue.push({ info, inst });
+      if (info.factory) askFactory(L, info, inst);
+      else L.instantiationQueue.push({ info, inst });
     }
     return inst;
   }

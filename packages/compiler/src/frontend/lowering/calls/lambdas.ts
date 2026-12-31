@@ -24,6 +24,7 @@ import { isThenableMethod } from "../thenables/literal.js";
 import { returnedGenericMember } from "../exprs/object-literal-generic.js";
 import { ownResult } from "../island-views/forwarded.js";
 import { inSlot } from "../exprs/slot-map.js";
+import { inFactoryLiteral, lowerFactoryLiteral } from "./generic-factories.js";
 
 /** Signature checks + param shapes + IR func type for any lambda-like
    * node. The func type's params are the ABI types, so a lambda with
@@ -38,7 +39,7 @@ import { inSlot } from "../exprs/slot-map.js";
     ) {
       L.unsupported("SC1071", node, "async generators (async function*)");
     }
-    if (node.typeParameters && !isThenableMethod(node) && !isGenericAnyLiteral(L, node)) {
+    if (node.typeParameters && !isThenableMethod(node) && !isGenericAnyLiteral(L, node) && !inFactoryLiteral(L, node)) {
       // Generic function-like forms monomorphize only where a static home
       // exists: top-level generic function declarations, generic methods
       // (class and object-literal), and module-scope never-reassigned
@@ -225,6 +226,8 @@ import { inSlot } from "../exprs/slot-map.js";
    * object-literal shorthand method to a module-level function and yields
    * the `closure` expression creating it. */
   export function lowerLambda(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration | ts.MethodDeclaration | ts.GetAccessorDeclaration | ts.SetAccessorDeclaration, opts?: { selfBinding?: boolean }): IrExpr {
+    const made = lowerFactoryLiteral(L, node, () => lowerLambdaValue(L, node, opts));
+    if (made !== null) return made;
     // GH #870: a generic literal an `any` slot takes (generic-any-value.ts).
     if (node.typeParameters && !isThenableMethod(node) && isGenericAnyLiteral(L, node)) {
       return withDynamicTypeParams(L, node, () => lowerLambdaValue(L, node, opts));

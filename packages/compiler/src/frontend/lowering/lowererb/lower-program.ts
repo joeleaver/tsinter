@@ -3,6 +3,7 @@
  * counts skipped declarations.
  *
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
+import { factoriesDue, lowerDueFactories } from "../calls/generic-factories.js";
 import { settleOtherKeys } from "../exprs/other-key.js";
 import { buildErrorViews } from "../class-error-views.js";
 import { markMessageSteps } from "../class-message-steps.js";
@@ -116,8 +117,12 @@ export const lwLowerProgramPart = {
         ec < this.exprClasses.length ||
         gc < this.genericClassInstances.length ||
         gi < this.instantiationQueue.length ||
-        es < this.emitSpecQueue.length
+        es < this.emitSpecQueue.length ||
+        factoriesDue(this)
       ) {
+        if (ec === this.exprClasses.length && gc === this.genericClassInstances.length && gi === this.instantiationQueue.length && es === this.emitSpecQueue.length) {
+          functions.push(...lowerDueFactories(this));
+        }
         while (ec < this.exprClasses.length) {
           functions.push(...this.lowerClassMembers(this.exprClasses[ec++]!));
         }

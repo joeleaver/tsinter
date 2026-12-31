@@ -2,6 +2,7 @@
  * reference facts (clusterRefs) and the replay of one file's top level in
  * evaluation steps that decides which bindings need an init flag
  * (analyzeFile). module-tdz.ts' header describes the whole design. */
+import { isFactorySymbol } from "./calls/generic-factories.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { BOOL } from "../../ir/nodes.js";
@@ -390,7 +391,7 @@ export function analyzeFile(
       flagId = `%g.${tag}%tdzc.${c.name}`;
     } else if (c.flagOnly === true) {
       flagId = `%g.${tag}%tdzf.${c.name}`;
-    } else if (c.global === null && (L.genericFnsBySymbol.has(sym) || L.staticAliases.ofSymbol(sym) !== null || (ts.isVariableDeclaration(c.declNode) && calledMathConst(L, c.declNode) !== null))) {
+    } else if (c.global === null && (L.genericFnsBySymbol.has(sym) || isFactorySymbol(L, sym) || L.staticAliases.ofSymbol(sym) !== null || (ts.isVariableDeclaration(c.declNode) && calledMathConst(L, c.declNode) !== null))) {
       // A function binding with no storage: a generic or implicit-any
       // binding, its alias, a called-only rest arrow (bindingRestFnNodeOf),
       // a constant naming a library static (types/static-alias.ts), or a

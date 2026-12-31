@@ -1,5 +1,6 @@
 /* The call entry (lowerCall, around calls/call-inner.ts's dispatch) and
  * small call-site helpers several call forms share. */
+import { lowerFactoryMadeCall } from "./generic-factories.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, isUnitType, typeEquals } from "../../../ir/nodes.js";
@@ -20,6 +21,8 @@ import { soleClassMethodSignature } from "../../types/sole-class.js";
  * reaches, anything else converts where the types differ. */
 export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
   try {
+    const made = lowerFactoryMadeCall(L, expr);
+    if (made !== undefined) return made;
     // A private method of an `any` value checks its brand first (exprs/private-dyn.ts).
     return dtsCallResult(L, expr, lowerDynPrivateCall(L, expr) ?? lowerCallInner(L, expr));
   } finally {
