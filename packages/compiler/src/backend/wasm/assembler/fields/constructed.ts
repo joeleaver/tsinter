@@ -9,6 +9,7 @@ import { Ropes } from "../../ropes.js";
 import type { BytesDyn } from "../../dynb/bytes-dyn.js";
 import type { IntegrityLive } from "../integrity/live.js";
 import type { ExtrasLive } from "../extras/live.js";
+import type { MessageMarks } from "../dyn/message-marks.js";
 import type { CopyOriginLive } from "../record/copy-origin.js";
 
 export class AssemblerConstructed {
@@ -270,6 +271,8 @@ export class AssemblerConstructed {
   readonly typedDynLive!: boolean;
   /** GH #904: can a dynamic value be a byte array (dynb/bytes-dyn.ts)? */
   readonly bytesDyn!: BytesDyn;
+  /** GH #1317: do class fields have the marks messages read? */
+  readonly messageMarks!: MessageMarks;
   /** Unit I: the module reads `constructor` off a dynamic value that may
    * be a typed array or a Buffer. */
   readonly bytesCtorLive!: boolean;

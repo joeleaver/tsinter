@@ -139,10 +139,10 @@ function helperDelete(q: IrExpr, helper: (sloppy: boolean) => IrExpr, loc: SrcLo
 }
 
 /** The delete check (q 6, 7) of a record or tuple shape. */
-function recordDelete(L: Lowerer, x: IrExpr, t: IrType & { kind: "record" }, q: IrExpr, k: IrExpr, loc: SrcLoc): IrStmt[] {
+function recordDelete(L: Lowerer, x: IrExpr, t: IrType & { kind: "record" }, q: IrExpr, k: IrExpr, presence: PresenceTable, loc: SrcLoc): IrStmt[] {
   const shape = L.shapes.get(t.shapeId)!;
   const call = (field: string | null) => (sloppy: boolean): IrExpr =>
-    ({ kind: "call", callee: writeHelper(L, { type: t, field, op: "delete", sloppy }, loc), args: field === null ? [x, k] : [x], type: BOOL, loc });
+    ({ kind: "call", callee: writeHelper(L, { type: t, field, op: "delete", sloppy }, presence, loc), args: field === null ? [x, k] : [x], type: BOOL, loc });
   // An index signature's keyed helper decides every key.
   if (shape.indexValue !== undefined) return helperDelete(q, call(null), loc);
   const out: IrStmt[] = [];
@@ -168,7 +168,7 @@ function classDelete(L: Lowerer, x: IrExpr, t: IrType & { kind: "object" }, q: I
     const p = presence.presenceOf(t.className, field);
     const call = (sloppy: boolean): IrExpr => ({
       kind: "call",
-      callee: writeHelper(L, { type: t, field, op: "delete", sloppy, ...(p !== null ? { presence: p } : {}) }, loc),
+      callee: writeHelper(L, { type: t, field, op: "delete", sloppy, ...(p !== null ? { presence: p } : {}) }, presence, loc),
       args: [x],
       type: BOOL,
       loc,
@@ -238,7 +238,7 @@ export function addIntegrityViews(L: Lowerer, sites: readonly ViewSite[], cx: In
       );
     } else {
       const del = t.kind === "record"
-        ? recordDelete(L, x, t, q, k, loc)
+        ? recordDelete(L, x, t, q, k, cx.presence, loc)
         : t.kind === "object"
           ? classDelete(L, x, t, q, k, cx.presence, loc)
           : arrayDelete(L, x, t as IrType & { kind: "array" }, q, k, loc);
