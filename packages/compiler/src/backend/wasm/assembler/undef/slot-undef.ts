@@ -216,7 +216,7 @@ export const undefSlotUndefPart = {
 
   /** Is the key of the plain field missing? Leaves 0 or 1. Everything that
    * asks does it here, in a module with the marks (undefMarksLive). */
-  emitFieldAbsent(asked: AskedField, code: Code = this.fn.code): void {
+  emitFieldAbsent(this: Assembler, asked: AskedField, code: Code = this.fn.code): void {
     let type: IrType;
     if ("read" in asked) {
       type = asked.read.type;
