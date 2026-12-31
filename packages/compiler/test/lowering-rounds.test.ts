@@ -2,7 +2,7 @@
  * lowering-rounds.ts), over lowerings made up here. What they do to real
  * programs: wasm-lowering-rounds.test.ts. */
 import { describe, expect, test } from "vitest";
-import { addedOptions, buildProgram, noteAdded } from "../src/driver/kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, buildProgram, noteAdded } from "../src/driver/kept-defaults-build.js";
 import type { CompileResult } from "../src/driver/options.js";
 import { type LibHostState, setLibHost } from "../src/frontend/lib-host.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
@@ -16,12 +16,14 @@ const T = "types of own modules";
 const F = "field of the records left";
 const G = "getter for a method";
 const S = "search for a dynamic value";
-const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", newer: "N", newest: "M" };
+const K = "keys of a spread in a map slot";
+const P = "map result that fills a tuple";
+const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [K]: "K", [P]: "P", newer: "N", newest: "M" };
 const nameOf = (on: readonly Switch[]): string => on.map((s) => LETTER[s]).join("") || "-";
 
 test("the rounds: none is added, and none moves", () => {
   expect(ROUNDS).toEqual([[], [F], [T], [T, F], [F, G], [T, F, G]]);
-  expect(LATER).toEqual([S, "type inside a NoInfer"]);
+  expect(LATER).toEqual([S, "type inside a NoInfer", K, P]);
 });
 /** The list with a further lift, or two. */
 const AT = { file: "main.ts", start: 0, end: 1 };
@@ -139,13 +141,15 @@ interface Walks {
   /** Other mistakes: those a lowering reports. */
   says?: (on: string) => string[];
   from?: number;
+  /** The later lifts; default LIFTS. */
+  later?: readonly Lift[];
 }
 const LIFTS = [S, "newer", "newest"] as unknown as Lift[];
 const N = "newer", M = "newest";
 function walked(how: Walks): { ran: string[]; sets: (readonly Switch[])[]; tried: Tried } {
   const ran: string[] = [];
   const sets: (readonly Switch[])[] = [];
-  const tried = tryWalks(ROUNDS, LIFTS, how.from ?? 1, (on, mayStop) => {
+  const tried = tryWalks(ROUNDS, how.later ?? LIFTS, how.from ?? 1, (on, mayStop) => {
     const name = nameOf(on);
     ran.push(name);
     sets.push(on);
@@ -221,6 +225,9 @@ describe("a later lift is on in all the rounds, walked again in their order", ()
     expect(says({ needs: [S], says: (on) => (on === "S" ? ["S125"] : []) })).toEqual([S]);
     expect(says({ needs: [S], says: (on) => (on === "S" ? ["mistake", "S125"] : ["mistake"]) })).toEqual([S, "mistake"]);
     expect(says({ needs: [S], says: (on) => (on.includes("S") ? ["SC9001"] : []) })).toEqual([S]);
+    // What a walk with the fill leaves out is named all the same (GH #1318).
+    expect(says({ needs: [P], later: LATER, says: () => ["mistake"] })).toEqual([P, "mistake"]);
+    expect(says({ needs: [S, P], later: LATER, says: () => ["mistake"] })).toEqual([P, "mistake"]);
   });
 
   test("a module says where its walk goes on", () => {
@@ -374,7 +381,7 @@ describe("with --dynamic no round has the types", () => {
     expect(made({ ends: { F: "throws", FG: "builds" }, noTypes: true }).tried.built?.module).toBe(fibModule);
   });
 
-  /** The rounds of a program whose lowerings ask for every lift and end as said. */
+  /** The rounds of a program whose lowerings ask for all but the newest lift and end as said. */
   const lowerings = (dynamic: boolean, ends: Record<string, "throws" | "SC9001">): string[] => {
     const ran: string[] = [];
     const lower = ({ ownModules, refusalLifts }: RoundSettings): LowerResult => {
@@ -481,5 +488,54 @@ describe("a build that fails after the lowering", () => {
     const refused = { ok: false, diagnostics: REFUSED, sourceTexts: new Map() };
     expect(await building(5, 9).result).toEqual(refused);
     expect(await building(5, 9, { throws: true }).result).toEqual(refused);
+  });
+
+  test("lists under a tuple type: one more build with them, only where one was met and nothing else builds", async () => {
+    /** The first round has a module; with the lists off the one of round 2
+     * builds if `off`, with them on the one of round 3 if `on`. */
+    const run = async (how: { met: boolean; off?: boolean; on?: boolean; throws?: boolean }) => {
+      const tried: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const { fromRound, tupleLists } = addedOptions(added);
+        const round = fromRound ?? 1;
+        tried.push(`${tupleLists.on ? "on" : "off"} ${round}`);
+        if (how.met && !tupleLists.on && round === 1) tupleLists.asked = true;
+        if (how.throws === true && !tupleLists.on) throw new Error("failed off");
+        noteAdded(added, { nextRound: round < 3 ? round + 1 : ROUNDS.length + 1 } as unknown as LowerResult, () => new Map());
+        return says(tupleLists.on ? how.on === true && round === 3 : how.off === true && round === 2, tried.at(-1)!);
+      }).catch((e: unknown) => (e as Error).message);
+      return { tried, result };
+    };
+    const off = ["off 1", "off 2", "off 3"];
+    const on = ["on 1", "on 2", "on 3"];
+    expect(await run({ met: true, off: true, on: true })).toEqual({ tried: ["off 1", "off 2"], result: says(true, "off 2") });
+    expect(await run({ met: false, on: true })).toEqual({ tried: off, result: says(false, "off 1") });
+    expect(await run({ met: true, on: true })).toEqual({ tried: [...off, ...on], result: says(true, "on 3") });
+    expect(await run({ met: true, on: true, throws: true })).toEqual({ tried: ["off 1", ...on], result: says(true, "on 3") });
+    // Neither builds: what the first said.
+    expect(await run({ met: true })).toEqual({ tried: [...off, ...on], result: says(false, "off 1") });
+    expect(await run({ met: true, throws: true })).toEqual({ tried: ["off 1", ...on], result: "failed off" });
+  });
+
+  test("the build with the lists: what it gives must load, and it comes after the one without the newest lift", async () => {
+    const loads = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
+    /** Without the lists a later lift gives a module that no engine takes, and
+     * without that lift the program is refused; with them the module is `bytes`. */
+    const run = async (bytes: Uint8Array) => {
+      const tried: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const { laterLifts, tupleLists } = addedOptions(added);
+        tried.push(`${tupleLists.on ? "on" : "off"} ${laterLifts ?? "all"}`);
+        if (!tupleLists.on) tupleLists.asked = true;
+        const lifted = !tupleLists.on && laterLifts === undefined;
+        noteAdded(added, (lifted ? { lift: { older: 1, driverSays: false } } : {}) as unknown as LowerResult, () => new Map());
+        if (!tupleLists.on && !lifted) return says(false, "refused");
+        return says(addedModuleRuns(added, tupleLists.on ? bytes : Uint8Array.of(1)), tried.at(-1)!);
+      });
+      return { tried, result };
+    };
+    const tried = ["off all", "off 1", "on all"];
+    expect(await run(loads)).toEqual({ tried, result: says(true, "on all") });
+    expect(await run(Uint8Array.of(1))).toEqual({ tried, result: says(false, "refused") });
   });
 });

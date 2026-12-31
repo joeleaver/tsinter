@@ -44,11 +44,50 @@
  * refused (refusal-lifts.ts). Never add a round, and lower no program again from
  * outside this file for it.
  *
+ * THE ONE EXCEPTION: lists under a tuple type (GH #1318, LISTS). Without the
+ * lift such a use lowers to invalid IR, or to an answer, so a walk that meets it
+ * can end in a module, and the next would never be tried. The lift is in no
+ * round and no walk. The driver builds the whole program without it, and once
+ * more with it in every round only if that build failed and a lowering asked for
+ * it (LowerOptions.tupleLists, driver/kept-defaults-build.ts buildProgram). Its
+ * module must load, as one of a later lift must (below). If both fail, the
+ * program says what the first build says, its last answer included where that
+ * was built without the newest lift (below).
+ * There is at most ONE second whole build. A further lift that needs one goes on
+ * in it together with this one, all that were asked for at once: a build for
+ * each, or for each combination, would multiply what a refused program costs.
+ * (The builds without the newest lift, below, are apart from this and can come
+ * in both.)
+ *
+ * WHAT THE LATER WALKS AND THE SECOND BUILD MAY CHANGE. In the first build no
+ * later walk runs for a program that the first walk lowers, also where its module
+ * fails afterwards: the driver goes on in the same walk (tryWalks). Where a later
+ * walk is refused as well, it can at most choose what the program says
+ * (refusalOf), and all it leaves is TupleLists.asked, which can only start the
+ * second build. That one runs only where the first gave no program at all, so none
+ * that is given is ever replaced. A module that no engine loads is not given: it
+ * is refused (GH #1399). In the second build a later walk can run also where the
+ * first build's first walk had a module.
+ *
+ * THE RULE FOR ANY NEW FORM: one that was refused, or lowered to invalid IR, is
+ * compiled only behind a lift or in such a second build after a failure. With
+ * the lift off, the lowering is to the byte what it was before there was the
+ * lift. A refusal and invalid IR are not interchangeable: the choices around the
+ * place (lowering-choice.ts, arm-rounds.ts, calls/generic-lowering.ts, the walks
+ * here) treat them differently.
+ *
  * COST: with n later lifts asked for, a refused program takes at most n + 1
  * walks of six rounds, one that builds at most 2n: 12 and 12 lowerings for one
  * lift, 24 and 36 for three, 36 and 60 for five. A walk takes nothing over from
  * another: it lowers each of its rounds itself, and stops its first one early
- * itself. Only a program that the first walk refuses pays for any of it.
+ * itself. Only a program that the first walk refuses pays for any of it. One
+ * whose module fails after the lowering, where a later lift gave it, is built
+ * again without the newest lift (below): one more build for each such lift at
+ * most. One that asked for the lists and fails without them is built twice, so
+ * it can take all of that twice.
+ * So each later lift asked for costs a refused program at most 6 more rounds a
+ * build (one that builds 12) and one more whole build, and twice that with the
+ * second build.
  *
  * WHAT A ROUND LEAVES FOR THE NEXT. The passes keep some answers in module-level
  * tables (types/pass-memory.ts WalkTable), such as the types too large to map.
@@ -80,7 +119,11 @@
  * That is the first walk's answer. A later walk's, found the same way, is given
  * where it is a part of it: the uses it compiled are then not what is wrong.
  * Anything else it says can be of the lift's own making (the search has S125
- * refuse a copy), and is not given.
+ * refuse a copy), and is not given. Nor is what a walk with the fill says
+ * (UNHEARD): whether a cast may fill its tuple is told from the whole program,
+ * and a statement that is refused is not in it. `t.map(g) as P3` with a refused
+ * `f.call(null, t)` beside it that shortens `t` looks fine until that is written
+ * as `f(t)`. So the cast is named from the start.
  * A library whose module lacks an export for a use that a later lift takes
  * counts as refused (LowerResult.lacksExports), but only the driver knows all
  * that is wrong with it. If the first round that built one is of the oldest
@@ -136,6 +179,10 @@ const OWN_TYPES = "types of own modules";
 const FIELD: Lift = "field of the records left";
 const GETTER: Lift = "getter for a method";
 const SEARCH: Lift = "search for a dynamic value";
+const KEYS: Lift = "keys of a spread in a map slot";
+const MAP_FILL: Lift = "map result that fills a tuple";
+/** On for a whole build, in no round (the header). */
+const LISTS: Lift = "list under a tuple type";
 
 export type Switch = typeof OWN_TYPES | Lift;
 
@@ -153,7 +200,11 @@ export const ROUNDS: readonly Round[] = [
 ];
 
 /** The lifts that came after the rounds. */
-export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer"];
+export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer", KEYS, MAP_FILL];
+
+/** The lifts whose walks have no say in what a refused program says (the
+ * header). */
+const UNHEARD: readonly Lift[] = [MAP_FILL];
 
 /** The rounds there were before this list, the first four. `refusal` knows them
  * by place, and a module of theirs is final (the header). */
@@ -375,7 +426,7 @@ export function tryWalks(rounds: readonly Round[], later: readonly Lift[], from:
   const first = walk(0, 1);
   if (first.built !== null || asked === 0) return first;
   const refusal = settledNow(first.refusal);
-  /** What the further walks say that are refused. */
+  /** What the further walks say that are refused, the unheard left out. */
   const others: (() => LowerResult)[] = [];
   /** The walk with `lifts`, or null where its first round throws. */
   const again = (lifts: number): Tried | null => {
@@ -404,7 +455,7 @@ export function tryWalks(rounds: readonly Round[], later: readonly Lift[], from:
     const tried = again(on);
     if (tried === null) continue;
     best = tried;
-    if (tried.built === null) others.push(settledNow(tried.refusal));
+    if (tried.built === null && !later.some((lift, i) => within(1 << i, on) && UNHEARD.includes(lift))) others.push(settledNow(tried.refusal));
   }
   // Of all that came on: one that is left out below is not one the program had
   // before.
@@ -446,14 +497,20 @@ export function lowerInRounds(
   lower: (settings: RoundSettings) => LowerResult,
 ): LowerResult {
   const modules = new OwnModules(program, false);
+  const lists = options.tupleLists;
   const settingsOf = (on: readonly Switch[]): RoundSettings => ({
     ownModules: modules.again(on.includes(OWN_TYPES)),
-    refusalLifts: new RefusalLifts(on.filter((s) => s !== OWN_TYPES)),
+    refusalLifts: new RefusalLifts([...on.filter((s) => s !== OWN_TYPES), ...(lists?.on === true ? [LISTS] : [])]),
   });
   const tried = tryWalks(ROUNDS, LATER.slice(0, options.laterLifts), options.fromRound ?? 1, (on, mayStop) => {
     const settings = settingsOf(on);
     if (mayStop) settings.ownModules.mayStop = refusalsStand;
-    const result = lower(settings);
+    let result: LowerResult;
+    try {
+      result = lower(settings);
+    } finally {
+      if (lists !== undefined && settings.refusalLifts.asked.has(LISTS)) lists.asked = true;
+    }
     return { result, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
   }, options.dynamic === true);
   // Here every round is refused, and none has run again for what to say.

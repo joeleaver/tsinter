@@ -15,9 +15,18 @@
  * lowering to go on from (frontend/lowering/lowering-rounds.ts says which do):
  * while there is such a round, the program is built again from it on. Where all
  * fail and a later lift had come on, the program is built as before there was
- * that lift, and this is the answer (the same header). */
+ * that lift, and this is the answer (the same header).
+ *
+ * Around all of that, a program that fails every way and has a list under a
+ * tuple type (GH #1318) is built once more, all of it, with those compiled
+ * (frontend/lowering/refusal-lifts.ts says why no round of the lowering does).
+ * The two builds share nothing: each loads its program anew, and what the
+ * passes remember hangs on that program (types/pass-memory.ts). What the second
+ * gives must be a module that an engine takes. If it fails too, the program
+ * fails as the first did, whatever either says. */
+import { readFile, writeFile } from "node:fs/promises";
 import { emissionChoices } from "../backend/wasm/emitter.js";
-import type { LowerResult } from "../frontend/lowering/lower-api.js";
+import type { LowerResult, TupleLists } from "../frontend/lowering/lower-api.js";
 import { hasFallback } from "../frontend/lowering/keep-default.js";
 import { leavesRound } from "../frontend/lowering/lowering-rounds.js";
 import { type AmbientUnionBuild, buildAmbientUnions, engineTakes } from "./ambient-union-build.js";
@@ -45,6 +54,7 @@ export interface AddedLowerings {
   /** The same for the kept defaults. */
   readonly defaults: AmbientUnionBuild;
   readonly rounds: RoundsBuild;
+  readonly lists: TupleLists;
 }
 
 /** Which rounds one build may take its module from, and what its lowerings
@@ -72,19 +82,39 @@ interface RoundsBuild {
   older: number | null;
 }
 
-/** `laterLifts`: LowerOptions.laterLifts, for the build without the newest. */
-export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>, laterLifts?: number): Promise<CompileResult> {
-  /** What a build came to: its result, or the exception it ended in. */
-  type End = { readonly result: CompileResult } | { readonly error: unknown };
-  const succeeded = (end: End): boolean => "result" in end && end.result.ok;
-  /** Did the compiler itself fail: an exception, an internal error, a module
-   * that no engine takes? */
-  const broke = (end: End, rounds: RoundsBuild): boolean =>
-    rounds.unloadable || "error" in end || (!end.result.ok && end.result.diagnostics.some((d) => d.code === "SC9001"));
+/** What a build came to: its result, or the exception it ended in. */
+type End = { readonly result: CompileResult } | { readonly error: unknown };
+const succeeded = (end: End): boolean => "result" in end && end.result.ok;
+/** Did the compiler itself fail: an exception, an internal error, a module
+ * that no engine takes? */
+const broke = (end: End, rounds: RoundsBuild): boolean =>
+  rounds.unloadable || "error" in end || (!end.result.ok && end.result.diagnostics.some((d) => d.code === "SC9001"));
+
+/** The program, built without the lists under a tuple type, or with them where
+ * only that builds it (the header). */
+export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>): Promise<CompileResult> {
+  const lists: TupleLists = { on: false, asked: false };
+  let end = await buildRounds(build, lists);
+  if (!succeeded(end) && lists.asked) {
+    // The IR the failed build tells of, which the next one writes over.
+    const irPath = "result" in end && !end.result.ok ? end.result.irPath : undefined;
+    const ir = irPath === undefined ? null : await readFile(irPath);
+    const withLists = await buildRounds(build, { on: true, asked: false });
+    if (succeeded(withLists)) end = withLists;
+    else if (irPath !== undefined && ir !== null) await writeFile(irPath, ir);
+  }
+  if ("error" in end) throw end.error;
+  return end.result;
+}
+
+/** The program built from its first lowering that gives a module, and from the
+ * later rounds that one leaves to try. `laterLifts`: LowerOptions.laterLifts,
+ * for the build without the newest. */
+async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResult>, lists: TupleLists, laterLifts?: number): Promise<End> {
   const buildFrom = async (rounds: RoundsBuild): Promise<End> => {
     let end: End;
     try {
-      end = { result: await buildAmbientUnions((unions) => buildAmbientUnions((defaults) => build({ unions, defaults, rounds }))) };
+      end = { result: await buildAmbientUnions((unions) => buildAmbientUnions((defaults) => build({ unions, defaults, rounds, lists }))) };
     } catch (error) {
       end = { error };
     }
@@ -101,17 +131,15 @@ export async function buildProgram(build: (added: AddedLowerings) => Promise<Com
     rounds = starting(rounds.next);
     end = await buildFrom(rounds);
   }
+  if (succeeded(end)) return end;
   // Failed every way: as the program without the newest lift, if one came on
   // (a round to go on from is of the same walk); else as the first build did.
-  if (!succeeded(end) && older !== null && !driverSays) return buildProgram(build, older);
-  if (!succeeded(end)) end = first;
-  if ("error" in end) throw end.error;
-  return end.result;
+  return older !== null && !driverSays ? buildRounds(build, lists, older) : first;
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; fromRound?: number; laterLifts?: number } =>
-  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}), ...(a.rounds.laterLifts !== undefined ? { laterLifts: a.rounds.laterLifts } : {}) });
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; tupleLists: TupleLists; fromRound?: number; laterLifts?: number } =>
+  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, tupleLists: a.lists, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}), ...(a.rounds.laterLifts !== undefined ? { laterLifts: a.rounds.laterLifts } : {}) });
 
 /** Notes which of them the lowering has. */
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
@@ -120,7 +148,7 @@ export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: 
   const next = lowered.nextRound ?? 0;
   if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
   a.rounds.refused = lowered.refusedBefore !== undefined ? { ok: false, diagnostics: lowered.refusedBefore, sourceTexts: sourceTexts() } : null;
-  a.rounds.mustLoad = lowered.lift !== undefined;
+  a.rounds.mustLoad = lowered.lift !== undefined || a.lists.on;
   a.rounds.unloadable = false;
   a.rounds.driverSays = lowered.lift?.driverSays === true;
   if (lowered.lift !== undefined) a.rounds.older = Math.max(a.rounds.older ?? 0, lowered.lift.older);
@@ -143,11 +171,11 @@ export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.de
 const asksEngine = (a: AddedLowerings, trial: boolean): boolean => hasAdded(a) || (a.rounds.mustLoad && !trial);
 
 /** May the module go out? One with the crossing, with kept defaults, or that
- * only a later lift gave (lowering-rounds.ts) must be one that an engine takes:
- * where it is not, that is a failure of the emitter that no check before it
- * reports. `trial`: the module is only built because another is to take its
- * place (plainFirst). That one is asked about itself, so for the lift this one
- * need not load. */
+ * only a later lift (lowering-rounds.ts) or the build with the lists under a
+ * tuple type gave, must be one that an engine takes: where it is not, that is a
+ * failure of the emitter that no check before it reports. `trial`: the module is
+ * only built because another is to take its place (plainFirst). That one is asked
+ * about itself, so for the lift or the lists this one need not load. */
 export function addedModuleRuns(a: AddedLowerings, bytes: Uint8Array, trial = false): boolean {
   const runs = !asksEngine(a, trial) || engineTakes(bytes);
   a.rounds.unloadable = !runs;
