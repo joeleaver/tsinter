@@ -14596,7 +14596,8 @@ still differ from Node's:
   dynamic value stops by name (reading the method `toString`), before the
   field is defined too, and a frozen one prints `#<C>`. Where a class
   expression has the field and the instance became dynamic as its base, which
-  has none, the text names the base.
+  has none, the text names the base; it stops by name too where that base is
+  itself a class expression or a generic class.
 
 `C.name` of a class under a computed key is `""`, not the key, and a static
 accessor or method `name` is not what `C.name` answers. `console.log(c)` and
