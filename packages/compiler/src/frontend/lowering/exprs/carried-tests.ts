@@ -20,14 +20,20 @@
  *
  * What is carried is a test of a plain read (withTest), and the condition a
  * test depends on, which could be dropped as well: a pass that looks for
- * calls or writes misses nothing by not seeing it. */
+ * calls or writes misses nothing by not seeing it.
+ *
+ * A null the checker does not know of (GH #1132, null-stores.ts) is carried in
+ * the same way: the value is what it is without that null, and carries the
+ * test for it, with what the value is where the test finds one. Such a value
+ * left out or read later stops there instead, by name. */
 import type { IrExpr, IrFunction, IrStmt } from "../../../ir/nodes.js";
-import { F64 } from "../../../ir/nodes.js";
+import { BOOL, F64 } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 import { copyRead } from "./undef-values.js";
 
 const AHEAD = Symbol("tests ahead");
 const BEHIND = Symbol("test behind");
+const NULLS = Symbol("nulls the checker does not know of");
 
 type Node = Record<string | symbol, unknown>;
 
@@ -37,6 +43,59 @@ const ownTests = (e: object): readonly IrStmt[] => ((e as Node)[AHEAD] as readon
 /** The tests that run once a value is evaluated, which `localId` holds then. */
 type Behind = { localId: string; tests: readonly IrStmt[] };
 const testBehind = (e: object): Behind | undefined => (e as Node)[BEHIND] as Behind | undefined;
+
+/** A null a value may hang on: `test` finds it, `stop` ends the program by
+ * name. `answer`: what the value is then, `of` the node that carries it.
+ * Without one the value is a narrowed read, whose evaluation stops itself. */
+export type StoredNull = { test: IrExpr; stop: IrStmt; answer?: { value: IrExpr; of: IrExpr } };
+
+const nullsOf = (e: object): readonly StoredNull[] => ((e as Node)[NULLS] as readonly StoredNull[] | undefined) ?? [];
+
+/** `e`, carrying `found`: asked ahead of any it carries already. (The same node.) */
+export function withNull<T extends IrExpr>(e: T, found: Omit<StoredNull, "answer">, answer?: IrExpr): T {
+  const { test, stop } = found;
+  const own: StoredNull = { test, stop, ...(answer === undefined ? {} : { answer: { value: answer, of: { ...e } } }) };
+  return Object.assign(e, { [NULLS]: [own, ...nullsOf(e)] });
+}
+
+/** The one null `e` carries; undefined where it carries none, or several. */
+export function nullOf(e: IrExpr): StoredNull | undefined {
+  const nulls = nullsOf(e);
+  return nulls.length === 1 ? nulls[0] : undefined;
+}
+
+/** `e` as it is without a null: another node, with every other test. */
+export function withoutNull<T extends IrExpr>(e: T): T {
+  const out = copyRead(e);
+  delete (out as unknown as Node)[NULLS];
+  return out;
+}
+
+/** Is `e` still the value the answer was given for, not one a place made of it
+ * (`{ ...e, value: !e.value }`)? */
+function answers(e: IrExpr, of: IrExpr): boolean {
+  const [a, b] = [e, of].map((x) => (x as unknown as Node)["value"]);
+  return e.kind === of.kind && e.type === of.type && (a === b || typeof a === "object");
+}
+
+/** That each narrowed read in `e`, inner ones first, holds the member it is
+ * narrowed to (or, for `orMissing`, nothing): where one does not, a value the
+ * lowering left out would stop at a check Node knows nothing of. */
+export function membersHeld(e: unknown, orMissing: boolean): IrExpr[] {
+  if (e === null || typeof e !== "object") return [];
+  const within = parts(e).flatMap((k) => membersHeld((e as Node)[k], orMissing));
+  const n = e as IrExpr;
+  if (n.kind !== "unionNarrow" && n.kind !== "downcast") return within;
+  const { value, loc } = n;
+  const held: IrExpr = n.kind === "unionNarrow"
+    ? { kind: "unionIsTag", unionId: n.unionId, tag: n.tag, negated: false, value, type: BOOL, loc }
+    : { kind: "instanceOf", value, className: (n.type as IrExpr["type"] & { kind: "object" }).className, type: BOOL, loc };
+  return [...within, orMissing ? { kind: "logical", op: "||", left: held, right: { kind: "isUndef", operand: value, type: BOOL, loc }, type: BOOL, loc } : held];
+}
+
+/** All of `tests`, one after the other as long as they hold. */
+export const allOf = (tests: readonly IrExpr[]): IrExpr =>
+  tests.reduce((left, right) => ({ kind: "logical", op: "&&", left, right, type: BOOL, loc: right.loc }));
 
 /** `e`, carrying `tests`, which run ahead of it. (The same node: what the
  * lowering has noted for it stays noted.) */
@@ -70,7 +129,7 @@ const parts = (node: object): string[] => Object.keys(node).filter((k) => k !== 
 export function carriesTests(e: unknown): boolean {
   if (e === null || typeof e !== "object") return false;
   if (Array.isArray(e)) return e.some(carriesTests);
-  return ownTests(e).length > 0 || testBehind(e) !== undefined || parts(e).some((k) => carriesTests((e as Node)[k]));
+  return ownTests(e).length > 0 || nullsOf(e).length > 0 || testBehind(e) !== undefined || parts(e).some((k) => carriesTests((e as Node)[k]));
 }
 
 const zeroAt = (loc: IrExpr["loc"]): IrExpr => ({ kind: "numLit", value: 0, type: F64, loc });
@@ -80,7 +139,10 @@ export function testsWhere(cond: IrExpr, then: IrExpr | null, else_: IrExpr | nu
   const { loc } = cond;
   const [yes, no] = [then, else_].map((side) => withTests(zeroAt(loc), side === null ? [] : testsOf(side))) as [IrExpr, IrExpr];
   if (!carriesTests(yes) && !carriesTests(no)) return testsOf(cond);
-  return [{ kind: "exprStmt", expr: { kind: "ternary", cond: copied(cond), then: yes, else_: no, type: F64, loc }, loc }];
+  const run: IrStmt = { kind: "exprStmt", expr: { kind: "ternary", cond: copied(cond), then: yes, else_: no, type: F64, loc }, loc };
+  // (Only for a null is a condition evaluated whose narrowed reads nothing else checks.)
+  const held = [yes, no].every((side) => ownTests(side).every((t) => t.kind === "if")) ? membersHeld(untested(copied(cond)), true) : [];
+  return held.length === 0 ? [run] : [{ kind: "if", cond: allOf(held), then: [run], else_: null, loc }];
 }
 
 /** The tests evaluating `e` runs, in their order, and nothing else of it but
@@ -101,13 +163,13 @@ function testsOf(e: IrExpr): IrStmt[] {
     return found;
   };
   const behind = testBehind(e);
-  if (behind === undefined) return [...ownTests(e), ...inner()];
+  if (behind === undefined) return [...ownTests(e), ...inner(), ...nullsOf(e).map(({ stop }) => copied(stop))];
   // (They may read the value.)
   return [...ownTests(e), { kind: "varDecl", localId: behind.localId, init: bare(copied(e)), loc: e.loc }, ...behind.tests];
 }
 
 /** A copy of `e` and all it evaluates, tests included: `e` stays where it is. */
-function copied<T>(e: T): T {
+export function copied<T>(e: T): T {
   if (e === null || typeof e !== "object") return e;
   if (Array.isArray(e)) return e.map(copied) as T;
   const out = copyRead(e as unknown as IrExpr) as unknown as Node;
@@ -159,6 +221,7 @@ export function untested<T>(e: T): T {
   else {
     delete (e as Node)[AHEAD];
     delete (e as Node)[BEHIND];
+    delete (e as Node)[NULLS];
     for (const k of parts(e)) untested((e as Node)[k]);
   }
   return e;
@@ -201,7 +264,7 @@ export const testsAhead = (e: IrExpr): IrStmt[] => (ownTests(e).length === 0 ? [
  * those its tests are under. */
 export function childKeys(node: Record<string, unknown>): string[] {
   // (Typed as the names they are used like.)
-  const own = [AHEAD, BEHIND].filter((k) => k in node) as unknown as string[];
+  const own = [AHEAD, BEHIND, NULLS].filter((k) => k in node) as unknown as string[];
   return own.length > 0 ? [...own, ...Object.keys(node)] : Object.keys(node);
 }
 
@@ -209,6 +272,7 @@ export function childKeys(node: Record<string, unknown>): string[] {
  * itself carries, not those of its operands. */
 export function standingFor<T extends IrExpr>(was: object, now: T): T {
   const out = withTests(now, ownTests(was));
+  if (nullsOf(was).length > 0) Object.assign(out, { [NULLS]: nullsOf(was) });
   const behind = testBehind(was);
   return behind === undefined ? out : Object.assign(out, { [BEHIND]: behind });
 }
@@ -232,12 +296,22 @@ export function placeTests(functions: readonly IrFunction[]): void {
     const node = n as Node;
     const ahead = [...ownTests(n)];
     const behind = testBehind(n);
+    const nulls = nullsOf(n).filter((x) => x.answer !== undefined);
     delete node[AHEAD];
     delete node[BEHIND];
+    delete node[NULLS];
     for (const k of Object.keys(node)) if (k !== "type" && k !== "loc") node[k] = place(node[k]);
-    if (ahead.length === 0 && behind === undefined) return n;
+    if (ahead.length === 0 && nulls.length === 0 && behind === undefined) return n;
     let result = n as IrExpr;
     const { type, loc } = result;
+    for (const { test, stop, answer } of [...nulls].reverse()) {
+      if (answers(n as IrExpr, answer!.of)) result = { kind: "ternary", cond: place(test) as IrExpr, then: place(answer!.value) as IrExpr, else_: result, type, loc };
+      else ahead.push(stop);
+    }
+    if (ahead.length === 0 && behind === undefined) {
+      done.set(n, result);
+      return result;
+    }
     const stmts = place(ahead) as IrStmt[];
     if (behind !== undefined) {
       stmts.push({ kind: "varDecl", localId: behind.localId, init: result, loc }, ...(place([...behind.tests]) as IrStmt[]));

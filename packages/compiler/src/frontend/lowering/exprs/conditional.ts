@@ -13,9 +13,9 @@ import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";
 import { isArrayKind } from "../isarray-narrowing.js";
 import { slotMapType, unitBesideMap } from "./slot-map.js";
-import { afterStmts, inPlaceOf } from "./carried-tests.js";
+import { afterStmts } from "./carried-tests.js";
 import { noteNullArms } from "./null-default.js";
-import { asStored } from "./null-stores.js";
+import { besideNull, inPlaceOfTest } from "./null-stores.js";
 
 /** `c ? a : b` — see the inline comments. `expected` plays the contextual
    * array type's role when the caller knows the slot's array type and tsc's
@@ -78,7 +78,7 @@ import { asStored } from "./null-stores.js";
       // literals) sit untaken in compiled JS. A boolLit carries no
       // effects, so dropping the condition read loses nothing.
       if (cond.kind === "boolLit") {
-        return inPlaceOf(cond, L.lowerExpr(cond.value ? expr.whenTrue : expr.whenFalse));
+        return inPlaceOfTest(L, cond, L.lowerExpr(cond.value ? expr.whenTrue : expr.whenFalse), cond.value ? expr.whenFalse : expr.whenTrue);
       }
       // A condition decided but for a class-union narrowing it keeps
       // (SEMANTICS.md S122): the narrowing runs, then only the chosen arm.
@@ -346,7 +346,10 @@ import { asStored } from "./null-stores.js";
    * value; ref arms always truthy). Anything else (void) cannot be
    * tested. */
   export function ensureBool(L: Lowerer, value: IrExpr, node: ts.Expression): IrExpr {
-    const e = asStored(L, value);
+    return besideNull(value, (e) => toBoolean(L, e, node), { kind: "boolLit", value: false, type: BOOL, loc: value.loc });
+  }
+
+  function toBoolean(L: Lowerer, e: IrExpr, node: ts.Expression): IrExpr {
     if (e.type.kind === "bool") return e;
     if (e.type.kind === "f64" || e.type.kind === "string" || e.type.kind === "bigint") {
       return { kind: "toBool", operand: e, type: BOOL, loc: e.loc };

@@ -443,6 +443,10 @@ describe("`xs[i] ?? null` in a place that takes null (GH #1132)", () => {
     { id: "holds null past the end, and later reads see it", src: `${PLACES}console.log(g(0), g(1));\n` },
     { id: "a later read that needs the narrowed type stops", src: `${PLACES}console.log(g(1)); const h: H | null = xs[4] ?? null; const k = h; console.log(k === null);\n`,
       fence: { text: /narrowed to one member of a union holds another/, stdout: "true true true true object undefined d { h: null } null null true\nnone\n" } },
+    { id: "a store in a destructuring default is seen, and a read of a stale member runs no check", src: `const xs = ["a"]; let h: string | null = null;
+const pick = (o: { h?: string }, i: number) => { ({ h = xs[i] ?? null } = o); return h === null ? "none" : h; }; console.log(pick({ h: "z" }, 5), pick({}, 0), pick({}, 5));
+type I = { k: "i"; n: number }; type B = { k: "b"; w: string }; class M { c: I | B | null = null; go() { this.c = { k: "i", n: 1 }; this.sw(); return this.c.n === null; } sw() { this.c = { k: "b", w: "w" }; } } console.log(new M().go());
+` },
     { id: "a place without null still stops", src: `const xs = ["a"]; const s = xs[0] ?? null; console.log(s); const u = xs[1] ?? null; console.log(u);\n`,
       fence: { text: /null is not representable in a 'string' slot/, stdout: "a\n" } },
   ];

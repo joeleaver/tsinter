@@ -9,7 +9,7 @@ import { checkedBridge } from "../narrowing-checked.js";
 import { soleAncestorArm } from "../lower-class-unions.js";
 import { owedCheck } from "../narrowing-owed.js";
 import { asDynOperand } from "./unary.js";
-import { storedNullMark } from "./null-stores.js";
+import { markStoredNull } from "./null-stores.js";
 
 /** Checker-driven union narrowing. tsc's control-flow analysis narrows a
    * union-typed reference at use sites (`if (r.kind === "ok") { ...r... }`
@@ -122,7 +122,7 @@ import { storedNullMark } from "./null-stores.js";
         const arrayTags = def ? def.arms.flatMap((a, i) => (a.kind === "array" ? [i] : [])) : [];
         if (arrayTags.length === 1) {
           const arm = def!.arms[arrayTags[0]!]!;
-          return checkFresh(L, node, { kind: "unionNarrow", unionId: expr.type.unionId, tag: arrayTags[0]!, value: expr, type: arm, ...storedNullMark(L, expr.type.unionId), loc: expr.loc });
+          return markStoredNull(L, checkFresh(L, node, { kind: "unionNarrow", unionId: expr.type.unionId, tag: arrayTags[0]!, value: expr, type: arm, loc: expr.loc }));
         }
       }
     }
@@ -150,15 +150,14 @@ import { storedNullMark } from "./null-stores.js";
       const payload = checkFresh(L, node, { kind: "unionNarrow", unionId: expr.type.unionId, tag: arm.tag, value: expr, type: arm.type, classUnion: true, loc: expr.loc });
       return checkFresh(L, node, { kind: "downcast", value: payload, type: narrowed, classUnion: true, loc: expr.loc });
     }
-    return checkFresh(L, node, {
+    return markStoredNull(L, checkFresh(L, node, {
       kind: "unionNarrow",
       unionId: expr.type.unionId,
       tag,
       value: expr,
       type: narrowed,
-      ...storedNullMark(L, expr.type.unionId),
       loc: expr.loc,
-    });
+    }));
   }
 
 /** Narrowing assert mode (narrowing-assert.ts): the bridge, marked for a

@@ -7,7 +7,7 @@ import { droppableStatic, bindOnce, holdGetterRead, mayRunGetter, pureReemittabl
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { afterStmts, inPlaceOf } from "./carried-tests.js";
-import { asStored } from "./null-stores.js";
+import { besideNull } from "./null-stores.js";
 
 /** `v === undefined` / `v !== null` — the narrowing tests for unit-armed
    * unions. A union operand compared with a unit literal lowers to a
@@ -19,13 +19,17 @@ import { asStored } from "./null-stores.js";
    * (flow narrowing applies to references, never to calls), and soundness
    * is the same trust-the-checker bet unionNarrow already makes. Null when
    * neither side is a unit literal (not a unit comparison). */
-  export function lowerUnitComparison(L: Lowerer, left: IrExpr,
-    right: IrExpr,
-    negated: boolean,
-    loc: SrcLoc,): IrExpr | null {
+  export function lowerUnitComparison(L: Lowerer, left: IrExpr, right: IrExpr, negated: boolean, loc: SrcLoc): IrExpr | null {
+    const [unit, other] = left.kind === "unitLit" ? [left, right] : [right, left];
+    if (unit.kind !== "unitLit") return null;
+    return besideNull(other, (e) => (unit === left ? unitComparison(L, unit, e, negated, loc) : unitComparison(L, e, unit, negated, loc)),
+      { kind: "boolLit", value: (unit.unit === "null") !== negated, type: BOOL, loc });
+  }
+
+  function unitComparison(L: Lowerer, left: IrExpr, right: IrExpr, negated: boolean, loc: SrcLoc): IrExpr | null {
     const unit = left.kind === "unitLit" ? left : right.kind === "unitLit" ? right : null;
     if (!unit) return null;
-    const other = asStored(L, unit === left ? right : left);
+    const other = unit === left ? right : left;
     if (other.kind === "unitLit") {
       // Two unit literals (`undefined === undefined`): statically decided.
       return inPlaceOf([left, right], { kind: "boolLit", value: (other.unit === unit.unit) !== negated, type: BOOL, loc });
@@ -155,7 +159,11 @@ import { asStored } from "./null-stores.js";
     const leftIsNull = left.kind === ts.SyntaxKind.NullKeyword;
     if (!leftIsNull && right.kind !== ts.SyntaxKind.NullKeyword) return null;
     const otherNode = leftIsNull ? right : left;
-    let other = asStored(L, L.lowerExpr(otherNode));
+    return besideNull(L.lowerExpr(otherNode), (e) => looseNullTest(L, expr, otherNode, e, negated, loc), { kind: "boolLit", value: !negated, type: BOOL, loc });
+  }
+
+  function looseNullTest(L: Lowerer, expr: ts.BinaryExpression, otherNode: ts.Expression, operand: IrExpr, negated: boolean, loc: SrcLoc): IrExpr | null {
+    let other = operand;
     // The one-world lanes: an island operand is the same \$dyn value, and
     // its nullish test is the checked-dynamic one.
     if (L.sharedDynamic) other = asDynOperand(other);

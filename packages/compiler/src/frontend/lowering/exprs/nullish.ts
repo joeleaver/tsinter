@@ -37,7 +37,7 @@ import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from ".
    * results (several non-unit arms) and defaults that change the result
    * type are fenced with narrow-first hints. */
   export function lowerNullishCoalesce(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr {
-    const left = nullAsUndefined(L, L.lowerExpr(expr.left));
+    const left = L.lowerExpr(expr.left);
     if (left.type.kind === "dyn") {
       // `a ?? b` on a CHECKED-DYNAMIC left: the deciding test is the
       // runtime kind (scr_dyn_is_nullish — UNDEF/NULL take the default;
@@ -87,7 +87,7 @@ import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from ".
       if (whole !== null && typeEquals(whole, left.type)) {
         const right = L.lowerExprExpecting(expr.right, left.type);
         if (typeEquals(right.type, left.type)) {
-          const built = bindOnce(L, left, loc, (read) => ({
+          const built = bindOnce(L, nullAsUndefined(left), loc, (read) => ({
             kind: "ternary", cond: isUndefExpr(read, false, loc), then: right, else_: read, type: left.type, loc,
           }));
           noteNullDefault(built, expr, right);

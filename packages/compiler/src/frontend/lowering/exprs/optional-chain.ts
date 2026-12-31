@@ -238,7 +238,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       dotNode = tail;
       recvNode = tail.expression;
     }
-    const receiver = nullAsUndefined(L, lowerReceiver(L, recvNode));
+    const receiver = nullAsUndefined(lowerReceiver(L, recvNode));
     if (receiver.type.kind === "dyn") {
       // `pkg?.name` / `pkg?.scripts?.[k]` on a JSON.parse result: dyn
       // represents undefined directly, so the chain step IS the keyed

@@ -15,8 +15,9 @@ import type { Lowerer } from "../lowerer.js";
 import { NULL_T, typeEquals, type IrExpr, type IrType, type SrcLoc, BOOL } from "../../../ir/nodes.js";
 import { assertedRecvGuard } from "./narrowing.js";
 import { bindOnce } from "./operands.js";
+import { nullOf } from "./carried-tests.js";
 import { nullDefaultInto, type IntoSlot } from "./null-default.js";
-import { withoutNull } from "./null-stores.js";
+import { besideNull } from "./null-stores.js";
 
 /** A narrowed assertion's un-asserted value. */
 const assertedFrom = new WeakMap<IrExpr, IrExpr>();
@@ -45,8 +46,18 @@ export function lowerNonNull(L: Lowerer, expr: ts.NonNullExpression, loc: SrcLoc
  * of a variable that got one (null-stores.ts). */
 export function intoNullSlot(L: Lowerer, e: IrExpr, expected: IrType, into: IntoSlot): IrExpr | null {
   if (expected.kind !== "union") return null;
-  if (e.kind !== "call" && e.kind !== "unionNarrow") return L.armTag(expected.unionId, NULL_T) < 0 ? null : nullDefaultInto(e, expected, into);
-  const inner = e.kind === "call" ? assertedFrom.get(e) : e.nullStored === true ? e.value : undefined;
+  if (e.kind !== "call") {
+    const nullTag = L.armTag(expected.unionId, NULL_T);
+    if (nullTag < 0) return null;
+    const stored = nullOf(e);
+    if (stored === undefined || stored.answer !== undefined) return nullDefaultInto(e, expected, into);
+    const { loc } = e;
+    return besideNull(e, (read) => {
+      const entered = into(read);
+      return typeEquals(entered.type, expected) ? entered : null;
+    }, { kind: "unionWrap", unionId: expected.unionId, tag: nullTag, value: { kind: "unitLit", unit: "null", type: NULL_T, loc }, type: expected, loc });
+  }
+  const inner = assertedFrom.get(e);
   if (inner?.type.kind !== "union") return null;
   const { unionId } = inner.type;
   const tag = L.armTag(unionId, NULL_T);
@@ -57,7 +68,7 @@ export function intoNullSlot(L: Lowerer, e: IrExpr, expected: IrType, into: Into
   let converted = true;
   const out = bindOnce(L, inner, loc, (read) => {
     const then = into({ kind: "unitLit", unit: "null", type: NULL_T, loc });
-    const else_ = into(e.kind === "call" ? { ...e, args: [read] } : withoutNull(e, read));
+    const else_ = into({ ...e, args: [read] });
     converted = typeEquals(then.type, expected) && typeEquals(else_.type, expected);
     return { kind: "ternary", cond: { kind: "unionIsTag", unionId, tag, negated: false, value: read, type: BOOL, loc }, then, else_, type: expected, loc };
   });

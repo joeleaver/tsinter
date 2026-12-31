@@ -4,8 +4,7 @@ import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { checksNarrowing } from "../../../ir/class-unions.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
-import { afterStmts, testedNow } from "./carried-tests.js";
-import { readsStoredNull } from "./null-stores.js";
+import { afterStmts, nullOf, testedNow } from "./carried-tests.js";
 
   /** A static expression whose evaluation is unobservable — safe to DROP
    * (typeof's constant fold: JS evaluates the operand, but when nothing in
@@ -56,7 +55,7 @@ import { readsStoredNull } from "./null-stores.js";
       case "closure":
         return true;
       default:
-        return pureReemittable(e) && !readsStoredNull(e);
+        return pureReemittable(e);
     }
   }
 
@@ -115,7 +114,8 @@ export function evaluateArgsFirst(L: Lowerer, values: IrExpr[], loc: SrcLoc, for
   const stmts: IrStmt[] = [];
   const out = values.map((v, i): IrExpr => {
     if (i > last) return v;
-    if (v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit") return testedNow(v, stmts);
+    // (One that is another value where a variable holds null is held like that variable's.)
+    if ((v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit") && nullOf(v) === undefined) return testedNow(v, stmts);
     if (isLengthConstant(v)) return holdLengths(L, v, stmts, loc);
     if (isUnitType(v.type)) {
       stmts.push({ kind: "exprStmt", expr: v, loc });
