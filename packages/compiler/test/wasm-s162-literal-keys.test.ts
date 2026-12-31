@@ -576,6 +576,9 @@ for (const q of keys) try { console.log(q in gone[0]!); } catch (e) { console.lo
     fence: { text: /^tsinter: unsupported: 'in' with a key naming an Object\.prototype member the record does not own \(Node answers true .* SEMANTICS\.md S015\) \[SC1090 at [^\]]*main\.ts:2\]$/, stdout: "true\n" } },
   { id: "1317-narrower", src: `const wide = { a: 1, b: 2 }; const has = (r: { a: number }, k: string): boolean => k in r;\nconsole.log(has(wide, "a"));\nconsole.log(has(wide, "b"));`,
     fence: { text: /^tsinter: unsupported: 'in' with a key this record may have lost in a copy \(SEMANTICS\.md S125\) \[SC1090 at [^\]]*main\.ts:1\]$/, stdout: "true\n" } },
+  // a function with properties, copied into a record type: Node still finds its `name`
+  { id: "1317-callable-copy", src: `const r: { tag: number } = Object.assign((x: number) => x, { tag: 1 }); const f = (k: string): boolean => k in r; console.log(f("tag")); console.log(f("name"));`,
+    fence: { text: /^tsinter: unsupported: 'in' with a key this record may have lost in a copy \(SEMANTICS\.md S125\) \[SC1090 at [^\]]*main\.ts:1\]$/, stdout: "true\n" } },
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {
@@ -583,6 +586,12 @@ for (const backend of ["wasm", "wasm-native"] as const) {
     for (const r of GH1317) test(r.id, () => check(r, backend), 120_000);
   });
 }
+// A function with properties has `call`, `name` and `length` too: it stays refused, also as a union's narrowed arm.
+test("GH #1317 any key in a function with properties is refused", async () => {
+  const src = `const fn = Object.assign((x: number) => x, { tag: 1 });\nconst has = (k: string): boolean => k in fn;
+const some = (v: typeof fn | undefined, k: string): boolean => v !== undefined && k in v;\nconsole.log(has("tag"), has("call"), some(fn, "name"));`;
+  await expect(binary("1317-callable", src, "wasm")).rejects.toThrow(/^1317-callable: ('in' with computed \(non-literal\) keys [^|]*( \| )?){2}$/);
+}, 120_000);
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-s162-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));

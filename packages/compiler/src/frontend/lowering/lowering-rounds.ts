@@ -75,6 +75,10 @@
  * lift. A refusal and invalid IR are not interchangeable: the choices around the
  * place (lowering-choice.ts, arm-rounds.ts, calls/generic-lowering.ts, the walks
  * here) treat them differently.
+ * A step that runs after the lowering and asks for types must not register or
+ * report anything. It asks the checker, not `mapTypeOf`, which does both: a
+ * generic instance first seen there gets no bodies, and refusals in code that is
+ * never lowered come out.
  *
  * COST: with n later lifts asked for, a refused program takes at most n + 1
  * walks of six rounds, one that builds at most 2n: 12 and 12 lowerings for one
@@ -138,21 +142,22 @@
  * refused. In a later walk what the first round throws ends that walk, and
  * nothing that is thrown goes out.
  *
- * A MODULE CAN FAIL AFTER THE LOWERING (the validator, the emitter, the link).
- * One of the oldest four rounds is the answer all the same: its failure was the
- * program's before there was a newer round. After any other the driver has the
- * program lowered again from the next round on (LowerResult.nextRound,
- * driver/kept-defaults-build.ts buildProgram). It is the same in every walk, and
- * the program lowered again stays in its walk.
+ * A MODULE CAN FAIL AFTER THE LOWERING (the validator, the emitter, the link,
+ * the load check below). One of the oldest four rounds is the answer all the
+ * same: its failure was the program's before there was a newer round. After any
+ * other the driver has the program lowered again from the next round on
+ * (LowerResult.nextRound, driver/kept-defaults-build.ts buildProgram). It is the
+ * same in every walk, and the program lowered again stays in its walk.
  *
  * A MODULE THAT ONLY A LATER LIFT GAVE MUST LOAD. The driver asks the engine
  * (WebAssembly.validate, kept-defaults-build.ts addedModuleRuns), and a "no" is
  * a failure like any other: the ways that are left are tried, and then the
  * program is refused as it was before there was the lift. A lift compiles a
  * refused program whole, so it can reach a mistake of the emitter's in lines
- * that have nothing to do with the lift. A module of the first walk is
- * asked about for its crossing or its kept defaults; without these it is asked
- * about last (GH #1399), and a "no" is its refusal, as one of the emitter's.
+ * that have nothing to do with the lift. In the first whole build a module of
+ * the first walk is asked about for its crossing or its kept defaults; without
+ * these it is asked about last (GH #1399), and a "no" is its refusal, as one of
+ * the emitter's. In the second whole build every module must load.
  *
  * WHAT IT SAYS WHERE SUCH A MODULE FAILS and nothing else builds, for whatever
  * reason: the program is built once more from the start with LATER ending before

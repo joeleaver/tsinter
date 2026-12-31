@@ -5,7 +5,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { isJsSourceFile } from "../../program.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, type IrExpr, type IrStmt, type IrType, STRING, type SrcLoc, UNDEFINED_T, isUnitType } from "../../../ir/nodes.js";
+import { BOOL, DYN, type IrExpr, type IrStmt, type IrType, STRING, type SrcLoc, UNDEFINED_T, isCallableShape, isUnitType } from "../../../ir/nodes.js";
 import { programUsesSymbols } from "../objmodel/keys.js";
 import { orderedPresence } from "../record-order/key-walk.js";
 import type { Lift } from "../refusal-lifts.js";
@@ -58,10 +58,11 @@ function missingRecordThrower(L: Lowerer, loc: SrcLoc): string {
   return name;
 }
 
-/** A record type whose fields are all its keys. */
+/** A record type whose fields are all its keys. (Not a function with
+ * properties: that has `call`, `name` and `length` too.) */
 function isFixedRecord(L: Lowerer, t: IrType | null | undefined): t is IrType & { kind: "record" } {
   const shape = t?.kind === "record" ? L.shapes.get(t.shapeId) : undefined;
-  return shape !== undefined && !shape.tuple && !shape.indexValue;
+  return shape !== undefined && !shape.tuple && !shape.indexValue && !isCallableShape(shape);
 }
 
 /** Is `k in r` to be compiled here? Asked before lowerKeyInFixedRecord, which

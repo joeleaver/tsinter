@@ -245,8 +245,10 @@ export function settleOtherKeys(L: Lowerer, functions: readonly IrFunction[]): v
   const lostAny = [...L.otherKeys.values()].some((h) => h.anyKey) ? keysLeftBehind(L, functions, KEEPS_KEYS_ANY).lost : lost;
   for (const fn of functions) {
     const helper = L.otherKeys.get(fn.name);
-    const names = helper === undefined ? undefined : (helper.anyKey ? lostAny : lost).get(helper.shapeId);
+    let names = helper === undefined ? undefined : (helper.anyKey ? lostAny : lost).get(helper.shapeId);
     if (helper === undefined || names === undefined) continue;
+    // A copy of a function with properties (isCallableShape) lost `name`, `length` and the methods too.
+    if (helper.anyKey && names !== "any" && names.has("%call")) names = "any";
     L.runtimeFences.noteStop(`key ${fn.loc.file} ${helper.what} ${names === "any" ? "any" : [...names].sort().join()}`);
     const stop = helper.anyKey
       ? literalKeyFence(`${helper.what} a key this record may have lost in a copy`, fn.loc, lineParam(fn.loc), "(SEMANTICS.md S125)")
