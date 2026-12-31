@@ -4,14 +4,29 @@
  * A merge helper (`%rec.merge.N`) reads its arguments' own fields and writes
  * none, and `v === null` beside the constant asks nothing about identity.
  * Counting neither lets a program build whose copies no write and no
- * identity test the analysis knows can tell apart. But some operations on a
- * copy are not counted as the writes and tests they are: a `delete` through
- * a cast (#1367), a getter a width copy leaves behind (#1366), what
- * `Object.assign` hands on (#1368), a search of a dynamic list (#672), and
- * maybe some nobody has found. So both uses are left out only where EVERY
- * node of the program is known (KNOWN): counted by width-collect.ts, or
- * unable to write, compare or hand on what it is given. In any other program
- * both count as before, and it keeps the refusal it had.
+ * identity test the analysis knows can tell apart. But the analysis misses
+ * some: a `delete` through a cast (#1367), a getter a width copy leaves
+ * behind (#1366), a search of a dynamic list (#672), and maybe some nobody
+ * has found. So both uses are left out only where EVERY node of the program is
+ * known (KNOWN): as far as we know counted by width-collect.ts, or unable to
+ * write, compare or hand on what it is given. In any other program both count
+ * as before, and it keeps the refusal it had. The table is written by hand, so
+ * it keeps out what is listed in it as unknown and new kinds, not a fault in
+ * what it calls known; and faults that have nothing to do with copies show in
+ * the programs that now build as they do in others.
+ *
+ * TWO MORE REASONS TO KEEP THE REFUSAL, which no node shows by its kind:
+ *
+ *   COPIES NOBODY JUDGES (noteUnjudgedCopies, partsShared, keySlotsShare). A
+ *   part that is copied, not shared, without a site of its own: inside a copy
+ *   helper into a dynamic slot (#1158, #1368) or by a run-time key; and a copy
+ *   of a value that is itself new but not all its own, being a copy (#1352) or
+ *   a builder's result.
+ *
+ *   COPIES AS DEEP AS THE VALUE (deepens). A conversion of a recursive type is
+ *   a generated function that calls itself, and a long list overflows the
+ *   stack past every `catch`. Decided by the type, whatever the value's size.
+ *   (It also keeps out #1159, whose nested list is judged as the outer one.)
  *
  * A LIFT (refusal-lifts.ts). Not counting them takes a refusal away, and a
  * refused lowering can have made the build keep another. So where the lift is
@@ -26,12 +41,16 @@
  * alone would leave a program without functions Node has. */
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { shapeHasReservedFields, type IrExpr, type IrJsOp, type IrLibFn, type IrStmt, type IrType } from "../../ir/nodes.js";
-import { isComposite, isCopyHelper, isDynType, isScalar, MUTATING_ARR, PASS_THROUGH, READING_ARR, tkey } from "./width-copy-tables.js";
+import { BUILDER, isComposite, isCopyHelper, isDynType, isScalar, MUTATING_ARR, PASS_THROUGH, READING_ARR, tkey } from "./width-copy-tables.js";
+import { PairedKeys } from "./tuple-pairs.js";
 import type { WidthCx } from "./width-cx.js";
 import { escape, forwardFrom, programFn, readsPart, refsOf } from "./width-uses.js";
 
 type Node = Record<string, unknown>;
 type Kind = (IrExpr | IrStmt)["kind"];
+
+/** Has `r` an operand at all? A kind without one may hand out anything. */
+const hasOperand = (r: Node): boolean => Object.keys(r).some((k) => k !== "type" && k !== "loc" && typeof r[k] === "object" && r[k] !== null && (r[k] as unknown[]).length !== 0);
 
 /** Is every value directly under `n` (through lists and entries, not
  * through other nodes) a scalar? */
@@ -112,10 +131,34 @@ const copiesNothing = (cx: WidthCx, t: IrType): boolean => {
   return refs.length === 0 && fns.length === 0 && t.kind !== "object";
 };
 
+/** Does a deep copy of a `t` recurse as deep as the value goes? On a long
+ * list it would overflow the stack, past every `catch`. A function value's
+ * parameters and result are copied when it is called. */
+function deepens(cx: WidthCx, t: IrType, seen = new Set<string>()): boolean {
+  if (seen.has(tkey(t))) return false;
+  seen.add(tkey(t));
+  const { fns, cyclic } = refsOf(cx, t);
+  return cyclic || fns.some((f) => [...f.params, f.ret].some((x) => deepens(cx, x, seen)));
+}
+
+/** Does a builder (`Object.fromEntries`, `groupBy`) put parts it was given into
+ * a new record or Map? The judgement of a crossing takes the whole for new. */
+function partsShared(r: Node, cx: WidthCx): boolean {
+  const t = r["type"] as IrType;
+  return BUILDER.test(r["callee"] as string) && t.kind !== "array" && refsOf(cx, t).refs.length > 1;
+}
+
+/** A key found at run time may name a declared field of a record whose other
+ * keys are dynamic: that field is converted in the read or write itself. */
+function keySlotsShare(r: Node, cx: WidthCx): boolean {
+  const shape = cx.L.shapes.get(r["shapeId"] as string);
+  return r["overflowOnly"] === true || !isDynType(shape?.indexValue) || shape!.fields.every((f) => copiesNothing(cx, f.type));
+}
+
 /** Per node kind: `true`, counted or harmless whatever it is given; `false`,
- * known only where its operands are scalars; or the test that says so. A
- * new kind does not compile until it is given an entry: `false` is always
- * safe. A typed composite under a kind width-copy-tables.ts does not name
+ * known only where it has operands and all are scalars; or the test that says
+ * so. A new kind does not compile until it is given an entry: `false` unless
+ * it is known to be counted or harmless. A typed composite under a kind width-copy-tables.ts does not name
  * escapes as written there, whatever the entry here says. */
 const KNOWN: Record<Kind, boolean | ((r: Node, cx: WidthCx) => boolean)> = {
   // Constants, bindings and control flow: a binding's uses are followed.
@@ -130,14 +173,14 @@ const KNOWN: Record<Kind, boolean | ((r: Node, cx: WidthCx) => boolean)> = {
   tupleLength: true, tupleCheck: true, unionDisc: true, unionIsTag: true, instanceOf: true, dynTest: true, dynHasKey: true, jsonStringify: true,
   recordOvfKeys: true, strIntrinsic: true, regexIntrinsic: false,
   // Reads of a part, followed by readsPart and dynUseAt.
-  recordGet: true, recordKeyGet: true, fieldGet: true, arrayGet: true, dynKeyGet: true, dynDestrCheck: true, unionKeyGet: false,
+  recordGet: true, recordKeyGet: keySlotsShare, fieldGet: true, arrayGet: true, dynKeyGet: true, dynDestrCheck: true, unionKeyGet: false,
   // The same value under another static type.
   unionWrap: true, unionNarrow: true, upcast: true, downcast: true, present: true, promiseVoidWiden: false, arityWiden: false, dynFromJsval: true,
   // New objects holding their operands.
   recordLit: true, arrayLit: true, arrayNewLen: true, dynObjLit: false, dynArrLit: false, templateStrings: false, tplStringsDyn: false,
   // Counted: identity tests (`===`, keys) and writes.
   bin: true, unionEq: comparesNoted, dynScalarEq: true, mapNew: keyTyped, setNew: keyTyped, mapIntrinsic: true, setIntrinsic: true,
-  recordSet: true, recordKeySet: true, recordKeyDelete: true, fieldSet: true, fieldIncDec: true, arraySet: true,
+  recordSet: true, recordKeySet: keySlotsShare, recordKeyDelete: true, fieldSet: true, fieldIncDec: true, arraySet: true,
   // (A search of a list of dynamic values is noted on its static type only.)
   arrIntrinsic: (r) => {
     const t = (r["receiver"] as IrExpr).type;
@@ -147,14 +190,17 @@ const KNOWN: Record<Kind, boolean | ((r: Node, cx: WidthCx) => boolean)> = {
   // Counted as identity observers, and the slots of a record's key order
   // and a copy's origin, which are no fields.
   typedIntegrity: true, typedLevel: true, typedDefined: true, recordProto: true, arrExtras: true, recordOrder: true, recordOrderSet: true, copyOrigin: true,
-  // A tuple resized as a list (#1352).
+  // A tuple resized as a list: known for no tuple. (Not #1352's program, whose
+  // list is a copy of a copy: noteUnjudgedCopies.)
   tupleOpen: false,
-  // Calls: a body the walk visits is judged by its own nodes. Not known:
-  // `Object.assign`, which hands its sources' parts on (#1368), and an
-  // instance copied to a record, whose class getters stay behind (#1366).
+  // Calls: a body the walk visits is judged by its own nodes; a copy helper's
+  // is not visited, and noteUnjudgedCopies looks into it. Not known: the helper
+  // of `Object.assign` onto an existing record (onto a literal it lowers to a
+  // copy helper), and an instance copied to a record, whose class getters
+  // stay behind (#1366).
   call: (r, cx) => {
     const callee = r["callee"] as string;
-    return !/^%(obj\.(assign|width)|cls\.width)\./.test(callee) && (cx.byName.has(callee) || isCopyHelper(callee) || PASS_THROUGH.test(callee));
+    return !/^%(obj\.(assign|width)|cls\.width)\./.test(callee) && !partsShared(r, cx) && (cx.byName.has(callee) || isCopyHelper(callee) || PASS_THROUGH.test(callee));
   },
   callValue: true, virtualCall: true, new: true, newValue: false, instanceOfValue: false, hostCall: false,
   dynCall: false, dynInvoke: false, dynIterN: false,
@@ -166,8 +212,8 @@ const KNOWN: Record<Kind, boolean | ((r: Node, cx: WidthCx) => boolean)> = {
   },
   intrinsic: (r) => r["name"] === "console.log" || r["name"] === "console.error",
   // Crossings: each copy `dynFrom` and `dynCheck` make is a site of its own
-  // (dynSites); the island's two are known where they copy nothing.
-  dynFrom: true, dynCheck: landsSeen, jsMarshal: (r, cx) => copiesNothing(cx, (r["value"] as IrExpr).type),
+  // (dynSites), those inside a copy helper aside (noteUnjudgedCopies); the island's two are known where they copy nothing.
+  dynFrom: (r, cx) => !deepens(cx, (r["value"] as IrExpr).type), dynCheck: (r, cx) => !deepens(cx, r["type"] as IrType) && landsSeen(r, cx), jsMarshal: (r, cx) => copiesNothing(cx, (r["value"] as IrExpr).type),
   jsExit: (r, cx) => copiesNothing(cx, r["type"] as IrType), jsOp: (r) => JS_OPS.has(r["op"] as string),
   // (A view shares its object, but its `keys` and `set` run island calls.)
   jsView: false, jsUnview: false, jsViewOfClass: false, jsHoldsPromise: false, jsFits: true, jsBridgePromise: false,
@@ -188,7 +234,7 @@ function hasAccessors(cx: WidthCx, r: Node): boolean {
 export function noteUnseen(cx: WidthCx, r: Node): void {
   if (cx.unseen) return;
   const how = KNOWN[r["kind"] as Kind] as (typeof KNOWN)[Kind] | undefined;
-  const known = typeof how === "function" ? how(r, cx) : how === true || (how === false && operandsScalar(r));
+  const known = typeof how === "function" ? how(r, cx) : how === true || (how === false && hasOperand(r) && operandsScalar(r));
   if (!known || hasAccessors(cx, r)) cx.unseen = true;
 }
 
@@ -210,11 +256,52 @@ export function noteDynEquality(cx: WidthCx, args: readonly IrExpr[]): void {
 /** The constant `null` or `undefined` itself, not a value that holds it. */
 export const isUnitConstant = (e: IrExpr): boolean => e.kind === "jsOp" && (e.op === "nullLit" || e.op === "undefLit");
 
+/** Notes the copies no site of the collection stands for.
+ *
+ * Inside a copy: a copy helper's body is not visited, and its judgement
+ * follows the typed copies nested in it (pairsOf), not a part that crosses
+ * into a dynamic slot there; nor can it recurse (deepens).
+ *
+ * A copy of a copy: what a copy helper built counts as a value nothing else
+ * holds, so copying it again is judged harmless, and a write through the
+ * second copy is not held against what the first was made of. */
+function noteUnjudgedCopies(cx: WidthCx): void {
+  const built = new PairedKeys(cx.pairs);
+  const copied = new PairedKeys(cx.pairs);
+  const inside = new Set<string>();
+  const done = new Set<string>();
+  const scan = (n: unknown): void => {
+    if (cx.unseen || n === null || typeof n !== "object") return;
+    if (Array.isArray(n)) return n.forEach(scan);
+    const r = n as Node;
+    if (r["kind"] === "dynFrom" && !copiesNothing(cx, (r["value"] as IrExpr).type)) cx.unseen = true;
+    if (r["kind"] === "call") helper(r["callee"] as string);
+    for (const key of Object.keys(r)) if (key !== "type" && key !== "loc") scan(r[key]);
+  };
+  const helper = (name: string): void => {
+    if (inside.has(name)) cx.unseen = true;
+    const f = cx.byName.get(name);
+    if (done.has(name) || f === undefined) return;
+    done.add(name);
+    if (isCopyHelper(name) && f.params[0] !== undefined) {
+      copied.add(tkey(f.params[0].type));
+      built.add(tkey(f.returnType));
+    }
+    inside.add(name);
+    scan(f.body);
+    inside.delete(name);
+  };
+  for (const s of cx.sites) helper(s.callee);
+  for (const s of cx.dynSites) if (s.dir === "in") for (const t of refsOf(cx, s.t).refs) copied.add(tkey(t));
+  if ([...built].some((k) => copied.has(k))) cx.unseen = true;
+}
+
 /** After the collection, with the lift on: counts the merges' arguments as
  * written and the null tests as identity tests where the program has an
  * operation the analysis does not count. (With it off they are counted
  * already.) */
 export function settleUnseen(cx: WidthCx): void {
+  if (!cx.unseen && cx.mergeArgs.length + cx.nullTests.length > 0) noteUnjudgedCopies(cx);
   if (!cx.lifted || !cx.unseen) return;
   for (const a of cx.mergeArgs) escape(cx, a.t, true, a.view, a.spec);
   for (const args of cx.nullTests) noteDynEquality(cx, args);

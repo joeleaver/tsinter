@@ -99,6 +99,13 @@ export interface Binding {
   fieldWrites?: number;
 }
 
+/** What refsOf (width-uses.ts) finds in a type. */
+export interface TypeRefs {
+  refs: IrType[];
+  fns: (IrType & { kind: "func" })[];
+  cyclic: boolean;
+}
+
 /** Which dynamic values may be the same object (dynAliasClasses). */
 export interface DynAliasClasses {
   same: (a: IrExpr, fa: string, b: IrExpr, fb: string) => boolean;
@@ -192,7 +199,7 @@ export interface WidthCx {
    * returning and keeps no hold of it). */
   readonly closureCaptures: { fnName: string; fn: string; captures: string[]; transient: boolean }[];
   /** refsOf's memo, by type key. */
-  readonly refsMemo: Map<string, { refs: IrType[]; fns: (IrType & { kind: "func" })[] }>;
+  readonly refsMemo: Map<string, TypeRefs>;
   readonly bindings: Map<string, Binding>;
   /** The function being visited. */
   curFn: string;
@@ -301,7 +308,7 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     useTops: new Map<string, { fn: string; top: number }[]>(),
     typedOwnUses: new Map<string, { ok: boolean; stored?: IrExpr[] }[]>(),
     closureCaptures: [],
-    refsMemo: new Map<string, { refs: IrType[]; fns: (IrType & { kind: "func" })[] }>(),
+    refsMemo: new Map<string, TypeRefs>(),
     bindings: new Map<string, Binding>(),
     curFn: "",
     curThis: null,

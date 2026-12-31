@@ -5,7 +5,7 @@
  * the judgements read. */
 import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER, spreadSources } from "./width-copy-tables.js";
-import type { Binding, Use, WidthCx } from "./width-cx.js";
+import type { Binding, TypeRefs, Use, WidthCx } from "./width-cx.js";
 import type { Lowerer } from "./lowerer.js";
 import { pairedWrites } from "./tuple-pairs.js";
 import { PROTO_METHOD_FN } from "../types/proto-literal.js";
@@ -88,9 +88,10 @@ function mayBeComposite(cx: WidthCx, e: IrExpr): boolean {
 }
 
 /** The reference-holding types a value of type `t` is or contains (a
- * deep copy copies every one of them), and the function types inside
- * it (boxed with a copying thunk). */
-export function refsOf(cx: WidthCx, t: IrType): { refs: IrType[]; fns: (IrType & { kind: "func" })[] } {
+ * deep copy copies every one of them), the function types inside it (boxed
+ * with a copying thunk), and whether one of its parts can hold another of
+ * its own type (`cyclic`: a deep copy recurses as deep as the value goes). */
+export function refsOf(cx: WidthCx, t: IrType): TypeRefs {
   const memo = cx.refsMemo.get(tkey(t));
   if (memo) return memo;
   const out = refsIn(cx.L, t);
@@ -100,13 +101,20 @@ export function refsOf(cx: WidthCx, t: IrType): { refs: IrType[]; fns: (IrType &
 
 /** refsOf's answer, unmemoized: also for code that runs before the pass
  * (a conversion into a dynamic type that must not copy, other-key-answer.ts). */
-export function refsIn(L: Lowerer, t: IrType): { refs: IrType[]; fns: (IrType & { kind: "func" })[] } {
-  const out = { refs: [] as IrType[], fns: [] as (IrType & { kind: "func" })[] };
+export function refsIn(L: Lowerer, t: IrType): TypeRefs {
+  const out: TypeRefs = { refs: [], fns: [], cyclic: false };
   const seen = new Set<string>();
+  const inside = new Set<string>();
   const walk = (x: IrType): void => {
     const k = tkey(x);
+    if (inside.has(k)) out.cyclic = true;
     if (seen.has(k)) return;
     seen.add(k);
+    inside.add(k);
+    parts(x);
+    inside.delete(k);
+  };
+  const parts = (x: IrType): void => {
     switch (x.kind) {
       case "record": {
         out.refs.push(x);

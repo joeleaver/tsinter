@@ -193,6 +193,26 @@ console.log(JSON.stringify(full), JSON.stringify(m));`,
     refused: /the slot would hold a COPY where JavaScript shares the object.*S125/,
   },
   {
+    id: "GH148-29 the same merge refuses where the width copy handed to it copies a list into an unknown member",
+    src: `type H = { at: number[]; m: number };
+type G = { at: unknown; m: number };
+const h: H = { at: [1], m: 1 };
+const merge = (p: Partial<G>): Record<string, unknown> => ({ ...p });
+const m = merge(h);
+h.at.push(2);
+console.log(JSON.stringify(m), JSON.stringify(h));`,
+    refused: /the slot would hold a COPY where JavaScript shares the object.*S125/,
+  },
+  {
+    // (Converting a long list would overflow the stack, past the `catch`.)
+    id: "GH148-30 the same merge refuses over a recursive type, however short the list",
+    src: `type N = { next?: N; v: number };
+const l: N = { v: 1, next: { v: 0 } };
+const merge = (p: Partial<N>): Record<string, unknown> => ({ ...p });
+try { console.log(Object.keys(merge(l)).length); } catch { console.log("caught"); }`,
+    refused: /it would be a COPY where JavaScript shares the object.*S125/,
+  },
+  {
     id: "GH148-12 the registered cost: a field write through the copy refuses although no run could tell",
     src: W + "const w: Wide = { b: 1, c: 2 };\nconst n: Narrow = { ...w, a: 3 };\nn.b = 7;\nconsole.log(n.b, w.b);",
     refused: COPY,
