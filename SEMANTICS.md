@@ -10087,7 +10087,8 @@ leaving into typed storage follows (d)). So:
   question goes by type and by alias class (S125 (c)) alone, whatever the
   order, and a value the compiler does not follow counts as the copied one.
   Not among these: a value fresh from JSON.parse, a literal of scalars, and a
-  write to a local such literal that is only read and written in place.
+  write to a binding that alone holds a literal and is only read and written
+  in place.
   In such a program deepStrictEqual finds `{a:1}` and `{a:2}` equal, and
   Object.isFrozen answers true after Object.preventExtensions. The compiler's
   own helpers that make a record from a record, and those that read a

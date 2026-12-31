@@ -195,6 +195,11 @@ class AsUnknown {
         return this.call(from as unknown as Call, e);
       case "recordLit":
         return this.literal(from, e);
+      case "jsOp": {
+        // The rest or spread of a dynamic slot, whose sources are in its note.
+        const sources = this.sources(from, loc);
+        return sources.length > 0 ? as(spread([...sources, e], loc), e.type, loc) : r;
+      }
       case "slotUndef":
         // No value yet.
         return isDynType(e.type) && r !== from ? { kind: "dynObjLit", fields: [], type: DYN, loc } : r;
@@ -298,13 +303,18 @@ class AsUnknown {
     return { kind: "seqExpr", stmts, result: kept ? onto : e, type: e.type, loc };
   }
 
+  /** What a literal's note says it is spread from. */
+  private sources(from: Node, loc: SrcLoc): IrExpr[] {
+    return (this.literals.get(from)?.lit?.sources ?? []).map((s) => as(this.node(s.recv) as IrExpr, DYN, loc));
+  }
+
   /** `{}` of a type of the set, or a literal with a noted spread. */
   private literal(from: Node, e: IrExpr & { kind: "recordLit" }): IrExpr {
     const { loc } = e;
     const copy = this.literals.get(from);
     const empty = isDynType(e.type);
     if (copy === undefined && !empty) return e;
-    const parts = (copy?.lit?.sources ?? []).map((s) => as(this.node(s.recv) as IrExpr, DYN, loc));
+    const parts = this.sources(from, loc);
     if (!empty && e.fields.length > 0) parts.push(cross(e, loc));
     const value: IrExpr = parts.length > 0 ? spread(parts, loc) : { kind: "dynObjLit", fields: [], type: DYN, loc };
     const first = empty ? e.fields.map((f): IrStmt => ({ kind: "exprStmt", expr: f.value, loc })) : [];

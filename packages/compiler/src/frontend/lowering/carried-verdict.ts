@@ -46,6 +46,8 @@ export interface Written {
 /** The helpers that write only the object they make; Object.assign's writes to a
  * typed target stand at its calls. */
 const MAKES = /^%(util\.fmtspecs|obj\.assign|rec\.(merge|declmerge|capture|width)|obj\.width|cls\.width)\.\d+$/;
+/** A class view's list of keys (class-views.ts), made and filled there. */
+const VIEW_KEYS = /^%cview\.\d+\.keys$/;
 
 /** A new object made right here. */
 function newHere(e: IrExpr | null): boolean {
@@ -241,6 +243,7 @@ export function observable(L: Lowerer, functions: IrFunction[], notes: Written):
 
   const copy = `of the copy at ${at(first)}`;
   for (const w of cx.dynWrites) {
+    if (VIEW_KEYS.test(w.fn)) continue;
     if (w.recv === null || (!newHere(w.recv) && !ownDyn(cx, w.recv, w.fn) && kept.has(alias.classOf(w.recv, w.fn)))) return `a write to a dynamic value ${copy}${w.recv === null ? "" : `, at ${at(w.recv.loc)}`}`;
   }
   if (cx.dynIdentityOps.some((o) => o === null || kept.has(alias.classOf(o.e, o.fn)))) return `a comparison of dynamic values ${copy}`;
