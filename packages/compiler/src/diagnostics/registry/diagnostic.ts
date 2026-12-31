@@ -16,7 +16,8 @@
  *   SC2xxx  scriptc type rules (types we cannot compile yet)
  *   SC3xxx  backend coverage: the program is valid but the WasmGC tier
  *            does not include some IR construct yet (SC3001 — minted in
- *            driver/backend-refusals.ts from WasmUnsupportedError, and by
+ *            driver/backend-refusals.ts from WasmUnsupportedError and for a
+ *            module that does not validate (`wasm` lane), and by
  *            driver/compile.ts for what the wasm-native translator, the
  *            runner's host or the target cannot take); SC3002 — the WasmGC
  *            backend's island engine artifact

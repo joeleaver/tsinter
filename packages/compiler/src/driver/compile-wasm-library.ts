@@ -12,8 +12,8 @@ import { LibHostState, setLibHost } from "../frontend/lib-host.js";
 import { loadWasmProfile, type WasmLibProfile } from "../library/wasm-profile.js";
 import { BUDGET_LEFT_EXPORT, BUDGET_SET_EXPORT } from "../backend/wasm/lib-budget.js";
 import type { CompileOptions, WasmLibContract, CompileResult } from "./options.js";
-import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
-import { backendRefusalDiag } from "./backend-refusals.js";
+import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
+import { backendRefusalDiag, INVALID_MODULE_KIND, invalidModuleDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
 import { type LibraryEntry, setLibraryBoundary } from "./wasm-library-boundary.js";
 import { WASMLIB_IMPORT_CAPABILITY, WASMLIB_KIND_RE } from "./wasm-library-refusals.js";
@@ -132,7 +132,8 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
   const emit = (m: IrModule, trial = false): Uint8Array | CompileResult => {
     try {
       const bytes = emitWasmModule(m, sourceTexts);
-      return addedModuleRuns(added, bytes, trial) ? bytes : { ok: false, diagnostics: [], sourceTexts };
+      if (!addedModuleRuns(added, bytes, trial)) return { ok: false, diagnostics: [], sourceTexts };
+      return finishedNeverLoads(added, bytes, trial) ? { ok: false, diagnostics: [invalidModuleDiag(entryPath)], sourceTexts, wasmSurvey: [INVALID_MODULE_KIND] } : bytes;
     } catch (err) {
       if (!(err instanceof WasmUnsupportedError)) throw err;
       const needs = WASMLIB_KIND_RE.exec(err.kind ?? "");
