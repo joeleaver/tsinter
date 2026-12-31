@@ -90,6 +90,35 @@ describe("the shapes that keep them", () => {
   });
 });
 
+describe("beside a later change of an object's keys", () => {
+  const rec = (shapeId: string): IrType => ({ kind: "record", shapeId });
+  const DYN: IrType = { kind: "dyn" };
+  const shapes = new Map(([{ id: "none", fields: [] }, { id: "index", fields: [], indexValue: { kind: "f64" } }] as unknown as IrRecordShape[]).map((s) => [s.id, s]));
+  const fn = (name: string, params: IrType[], returnType: IrType, ...exprs: unknown[]): IrFunction =>
+    ({ name, params: params.map((type, i) => ({ localId: `p.${i}`, name: "p", type })), returnType, locals: [], body: exprs.map((expr) => ({ kind: "exprStmt", expr })), loc: { file: "a.ts", start: 0, end: 0 } }) as unknown as IrFunction;
+  const facts = { shapes, unions: new Map(), carryCopies: [], carryAnchors: new Map(), carryRests: new Set(), carryLost: false, carrySites: new WeakMap() } as unknown as CarryFacts;
+  const uses = [{ kind: "dynCheck", value: { kind: "libCall", fn: "json.parse", args: [] }, type: rec("none") }, { kind: "dynFrom", value: { kind: "x", type: rec("none") }, type: DYN }];
+  const set = (helpers: IrFunction[], ...exprs: unknown[]): string[] => [...carryingShapes([fn("f", [], { kind: "void" }, ...uses, ...exprs), ...helpers], facts).set];
+  const assign = (target: string): unknown => ({ kind: "call", callee: "%obj.assign.1", args: [{ kind: target, type: rec("none"), fields: [] }, { kind: "varRef", type: rec("none") }] });
+  const remove = { kind: "libCall", fn: "om.delete", args: [] };
+  const capture = fn("%rec.capture.2", [rec("none")], rec("index"));
+
+  test("a copy Node does not make ends it, a new object does not", () => {
+    for (const change of [assign("varRef"), remove]) {
+      expect(set([capture], change)).toEqual([]);
+      expect(set([], change)).toEqual(["none"]);
+    }
+    expect(set([capture], assign("recordLit"))).toEqual(["none"]);
+    expect(set([capture])).toEqual(["none"]);
+  });
+  test("a checked conversion of a value something else holds is such a copy", () => {
+    const held = { kind: "dynCheck", value: { kind: "varRef", type: DYN }, type: rec("index") };
+    expect(set([], held, remove)).toEqual([]);
+    expect(set([], held)).toEqual(["none"]);
+    expect(set([], { ...held, value: { kind: "libCall", fn: "json.parse", args: [] } }, remove)).toEqual(["none"]);
+  });
+});
+
 const GET = `function get<T>(text: string, like: T): T { return text === "" ? like : (JSON.parse(text) as T); }
 function cast<T>(v: unknown, like: T): T { return v === 0 ? like : (v as T); }
 `;
@@ -199,5 +228,27 @@ console.log(disk.get("t") === disk.get("s"), copy, load("t", {}));`,
 u.toJSON = () => 5;
 console.log("before"); console.log(JSON.stringify(h));`,
     fence: { text: /toJSON/, stdout: "before\n" },
+  },
+  {
+    id: "GH1428-11 a copy of an object whose keys change later agrees with it",
+    entry: "main.ts",
+    src: `${GET}const h = get('{"a":1,"b":2}', {});
+const x = {}; const r: Record<string, number> = x;
+Object.assign(x, h);
+console.log(Object.keys(r).length === Object.keys(x).length);`,
+  },
+  {
+    id: "GH1428-12 nor does a delete in dynamic code part them",
+    entry: "main.ts",
+    src: `${GET}const x = get('{"a":1,"c":3}', {}); const q: any = x; const r: Record<string, number> = x;
+for (const k of Object.keys(q)) delete q[k];
+console.log(Object.keys(r).length === Object.keys(x).length);`,
+  },
+  {
+    id: "GH1428-13 Object.assign onto an object nothing copies",
+    entry: "main.ts",
+    src: `${GET}const x = {}; Object.assign(x, get('{"a":1}', {})); Object.assign(x, get('{"b":[2]}', {}));
+const { ...y } = x; const z = Object.assign({}, x);
+console.log(x, y, z, JSON.stringify(x), Object.keys(x).length);`,
   },
 ]);

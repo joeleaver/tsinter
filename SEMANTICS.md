@@ -10070,7 +10070,12 @@ leaving into typed storage follows (d)). So:
   a comparison, a further copy); Object.values or Object.entries where
   TypeScript gives the elements the type `never`; a rest beside other names
   (`const { a, ...r }`); a spread of a union with such an arm into a type with
-  fields; a copy into a class or another type no dynamic value converts to.
+  fields; a copy into a class or another type no dynamic value converts to;
+  and a copy where Node hands on the object itself (a slot of a wider type or
+  a `Record`, a cast of the value from `unknown`) in a program that anywhere
+  changes the keys of an object it made earlier by Object.assign onto anything
+  but a literal, or by `delete`, Object.defineProperty or defineProperties in
+  dynamic code: the copy would keep the old keys.
   In such a program deepStrictEqual finds `{a:1}` and `{a:2}` equal, and
   Object.isFrozen answers true after Object.preventExtensions. The compiler's
   own helpers that make a record from a record, and those that read a

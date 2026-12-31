@@ -14,7 +14,9 @@
  *
  * and does the same to every copy of such a value (carried-copies.ts). Where a
  * copy or a reader cannot keep the keys, no shape is marked: a value whose
- * readers see keys that its copies lack would be worse than one without.
+ * readers see keys that its copies lack would be worse than one without. The
+ * same where a value is copied that Node shares and something in the program
+ * can change an object's keys later (changesKeys).
  *
  * With no such shape it changes nothing, so that program's module is what it
  * was. It registers and reports no types (lowering-rounds.ts): a type it
@@ -26,7 +28,8 @@ import {
   type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
 import {
-  canCarry, checked, copyOnto, emptyDyn, helperCopy, lossIn, writeAll, writeNamed, type CarryCopy, type CarryFacts, type CopyAt,
+  canCarry, changesKeys, checked, convertsHeld, copyOnto, emptyDyn, helperCopy, lossIn, standsForSource, writeAll, writeNamed,
+  type CarryCopy, type CarryFacts, type CopyAt,
 } from "./carried-copies.js";
 import { RECORD_COPIES, RECORD_READERS } from "./carried-helpers.js";
 import type { Lowerer } from "./lowerer.js";
@@ -98,6 +101,11 @@ export function carryingShapes(functions: readonly IrFunction[], L: CarryFacts):
   const copied = new Set(L.carryRests);
   const copies: CopyAt[] = [];
   const lists: IrFunction[] = [];
+  /** The shapes handed to dynamic code, and whether it hands values back as
+   * copies; whether anything changes the keys of an object made earlier. */
+  const crossed = new Set<string>();
+  let converts = false;
+  let changes = false;
   const shapeIds = (t: IrType): string[] =>
     t.kind === "record" ? [t.shapeId] : t.kind === "union" ? armsOf(t.unionId).flatMap(shapeIds) : [];
   const found = new Set<string>();
@@ -109,12 +117,20 @@ export function carryingShapes(functions: readonly IrFunction[], L: CarryFacts):
       if (/^%obj\.(values|entries)\./.test(fn.name) && canCarry(shapes.get(p.shapeId)) && !holdsAny(fn, shapes)) lists.push(fn);
     }
     if (/^%([a-z]+\.)*(width|capture|merge|declmerge|assign)\.\d+$/.test(fn.name)) for (const q of fn.params) shapeIds(q.type).forEach((id) => copied.add(id));
+    if (/^%(view|jsin\.rec)\./.test(fn.name)) for (const q of fn.params) shapesIn(q.type, shapes, armsOf, crossed, new Set());
     const copy = helperCopy(fn, shapes);
     if (copy !== null) copies.push(copy);
     eachNode(fn.body, (e) => {
       const kind = e["kind"] as string;
       const fills = (t: IrType): void => shapesIn(t, shapes, armsOf, filled, shown);
       const shows = (t: IrType): void => shapesIn(t, shapes, armsOf, shown, filled);
+      changes ||= changesKeys(e);
+      if (kind === "dynFrom" || kind === "jsMarshal") shapesIn((e["value"] as IrExpr).type, shapes, armsOf, crossed, new Set());
+      if (FILLS.has(kind) || kind === "jsUnview") {
+        const into = new Set<string>();
+        shapesIn(e["type"] as IrType, shapes, armsOf, into, new Set());
+        converts ||= convertsHeld(e, into, shapes);
+      }
       if (FILLS.has(kind)) {
         fills(e["type"] as IrType);
         const v = e["value"] as IrExpr | undefined;
@@ -150,7 +166,8 @@ export function carryingShapes(functions: readonly IrFunction[], L: CarryFacts):
   }
   const set = new Set([...filled].filter((id) => shown.has(id) && canCarry(shapes.get(id))));
   const mine = copies.filter((c) => c.from.some((id) => set.has(id)));
-  const lost = L.carryLost || lists.some((fn) => set.has((fn.params[0]!.type as { shapeId: string }).shapeId)) ||
+  const shared = mine.some(standsForSource) || (converts && [...set].some((id) => crossed.has(id)));
+  const lost = L.carryLost || (changes && shared) || lists.some((fn) => set.has((fn.params[0]!.type as { shapeId: string }).shapeId)) ||
     mine.some((c) => lossIn(L, c, (id) => shown.has(id) || copied.has(id)) !== null);
   return lost ? { set: new Set(), copies: [] } : { set, copies: mine };
 }

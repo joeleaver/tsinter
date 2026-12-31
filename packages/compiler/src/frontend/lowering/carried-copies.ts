@@ -128,6 +128,36 @@ export function lossIn(L: CarryFacts, at: CopyAt, seen: (shapeId: string) => boo
   return to.fields.every((f) => at.lit!.sources.every((s) => s.later.has(f.name)) || fits(f.type)) && before.every((f) => literal(f.value)) ? null : "beside a value with effects";
 }
 
+/** Operations of dynamic code that add or take away a key and that S125's
+ * judgement of copies does not count as writes (it refuses a program whose
+ * other writes could reach a copied value: width-copy-tables.ts DYN_WRITER). */
+const KEY_CHANGES = new Set(["om.delete", "om.deleteDyn", "om.defineProperty", "om.defineProperties"]);
+
+/** Can this node change the keys of an object made earlier? Object.assign
+ * onto a literal written there makes a new one, and one onto the answer of
+ * another changes what that one did. */
+export function changesKeys(e: Record<string, unknown>): boolean {
+  if (e["kind"] === "libCall") return KEY_CHANGES.has(e["fn"] as string);
+  const assigns = (x: Record<string, unknown>): boolean => x["kind"] === "call" && family(x["callee"] as string) === "obj.assign";
+  if (!assigns(e)) return false;
+  const onto = (e["args"] as IrExpr[])[0]!;
+  return onto.kind !== "recordLit" && !assigns(onto as unknown as Record<string, unknown>);
+}
+
+/** Is it a copy where Node hands on the object itself? Beside a later change
+ * of the object's keys the copy keeps the old ones, and a program that
+ * compares the two sees it; without kept keys neither had any. */
+export function standsForSource(at: CopyAt): boolean {
+  return at.fn !== undefined && ["rec.width", "rec.capture"].includes(family(at.fn.name)!);
+}
+
+/** The same for a checked conversion: does it copy a dynamic value that
+ * something else can hold into a record with a place for keys? */
+export function convertsHeld(e: Record<string, unknown>, into: Iterable<string>, shapes: Shapes): boolean {
+  const v = e["value"] as IrExpr | undefined;
+  return !(v?.kind === "libCall" && v.fn === "json.parse") && [...into].some((id) => !canCarry(shapes.get(id)));
+}
+
 const local = (id: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef", localId: id, type, loc });
 const lib = (fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrExpr => ({ kind: "libCall", fn, args, type, loc }) as IrExpr;
 const str = (value: string, loc: SrcLoc): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
