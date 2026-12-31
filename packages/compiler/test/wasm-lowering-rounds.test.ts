@@ -13,8 +13,9 @@
  * The search for a dynamic value (GH #1321), the type inside a NoInfer (GH
  * #1136), the keys of a spread in a map slot (#1323), the map result that
  * fills a tuple (GH #1318), the run-time key in a record of fixed fields
- * (GH #1317) and the list of Sets or Maps (GH #1176) have no round of their own: each is on in a further walk over the
- * same rounds. */
+ * (GH #1317), the list of Sets or Maps (GH #1176) and the spread push that only
+ * reads (GH #1456) have no round of their own: each is on in a further walk
+ * over the same rounds. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,7 +40,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search", refusalLifts.lifted("type inside a NoInfer") && "noinfer", refusalLifts.lifted("keys of a spread in a map slot") && "keys", refusalLifts.lifted("map result that fills a tuple") && "fill", refusalLifts.lifted("run-time key in a record of fixed fields") && "in", refusalLifts.lifted("list of Sets or Maps") && "lists"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search", refusalLifts.lifted("type inside a NoInfer") && "noinfer", refusalLifts.lifted("keys of a spread in a map slot") && "keys", refusalLifts.lifted("map result that fills a tuple") && "fill", refusalLifts.lifted("run-time key in a record of fixed fields") && "in", refusalLifts.lifted("list of Sets or Maps") && "lists", refusalLifts.lifted("spread push that only reads") && "push"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -288,6 +289,15 @@ const LISTS_PROGRAMS: typeof GETTER_PROGRAMS = [
   [1, ["none: refused", "search: refused", "search+lists: built", "lists: refused"], [{ id: "one-lists-and-search", src: LISTS + HAS }]],
 ];
 
+/** GH #1456: `b.push(...a)`, and a copy of an element of `a`. */
+const PUSH_LISTS = `const la = [{ n: 1, name: "x" }]; const lb: { n: number; name: string }[] = [];\nconst rd = (p: { n: number }): number => p.n;\n`;
+const PUSH_READ = "lb.push(...la); const got = rd(la[0]!);";
+const PUSH_PROGRAMS: typeof GETTER_PROGRAMS = [
+  [1, ["none: refused", "push: built"], [{ id: "one-push", src: `${PUSH_LISTS}${PUSH_READ}\nconsole.log(got, lb.length);` }]],
+  // Nothing is copied: the write goes to the one object.
+  [1, ["none: built"], [{ id: "one-push-no-copy", src: `${PUSH_LISTS}lb.push(...la);\nlb[0]!.n = 2;\nconsole.log(la[0]!.n);` }]],
+];
+
 /** Programs that the form, compiled without its lift, made stop or answer
  * wrongly (GH #1386). The lowering tries the use and drops it: `o.f` is
  * missing (GH #870), or the crossing of `fz`. */
@@ -326,6 +336,8 @@ const LEFT_ALONE: Row[] = [
   thenBad("f-missing", `const gone: { a: number }[] = []; const ks = ["a"];`, "try { console.log(ks[0]! in gone[0]!); } catch { }"),
   thenBad("f-missing-any", "const gone: { a: number }[] = [];", "const k: any = q; try { console.log(k in gone[0]!); } catch { }"),
   thenBad("lists-if", "", "const a: Set<number>[] = [new Set([1])]; const n = a.length;"),
+  thenBad("push-if", PUSH_LISTS, PUSH_READ),
+  { id: "push-seven", src: PUSH_LISTS + OR_SEVEN + inFn(PUSH_READ) + SEVEN },
   { id: "lists-seven", src: OR_SEVEN + inFn("const a = [new Map([[1, 2]])];") + SEVEN },
 ];
 
@@ -360,7 +372,7 @@ for (const [round, seen, rows] of PROGRAMS) {
   });
 }
 
-for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...SEARCH_PROGRAMS, ...NO_INFER_PROGRAMS, ...KEYS_PROGRAMS, ...IN_PROGRAMS, ...LISTS_PROGRAMS]) {
+for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...SEARCH_PROGRAMS, ...NO_INFER_PROGRAMS, ...KEYS_PROGRAMS, ...IN_PROGRAMS, ...LISTS_PROGRAMS, ...PUSH_PROGRAMS]) {
   describe(`built in round ${round}, ${rows[0]!.id} and the like: ${seen.length} lowerings`, () => {
     for (const row of rows) {
       for (const backend of ["wasm", "wasm-native"] as const) {
@@ -373,14 +385,14 @@ for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...SEARCH_PROGRAMS, ...NO
   });
 }
 
-describe("a program that was right without `k in r` or a list of Sets is built without it (GH #1317, GH #1176)", () => {
+describe("a program that was right without `k in r`, a list of Sets or a spread push is built without it (GH #1317, GH #1176, GH #1456)", () => {
   for (const row of LEFT_ALONE) {
     for (const backend of ["wasm", "wasm-native"] as const) {
       test(`${row.id} (${backend})`, async () => {
         await check(row, backend);
         // (Some take a second build, for a default that is kept.)
         expect(lowered.seen).toContain("none: built");
-        expect(lowered.seen.filter((s) => /\b(in|lists):/.test(s))).toEqual([]);
+        expect(lowered.seen.filter((s) => /\b(in|lists|push):/.test(s))).toEqual([]);
       }, 120_000);
     }
   }

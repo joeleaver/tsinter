@@ -39,7 +39,6 @@ function fieldNames(cx: WidthCx, t: IrType): string[] {
  * already happened; everything else (a write in any other function, a
  * closure, a later statement) counts. */
 export function isWritten(cx: WidthCx, t: IrType, fields: string[] | undefined, site: Site | null, during: Set<string> | null = null, deadAfter: { fn: string; top: number } | null = null): boolean {
-  if ((cx.judgingDyn ? cx.reachWDyn : cx.reachW).has(tkey(t))) return true;
   // A TRANSIENT copy (handed to a parameter that never lets it go) dies
   // when the call returns: only a write in a function the call can run
   // (`during`) can meet it. A copy whose binding is last read in
@@ -54,16 +53,20 @@ export function isWritten(cx: WidthCx, t: IrType, fields: string[] | undefined, 
       !(deadAfter !== null && w.fn === deadAfter.fn && w.top > deadAfter.top) &&
       (during !== null ? during.has(w.fn) : !(site !== null && w.fn === site.where && /^%init\.\d+$/.test(w.fn) && w.top < site.top)));
   const fs = fields ?? fieldNames(cx, t);
-  if (t.kind === "object") {
-    const root = rootOf(cx, t.className);
-    const ctorCounts = cx.ctorLeaks.has(root) || cx.siteInCtor.has(root);
-    return counts(`object:${root}:*`) ||
-      fs.some((f) => counts(`object:${root}:${f}`) || (ctorCounts && cx.ctorWritten.has(`object:${root}:${f}`)));
-  }
-  if (t.kind === "record") {
-    return counts(`record:${t.shapeId}:*`) || fs.some((f) => counts(`record:${t.shapeId}:${f}`));
-  }
-  return counts(tkey(t));
+  const noted = (): boolean => {
+    if (t.kind === "object") {
+      const root = rootOf(cx, t.className);
+      const ctorCounts = cx.ctorLeaks.has(root) || cx.siteInCtor.has(root);
+      return counts(`object:${root}:*`) ||
+        fs.some((f) => counts(`object:${root}:${f}`) || (ctorCounts && cx.ctorWritten.has(`object:${root}:${f}`)));
+    }
+    if (t.kind === "record") {
+      return counts(`record:${t.shapeId}:*`) || fs.some((f) => counts(`record:${t.shapeId}:${f}`));
+    }
+    return counts(tkey(t));
+  };
+  // (Last: a ReachSet can ask for a lift.)
+  return noted() || (cx.judgingDyn ? cx.reachWDyn : cx.reachW).has(tkey(t));
 }
 
 /** The source fields a copy into `to` reads: the target's own fields for

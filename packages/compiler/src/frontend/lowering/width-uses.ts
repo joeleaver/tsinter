@@ -42,12 +42,47 @@ export function noteWrite(cx: WidthCx, key: string): void {
 
 /** `view`: the value escapes only as the argument of a view factory
  * (island-views/view-factory.ts) — dynamic code reaches it through the view, whose
- * stores are noted as dynamic writes where they are made. */
-export function escape(cx: WidthCx, t: IrType, w: boolean, view = false, spec = false): void {
-  const k = `${w ? "w" : "r"}${view ? "v" : ""}${spec ? "s" : ""}${tkey(t)}`;
+ * stores are noted as dynamic writes where they are made. `pushed`: it is the
+ * source of a spread push that hands its elements on (handsOnElements). */
+export function escape(cx: WidthCx, t: IrType, w: boolean, view = false, spec = false, pushed = false): void {
+  const k = `${w ? "w" : "r"}${view ? "v" : ""}${spec ? "s" : ""}${pushed ? "p" : ""}:${tkey(t)}`;
   if (cx.escapedKeys.has(k)) return;
   cx.escapedKeys.add(k);
-  cx.escaped.push({ t, w, view, spec });
+  cx.escaped.push({ t, w, view, spec, pushed });
+}
+
+/** Is `e`, the source of a spread push, a list the program has, so that the
+ * push reads it and puts the same elements into the other list? Not a Set
+ * drained into a list, nor a copy made on the spot, whose elements are new. */
+export function handsOnElements(cx: WidthCx, e: IrExpr): boolean {
+  switch (e.kind) {
+    case "varRef":
+    case "recordGet":
+    case "recordKeyGet":
+    case "fieldGet":
+    case "arrayGet":
+    case "callValue":
+    case "virtualCall":
+    case "awaitExpr":
+    case "arrayLit":
+    case "arrIntrinsic":
+      return true;
+    case "call":
+      if (PASS_THROUGH.test(e.callee)) return e.args[0] !== undefined && handsOnElements(cx, e.args[0]);
+      return !isCopyHelper(e.callee) && transparentCallee(cx, e.callee);
+    case "unionNarrow":
+      return handsOnElements(cx, e.value);
+    case "ternary":
+      return handsOnElements(cx, e.then) && handsOnElements(cx, e.else_);
+    case "logical":
+    case "nullish":
+    case "orDefault":
+      return handsOnElements(cx, e.left) && handsOnElements(cx, e.right);
+    case "seqExpr":
+      return handsOnElements(cx, e.result);
+    default:
+      return false;
+  }
 }
 
 export function noteDynWrite(cx: WidthCx, recv: IrExpr | null, method?: string, key?: string): void {

@@ -72,6 +72,11 @@ export type Lift =
    * `.map` makes one (containers/hof.ts). Not asked for in a program that is
    * all JavaScript. */
   | "list of Sets or Maps"
+  /** `b.push(...a)` as a use that writes to none of the elements of `a` (GH
+   * #1456). S125 asks for it after the lowering, where nothing else makes a
+   * copy observable (width-cx.ts ReachSet). Not asked for in a program that is
+   * all JavaScript. */
+  | "spread push that only reads"
   /** A list under a tuple type, by a cast or a type guard, read, written or
    * measured (GH #1318, exprs/narrowing.ts listUnderTupleRecv). No round and no
    * walk has it: it is on for a whole build (the header). */

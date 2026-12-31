@@ -20,12 +20,13 @@ const K = "keys of a spread in a map slot";
 const P = "map result that fills a tuple";
 const I = "run-time key in a record of fixed fields";
 const C = "list of Sets or Maps";
-const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [K]: "K", [P]: "P", [I]: "I", [C]: "C", newer: "N", newest: "M" };
+const R = "spread push that only reads";
+const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [K]: "K", [P]: "P", [I]: "I", [C]: "C", [R]: "R", newer: "N", newest: "M" };
 const nameOf = (on: readonly Switch[]): string => on.map((s) => LETTER[s]).join("") || "-";
 
 test("the rounds: none is added, and none moves", () => {
   expect(ROUNDS).toEqual([[], [F], [T], [T, F], [F, G], [T, F, G]]);
-  expect(LATER).toEqual([S, "type inside a NoInfer", K, P, I, C]);
+  expect(LATER).toEqual([S, "type inside a NoInfer", K, P, I, C, R]);
 });
 /** The list with a further lift, or two. */
 const AT = { file: "main.ts", start: 0, end: 1 };

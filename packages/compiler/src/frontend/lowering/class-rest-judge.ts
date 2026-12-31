@@ -77,8 +77,8 @@ function copiesOf(cx: WidthCx, t: IrType, key: string): IrType[] {
  * cannot tell. */
 function lacking(cx: WidthCx, t: IrType, loc: SrcLoc, dest: Site["dest"], f: AddedField): IrType[] {
   const byType = (x: IrType): boolean =>
-    cx.reachNoSpec.has(tkey(x)) ||
-    cx.L.assignFlows.some((e) => tkey(e.from) === tkey(x) && assignShows(cx, e.to, f.name)) || cx.recordRests.some((e) => tkey(e.from) === tkey(x) && seen(cx, e.dest));
+    cx.L.assignFlows.some((e) => tkey(e.from) === tkey(x) && assignShows(cx, e.to, f.name)) || cx.recordRests.some((e) => tkey(e.from) === tkey(x) && seen(cx, e.dest)) ||
+    cx.reachNoSpec.has(tkey(x));
   const db = destBinding(cx, { callee: "%class.rest", arg: undefined, loc, where: "", top: 0, dest });
   if (db !== null) {
     if (!cx.foldedKeys.has(tkey(t)) && db.uses.every((u) => u === "read")) return [];

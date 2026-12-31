@@ -106,6 +106,18 @@ export interface DynAliasClasses {
   callees: (e: IrExpr, fn: string) => string[] | null;
 }
 
+/** Types that escaped values reach. What only the source of a spread push
+ * reaches (GH #1456) counts too while its lift is off, and the first such
+ * answer asks for the lift: so ask `has` last, once nothing else decides. */
+export class ReachSet {
+  /** `counts`: do those the pushed sources reach count? */
+  constructor(readonly sure: Set<string>, readonly pushed: Set<string>, private readonly counts: () => boolean) {}
+
+  has(key: string): boolean {
+    return this.sure.has(key) || (this.pushed.has(key) && this.counts());
+  }
+}
+
 /** The pass's shared state, one per widthCopyPass run. The collection walk
  * (width-collect.ts) fills the site lists, the write and identity notes
  * and the per-binding uses; the reach phases (width-reach.ts) fill the
@@ -129,7 +141,7 @@ export interface WidthCx {
   readonly written: Map<string, { fn: string; top: number }[]>;
   readonly ctorWritten: Set<string>;
   readonly identity: Set<string>;
-  readonly escaped: { t: IrType; w: boolean; view: boolean; spec: boolean }[];
+  readonly escaped: { t: IrType; w: boolean; view: boolean; spec: boolean; pushed: boolean }[];
   readonly escapedKeys: Set<string>;
   /** Dynamic crossings (S125 (c)): every dynFrom of a value that holds a
    * reference, every dynCheck into one, and every typed function boxed
@@ -209,19 +221,19 @@ export interface WidthCx {
   readonly foldedClass: Set<string>;
   /** Everything an escaped value can reach counts as observed; as written
    * too when the observer may write. */
-  readonly reach: Set<string>;
-  readonly reachW: Set<string>;
+  readonly reach: ReachSet;
+  readonly reachW: ReachSet;
   /** The reach set reachType is filling. */
   into: Set<string>;
   /** GH #148's judgement by type, without U2b's own views (see escape). */
-  readonly reachNoSpec: Set<string>;
+  readonly reachNoSpec: ReachSet;
   /** Do a view's stores into its typed value run? Only for a dynamic
    * store made through it, so only in a program with a dynamic write
    * (U1b). Settled by buildReachSets once collection is done. */
   viewWritesLive: boolean;
   /** The same as reachW, without view-factory escapes (S125 (c)'s
    * judgment: see escape). */
-  readonly reachWDyn: Set<string>;
+  readonly reachWDyn: ReachSet;
   /** A constructor that hands `this` to anything other than its own field
    * accesses (or its base constructor) lets the instance escape before
    * construction finishes: its writes count, and `new` is not fresh. */
@@ -260,7 +272,8 @@ export interface DynJudgeCx extends WidthCx {
 export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<string, IrFunction>): WidthCx {
   const pairs = tuplePairs(L.shapes.shapes);
   const typeKeys = (): Set<string> => new PairedKeys(pairs);
-  const reach = typeKeys();
+  const pushesCount = (): boolean => !(L.hasTypeScript && L.refusalLifts.takes("spread push that only reads"));
+  const reachSet = (): ReachSet => new ReachSet(typeKeys(), typeKeys(), pushesCount);
   return {
     L,
     functions,
@@ -299,12 +312,12 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     stack: [],
     foldedKeys: typeKeys(),
     foldedClass: typeKeys(),
-    reach,
-    reachW: typeKeys(),
-    into: reach,
-    reachNoSpec: typeKeys(),
+    reach: reachSet(),
+    reachW: reachSet(),
+    into: typeKeys(),
+    reachNoSpec: reachSet(),
     viewWritesLive: false,
-    reachWDyn: typeKeys(),
+    reachWDyn: reachSet(),
     ctorLeaks: new Set<string>(),
     siteInCtor: new Set<string>(),
     judgingDyn: false,

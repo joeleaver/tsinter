@@ -124,6 +124,8 @@ export class Lowerer extends LowererTypeState {
   readonly besideRecord = new WeakMap<object, IrType>();
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
+  /** Is any file of the program TypeScript? */
+  readonly hasTypeScript: boolean;
   /** The `map` results of a certain length (GH #1318). */
   readonly mapFills = new MapFills();
   /** LowererMode.generics, and the generic functions this pass gave an
@@ -276,7 +278,7 @@ export class Lowerer extends LowererTypeState {
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);
-    const hasTypeScript = (moduleOrder.length > 0 ? moduleOrder : [entry]).some((sf) => !isJsSourceFile(sf));
+    this.hasTypeScript = (moduleOrder.length > 0 ? moduleOrder : [entry]).some((sf) => !isJsSourceFile(sf));
     this.typeCtx = {
       checker: this.checker,
       shapes: this.shapes,
@@ -295,7 +297,7 @@ export class Lowerer extends LowererTypeState {
       mixinIntersectionInstance: (widened) => withMapperHook(() => mixinIntersectionInstanceType(this, widened)),
       noInferRefused: () => void this.refusalLifts.takes("type inside a NoInfer"),
       // One answer for every file, as a type maps the same in all of them.
-      listOfCollections: () => hasTypeScript && this.refusalLifts.takes("list of Sets or Maps"),
+      listOfCollections: () => this.hasTypeScript && this.refusalLifts.takes("list of Sets or Maps"),
       isStdlibFile: this.isStdlibFile,
       isNpmFile: this.isNpmFile,
       ...(mode.ownModules !== undefined ? { ownModules: mode.ownModules } : {}),

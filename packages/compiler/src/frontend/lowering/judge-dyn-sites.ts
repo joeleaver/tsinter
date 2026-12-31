@@ -64,15 +64,14 @@ function widthObserved(cx: DynJudgeCx, s: DynSite): boolean {
   if (top.length === 0) return false;
   const all = [...top, ...nested];
   if (all.some((t) => cx.foldedKeys.has(tkey(t)))) return true;
-  if (nested.some((t) => cx.reachNoSpec.has(tkey(t)))) return true;
   if (s.observedAt === true) return true;
   // (A consumed copy — pushed, read once — still meets every printer
   // of its type: review of #222's `arr.push(src as N)`.)
   const db = s.consumed ? null : destBinding(cx, s);
-  if (db !== null && s.dest !== null && !s.dest.param) {
-    if (db.uses.some((u) => u === "print" || u === "keys")) return true;
-    if (db.uses.every((u) => u === "read")) return false;
-  }
+  const own = db !== null && s.dest !== null && !s.dest.param ? db.uses : null;
+  if (own?.some((u) => u === "print" || u === "keys") === true) return true;
+  if (nested.some((t) => cx.reachNoSpec.has(tkey(t)))) return true;
+  if (own?.every((u) => u === "read") === true) return false;
   return top.some((t) => cx.reachNoSpec.has(tkey(t)));
 }
 

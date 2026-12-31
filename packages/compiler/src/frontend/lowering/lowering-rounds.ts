@@ -205,7 +205,7 @@ export const ROUNDS: readonly Round[] = [
 ];
 
 /** The lifts that came after the rounds. */
-export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer", KEYS, MAP_FILL, "run-time key in a record of fixed fields", "list of Sets or Maps"];
+export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer", KEYS, MAP_FILL, "run-time key in a record of fixed fields", "list of Sets or Maps", "spread push that only reads"];
 
 /** The lifts whose walks have no say in what a refused program says (the
  * header). */

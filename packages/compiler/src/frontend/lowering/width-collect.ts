@@ -4,7 +4,7 @@
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
 import type { Mode, Site, WidthCx } from "./width-cx.js";
-import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, isSpread, noteDynSearch, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
+import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, handsOnElements, hasRef, holderAt, isSpread, noteDynSearch, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
 
 /** Visits `n`; `mode` says where a VALUE found directly here sits in
  * its nearest kinded parent: a transparent position ("t"), a read-only
@@ -52,7 +52,9 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     const repoint = viewArg && lid !== null && lid.endsWith("%spec.t") && outer !== null && outer["kind"] === "assign" &&
       outer["localId"] === lid.slice(0, -"%spec.t".length);
     const specView = repoint || /^%view\./.test(cx.curFn);
-    escape(cx, t, mode === "w", viewArg, specView);
+    const pushed = parent !== null && parent["kind"] === "arrIntrinsic" && parent["method"] === "pushSpread" && pkey === "args" &&
+      handsOnElements(cx, r as unknown as IrExpr);
+    escape(cx, t, mode === "w", viewArg, specView, pushed);
   }
   if (k === "varRef" && parent) {
     // A pass-through check answers its argument: the use is its own
