@@ -115,9 +115,8 @@ export const dynToStringPart = {
    * the METHOD spelling `u.toString()`: numbers spell NaN and Infinity
    * out (JSON's `null` is a serializer-ism, not a ToString one), arrays
    * run Array.prototype.toString (join with "," where null and undefined
-   * ELEMENTS render EMPTY and nested arrays flatten: arrTextTotal's loop,
-   * which past MAX_JOIN_DEPTH arrays ends in a named stop here), and
-   * plain objects are "[object Object]".
+   * ELEMENTS render EMPTY and nested arrays flatten through the
+   * recursion), and plain objects are "[object Object]".
    *
    * C accumulates into a byte buffer; this concatenates, which is
    * quadratic on a long array but is the only string-building primitive
@@ -131,9 +130,11 @@ export const dynToStringPart = {
       const OUT = 2;
       const I = 3;
       const N = 4;
-      const O = 5;
-      const BP = 6;
-      const BR = 7;
+      const A = 5;
+      const E = 6;
+      const O = 7;
+      const BP = 8;
+      const BR = 9;
       const concat = this.deps.concat();
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
@@ -171,8 +172,73 @@ export const dynToStringPart = {
         c.call(this.deps.f64ToStr());
       });
       this.arm(c, K, [DK.ARR], () => {
+        this.deps.lit(c, "");
+        c.localSet(OUT);
+        // V8's join-stack cycle guard (GH #134 review): an array already
+        // being converted renders "". Nothing below returns early (its
+        // fences trap), so the one joinLeave at the end balances it.
         c.localGet(0);
-        c.call(this.arrTextTotal());
+        c.call(this.joinEnter());
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(OUT);
+        c.return_();
+        c.end();
+        this.arrPayload(c, (x) => x.localGet(0));
+        c.localSet(A);
+        this.arrLen(c, (x) => x.localGet(A));
+        c.localSet(N);
+        c.i32Const(0);
+        c.localSet(I);
+        c.block();
+        c.loop();
+        c.localGet(I);
+        c.localGet(N);
+        c.i32GeU();
+        c.brIf(1);
+        c.localGet(I);
+        c.i32Const(0);
+        c.i32Ne();
+        c.ifVoid();
+        c.localGet(OUT);
+        this.deps.lit(c, ",");
+        c.call(concat);
+        c.localSet(OUT);
+        c.end();
+        this.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I));
+        c.localTee(E);
+        c.structGet(dynT, DYN_KIND);
+        // K is the OUTER dispatch's local, reused for the element kind.
+        // Safe only because every arm above returns, so nothing after
+        // this point reads the receiver's kind again — if an arm ever
+        // falls through instead of returning, this needs its own local.
+        c.localSet(K);
+        // A null or undefined ELEMENT renders EMPTY — unlike the same
+        // value at the top level, which spells itself out.
+        c.localGet(K);
+        c.i32Const(DK.UNDEF);
+        c.i32Eq();
+        c.localGet(K);
+        c.i32Const(DK.NULL);
+        c.i32Eq();
+        c.i32Or();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(OUT);
+        c.localGet(E);
+        c.call(idx);
+        c.call(concat);
+        c.localSet(OUT);
+        c.end();
+        c.localGet(I);
+        c.i32Const(1);
+        c.i32Add();
+        c.localSet(I);
+        c.br(0);
+        c.end();
+        c.end();
+        c.call(this.joinLeave());
+        c.localGet(OUT);
       });
       this.arm(c, K, [DK.OBJ], () => {
         // The dyn tree's ERROR encoding — an object carrying the reserved
@@ -445,6 +511,8 @@ export const dynToStringPart = {
           this.deps.strRef(),
           I32,
           I32,
+          this.arrRef(),
+          this.dynRef(),
           this.objRef(),
           this.bytesPayloadRef(),
           this.deps.bytesRefU8(),

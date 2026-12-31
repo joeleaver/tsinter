@@ -45,10 +45,12 @@ export const libCallDynPart = {
             const v = this.acquireScratch(dynRef);
             const er = this.acquireScratch(errRef);
             this.walkExpr(e.args[0]!);
-            this.emitRecvKey(e.args[1]!, "set", e.args[2]!);
-            code.localSet(v);
-            code.localSet(k);
             code.localSet(d);
+            this.walkExpr(e.args[1]!);
+            this.guardDynKeyTop(e.args[1]!);
+            code.localSet(k);
+            this.walkExpr(e.args[2]!);
+            code.localSet(v);
             code.localGet(d);
             code.call(this.dyn.toError());
             code.localTee(er);
@@ -88,14 +90,17 @@ export const libCallDynPart = {
             return;
           }
           this.walkExpr(e.args[0]!);
-          this.emitRecvKey(k1, "set", e.args[2]!);
+          this.walkExpr(e.args[1]!);
+          this.guardDynKeyTop(e.args[1]!);
+          this.walkExpr(e.args[2]!);
           code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet() : this.dyn.keySet());
           this.emitPendingCheck();
           return;
         }
         if (e.fn === "dyn.hasOwn") {
           this.walkExpr(e.args[0]!);
-          this.emitRecvKey(e.args[1]!, "own");
+          this.walkExpr(e.args[1]!);
+          this.guardDynKeyTop(e.args[1]!);
           code.call(this.dyn.hasOwn());
           this.emitPendingCheck();
           return;
@@ -127,19 +132,6 @@ export const libCallDynPart = {
           code.call(this.dyn.hasKey());
           this.releaseScratch(this.strRef, k);
           this.releaseScratch(this.dyn.dynRef(), d);
-          this.emitPendingCheck();
-          return;
-        }
-        if (e.fn === "dyn.earlyKey") {
-          this.walkExpr(e.args[0]!);
-          code.call(this.dyn.earlyKey("toStrUser"));
-          this.emitPendingCheck();
-          return;
-        }
-        if (e.fn === "dyn.inKey") {
-          this.walkExpr(e.args[0]!);
-          this.walkExpr(e.args[1]!);
-          code.call(this.dyn.recvKey("in", "toStrUser"));
           this.emitPendingCheck();
           return;
         }

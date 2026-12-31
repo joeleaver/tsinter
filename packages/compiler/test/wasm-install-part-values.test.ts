@@ -44,7 +44,6 @@ import { dynViewExtrasPart } from "../src/backend/wasm/dynb/view-extras.js";
 import { dynFrontsPart } from "../src/backend/wasm/dynb/fronts.js";
 import { dynEqualityPart } from "../src/backend/wasm/dynb/equality.js";
 import { dynDeepEqualPart } from "../src/backend/wasm/dynb/deep-equal.js";
-import { dynArrayTextPart } from "../src/backend/wasm/dynb/array-text.js";
 import { dynToStringPart } from "../src/backend/wasm/dynb/to-string.js";
 import { dynToStringUserPart } from "../src/backend/wasm/dynb/to-string-user.js";
 import { dynToPrimitivePart } from "../src/backend/wasm/dynb/to-primitive.js";
@@ -167,7 +166,6 @@ describe("the DynBuilder's parts", () => {
     ["dynFrontsPart", dynFrontsPart],
     ["dynEqualityPart", dynEqualityPart],
     ["dynDeepEqualPart", dynDeepEqualPart],
-    ["dynArrayTextPart", dynArrayTextPart],
     ["dynToStringPart", dynToStringPart],
     ["dynToStringUserPart", dynToStringUserPart],
     ["dynToPrimitivePart", dynToPrimitivePart],
