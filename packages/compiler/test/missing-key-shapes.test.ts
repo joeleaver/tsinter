@@ -1,0 +1,39 @@
+/* Which shapes the emitter takes to be able to lack a plain field's key
+ * (backend/wasm/missing-key-shapes.ts, GH #1421). */
+import { readFile } from "node:fs/promises";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { shapesThatCanLackKey } from "../src/backend/wasm/missing-key-shapes.js";
+import { compile } from "../src/index.js";
+import { deserializeModule } from "../src/ir/serialize.js";
+import { scratchDir } from "./top10-paperclip-rows.js";
+
+const scratch = scratchDir("missing-key-shapes");
+
+/** The field names of each such shape of the program. */
+async function lacking(id: string, main: string): Promise<string[]> {
+  const dir = join(scratch, id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "main.ts"), main);
+  const res = await compile(join(dir, "main.ts"), { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm", emitIr: true });
+  if (!res.ok) throw new Error(res.diagnostics.map((d) => d.message).join("\n"));
+  const mod = deserializeModule(await readFile(res.irPath!, "utf8"));
+  const names = new Map((mod.records ?? []).map((r) => [r.id, r.fields.map((f) => f.name).join()]));
+  return [...shapesThatCanLackKey(mod)].map((shape) => names.get(shape)!).sort();
+}
+
+test("a checked value, what is nested in it, and copies of either; no other record", async () => {
+  expect(
+    await lacking(
+      "checked",
+      `interface In { m: number; s: string }
+interface Q { a: number; b: string; list: In[] }
+const q: Q = JSON.parse('{"a":1,"list":[]}');
+const copy = { ...q, z: 1 };
+const own = { x: 1, y: "s" };
+console.log(q.a, copy.z, own.x, { ...{ v: 1 }, w: 2 }.w);
+`,
+    ),
+  ).toEqual(["a,b,list", "a,b,list,z", "m,s"]);
+});
