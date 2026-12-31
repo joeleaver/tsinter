@@ -27,6 +27,7 @@ import type {
 } from "../../ir/nodes.js";
 import {
   type StartupCrash,
+  isJsSourceFile,
   locOf,
   workspacePackageOfPath,
 } from "../program.js";
@@ -279,6 +280,7 @@ export class Lowerer extends LowererTypeState {
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);
+    const hasTypeScript = (moduleOrder.length > 0 ? moduleOrder : [entry]).some((sf) => !isJsSourceFile(sf));
     this.typeCtx = {
       checker: this.checker,
       shapes: this.shapes,
@@ -296,6 +298,8 @@ export class Lowerer extends LowererTypeState {
       mixinClassInstance: (decl) => mixinClassInstanceType(this, decl),
       mixinIntersectionInstance: (widened) => withMapperHook(() => mixinIntersectionInstanceType(this, widened)),
       noInferRefused: () => void this.refusalLifts.takes("type inside a NoInfer"),
+      // One answer for every file, as a type maps the same in all of them.
+      listOfCollections: () => hasTypeScript && this.refusalLifts.takes("list of Sets or Maps"),
       isStdlibFile: this.isStdlibFile,
       isNpmFile: this.isNpmFile,
       ...(mode.ownModules !== undefined ? { ownModules: mode.ownModules } : {}),

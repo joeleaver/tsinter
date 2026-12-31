@@ -82,8 +82,9 @@ export function mapForeignOrArrayType(
   // function VALUE is one ScrClosure for its whole life — top-level
   // declarations intern one immortal closure, and inner closures are
   // allocated once at their definition's evaluation and flow by
-  // reference, exactly JS's function identity. map/set/regex/url/dyn and
-  // the other opaque handles stay unsupported.
+  // reference, exactly JS's function identity. Sets and Maps are
+  // elements behind a refusal lift (GH #1176); url and the other opaque
+  // handles stay unsupported.
   if (checker.isArrayType(widened)) {
     const elemTs = checker.getTypeArguments(widened as ts.TypeReference)[0];
     if (!elemTs) return null;
