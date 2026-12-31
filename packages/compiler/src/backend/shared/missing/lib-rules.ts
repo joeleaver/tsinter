@@ -4,6 +4,7 @@
  * list gives one for each argument. */
 import { NUMBER_STOP, type IrLibFn } from "../../../ir/nodes.js";
 import { every, type Rule } from "./rule.js";
+import { argOf, BUFFER_FROM, ITERATING, NAMED_BY_THE_CALL } from "./texts.js";
 
 /** Functions with no operand of a reference kind. */
 export const NO_REFERENCE = [
@@ -46,7 +47,10 @@ export const NO_REFERENCE = [
 ] as const satisfies readonly IrLibFn[];
 
 /** Functions nobody has read for a missing operand: they do as before.
- * Read one, and move it to REVIEWED. */
+ * Read one, and move it to REVIEWED. Some thirty of them take a typed array
+ * (files, sockets, streams, zlib, crypto, `text.decode`, `atomics.wait`):
+ * each checks its other arguments and names its own in Node's error, so they
+ * are read with the handles they belong to (GH #1199). */
 export const UNREVIEWED = [
   "island.eval", "island.import", "island.importDyn", "island.castFail", "json.parse", "dyn.keySet", "dyn.iterPack", "dyn.iterLive",
   "dyn.iterLiveStop", "dyn.delegateSrc", "dyn.iterOpen", "dyn.hasKey", "dyn.argStr", "dyn.toString", "timers.setTimeout", "timers.setInterval",
@@ -60,11 +64,8 @@ export const UNREVIEWED = [
   "path.hostToNamespacedPath", "os.hostChoice", "process.chdir", "fs.realpathSync", "math.maxArr", "math.minArr", "math.hypotArr", "num.parseInt",
   "num.parseFloat", "num.fromString", "str.encodeUriComponent", "str.decodeUriComponent", "str.encodeUri", "regexp.escape", "fs.statBig",
   "fsp.statBig", "fsp.open", "fsp.openNum", "fh.fd", "fh.close", "fh.stat", "fh.read", "fh.write", "fh.writeStr", "fh.writeFile", "fh.readFile",
-  "fh.readFileStr", "fh.sync", "fh.chmod", "fh.truncate", "stats.big", "stats.isKind", "stats.num", "url.new", "url.newBase", "url.parse",
-  "url.parseBase", "url.canParse", "url.canParseBase", "url.protocol", "url.host", "url.hostname", "url.username", "url.password", "url.port",
-  "url.origin", "url.pathname", "url.href", "url.fileURLToPathUrl", "url.fileURLToPathStr", "url.pathToFileURL", "url.pathToFileURLHost", "sp.parse",
-  "sp.copy", "sp.fromPairs", "sp.with", "url.searchParams", "url.search", "url.hash", "sp.get", "sp.getAll", "sp.append", "sp.set", "sp.delete",
-  "sp.deleteValue", "sp.has", "sp.hasValue", "sp.sort", "sp.size", "sp.toString", "sp.keyAt", "sp.valAt", "qs.parse", "qs.stringify", "qs.escape",
+  "fh.readFileStr", "fh.sync", "fh.chmod", "fh.truncate", "stats.big", "stats.isKind", "stats.num",
+  "qs.parse", "qs.stringify", "qs.escape",
   "qs.unescape", "fs.statSync", "fs.lstatSync", "fs.openSync", "fs.readSync", "fs.watch", "fs.watchCb", "watcher.close", "crypto.x509Fingerprint",
   "crypto.x509FingerprintStr", "crypto.x509ValidFrom", "crypto.x509ValidFromStr", "crypto.x509ValidTo", "crypto.x509ValidToStr", "stats.isFile",
   "stats.isDirectory", "stats.isSymbolicLink", "stats.size", "stats.mtimeMs", "fs.unlinkSync", "fs.chmodSync", "fs.chownSync", "fs.copyFileSync",
@@ -112,15 +113,15 @@ export const UNREVIEWED = [
   "cp.spawnOpts", "cp.spawnOptsRt", "child.onExit", "child.onError", "spawnRes.status", "spawnRes.error", "spawnRes.signal", "child.pid",
   "child.exitCode", "child.signalCode", "net.serverCloseBind", "net.serverSetCloseOverride", "child.stdout", "child.stderr", "stream.onData",
   "stream.onEnd", "procStream.write", "child.killed", "child.kill", "child.killNum", "child.unref", "spawnRes.stdout", "spawnRes.stderr",
-  "crypto.randomBytesToString", "crypto.hashDigestStr", "crypto.hashDigestBytes", "buffer.fromStr", "buffer.concat", "buffer.byteLenStr",
-  "buffer.isEncoding", "buffer.concatLen", "bytes.equalsChk", "bytes.compareChk", "fs.mkdtempChk", "fs.mkdtempSyncChk", "fs.readFileChk",
+  "crypto.randomBytesToString", "crypto.hashDigestStr", "crypto.hashDigestBytes", "buffer.fromStr",
+  "fs.mkdtempChk", "fs.mkdtempSyncChk", "fs.readFileChk",
   "fs.opendirChk", "fs.watchFileChk", "fs.lchmodChk", "fs.readChk", "fs.streamOptsChk", "error.argTypeThrow", "error.propTypeThrow",
   "emitter.setMaxChk", "emitter.setDefaultMaxChk", "fs.readFileSyncBytes", "fs.writeFileSyncBytes", "fsp.readFileBytes", "zlib.deflateSync",
   "zlib.inflateSync", "process.stdoutWriteBytes", "process.stderrWriteBytes", "fsp.readFile", "fsp.writeFile", "fsp.mkdir", "fsp.mkdirMode",
   "fsp.mkdirRecursive", "fsp.mkdirRecursiveMode", "fsp.writeFileMode", "fsp.writeFileExclMode", "fsp.unlink", "fsp.realpath", "fsp.mkdtemp",
   "fsp.copyFile", "fsp.access", "fsp.rmOpts", "fsp.chmod", "fsp.readdir", "fsp.rm", "fsp.stat", "process.envGet", "process.envSet",
   "process.envUnset", "process.kill", "process.stdoutWrite", "process.stderrWrite", "error.new", "error.newCoded", "error.nodeThrow",
-  "global.undefRead", "global.tdzCheck", "class.name", "error.toString",
+  "global.undefRead", "global.tdzCheck", "error.toString",
   "error.domClone", "dyn.errInstanceofClass", "dyn.keyGuard", "dyn.keyText", "error.stackReset", "dyn.hasOwn",
   "dyn.packPushSpread", "om.delete", "om.builtinValue", "console.call", "console.stop", "console.voidResult", "om.dynClass", "regex.new",
   "emitter.ctor", "emitter.on", "emitter.off", "emitter.onDyn", "emitter.offDyn", "emitter.onGen", "emitter.offGen", "emitter.emitGen",
@@ -139,15 +140,20 @@ export const UNREVIEWED = [
   "assert.regexErrTest", "assert.unwantedRejection", "assert.expectsErrDyn", "assert.ifErrorErr", "assert.ifErrorStr", "assert.refEqBytes",
   "assert.refEqFn", "assert.bytesDeepEq", "insp.str", "insp.buffer", "insp.entry", "insp.circCheck", "insp.seenPush",
   "insp.refWrap", "insp.key", "insp.end", "strdec.write", "strdec.next", "strdec.end", "rl.question", "rl.onClose", "dc.channel", "dc.subscribe",
-  "dc.unsubscribe", "dc.hasSubscribers", "dc.tracingChannel", "async.queueJob", "date.parseGetTime", "ab.byteLength", "ab.slice", "ab.view",
-  "ab.bufferFrom", "ab.asView", "typed.ctor", "bytes.proven", "text.decode", "fs.mkdirRecursiveSync", "fs.rmOptsSync", "fs.rmRetrySync",
-  "fs.mkdtempSync", "fs.accessSync", "fs.readFdSync", "string.fromCharCode", "string.lastIndexOf", "string.raw", "sym.new", "sym.for", "big.fromStr", "big.truthy",
-  "big.bufRead", "big.dvGet",
+  "dc.unsubscribe", "dc.hasSubscribers", "dc.tracingChannel", "async.queueJob", "date.parseGetTime",
+  "text.decode", "fs.mkdirRecursiveSync", "fs.rmOptsSync", "fs.rmRetrySync",
+  "fs.mkdtempSync", "fs.accessSync", "fs.readFdSync", "string.fromCharCode", "string.raw", "sym.new", "sym.for", "big.fromStr", "big.truthy",
 ] as const satisfies readonly IrLibFn[];
 
 type Reviewed = Exclude<IrLibFn, (typeof NO_REFERENCE)[number] | (typeof UNREVIEWED)[number]>;
 
 const NUMBER_ANSWER: Rule = { stop: NUMBER_STOP };
+/** What a missing name or value of a URLSearchParams reads as. */
+const TEXT: Rule = { str: "undefined" };
+
+/** Members that take a receiver of one of the kinds, then `rest`. */
+const members = <const K extends string>(names: readonly K[], ...rest: Rule[]): Record<K, readonly Rule[]> =>
+  Object.fromEntries(names.map((k): [K, readonly Rule[]] => [k, [{ read: k.slice(k.indexOf(".") + 1) }, ...rest]])) as Record<K, readonly Rule[]>;
 
 export const REVIEWED: Record<Reviewed, Rule | readonly Rule[]> = {
   ...every("mixed", [
@@ -161,9 +167,11 @@ export const REVIEWED: Record<Reviewed, Rule | readonly Rule[]> = {
   "big.toStrRadix": { read: "toString" },
   "big.toLocale": { read: "toLocaleString" },
   "big.lit": "made",
-  // The value answers; the bytes are unread.
-  "big.bufWrite": ["unreviewed", "answers", "scalar", "made"],
-  "big.dvSet": ["unreviewed", "scalar", "answers", "scalar"],
+  "big.bufWrite": [NAMED_BY_THE_CALL, "answers", "scalar", "made"],
+  "big.dvSet": [NAMED_BY_THE_CALL, "scalar", "answers", "scalar"],
+  "big.bufRead": [NAMED_BY_THE_CALL, "scalar", "made"],
+  "big.dvGet": [NAMED_BY_THE_CALL, "scalar", "scalar", "made"],
+  "class.name": { read: "name" },
   "sym.desc": { read: "description" },
   "sym.keyFor": { text: "undefined is not a symbol" },
   // (`x.toString()` in the program is tested by the lowering; inspection
@@ -178,6 +186,43 @@ export const REVIEWED: Record<Reviewed, Rule | readonly Rule[]> = {
   "error.domHasCause": { text: "Cannot use 'in' operator to search for 'cause' in undefined" },
   // `super()`'s receiver is `this`.
   "error.ctor": "made",
+  // The lowering gives a missing input as the text "undefined"; a missing
+  // base is none (`noBase`).
+  ...every("made", ["url.new", "url.newBase", "url.parse", "url.parseBase", "url.canParse", "url.canParseBase"]),
+  ...members([
+    "url.protocol", "url.host", "url.hostname", "url.username", "url.password", "url.port", "url.origin", "url.pathname", "url.href",
+    "url.search", "url.hash", "url.searchParams", "sp.sort", "sp.size", "sp.toString", "ab.byteLength",
+  ]),
+  "ab.slice": [{ read: "slice" }, "scalar", "scalar"],
+  ...every(argOf("path", "of type string or an instance of URL"), ["url.fileURLToPathUrl", "url.fileURLToPathStr"]),
+  "url.pathToFileURL": argOf("path", "of type string"),
+  "url.pathToFileURLHost": argOf("path", "of type string"),
+  ...members(["sp.get", "sp.getAll", "sp.delete", "sp.has"], TEXT),
+  ...members(["sp.append", "sp.set"], TEXT, TEXT),
+  // No value is the form without one.
+  "sp.deleteValue": [{ read: "delete" }, TEXT, "answers"],
+  "sp.hasValue": [{ read: "has" }, TEXT, "answers"],
+  // The loops of the lowering, which tests the receiver before them.
+  ...every(ITERATING, ["sp.keyAt", "sp.valAt"]),
+  "string.lastIndexOf": [{ read: "lastIndexOf" }, TEXT],
+  "sp.parse": { str: "" },
+  "sp.copy": { empty: true },
+  "sp.fromPairs": "pairs",
+  "sp.with": ["made", "made", TEXT],
+  "ab.view": ["view", "scalar", "scalar", "scalar"],
+  "ab.bufferFrom": [BUFFER_FROM, "scalar", "scalar", "scalar"],
+  // TextDecoder reads nothing; `new DataView` gives its own text.
+  "ab.asView": { empty: true },
+  "buffer.concat": "list",
+  "buffer.concatLen": ["list", "scalar"],
+  "buffer.isEncoding": { str: "" },
+  // The lowering throws Node's error for a missing string.
+  "buffer.byteLenStr": "made",
+  "bytes.equalsChk": [{ read: "equals" }, "scalar"],
+  "bytes.compareChk": [{ read: "compare" }, "scalar", "scalar", "scalar", "scalar", "scalar"],
+  "typed.ctor": "made",
+  // Put around the value where it is made.
+  "bytes.proven": "made",
   // The lowering prints a missing one as "undefined".
   "insp.error": "made",
   "insp.regex": "made",

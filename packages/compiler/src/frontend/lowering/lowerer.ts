@@ -50,6 +50,7 @@ import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
 import { MissingTests } from "./missing-tests.js";
 import { RefusalLifts } from "./refusal-lifts.js";
+import { MapFills } from "./containers/map-fills.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -86,6 +87,7 @@ import { completeTypes, KnownOptional } from "../types/known-optional.js";
 import { programStdlibFiles } from "./stdlib-files.js";
 import { buildVoidPlaces } from "./thenables/void-places.js";
 import type { VoidPlaces } from "../types/thenable-slot.js";
+import type { Slot } from "./exprs/slot-map.js";
 
 /* ── the island boundary, in one voice ────────────────────────────────
  * Whether a value can cross between the static world and the island is
@@ -118,10 +120,18 @@ export class Lowerer extends LowererTypeState {
   readonly keptDefaults: KeptDefaults;
   readonly lostDefaults = new WeakMap<IrExpr, ts.BinaryExpression | null>();
   keepsDefault = false;
+  /** The slots being filled, by the expression whose value goes in; none in a
+   * lowering without the lift (exprs/slot-map.ts). */
+  readonly slots = new Map<ts.Expression, Slot>();
+  /** The spreads built for a map beside a typed record, and the type they are
+   * judged by (exprs/slot-map.ts entersMap, width-collect.ts noteSpreadExit). */
+  readonly besideRecord = new WeakMap<object, IrType>();
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
   /** A spread of a converted list was lifted (width-copies.ts). */
   listsConverted = false;
+  /** The `map` results of a certain length (GH #1318). */
+  readonly mapFills = new MapFills();
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
@@ -304,6 +314,7 @@ export class Lowerer extends LowererTypeState {
       genericClassInstance: (decl, ref) => withMapperHook(() => this.genericClassInstanceType(decl, ref)),
       mixinClassInstance: (decl) => mixinClassInstanceType(this, decl),
       mixinIntersectionInstance: (widened) => withMapperHook(() => mixinIntersectionInstanceType(this, widened)),
+      noInferRefused: () => void this.refusalLifts.takes("type inside a NoInfer"),
       isStdlibFile: this.isStdlibFile,
       isNpmFile: this.isNpmFile,
       ...(mode.ownModules !== undefined ? { ownModules: mode.ownModules } : {}),

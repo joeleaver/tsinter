@@ -3,6 +3,7 @@
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { droppableStatic } from "./operands.js";
+import { inPlaceOf } from "./carried-tests.js";
 
 /** Object.prototype's own member names — what `k in o` finds through the
  * prototype chain of every ordinary object (SEMANTICS.md S015). */
@@ -100,7 +101,8 @@ export function protoInFenceExpr(L: Lowerer, first: IrExpr | null, loc: SrcLoc):
     });
   }
   const call: IrExpr = { kind: "call", callee: name, args: [], type: BOOL, loc };
-  if (first === null || droppableStatic(first)) return call;
+  if (first === null) return call;
+  if (droppableStatic(first)) return inPlaceOf(first, call);
   return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: first, loc }], result: call, type: BOOL, loc };
 }
 

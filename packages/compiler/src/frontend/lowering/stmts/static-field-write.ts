@@ -4,6 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { IrStmt } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { refuseFrozenStaticWrite } from "../integrity-classes.js";
+import { classWrite } from "../classes/missing-class.js";
 import type { Lowerer } from "../lowerer.js";
 import { askBelow } from "../classes/late-classes.js";
 
@@ -60,8 +61,8 @@ export function lowerStaticFieldWrite(L: Lowerer, expr: ts.BinaryExpression, lef
         !askBelow(L, vInfo, "any body", () => vInfo.subclasses.length > 0) && !vFound.field.readonly
       ) {
         refuseFrozenStaticWrite(L, vInfo, left.name.text, left);
-        const value = L.lowerExprExpecting(expr.right, vFound.field.type);
-        return { kind: "assign", localId: vFound.field.globalId, value, loc: locOf(expr) };
+        const { globalId, type } = vFound.field;
+        return classWrite(L, left, globalId, () => L.lowerExprExpecting(expr.right, type));
       }
       if (vInfo && vFound?.field !== undefined && vFound.field.readonly) {
         L.unsupported(

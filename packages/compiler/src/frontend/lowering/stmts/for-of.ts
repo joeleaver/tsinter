@@ -10,7 +10,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { v8ForOfMessage } from "../calls/call-printer.js";
 import { lowerArraySource } from "../isarray-narrowing.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
-import { presentIterable, presentIterated, presentRecv } from "../exprs/present.js";
+import { present, presentGenerator, presentIterable, presentIterableObject, presentIterated, presentRecv } from "../exprs/present.js";
 import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
 import { streamSidesOf } from "../stream/shared.js";
 import { asDynOperand } from "../exprs/unary.js";
@@ -230,7 +230,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         // URLSearchParams projections ride the same head-consumed rule:
         // the live index walk with the projection applied.
         if (recv?.kind === "searchParams") {
-          return lowerForOfSearchParams(L, stmt, L.lowerExpr(src.expression.expression), proj);
+          return lowerForOfSearchParams(L, stmt, present(L, L.lowerExpr(src.expression.expression), { read: src.expression.name.text }), proj);
         }
         // ARRAY keys()/entries() projections: the live index walk yielding
         // the index or the [index, element] pair (containers/for-of-iters.ts).
@@ -245,7 +245,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         // Their fixed length makes the walk simpler, but the yielded keys
         // and [key, numeric value] pairs are identical to Array's.
         if (recv?.kind === "bytes" && (proj === "keys" || proj === "entries")) {
-          const container = L.lowerExpr(src.expression.expression);
+          const container = presentIterated(L, src.expression.expression, L.lowerExpr(src.expression.expression));
           if (container.type.kind === "bytes") {
             return lowerForOfArrayIter(
               L,
@@ -317,7 +317,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       return lowerForOfBytes(
         L,
         stmt,
-        iterable as IrExpr & { type: IrType & { kind: "bytes" } },
+        (iterSrc === null ? presentIterable(L, iterable, notIterableText(stmt.expression, "undefined")) : iterable) as IrExpr & { type: IrType & { kind: "bytes" } },
         labels,
       );
     }
@@ -342,25 +342,25 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       if (iterable.type.kind === "searchParams") {
         // URLSearchParams iterates [name, value] pairs with the live
         // index walk (containers/for-of-iters.ts).
-        return lowerForOfSearchParams(L, stmt, iterable);
+        return lowerForOfSearchParams(L, stmt, presentIterable(L, iterable, notIterableText(stmt.expression, "undefined")));
       }
       if (iterable.type.kind === "generator") {
         // Generators drive through the .next()/.return() protocol — the
         // desugared while over genResume (lower-generators).
-        return lowerForOfGenerator(L, stmt, iterable as IrExpr & { type: IrType & { kind: "generator" } }, labels);
+        return lowerForOfGenerator(L, stmt, presentGenerator(L, iterable as IrExpr & { type: IrType & { kind: "generator" } }, notIterableText(stmt.expression, "undefined")), labels);
       }
       if (iterable.type.kind === "object") {
         // Class iterables ([Symbol.iterator]() + next() — classIteratorOf)
         // drive the same protocol with ordinary method calls.
         const cit = L.classIteratorOf(iterable.type);
-        if (cit) return lowerForOfClassIterator(L, stmt, iterable, cit, labels);
+        if (cit) return lowerForOfClassIterator(L, stmt, presentIterableObject(L, iterable, notIterableText(stmt.expression, "undefined")), cit, labels);
         // A [Symbol.iterator]() answering a GENERATOR (a generator method,
         // or one declared IterableIterator<T>/Generator<T>): GetIterator is
         // the method call, then the generator protocol drives the loop.
         const cgi = classGenIteratorOf(L, iterable.type);
         if (cgi) {
           refuseLabeledExitFromClassIterable(L, stmt, labels);
-          return lowerForOfGenerator(L, stmt, classGenIteratorOpenCall(L, cgi, iterable, locOf(stmt.expression)), labels);
+          return lowerForOfGenerator(L, stmt, presentGenerator(L, classGenIteratorOpenCall(L, cgi, iterable, locOf(stmt.expression), notIterableText(stmt.expression, "undefined")), { opened: true }), labels);
         }
         // A declared [Symbol.iterator] whose shape neither recognizer took
         // (an `any`-typed iterator or result, a declared return()/throw()):
@@ -380,10 +380,10 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       if (iterable.type.kind === "record") {
         // An iterable RECORD (`[Symbol.iterator]()` — types/iterator-slot.ts):
         // GetIterator calls its slot, then the generator protocol drives.
-        const opened = genIterableOpenCall(L, iterable, locOf(stmt.expression));
+        const opened = genIterableOpenCall(L, iterable, locOf(stmt.expression), notIterableText(stmt.expression, "undefined"));
         if (opened) {
           refuseLabeledExitFromClassIterable(L, stmt, labels);
-          return lowerForOfGenerator(L, stmt, opened, labels);
+          return lowerForOfGenerator(L, stmt, presentGenerator(L, opened, { opened: true }), labels);
         }
       }
       if (
@@ -429,8 +429,10 @@ import { numericIteratorSourceOf } from "./var-statement.js";
             const read: IrExpr = { kind: "recordGet", obj: t, shapeId, field: f.name, type: f.type, loc };
             return typeEquals(f.type, liveElem) ? read : L.coerceInto(stmt.expression, read, liveElem);
           };
+          // Where V8's text is not spelled here, the walk's own test answers.
+          const text = notIterableText(stmt.expression, "undefined");
           iterable = liveWalkPlaceholder({
-            source: iterable,
+            source: text === null ? iterable : presentIterable(L, iterable, text),
             length: byIndex.length,
             readAt: (t, i) => {
               let acc = readPos(t, byIndex[byIndex.length - 1]!);

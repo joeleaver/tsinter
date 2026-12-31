@@ -30,9 +30,14 @@ import type { ClassInfo } from "../classes/class-info.js";
 import { staticKindTest } from "../calls/type-tests.js";
 import { declaredClassOverDynamic } from "../../declared-dynamic.js";
 import { pureReemittable } from "./operands.js";
+import { holdOperands } from "./operand-hold.js";
+import { present } from "./present.js";
+import { afterClassTest } from "../classes/missing-class.js";
+import { INSTANCEOF_MSG } from "../../../ir/nodes.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
 import { isLengthConstant } from "../tuple-length.js";
+import { afterStmts, inPlaceOf, withTest } from "./carried-tests.js";
 
 /** SEMANTICS.md S133 (l): `x instanceof C` against a declared class the
  * program only types against (its instances are the implementation's own
@@ -86,7 +91,7 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
   if (!(k === "string" || k === "f64" || k === "bool" || isUnitType(e.type))) return null;
   const no: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
   const pure = e.kind === "varRef" || e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit" || e.kind === "unitLit" || isLengthConstant(e);
-  return pure ? no : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: no, type: BOOL, loc };
+  return pure ? inPlaceOf(e, no) : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: no, type: BOOL, loc };
 }
 
 /** `x instanceof C` for a program-declared class C. When x's static
@@ -347,10 +352,16 @@ export function dynInstanceOfProgramClass(L: Lowerer, left: IrExpr, target: Clas
           // GH #101: a slot holding undefined is no instance (the class
           // value is a pure read, so evaluating it on one arm only is
           // unobservable).
-          if (mayHoldSlotUndef(left) && pureReemittable(classValue)) {
-            return undefElse(L, left, loc, () => ({ kind: "boolLit", value: false, type: BOOL, loc }), (read) => ({ kind: "instanceOfValue", value: read, classValue, type: BOOL, loc }));
-          }
-          return { kind: "instanceOfValue", value: left, classValue, type: BOOL, loc };
+          // A missing class is a TypeError whatever `left` is.
+          if (!mayHoldSlotUndef(left)) return { kind: "instanceOfValue", value: left, classValue, type: BOOL, loc };
+          const { stmts, values } = pureReemittable(classValue) ? { stmts: [], values: [left, classValue] } : holdOperands(L, [left, classValue], "%inst", loc);
+          const target = values[1]!;
+          const isNot: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+          const tested = present(L, target, { text: INSTANCEOF_MSG });
+          const result = undefElse(L, values[0]!, loc,
+            () => withTest(isNot, tested),
+            (read) => ({ kind: "instanceOfValue", value: read, classValue: target, type: BOOL, loc }));
+          return afterStmts(stmts, result, loc);
         }
         // A standalone side: the answer is static (the target slot can
         // only hold the named class; a standalone operand's runtime class
@@ -360,10 +371,10 @@ export function dynInstanceOfProgramClass(L: Lowerer, left: IrExpr, target: Clas
           left.type.className === targetInfo.def.name ||
           L.isSubclassOf(left.type.className, targetInfo.def.name);
         if (value && mayHoldSlotUndef(left) && (ts.isIdentifier(expr.right) || expr.right.kind === ts.SyntaxKind.ThisKeyword)) {
-          return isUndefExpr(left, true, loc);
+          return afterClassTest(L, left, expr.right, loc, (l) => isUndefExpr(l, true, loc));
         }
         if (left.kind === "varRef" && (ts.isIdentifier(expr.right) || expr.right.kind === ts.SyntaxKind.ThisKeyword)) {
-          return { kind: "boolLit", value, type: BOOL, loc };
+          return afterClassTest(L, left, expr.right, loc, () => ({ kind: "boolLit", value, type: BOOL, loc }));
         }
         L.unsupported(
           "SC1090",
@@ -473,7 +484,7 @@ export function dynInstanceOfProgramClass(L: Lowerer, left: IrExpr, target: Clas
       return { kind: "instanceOf", value: left, className: target.def.name, type: BOOL, loc };
     }
     if (left.kind === "varRef") {
-      return { kind: "boolLit", value, type: BOOL, loc };
+      return inPlaceOf(left, { kind: "boolLit", value, type: BOOL, loc });
     }
     L.unsupported(
       "SC1090",

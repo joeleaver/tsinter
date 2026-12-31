@@ -24,6 +24,7 @@ import { isJsSourceFileName } from "../shared.js";
 import { pureReemittable } from "./exprs/operands.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
+import { carriesTests, runTests, testsAhead } from "./exprs/carried-tests.js";
 
 /** Arm kinds whose values are no class's instances. */
 export const PRIMITIVE_ARMS = new Set<IrType["kind"]>(["undefinedT", "nullT", "string", "f64", "bool", "bigint", "symbol"]);
@@ -402,20 +403,21 @@ export function lowerClassReceiver(L: Lowerer, node: ts.Expression, receiver: Ir
  * value is the arm's, so `typeof (g === null ? "s" : 1)` is "number" once
  * the narrowing has run (SEMANTICS.md S122). */
 export function decidedKeeping(cond: IrExpr): { value: boolean; effects: IrStmt[] } | null {
-  if (cond.kind === "boolLit") return { value: cond.value, effects: [] };
+  if (cond.kind === "boolLit") return { value: cond.value, effects: runTests(cond) };
   if (cond.kind === "unary" && cond.op === "!") {
     const inner = decidedKeeping(cond.operand);
-    return inner === null ? null : { value: !inner.value, effects: inner.effects };
+    return inner === null ? null : { value: !inner.value, effects: [...testsAhead(cond), ...inner.effects] };
   }
   if (cond.kind === "seqExpr") {
     const inner = decidedKeeping(cond.result);
-    return inner === null ? null : { value: inner.value, effects: [...cond.stmts, ...inner.effects] };
+    return inner === null ? null : { value: inner.value, effects: [...testsAhead(cond), ...cond.stmts, ...inner.effects] };
   }
   // `x && false` is false and `x || true` true whatever `x` is, once `x`
   // has run. Only a plain constant on the right: one that keeps effects of
   // its own runs only for some `x`.
   if (cond.kind === "logical" && cond.right.kind === "boolLit" && cond.right.value === (cond.op === "||")) {
-    return { value: cond.right.value, effects: [{ kind: "exprStmt", expr: cond.left, loc: cond.loc }] };
+    const kept = carriesTests(cond.right) ? { ...cond } : cond.left;
+    return { value: cond.right.value, effects: [...testsAhead(cond), { kind: "exprStmt", expr: kept, loc: cond.loc }] };
   }
   return null;
 }

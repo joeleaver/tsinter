@@ -19,6 +19,7 @@ import { BOOL, F64, type IrExpr, type IrLocal, type IrStmt, type IrType, type Sr
 import { droppableStatic } from "../exprs/operands.js";
 import { optionalArmOf, undefinedAsAbsent, undefinedAsText } from "../exprs/undef-values.js";
 import { undefRecvGuard } from "../exprs/undef-guards.js";
+import { inPlaceOf } from "../exprs/carried-tests.js";
 
 /* ── IR spelling helpers ─────────────────────────────────────────────── */
 
@@ -103,7 +104,7 @@ export function optionalNumber(L: Lowerer, node: ts.Expression, absent: IrExpr):
   const v = L.lowerExpr(node);
   if (v.type.kind === "f64") return undefinedAsAbsent(L, v, absent);
   if (v.type.kind === "undefinedT" || v.type.kind === "void") {
-    if (droppableStatic(v)) return absent;
+    if (droppableStatic(v)) return inPlaceOf(v, absent);
     return { kind: "seqExpr", stmts: [exprStmt(v, v.loc)], result: absent, type: F64, loc: v.loc };
   }
   if (optionalArmOf(L, v.type)?.kind === "f64") return undefinedAsAbsent(L, v, absent);

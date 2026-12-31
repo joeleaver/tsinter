@@ -14,18 +14,30 @@
  * rounds and why they are in that order). A program that meets no such use is
  * lowered as if there were no lifts.
  *
- * TO LIFT ANOTHER REFUSAL: add its name to Lift and to NEW_FORMS
- * (lowering-rounds.ts says when that will do), and where the refusal is about
- * to be made, compile the use only `if (L.refusalLifts.takes("name"))`. Ask
- * before anything that leaves a trace in the lowering (mapping a type numbers
- * its unions): the refusing lowering can be the one that is kept.
+ * ONE LIFT IS ON FOR A WHOLE BUILD OR NOT AT ALL: "list under a tuple type"
+ * (GH #1318). Without it such a use is not always refused. `list[0]` lowers to
+ * IR that is not valid, which only the validator finds, after the lowering;
+ * `list.length` is compiled, to the type's length (GH #1385). So the lowering
+ * goes on as if the use were fine: a walk of the rounds that meets one can still
+ * end in a module, and no later walk would come. Nor can the use be refused
+ * instead: the choices named above treat a refusal and invalid IR differently,
+ * and a program that builds would come out another. So the program is built
+ * without the lift, with every round, walk and fallback there is, and only if
+ * all of that fails and a lowering asked for the lift is it built once more with
+ * it on (driver/kept-defaults-build.ts buildProgram).
+ *
+ * TO LIFT ANOTHER REFUSAL: add its name to Lift and to LATER
+ * (lowering-rounds.ts says why there), and where the refusal is about to be
+ * made, compile the use only `if (L.refusalLifts.takes("name"))`. Ask before
+ * anything that leaves a trace in the lowering (mapping a type numbers its
+ * unions): the refusing lowering can be the one that is kept.
  *
  * `takes` or `lifted`? `takes` belongs where the refusal is made: where the
  * answer is no, it notes that the use was met, and only a noted use has the
- * program lowered again. `lifted` notes nothing. It is for code that has to
- * know before the use is met, or without knowing whether there is one (how a
- * type maps, any call). Whoever asks `lifted` must still ask `takes` at the
- * refusal, or the lift is never tried.
+ * program lowered again with the lift. `lifted` notes nothing. It is for code
+ * that has to know before the use is met, or without knowing whether there is
+ * one (how a type maps, any call). Whoever asks `lifted` must still ask `takes`
+ * at the refusal, or the lift is never on.
  *
  * Both note that a lift that is on was used. A round in which the new forms were
  * not used is not repeated without them (lowering-rounds.ts), so no code may
@@ -70,7 +82,29 @@ export type Lift =
   /** `const e: T | undefined = xs[i]` and `xs.length` on a readonly list after
    * `Array.isArray(xs)`: read off the typed list, not off its dynamic view
    * (isarray-static-read.ts). Never asked for (see above). */
-  | "read of a tested list";
+  | "read of a tested list"
+  /** `list.includes(x)` and `indexOf(x)` for a dynamic `x` (GH #1321,
+   * containers/dyn-needle-search.ts). It has the items cross into dynamic
+   * code and compares them there, which S125 judges the whole program by. */
+  | "search for a dynamic value"
+  /** A type with a `NoInfer` in it, which is the type inside (GH #1136,
+   * ts7/no-infer.ts). It is asked where such a type finds no mapping
+   * (types/map-type.ts); a lowering that lifts it never meets one. */
+  | "type inside a NoInfer"
+  /** `c ? { ...v } : {}` in the slot of a map, `v` being `unknown` (GH #1323,
+   * exprs/slot-map.ts). Asked for at the slot, before it is known whether the
+   * program is refused for it. */
+  | "keys of a spread in a map slot"
+  /** `t.map(f) as T`, T a tuple type of as many positions as `t` has items (GH
+   * #1318, containers/map-fills.ts). */
+  | "map result that fills a tuple"
+  /** `k in r` for a run-time key `k` and a record `r` of fixed fields (GH
+   * #1317, exprs/in-fixed-record.ts). Not asked for in JavaScript. */
+  | "run-time key in a record of fixed fields"
+  /** A list under a tuple type, by a cast or a type guard, read, written or
+   * measured (GH #1318, exprs/narrowing.ts listUnderTupleRecv). No round and no
+   * walk has it: it is on for a whole build (the header). */
+  | "list under a tuple type";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

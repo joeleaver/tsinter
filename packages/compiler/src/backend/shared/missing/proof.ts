@@ -4,6 +4,8 @@ import type { IrExpr, IrFunction } from "../../../ir/nodes.js";
 
 type Node = Record<string, unknown> & { kind?: string };
 
+const NO_LOCALS: ReadonlySet<string> = new Set();
+
 /** The list at `key`, made where there is none. */
 function listIn<T>(lists: Map<string, T[]>, key: string): T[] {
   let list = lists.get(key);
@@ -11,9 +13,48 @@ function listIn<T>(lists: Map<string, T[]>, key: string): T[] {
   return list;
 }
 
-/** Is `e` surely not missing, given which locals are not? */
-export function isPresent(e: IrExpr, locals: ReadonlySet<string>): boolean {
+/** What the whole program shows to be there (across.ts). */
+export interface Across {
+  /** Parameters and captures, as "<function>\0<local>". */
+  given: Set<string>;
+  /** Functions whose every result is. */
+  results: Set<string>;
+  globals: Set<string>;
+  /** Class and record fields that always do, by `fieldKey` and `recordKey`. */
+  fields: Set<string>;
+  /** Those nothing but a value is ever written to: once there, it stays. */
+  kept: Set<string>;
+  fieldKey(className: string, field: string): string;
+}
+
+/** A record's field, beside the classes' keys. */
+export const recordKey = (shapeId: string, field: string): string => `%r:${shapeId}\0${field}`;
+
+/** The library functions that make a typed array, an ArrayBuffer, a URL or a
+ * URLSearchParams, or throw. (`error.nodeThrow` always throws.) */
+const MAKES_BYTES = new Set<string>([
+  "ab.new", "ab.view", "ab.bufferFrom", "ab.asView", "ab.slice", "buffer.fromStr", "buffer.concat", "buffer.concatLen",
+  "crypto.randomBytes", "url.new", "url.newBase", "url.searchParams", "sp.new", "sp.parse", "sp.copy", "sp.fromPairs", "sp.with", "typed.newFromDyn", "url.pathToFileURL", "url.pathToFileURLHost",
+  "fs.readFileSyncBuf", "fs.readFileSyncBytes", "fs.readFdSyncBytes", "zlib.deflateSync", "zlib.inflateSync", "tls.pemDyn", "buffer.newStringFail",
+  "error.nodeThrow",
+]);
+
+/** Is `e` surely not missing, given which locals are not? `across`: what the
+ * whole program shows, where that was asked. */
+export function isPresent(e: IrExpr, locals: ReadonlySet<string>, across?: Across): boolean {
   switch (e.kind) {
+    case "bytesNew":
+      return true;
+    case "bytesIntrinsic":
+      return e.type.kind === "bytes" || e.type.kind === "arraybuffer";
+    case "fieldGet":
+      return e.known === true || across?.fields.has(across.fieldKey(e.className, e.field)) === true;
+    case "recordGet":
+      // A spread of a missing record gives missing fields.
+      return e.known === true || (across?.fields.has(recordKey(e.shapeId, e.field)) === true && (e.spreadCopy !== true || isPresent(e.obj, locals, across)));
+    case "arrayGet":
+    case "unionNarrow":
+      return e.known === true;
     case "present":
     case "new":
     case "recordLit":
@@ -23,6 +64,8 @@ export function isPresent(e: IrExpr, locals: ReadonlySet<string>): boolean {
     case "setNew":
     case "regexLit":
     case "strLit":
+    case "strConcat":
+    case "toString":
       return true;
     case "caughtNarrow":
     case "caughtCheck":
@@ -31,18 +74,20 @@ export function isPresent(e: IrExpr, locals: ReadonlySet<string>): boolean {
       // undefined fails the cast itself.
       return e.type.kind === "object";
     case "libCall":
+      // It hands on what it is given.
+      if (e.fn === "bytes.proven") return isPresent(e.args[0]!, locals, across);
       // Every bigint operation answers a value, or throws.
-      return (e.fn.startsWith("big.") && e.type.kind === "bigint") || e.fn === "sym.new" || e.fn === "sym.newAnon" || e.fn === "sym.for";
+      return (e.fn.startsWith("big.") && e.type.kind === "bigint") || e.fn === "sym.new" || e.fn === "sym.newAnon" || e.fn === "sym.for" || MAKES_BYTES.has(e.fn) || (e.type.kind === "string" && (e.fn.startsWith("url.") || e.fn === "dyn.toStringCoerce"));
     case "varRef":
-      return e.known === true || e.localId === "this.0" || locals.has(e.localId);
+      return e.known === true || e.localId === "this.0" || locals.has(e.localId) || across?.globals.has(e.localId) === true;
     case "call":
-      return /^%undef\.(recv|iter|fence)\./.test(e.callee);
+      return e.known === true || across?.results.has(e.callee) === true || /^%undef\.(recv|iter|fence)\./.test(e.callee);
     case "assignExpr":
-      return isPresent(e.value, locals);
+      return isPresent(e.value, locals, across);
     case "seqExpr":
-      return isPresent(e.result, locals);
+      return isPresent(e.result, locals, across);
     case "ternary":
-      return isPresent(e.then, locals) && isPresent(e.else_, locals);
+      return isPresent(e.then, locals, across) && isPresent(e.else_, locals, across);
     default:
       return false;
   }
@@ -53,6 +98,7 @@ function handedOn(e: IrExpr, f: (id: string) => void): void {
   if (e.kind === "varRef") f(e.localId);
   else if (e.kind === "assignExpr") handedOn(e.value, f);
   else if (e.kind === "seqExpr") handedOn(e.result, f);
+  else if (e.kind === "libCall" && e.fn === "bytes.proven") handedOn(e.args[0]!, f);
   else if (e.kind === "ternary") {
     handedOn(e.then, f);
     handedOn(e.else_, f);
@@ -63,13 +109,20 @@ function handedOn(e: IrExpr, f: (id: string) => void): void {
  * after their declaration in its own statement list (so no path skips it),
  * and written only values that are present themselves (or that `vouch`
  * accepts in their place, asking only about locals the value hands on).
- * Takes time in proportion to the function's length. */
-export function presentLocals(fn: IrFunction, vouch: typeof isPresent = isPresent): Set<string> {
-  const params = new Set(fn.params.map((p) => p.localId));
-  const locals = new Set(fn.locals.filter((l) => l.tdz !== true && l.boxed !== true && !params.has(l.id)).map((l) => l.id));
+ * `more`: the parameters and captures that are given one, and the boxed locals
+ * nothing assigns later. Takes time in proportion to the function's length. */
+export function presentLocals(
+  fn: IrFunction,
+  vouch: (e: IrExpr, locals: ReadonlySet<string>) => boolean = isPresent,
+  more: { given: ReadonlySet<string>; shared: ReadonlySet<string> } = { given: NO_LOCALS, shared: NO_LOCALS },
+): Set<string> {
+  const notOwn = new Set([...fn.params, ...(more.shared.size > 0 ? (fn.captures ?? []) : [])].map((p) => p.localId));
+  const locals = new Set(
+    fn.locals.filter((l) => l.tdz !== true && (l.boxed !== true || more.shared.has(l.id)) && (!notOwn.has(l.id) || more.given.has(l.id))).map((l) => l.id),
+  );
   if (locals.size === 0) return locals;
   const writes = new Map<string, IrExpr[]>();
-  const inScope = new Set<string>();
+  const inScope = new Set<string>(more.given);
   /** What `inScope` holds, in the order it came in. */
   const declared: string[] = [];
 
@@ -143,7 +196,7 @@ export function presentLocals(fn: IrFunction, vouch: typeof isPresent = isPresen
   const toAsk = [...locals];
   while (toAsk.length > 0) {
     const id = toAsk.pop()!;
-    if (!locals.has(id) || writes.get(id)?.every((v) => vouch(v, locals)) === true) continue;
+    if (!locals.has(id) || (more.given.has(id) || writes.has(id)) && (writes.get(id) ?? []).every((v) => vouch(v, locals))) continue;
     locals.delete(id);
     for (const to of handedTo.get(id) ?? []) toAsk.push(to);
   }

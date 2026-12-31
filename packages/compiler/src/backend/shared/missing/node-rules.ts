@@ -1,8 +1,9 @@
 /* The rule for every operand slot of every expression and statement: a new
  * kind, or a new operand of one, without an entry does not compile. */
-import { RUNTIME_ERROR_CLASSES, type IrExpr, type IrStmt } from "../../../ir/nodes.js";
+import { INSTANCEOF_MSG, RUNTIME_ERROR_CLASSES, type IrExpr, type IrStmt } from "../../../ir/nodes.js";
 import { libRule } from "./lib-rules.js";
-import { ARR_RULES, BYTES_RULES, keyRule, MAP_RULES, patternRule, REGEX_RULES, SET_RULES, STR_RULES } from "./method-rules.js";
+import { ARR_RULES, bytesArgRule, BYTES_RULES, keyRule, MAP_RULES, patternRule, REGEX_RULES, SET_RULES, STR_RULES } from "./method-rules.js";
+import { BUFFER_FROM, TEXT_TO_THE_HOST, TO_THE_HOST } from "./texts.js";
 import type { SlotRules } from "./rule.js";
 
 export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { kind: K }>> } = {
@@ -14,7 +15,7 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   slotUndef: {},
   varRef: {},
   isUndef: { operand: "answers" },
-  arrHasUndef: { arr: "unreviewed" },
+  arrHasUndef: { arr: "own" },
   // Operators.
   bin: { left: "answers", right: "answers" },
   unary: { operand: "scalar" },
@@ -39,19 +40,22 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   templateStrings: {},
   tplStringsDyn: {},
   regexIntrinsic: { receiver: (e) => REGEX_RULES[e.method], args: (e, i) => patternRule(e.method, i) },
-  arrayLit: { elems: "unreviewed", sameTuple: "made" },
+  arrayLit: { elems: "moves", sameTuple: "made" },
   arrayNewLen: { length: "scalar" },
   arrayGet: { arr: "own", index: "scalar" },
   arrIntrinsic: { receiver: (e) => ARR_RULES[e.method], args: "unreviewed" },
-  bytesNew: { source: "unreviewed" },
-  bytesIntrinsic: { receiver: (e) => BYTES_RULES[e.method], args: "unreviewed" },
+  // `new Uint8Array(undefined)` is empty; Buffer.from refuses it.
+  bytesNew: { source: (e) => (e.bytesKind === "Buffer" ? BUFFER_FROM : e.source?.type.kind === "bytes" ? { zeros: 0 } : "made") },
+  bytesIntrinsic: { receiver: (e) => BYTES_RULES[e.method], args: (e, i) => bytesArgRule(e.method, i) },
   mapNew: { seed: "answers" },
   mapIntrinsic: { receiver: (e) => MAP_RULES[e.method], args: (e, i) => keyRule(e.method, e.receiver.type, i) },
-  setNew: { seed: "unreviewed" },
+  // (The lowering makes a missing seed an empty one.)
+  setNew: { seed: "made" },
   setIntrinsic: { receiver: (e) => SET_RULES[e.method], args: (e, i) => keyRule(e.method, e.receiver.type, i) },
   // Calls.
   call: { args: "moves" },
-  hostCall: { args: "unreviewed" },
+  // A string is not read yet.
+  hostCall: { args: (e, i) => (e.args[i]!.type.kind === "string" ? TEXT_TO_THE_HOST : TO_THE_HOST) },
   closure: {},
   // Read off the record's field by the call of a kept member alone, as a
   // callValue's callee is.
@@ -59,39 +63,45 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   callValue: { callee: "own", args: "moves" },
   selfRef: {},
   yieldExpr: { value: "moves" },
-  genResume: { gen: "unreviewed", arg: "moves" },
-  awaitExpr: { value: "unreviewed" },
+  // (A loop over one tests it before it begins.)
+  genResume: { gen: (e) => ({ read: e.mode }), arg: "moves" },
+  awaitExpr: { value: "answers" },
   awaitUnionExpr: { value: "scalar" },
-  newPromise: { executor: "unreviewed" },
+  newPromise: { executor: { text: "Promise resolver undefined is not a function" } },
   asyncDelegate: { executor: "made" },
   promiseWithResolvers: {},
   // Classes and records.
-  tupleOpen: { tuple: "unreviewed" },
+  tupleOpen: { tuple: "own" },
   tupleLength: { tuple: "own" },
   lengthHeld: { value: "moves" },
-  tupleCheck: { tuple: "unreviewed" },
+  tupleCheck: { tuple: "made" },
   new: { args: "moves" },
   classRef: {},
-  newValue: { callee: "unreviewed", args: "moves" },
-  instanceOfValue: { value: "unreviewed", classValue: "unreviewed" },
+  newValue: { callee: (e) => ("text" in e.missing ? { late: e.missing.text } : { late: e.missing.stop }), args: "moves" },
+  // (The lowering answers for a missing value: it is no instance.)
+  instanceOfValue: { value: "made", classValue: { late: INSTANCEOF_MSG } },
   upcast: { value: "moves" },
   promiseVoidWiden: { value: "moves" },
-  arityWiden: { value: "unreviewed" },
-  downcast: { value: "unreviewed" },
-  instanceOf: { value: "unreviewed" },
+  arityWiden: { value: "moves" },
+  // (A cast by the program's word: what reads a member of it asks again.)
+  downcast: { value: "moves" },
+  instanceOf: { value: "made" },
   virtualCall: { args: (_, i: number) => (i === 0 ? "own" : "moves") },
   typedIntegrity: { value: "unreviewed" },
-  typedLevel: { value: "unreviewed" },
+  // (Every guard, query and helper of ours tests the value ahead of its level.)
+  typedLevel: { value: "made" },
   recordProto: { value: "unreviewed" },
   copyOrigin: { value: "unreviewed", origin: "unreviewed" },
   voidResolve: { fn: "unreviewed", executor: "unreviewed" },
   typedDefined: { value: "unreviewed" },
-  arrExtras: { value: "unreviewed", table: "unreviewed" },
+  // (array-extras/ tests the array where the program names it.)
+  arrExtras: { value: "made", table: "scalar" },
   // The older tests cover a program's own classes, errors among them.
   fieldGet: { obj: (e) => (RUNTIME_ERROR_CLASSES.has(e.className) ? { read: e.field } : "own") },
   recordLit: { fields: "moves" },
   recordGet: { obj: "own" },
-  recordKeyGet: { obj: "unreviewed", key: "unreviewed" },
+  // Any access but the program's own is a walk of our lowering's, over a record it tested.
+  recordKeyGet: { obj: (e) => (e.written === true ? { key: "read" } : "made"), key: "made" },
   recordOvfKeys: { obj: "unreviewed" },
   recordOrder: { obj: "unreviewed" },
   // Dynamic values.
@@ -145,12 +155,12 @@ export const STMT_RULES: { [K in IrStmt["kind"]]: SlotRules<Extract<IrStmt, { ki
   for: { cond: "scalar" },
   switch: { disc: "unreviewed", cases: "unreviewed" },
   arraySet: { arr: "own", index: "scalar", value: "moves" },
-  bytesSet: { arr: "unreviewed", index: "scalar", value: "scalar" },
+  bytesSet: { arr: { element: "set" }, index: "scalar", value: "scalar" },
   forOf: { iterable: "unreviewed" },
   return: { value: "moves", park: "made" },
   fieldSet: { obj: "own", value: "moves" },
   recordSet: { obj: "own", value: "moves" },
-  recordKeySet: { obj: "unreviewed", key: "unreviewed", value: "moves" },
+  recordKeySet: { obj: (e) => (e.written === true ? { key: "set" } : "made"), key: "made", value: "moves" },
   recordKeyDelete: { obj: "unreviewed", key: "unreviewed" },
   recordOrderSet: { obj: "unreviewed", value: "moves" },
   break: {},

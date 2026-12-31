@@ -24,7 +24,7 @@ import { own } from "../own.js";
 import { typedCtorOfStatic } from "../typed-ctor-value.js";
 import { lowerRegexMemberRead } from "../regex/members.js";
 import { lowerBigIntStatsProperty } from "../lower-bigint.js";
-import { undefRecvGuardFor } from "./undef-guards.js";
+import { lowerMemberRecv, undefRecvGuardFor } from "./undef-guards.js";
 
 /** Property access on a string or array receiver: `.length` lowers to the
    * matching intrinsic; a bare method reference (`const f = s.slice` — a
@@ -206,16 +206,16 @@ import { undefRecvGuardFor } from "./undef-guards.js";
       // parser rejects IPv6 hosts — documented divergence — so the getter
       // never sees one).
       if (name === "username" || name === "password") {
-        const receiver = L.lowerExpr(expr.expression);
+        const receiver = lowerMemberRecv(L, expr);
         return { kind: "libCall", fn: name === "username" ? "url.username" : "url.password", args: [receiver], type: STRING, loc: locOf(expr) };
       }
       // port and origin (paperclip's stdlib batch 3; WasmGC lanes)
       if ((name === "port" || name === "origin") && L.sharedDynamic) {
-        const receiver = L.lowerExpr(expr.expression);
+        const receiver = lowerMemberRecv(L, expr);
         return { kind: "libCall", fn: name === "port" ? "url.port" : "url.origin", args: [receiver], type: STRING, loc: locOf(expr) };
       }
       if (name === "protocol" || name === "pathname" || name === "href" || name === "host" || name === "hostname" || name === "search" || name === "hash") {
-        const receiver = L.lowerExpr(expr.expression);
+        const receiver = lowerMemberRecv(L, expr);
         const fn =
           name === "protocol"
             ? "url.protocol"
@@ -236,7 +236,7 @@ import { undefRecvGuardFor } from "./undef-guards.js";
       // mutations through it re-serialize into the URL's query, so href
       // reflects immediately; Node's binding exactly).
       if (name === "searchParams") {
-        const receiver = L.lowerExpr(expr.expression);
+        const receiver = lowerMemberRecv(L, expr);
         return { kind: "libCall", fn: "url.searchParams", args: [receiver], type: SEARCH_PARAMS_T, loc: locOf(expr) };
       }
       if (name === "toString" || name === "toJSON") {
@@ -254,7 +254,7 @@ import { undefRecvGuardFor } from "./undef-guards.js";
       // The one data property; every method lowers at its CALL
       // (lowerSearchParamsMethodCall) — bare method references fence.
       if (name === "size") {
-        const receiver = L.lowerExpr(expr.expression);
+        const receiver = lowerMemberRecv(L, expr);
         return { kind: "libCall", fn: "sp.size", args: [receiver], type: F64, loc: locOf(expr) };
       }
       if (SEARCH_PARAMS_METHODS.has(name)) {
@@ -293,15 +293,15 @@ import { undefRecvGuardFor } from "./undef-guards.js";
       // the member fence.
       const loc = locOf(expr);
       if (name === "byteLength") {
-        const receiver = L.lowerExpr(expr.expression);
+        const receiver = lowerMemberRecv(L, expr);
         return { kind: "libCall", fn: "ab.byteLength", args: [receiver], type: F64, loc };
       }
       if (name === "maxByteLength") {
-        const receiver = L.lowerExpr(expr.expression);
+        const receiver = lowerMemberRecv(L, expr);
         return { kind: "libCall", fn: "ab.byteLength", args: [receiver], type: F64, loc };
       }
       if (name === "resizable" || name === "detached") {
-        const receiver = L.lowerExpr(expr.expression);
+        const receiver = lowerMemberRecv(L, expr);
         return {
           kind: "seqExpr",
           stmts: [{ kind: "exprStmt", expr: receiver, loc }],
@@ -316,7 +316,7 @@ import { undefRecvGuardFor } from "./undef-guards.js";
     if (kind === "bytes") {
       const loc = locOf(expr);
       if (name === "length" || name === "byteLength") {
-        const receiver = L.lowerExpr(expr.expression);
+        const receiver = lowerMemberRecv(L, expr);
         // An island handle behind a typed-array .d.ts surface: the engine
         // property read, exiting at the declared number type (the array
         // .length rule). Chain-handled reads stay jsval.
@@ -332,13 +332,13 @@ import { undefRecvGuardFor } from "./undef-guards.js";
         // SEMANTICS.md notes the divergence from Node's Buffer pooling),
         // the view's real offset for a DataView. A runtime read, so the
         // receiver's evaluation is never discarded.
-        const receiver = L.lowerExpr(expr.expression);
+        const receiver = lowerMemberRecv(L, expr);
         return { kind: "bytesIntrinsic", method: "byteOffset", receiver, args: [], type: F64, loc };
       }
       if (name === "buffer" && L.sharedDynamic) {
         // The WasmGC lanes: the view's whole storage as an ArrayBuffer
         // value (docs/design/arraybuffer.md).
-        const receiver = L.lowerExpr(expr.expression);
+        const receiver = lowerMemberRecv(L, expr);
         return { kind: "bytesIntrinsic", method: "buffer", receiver, args: [], type: ARRAYBUFFER_T, loc: locOf(expr) };
       }
       if (name === "buffer") {

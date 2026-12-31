@@ -18,6 +18,9 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
 import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
 import { noteLostDefault } from "../keep-default.js";
+import { probeLower } from "./probes.js";
+import { defaultInSlotMap, fillsMapSlot } from "./slot-map.js";
+import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from "./carried-tests.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
    * default (0, "", and false do not), and the right side evaluates lazily.
@@ -63,7 +66,7 @@ import { noteLostDefault } from "../keep-default.js";
       // checker's `any` for an absent key: the dynamic value).
       const whole = L.mapTypeOf(L.typeOf(expr));
       const right = whole !== null && whole.kind !== "void" ? L.lowerExprExpecting(expr.right, whole) : L.lowerExpr(expr.right);
-      if (left.kind === "unitLit" || droppableStatic(left)) return right;
+      if (left.kind === "unitLit" || droppableStatic(left)) return inPlaceOf(left, right);
       // (The guarded form: the receiver check's statements, then the unit;
       // likewise a comma expression ending in one, nested or not —
       // `(f(), (g(), undefined)) ?? x`, GH #163.)
@@ -102,6 +105,13 @@ import { noteLostDefault } from "../keep-default.js";
       L.implicitParamTypes !== null && (L.typeOf(expr).flags & ts.TypeFlags.Any) !== 0 && rest.length === 1
         ? rest[0]!
         : L.irTypeOf(expr);
+    // A literal on either side is built as the map the slot wants (#1323).
+    // Where none is, the default is lowered as ever, below, with its type.
+    if (rest.length === 1 && rest[0]!.kind === "record" && (type.kind === "record" || type.kind === "union") && !typeEquals(type, left.type) && fillsMapSlot(L, expr)) {
+      const built = probeLower(L, expr.right);
+      const inMap = built !== null ? defaultInSlotMap(L, expr, type, left, built, loc) : null;
+      if (inMap !== null) return inMap;
+    }
     if (typeEquals(type, left.type) || (rest.length === 1 && typeEquals(type, rest[0]!))) {
       const right = L.lowerExprExpecting(expr.right, type);
       return { kind: "nullish", left, right, type, loc };
@@ -125,7 +135,13 @@ import { noteLostDefault } from "../keep-default.js";
         const right = L.lowerExprExpecting(expr.right, type);
         if (droppableStatic(right)) {
           const helper = nullishRetagHelper(L, leftT, type, loc);
-          return { kind: "call", callee: helper, args: [left, right], type, loc };
+          // (The default's tests run as its evaluation would: not where the
+          // left is there.)
+          const there = (read: IrExpr): IrExpr => armPairs
+            .map(({ src }): IrExpr => ({ kind: "unionIsTag", unionId: leftT.unionId, tag: src, negated: false, value: read, type: BOOL, loc }))
+            .reduce((a, b) => ({ kind: "logical", op: "||", left: a, right: b, type: BOOL, loc }));
+          const args = carriesTests(right) ? [withTestBehind(L, left, (read) => testsWhere(there(read), null, right)), untested(right)] : [left, right];
+          return { kind: "call", callee: helper, args, type, loc };
         }
         const read = right.kind === "unionWrap" ? right.value : right;
         if (onlyRunsGetters(read) && comparedByValue(L, type) && !holdsNarrowing([left, right])) {

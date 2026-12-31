@@ -90,6 +90,11 @@ interface Contract {
   budget: { set: string; left: string } | null;
 }
 
+/** `actual` with the row's own directory left out of the places it names. */
+function rowRelative(actual: string, row: string): string {
+  return actual.replaceAll(`${row}/`, "");
+}
+
 /** `actual` with each integer that stands where `want` has a `?` token
  * replaced by `?` (lines and tokens matched by position; anything else is
  * left as it is, so a mismatch still shows in the diff). */
@@ -179,10 +184,10 @@ describe("library mode: rows match Node on V8 and wasmtime", () => {
       const contractPath = join(dir, "contract.json");
       writeFileSync(contractPath, JSON.stringify(contract));
       const want = existsSync(expectFile) ? readFileSync(expectFile, "utf8") : runNode(row, contractPath);
-      const v8 = runV8(row, res.binaryPath, contractPath);
+      const v8 = rowRelative(runV8(row, res.binaryPath, contractPath), row);
       expect(maskBudget(v8, want)).toBe(want);
       if (WASMTIME !== null) {
-        const wt = runWasmtime(row, res.binaryPath, contract, dir);
+        const wt = rowRelative(runWasmtime(row, res.binaryPath, contract, dir), row);
         expect(maskBudget(wt, want)).toBe(want);
         // the masked integers too: the count is the module's, not the engine's
         expect(wt).toBe(v8);

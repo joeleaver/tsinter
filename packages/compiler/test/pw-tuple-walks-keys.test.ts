@@ -286,6 +286,77 @@ setNum(out, Math.random() > 2 ? "step" : "snap", 42);
 console.log(out.snap, out.step);
 `,
   ),
+  row(
+    "PWT-F1 a map result cast to a tuple fills it, wherever the cast stands (GH #1318)",
+    `type P3 = [number, number, number];
+type S2 = readonly [a: string, b: string];
+interface Box { min: P3; max: P3 }
+const dbl = (x: number): number => x * 2;
+const at = (d: number): P3 => [d * 1.4, d + 0.6, 2];
+const way = [...Array(3).keys()].map((i) => at(i).map(Math.round) as P3);
+const ret = (p: P3): P3 => p.map((x, i) => x * 10 + i) as P3;
+const pair = <T, U>(p: [T, T], f: (x: T) => U): [U, U] => p.map((x) => f(x)) as [U, U];
+const t: P3 = [1, 2, 3];
+const u = t.map(dbl) as P3;
+const box: Box = { min: (u.map(dbl) as P3), max: t.map(dbl) as unknown as P3 };
+box.min = (box.min.map(dbl) as P3).map((x) => x + 1) as P3;
+u[0] = 50;
+console.log(way, JSON.stringify(way), ret(t), box, u, u.length, u === t, t);
+const names = [7, 8].map((n) => "n" + n) as [string, string] satisfies S2;
+const [x, y] = names;
+console.log(x, y, names, [0, 1, 2].map((k, i, all) => (5 >> k) & all.length) as P3);
+console.log(pair([1, 2], (n) => n + 1), pair(["a", "bb"], (s) => s.length)[1]);
+const none: number[] = [];
+try {
+  const w = t.map((v, i) => { console.log("call", v); if (i === 1) throw new Error("stop"); t[1] = 20; return none[0]!; }) as P3;
+  console.log(w);
+} catch (e) {
+  console.log((e as Error).message, t);
+}
+function total(l: readonly number[]): number { let n = 0; for (const v of l) n += v; return n; }
+console.log(total(t), total(ret(t)));
+`,
+  ),
+  row(
+    "PWT-F2 a list under a tuple type is read, written and measured as the list it is (GH #1318)",
+    `type P2 = [string, string];
+const lies = (x: string[]): x is P2 => x.length > 0;
+const f = (s: string): void => {
+  const xs = s.split("=");
+  console.log((xs as P2)[1], (xs as P2).length);
+  if (!lies(xs)) return;
+  for (let i = 0; i < x2(xs); i++) console.log(i, xs[i]);
+  xs[1] = "w";
+  xs[0] += "!";
+  console.log(xs[0], xs[1], xs.length, xs);
+};
+const x2 = (l: string[]): number => l.length;
+f("k=v");
+f("k");
+f("a=b=c");
+const [k, v] = "k".split("=") as P2;
+console.log(k, v, "k".split("=") as P2);
+`,
+  ),
+  // Compiled, the list would have these two run into the resized tuple, which
+  // stops the program (S115).
+  row(
+    "PWT-F3 a program that builds without a list under a tuple type runs as if it were not compiled (GH #1318)",
+    `const t: [number, number] = [1, 2];
+const xs = ["k", "v"];
+const o: { f: any } = { f: <T,>(q: T) => { const s = (xs as [string, string])[0]; const y: any = t; y.pop(); return s; } };
+if (o.f) o.f(1);
+console.log("end");
+`,
+  ),
+  row(
+    "PWT-F4 the same for the length of a missing list (GH #1318, GH #1385)",
+    `const t: [number, number] = [1, 2];
+const g = (k: number): string[] | undefined => (k ? ["k", "v"] : undefined);
+try { const n: number = (g(0) as [string, string]).length; void n; } catch { const y: any = t; y.pop(); }
+console.log("end");
+`,
+  ),
 ];
 
 const REFUSALS: { row: Row; expected: string }[] = [
@@ -328,6 +399,21 @@ const REFUSALS: { row: Row; expected: string }[] = [
     ),
     expected: "SC1090 'number' values where 'boolean' is expected",
   },
+  ...([
+    ["R1 the program resizes such a tuple through an array", "const l: number[] = t;\nconst u = t.map((x) => { l.length = 1; return x; }) as P3;", "SC2002"],
+    ["R2 the callback gets the array", "const u = t.map((x, i, all) => { all.pop(); return x; }) as P3;", "with a callback that takes the array"],
+    ["R3 the callback takes more than its type says", "const g = (x: number, i = 5): number => x + i;\nconst f: (x: number) => number = g;\nconst u = t.map(f) as P3;", "SC2002"],
+    ["R4 the callback is a function out of a list", "const fs: ((x: number) => number)[] = [(x) => x];\nconst u = t.map(fs[0]!) as P3;", "SC2002"],
+    ["R5 an unknown function gets the array", "const fs: ((l: number[]) => void)[] = [(l) => { l.pop(); }];\nconst u = t.map((x) => { fs[0]!(t); return x; }) as P3;", "SC2002"],
+    ["R6 the tuple is a copy of a list out of an any", "const q = [1, 2, 3];\nconst h = (a: any): P3 => a;\nconst u = h(q).map((x) => { q.pop(); return x; }) as P3;", "SC2002"],
+    ["R7 a list", "const u = [...t].map((x) => x) as P3;", "SC2002"],
+    ["R8 a literal with a spread", "const u = [...[1, 2], 3].map((x) => x) as P3;", "SC2002"],
+    ["R9 the tuple is parsed from JSON, and something else keeps it", "let keep: any;\nconst h = (): P3 => (keep = JSON.parse(\"[1,2,3]\"));\nconst u = h().map((x) => { keep.pop(); return x; }) as P3;", "SC2002"],
+    ["R10 a copy of the tuple under another type is resized", "const w: [number | string, number, number] = t;\nconst l: (number | string)[] = w;\nconst u = t.map((x) => { l.pop(); return x; }) as P3;", "SC2002"],
+  ] as const).map(([id, src, expected]) => ({
+    row: row(`PWT-F${id}: a map result cast to a tuple is refused (GH #1318)`, `type P3 = [number, number, number];\nconst t: P3 = [1, 2, 3];\n${src}\nconsole.log(u);\n`),
+    expected,
+  })),
 ];
 
 describe("tuple walks and literal-union record keys (Playweft boundSet, PR 2)", () => {

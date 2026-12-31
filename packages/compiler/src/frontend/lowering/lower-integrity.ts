@@ -42,6 +42,7 @@ import { pureReemittable } from "./exprs/operands.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import { noteBelow } from "./classes/late-classes.js";
 import type { Lowerer } from "./lowerer.js";
+import { afterStmts, runTests } from "./exprs/carried-tests.js";
 
 /** The level each mutator asks for (the stored level is one more). */
 const MUTATORS: Readonly<Record<string, 0 | 1 | 2>> = { preventExtensions: 0, seal: 1, freeze: 2 };
@@ -53,7 +54,7 @@ const cmp = (op: "===" | ">=" | "<", left: IrExpr, n: number, loc: SrcLoc): IrEx
 const and = (left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "logical", op: "&&", left, right, type: BOOL, loc });
 const or = (...parts: IrExpr[]): IrExpr => parts.reduce((left, right) => ({ kind: "logical", op: "||", left, right, type: BOOL, loc: left.loc }));
 const ternary = (cond: IrExpr, then: IrExpr, else_: IrExpr, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "ternary", cond, then, else_, type, loc });
-const seq = (stmts: IrStmt[], result: IrExpr): IrExpr => (stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc: result.loc });
+const seq = (stmts: IrStmt[], result: IrExpr): IrExpr => afterStmts(stmts, result, result.loc);
 
 /** A value that carries its own level. */
 const composite = (t: IrType): boolean => t.kind === "record" || t.kind === "object" || t.kind === "array";
@@ -206,7 +207,7 @@ function lowerTyped(L: Lowerer, call: ts.CallExpression, member: string): IrExpr
   const stmts: IrStmt[] = [];
   if (isPrimitive(t)) {
     if (level !== undefined) return value;
-    if (!pureReemittable(value)) stmts.push({ kind: "exprStmt", expr: value, loc });
+    stmts.push(...(pureReemittable(value) ? runTests(value) : [{ kind: "exprStmt" as const, expr: value, loc }]));
     return seq(stmts, primitiveAnswer(member, loc));
   }
   // The mutator evaluates its operand once and answers it: a freeze

@@ -39,6 +39,7 @@ import { internHelper } from "../stdlib-members/shared.js";
 import { noteKeyedIndex } from "./live.js";
 import { noteEnvDefine } from "../builtins/env-live.js";
 import { undefinedAsText } from "../exprs/undef-values.js";
+import { present } from "../exprs/present.js";
 import { exemptWrite } from "./writes.js";
 import { attrShapeOf, bool, cmp, declaredKeys, entryFlag, js, jsBool, jsKey, namesOneOf, not, num, ref, truthy } from "./table.js";
 
@@ -213,6 +214,7 @@ export function lowerRecordAttrsDefine(L: Lowerer, call: ts.CallExpression, memb
       attrs.push({ key: m.key, v });
     }
   }
+  stmts.push({ kind: "exprStmt", expr: present(L, r(), { text: "Object.defineProperty called on non-object" }), loc });
   if (lit === null && declared.length > 0) {
     stmts.push({ kind: "if", cond: namesOneOf(k(), declared, loc), then: [stopAt(L, call, `${what} with a key that is ${S160_WHAT} (SEMANTICS.md S160)`, loc)], else_: null, loc });
   }

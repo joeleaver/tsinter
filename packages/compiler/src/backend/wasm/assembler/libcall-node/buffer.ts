@@ -8,7 +8,7 @@ import type { WExpr } from "../../smb/wir.js";
 import { DK, DYN_KIND, DYN_NUM, OBJ_PROTO } from "../../dynb/layout.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
-import { concatOptionalLenHelper, pushMissingArg } from "../../typed/optional-args.js";
+import { concatCheckedHelper, concatOptionalLenHelper, pushMissingArg } from "../../typed/optional-args.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -267,13 +267,19 @@ export const libcallBufferPart = {
       // concatLenHelper's length check, which this defers to, fails only for
       // a total above 2^53 - 1; the shared check stands after it.
       this.walkExpr(e.args[0]!); // list
+      if (e.checked !== undefined) {
+        pushMissingArg(code);
+        code.call(concatCheckedHelper(this.bytesB));
+        this.emitPendingCheck();
+        return true;
+      }
       code.call(this.bytesB.concatHelper());
       return true;
     }
     if (e.fn === "buffer.concatLen") {
       this.walkExpr(e.args[0]!); // list
       this.walkExpr(e.args[1]!); // total
-      code.call(mayBeSlotUndef(e.args[1] as WExpr) ? concatOptionalLenHelper(this.bytesB) : this.bytesB.concatLenHelper());
+      code.call(e.checked !== undefined ? concatCheckedHelper(this.bytesB) : mayBeSlotUndef(e.args[1] as WExpr) ? concatOptionalLenHelper(this.bytesB) : this.bytesB.concatLenHelper());
       this.emitPendingCheck();
       return true;
     }

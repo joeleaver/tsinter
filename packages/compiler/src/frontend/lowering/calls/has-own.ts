@@ -30,6 +30,7 @@ import { asDynOperand } from "../exprs/unary.js";
 import { noteUndecided } from "../record-order/undecided.js";
 import { v8Callee } from "./call-printer.js";
 import { holdLengths } from "../tuple-length.js";
+import { afterStmts } from "../exprs/carried-tests.js";
 
 /** `r.hasOwnProperty(k)` on a RECORD receiver, inherited from
    * Object.prototype (the shape declares no member of that name): the
@@ -90,7 +91,7 @@ import { holdLengths } from "../tuple-length.js";
       });
     }
     const result: IrExpr = { kind: "call", callee: helper, args: [receiver, key], type: BOOL, loc };
-    return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BOOL, loc };
+    return afterStmts(stmts, result, loc);
   }
 
 /** `arr.hasOwnProperty(k)` on an ARRAY: its own keys are "length" and
@@ -151,7 +152,7 @@ import { holdLengths } from "../tuple-length.js";
       );
       result = or(result, named);
     }
-    return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BOOL, loc };
+    return afterStmts(stmts, result, loc);
   }
 
 /** Interned `%obj.hopShadow.<n>(r, msg)`: the index-signature record

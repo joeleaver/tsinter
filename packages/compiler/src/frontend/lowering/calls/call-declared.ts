@@ -17,8 +17,14 @@ import { armBindingCall } from "./arm-binding-calls.js";
 import { reconcileOverloadReturn } from "./call.js";
 import { callFunc } from "./call-value.js";
 import { structuralBindingCall } from "./structural-class.js";
+import type { FnSig } from "./params.js";
 import { spreadNeedsRuntimeArity } from "./spread-args.js";
 import { lowerCaughtPredicateCall } from "./type-tests.js";
+
+/** The call of the function `sig`. A generator function's always answers one,
+ * whatever its body does (exprs/surely-there.ts). */
+const declaredCall = (sig: FnSig, args: IrExpr[], loc: SrcLoc): IrExpr =>
+  ({ kind: "call", callee: sig.name, args, type: sig.returnType, ...(sig.generator !== undefined && sig.isAsync !== true ? { known: true as const } : {}), loc });
 
 /** Calls of a declared function by name: a type-guard call on a catch
  * binding, a mixin call in value position, and the direct call of a
@@ -81,7 +87,7 @@ export function lowerDeclaredFnCall(L: Lowerer, expr: ts.CallExpression, loc: Sr
         if (spec) return reconcileOverloadReturn(L, expr, spec);
         L.noteEdge(sig.name);
         const args = L.completeArgs(expr.arguments, sig.params, loc, expr);
-        return reconcileOverloadReturn(L, expr, { kind: "call", callee: sig.name, args, type: sig.returnType, loc });
+        return reconcileOverloadReturn(L, expr, declaredCall(sig, args, loc));
       }
       // An ambient `declare function` nothing defines: Node evaluates
       // the callee first and throws ReferenceError before any argument
@@ -182,7 +188,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       if (sig) {
         L.noteEdge(sig.name);
         const args = L.completeArgs(expr.arguments, sig.params, loc, expr);
-        return reconcileOverloadReturn(L, expr, { kind: "call", callee: sig.name, args, type: sig.returnType, loc });
+        return reconcileOverloadReturn(L, expr, declaredCall(sig, args, loc));
       }
       // `m.hypot(3, 4)` where the member is a const that is a Math method:
       // the method's direct call, as through its bare name (GH #1105).
@@ -237,7 +243,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
     if (sig) {
       L.noteEdge(sig.name);
       const args = L.completeArgs(expr.arguments, sig.params, loc, expr);
-      return reconcileOverloadReturn(L, expr, { kind: "call", callee: sig.name, args, type: sig.returnType, loc });
+      return reconcileOverloadReturn(L, expr, declaredCall(sig, args, loc));
     }
     let callee = L.lowerExpr(nameId);
     if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);

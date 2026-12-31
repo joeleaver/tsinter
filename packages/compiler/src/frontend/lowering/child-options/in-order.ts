@@ -19,6 +19,7 @@ import { programSpellsGetter } from "../exprs/operands.js";
 import { mayWriteBindings } from "../stmts/expr-statement-helpers.js";
 import { eachNode } from "../thenables/settle-points.js";
 import { isCopyHelper } from "../width-copy-tables.js";
+import { testedNow } from "../exprs/carried-tests.js";
 
 export interface OperandOrder {
   /** What runs before the call: the held values and the effects. */
@@ -54,7 +55,7 @@ export function operandOrder(L: Lowerer, call: ts.CallExpression, loc: SrcLoc, e
 }
 
 function holdIn(L: Lowerer, e: IrExpr, stmts: IrStmt[], loc: SrcLoc): IrExpr {
-  if (e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit") return e;
+  if (e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit") return testedNow(e, stmts);
   const t = L.declareHiddenLocal("%execopt", e.type);
   stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
   return { kind: "varRef", localId: t.id, type: e.type, loc };
@@ -194,7 +195,7 @@ export class ChildEnv {
   private object(e: IrExpr, stmts: IrStmt[]): IrExpr {
     const checked = e.kind === "dynCheck" || e.kind === "jsExit";
     const object = checked ? e.value : e;
-    if (readableLater(this.L, object)) return e;
+    if (readableLater(this.L, object)) return testedNow(e, stmts);
     let converts = false;
     eachNode(object, (n) => {
       converts ||= n["kind"] === "dynCheck" || n["kind"] === "jsExit" || (n["kind"] === "call" && isCopyHelper(n["callee"] as string));

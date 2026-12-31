@@ -7,8 +7,10 @@ import type { ClassIteratorInfo } from "../classes/iterators.js";
 import { BOOL, DYN, F64, IrExpr, IrRecordShape, IrStmt, IrType, JSVAL, STRING, arrayOf } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { strCharsCall } from "../containers/array-from.js";
+import { present, presentIterable } from "../exprs/present.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { tupleRestValue, applyBindingDefault, arrayPositionDefault } from "./binding-defaults.js";
+import { arrayBindingMessage } from "./iterable-pattern-text.js";
 import { patternBindingType } from "./destructure-common.js";
 import { dynamicWalkMayClose } from "../class-view-iter.js";
 import { lowerPatternWalk } from "./dynamic-walk.js";
@@ -27,7 +29,7 @@ export function lowerArrayBindingPattern(
   out: IrStmt[],
   dynSpell?: string,
 ): void {
-  emitNotIterableGuard(pattern, srcRef, srcType, out, dynSpell);
+  emitNotIterableGuard(L, pattern, srcRef, srcType, out);
   const tupleShape =
     srcType.kind === "record" ? L.shapes.get(srcType.shapeId) : undefined;
   if (srcType.kind === "record" && tupleShape?.tuple) {
@@ -62,18 +64,24 @@ export function lowerArrayBindingPattern(
 }
 
 /**
- * Unit U (SEMANTICS.md S119 (a)): a string or array source holding
+ * SEMANTICS.md S119 (a): a string, array, typed array or tuple holding
  * its slot's undefined is not iterable — V8's destructuring TypeError
- * (the identifier's spelling, else the runtime-kind wording) before
- * any position binds.
+ * (iterable-pattern-text.ts) before any position binds, or none does.
  */
 function emitNotIterableGuard(
+  L: Lowerer,
   pattern: ts.ArrayBindingPattern,
   srcRef: () => IrExpr,
   srcType: IrType,
   out: IrStmt[],
-  dynSpell: string | undefined,
 ): void {
+  const text = arrayBindingMessage(pattern);
+  if (srcType.kind === "bytes" || (srcType.kind === "record" && L.shapes.get(srcType.shapeId)?.tuple === true)) {
+    const loc = locOf(pattern);
+    const tested = presentIterable(L, srcRef(), text);
+    if (tested.kind === "present") out.push({ kind: "exprStmt", expr: tested, loc });
+    return;
+  }
   if ((srcType.kind === "string" || srcType.kind === "array") && mayHoldSlotUndef(srcRef())) {
     const loc = locOf(pattern);
     out.push({
@@ -84,7 +92,7 @@ function emitNotIterableGuard(
         value: {
           kind: "libCall",
           fn: "error.new",
-          args: [{ kind: "strLit", value: dynSpell ?? "undefined is not iterable (cannot read property Symbol(Symbol.iterator))", type: STRING, loc }],
+          args: [{ kind: "strLit", value: text, type: STRING, loc }],
           type: { kind: "object", className: "%TypeError" },
           loc,
         },
@@ -174,7 +182,7 @@ function lowerClassIterablePositions(
 ): void {
   const loc = locOf(pattern);
   const it = L.declareHiddenLocal("%dit", citPat.iterT);
-  out.push({ kind: "varDecl", localId: it.id, init: L.classIteratorOpenCall(citPat, srcRef(), loc), loc });
+  out.push({ kind: "varDecl", localId: it.id, init: L.classIteratorOpenCall(citPat, present(L, srcRef(), { text: arrayBindingMessage(pattern) }), loc), loc });
   const itRef = (): IrExpr => ({ kind: "varRef", localId: it.id, type: citPat.iterT, loc });
   for (const el of pattern.elements) {
     const stepLoc = locOf(el);
