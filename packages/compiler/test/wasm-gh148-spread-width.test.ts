@@ -168,6 +168,51 @@ const ROWS: Row[] = [
     src: "const o: any = JSON.parse('{\"a\":1,\"b\":\"x\",\"c\":2}');\nconst r: { a: number; b: string } = { ...o };\nr.a = 5;\nconsole.log(r.a, r.b, o.a);",
   },
   {
+    // GH #1330: the merge into a record of unknown members only reads its
+    // sources (FRESH, and the optional-member copy of `full`).
+    id: "GH148-27 a merge into a Readonly<Record<string, unknown>> beside a read through optional members runs",
+    src: `interface Row { best: number }
+type Book = { rows?: Record<string, Row> };
+type Full = { rows: Record<string, Row>; season: number };
+const bestIn = (b: Book, id: string): number => b.rows?.[id]?.best ?? 0;
+const FRESH: Full = { rows: {}, season: 0 };
+const setIt = (value: Readonly<Record<string, unknown>>): void => { console.log(JSON.stringify(value)); };
+const keep = (what: Partial<Full>): void => setIt({ ...FRESH, ...what });
+const full: Full = { ...FRESH, season: 2 };
+keep(full);
+console.log(bestIn(full, "a"));`,
+  },
+  {
+    id: "GH148-28 the same merge refuses where a part of its result is deleted from, which the source would keep",
+    src: `type Full = { r: { a?: number }; n: number };
+const merge = (what: Partial<Full>): Record<string, unknown> => ({ ...what });
+const full: Full = { r: { a: 2 }, n: 2 };
+const m = merge(full);
+delete (m["r"] as { a?: number }).a;
+console.log(JSON.stringify(full), JSON.stringify(m));`,
+    refused: /the slot would hold a COPY where JavaScript shares the object.*S125/,
+  },
+  {
+    id: "GH148-29 the same merge refuses where the width copy handed to it copies a list into an unknown member",
+    src: `type H = { at: number[]; m: number };
+type G = { at: unknown; m: number };
+const h: H = { at: [1], m: 1 };
+const merge = (p: Partial<G>): Record<string, unknown> => ({ ...p });
+const m = merge(h);
+h.at.push(2);
+console.log(JSON.stringify(m), JSON.stringify(h));`,
+    refused: /the slot would hold a COPY where JavaScript shares the object.*S125/,
+  },
+  {
+    // (Converting a long list would overflow the stack, past the `catch`.)
+    id: "GH148-30 the same merge refuses over a recursive type, however short the list",
+    src: `type N = { next?: N; v: number };
+const l: N = { v: 1, next: { v: 0 } };
+const merge = (p: Partial<N>): Record<string, unknown> => ({ ...p });
+try { console.log(Object.keys(merge(l)).length); } catch { console.log("caught"); }`,
+    refused: /it would be a COPY where JavaScript shares the object.*S125/,
+  },
+  {
     id: "GH148-12 the registered cost: a field write through the copy refuses although no run could tell",
     src: W + "const w: Wide = { b: 1, c: 2 };\nconst n: Narrow = { ...w, a: 3 };\nn.b = 7;\nconsole.log(n.b, w.b);",
     refused: COPY,

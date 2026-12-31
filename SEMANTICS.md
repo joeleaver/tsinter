@@ -11734,7 +11734,17 @@ where JavaScript shares the object, and …") when the program could tell:
 - a write through the copy, or a write to the original (or anything a
   deep copy copied from it) while the copy is still held;
 - an identity test on the copy's type, or between dynamic values one of
-  which may be the copy;
+  which may be the copy; `v === null` and `v !== undefined` on a dynamic `v`
+  count as one, though no copy answers them differently, and the arguments of a
+  spread into a record with an index signature (`{ ...p }` as a `Record<string,
+  unknown>`) count as written, though it only reads them. A program refused with
+  both counted is compiled again without them (GH #1330), and that is used if
+  every operation in it is one this analysis knows to be counted or harmless
+  (`width-unseen.ts`); any other keeps the refusal, even where it stands only
+  in a generic function in an `any` slot (S165). It also stays where a value of
+  a recursive type is copied or crosses, however short the value, where a copy
+  made by a width copy is copied again, and where a part is copied without
+  being judged on its own;
 - on a dynamic side, a write counts when its receiver may be the copy
   (an in-crossing) or the value a copy was taken from (an out-crossing).
   "May be" is a unification over the program's dynamic values: bindings,
