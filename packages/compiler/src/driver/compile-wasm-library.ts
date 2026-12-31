@@ -103,10 +103,10 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
         return fail([checkerPanicDiag(e.message.split("\n", 1)[0]!, entryLoc)]);
       }
       noteAdded(added, lowered, () => fe.sourceTexts());
-      if (lowered.module === null) return fail(lowered.diagnostics);
       const entry: LibraryEntry = { profile, host, exportNames, entryInfo, constants, entryLoc };
       const first = lowered.uncorrected;
       if (first !== undefined && !correctedBuilds(lowered, first, fe.sourceTexts(), (m) => setLibraryBoundary(m, entry).length === 0)) lowered = first;
+      if (lowered.module === null) return fail(lowered.diagnostics);
       plain = first === lowered || first === undefined ? plainFirst(lowered) : null;
       // (Of kept defaults that fail, the next module is the one without them.)
       took.genericValues = (plain ?? lowered).withoutGenericValues !== undefined;
