@@ -3,7 +3,7 @@
  * view container calls. */
 import { isUndefExpr } from "../exprs/undef-values.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
-import { plainFieldPresent } from "../exprs/holes.js";
+import { plainFieldListed } from "../exprs/holes.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { noteViewed } from "../record-order/live.js";
 import { orderedShape } from "../record-order/shape.js";
@@ -199,7 +199,7 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
         });
       } else {
         // S119 (i): a missing key is no own key of the view either.
-        const present = plainFieldPresent({ kind: "recordGet", obj: x(), shapeId: shape.id, field: f.name, type: ft, loc }, loc);
+        const present = plainFieldListed({ kind: "recordGet", obj: x(), shapeId: shape.id, field: f.name, type: ft, loc }, loc);
         fastKeys.push(present === null ? push : { kind: "if", cond: present, then: [push], else_: null, loc });
       }
     }

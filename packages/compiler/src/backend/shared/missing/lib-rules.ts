@@ -42,7 +42,7 @@ export const NO_REFERENCE = [
   "process.onRejectionHandled", "process.offRejectionHandled", "process.onWarning", "process.offWarning", "process.emitWarning", "async.awaitDyn",
   "async.hop", "als.new", "als.get", "als.run", "als.exitRun", "als.enterWith", "als.disable", "dc.chanBindStore", "dc.chanUnbindStore",
   "dc.chanRunStores", "number.isFinite", "number.isNaN", "number.isInteger", "number.isSafeInteger", "date.now", "date.toISOString",
-  "date.tzOffsetMin", "ab.new", "typed.newFromDyn", "date.utc", "fs.readFdSyncBytes", "process.isTTY", "undef.fieldAbsent", "process.columns",
+  "date.tzOffsetMin", "ab.new", "typed.newFromDyn", "date.utc", "fs.readFdSyncBytes", "process.isTTY", "undef.fieldAbsent", "undef.fieldUnlisted", "undef.fieldMark", "process.columns",
   "process.stdinDestroy", "process.stdinSetRawMode", "sym.newAnon", "big.fromNum",
 ] as const satisfies readonly IrLibFn[];
 

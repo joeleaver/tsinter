@@ -33,7 +33,7 @@ import {
   BOOL, STRING, VOID,
   type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
-import { isPlainField } from "../../ir/copied-keys.js";
+import { type IrKeyQuestion, isKeyQuestion, isPlainField } from "../../ir/copied-keys.js";
 import { dualMembersOf } from "./dual-shape.js";
 import { strictAt } from "./integrity-writes.js";
 import type { Lowerer } from "./lowerer.js";
@@ -152,12 +152,12 @@ function writeHelper(cx: DualCx, shapeId: string, field: string, type: IrType, s
 }
 
 /** The field read under a key-presence test: a test L.markPresence marked,
- * or plainFieldPresent's `undef.fieldAbsent(isUndef(o.x))`. Null for any
+ * or a question of its key (IrKeyQuestion, over `isUndef(o.x)`). Null for any
  * other node. */
 function presenceRead(cx: DualCx, e: IrExpr): (IrExpr & { kind: "recordGet" }) | null {
   let value: IrExpr | undefined;
   if (e.kind === "unionIsTag" && cx.L.presenceTests.has(e)) value = e.value;
-  else if (e.kind === "libCall" && e.fn === "undef.fieldAbsent" && e.args[0]?.kind === "isUndef") value = e.args[0].operand;
+  else if (e.kind === "libCall" && isKeyQuestion(e.fn) && e.args[0]?.kind === "isUndef") value = e.args[0].operand;
   return value?.kind === "recordGet" ? value : null;
 }
 
@@ -169,7 +169,7 @@ function presenceHelper(cx: DualCx, test: IrExpr, read: IrExpr & { kind: "record
   const shape = cx.L.shapes.get(shapeId)!;
   const recT: IrType = { kind: "record", shapeId };
   const absence = test.kind === "libCall";
-  return lift(cx.L, `dual.${absence ? "a" : "p"}:${shapeId}:${field}`, [{ id: "o.0", type: recT }], BOOL, loc, () => {
+  return lift(cx.L, `dual.${test.kind === "libCall" ? test.fn : "p"}:${shapeId}:${field}`, [{ id: "o.0", type: recT }], BOOL, loc, () => {
     const o = ref("o.0", recT, loc);
     const isSet = (slot: string): IrExpr =>
       not(isUndef({ kind: "recordGet", obj: o, shapeId, field: slot, type: slotOf(shape, slot), loc }, loc), loc);
@@ -205,7 +205,8 @@ function rewriteExpr(cx: DualCx, r: Record<string, unknown>): IrExpr | null {
       if (!dualsOf(cx, e.shapeId).has(e.field)) return null;
       // A copy of the key hands its question on with the call.
       const { shapeId } = e;
-      const asks = e.spreadCopy !== true || !isPlainField(e.type) ? {} : { copiesKey: { shapeId, asks: presenceHelper(cx, { kind: "libCall", fn: "undef.fieldAbsent", args: [isUndef(e, e.loc)], type: BOOL, loc: e.loc }, e) } };
+      const ask = (fn: IrKeyQuestion): string => presenceHelper(cx, { kind: "libCall", fn, args: [isUndef(e, e.loc)], type: BOOL, loc: e.loc }, e);
+      const asks = e.spreadCopy !== true || !isPlainField(e.type) ? {} : { copiesKey: { shapeId, asks: { "undef.fieldMark": ask("undef.fieldMark"), "undef.fieldUnlisted": ask("undef.fieldUnlisted") } } };
       return { kind: "call", callee: readHelper(cx, shapeId, e.field, e.type, e.loc), args: [e.obj], type: e.type, ...asks, loc: e.loc };
     }
     case "recordKeyGet": {

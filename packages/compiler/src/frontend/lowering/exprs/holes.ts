@@ -1,7 +1,7 @@
 /* Array hole fences and field-presence tests. */
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, SrcLoc, UNDEFINED_T, typeKey } from "../../../ir/nodes.js";
-import { isPlainField } from "../../../ir/copied-keys.js";
+import { type IrKeyQuestion, isPlainField } from "../../../ir/copied-keys.js";
 import { isUndefExpr } from "./undef-values.js";
 
 /** Unit U (SEMANTICS.md S119): the loud fence of an operation where Node
@@ -71,24 +71,28 @@ export function holeFencedArray(L: Lowerer, recv: IrExpr, what: string, loc: Src
  * stored 2's method. The operand passes through an interned
  * `%undef.recv.<n>(x)` check helper. */
 /** Unit U (SEMANTICS.md S119 (i)): is this plain-typed record field an own
- * key? A checked dynamic value can fill a required field from a key it
+ * key? (What lists a record's keys in their order asks plainFieldListed.) A checked dynamic value can fill a required field from a key it
  * lacks, and the slot's undefined cannot tell that from an explicit one;
  * the record does (backend/wasm/assembler/record/lacking.ts). Null where
  * the question does not arise. */
-export function plainFieldPresent(read: IrExpr, loc: SrcLoc): IrExpr | null {
+export function plainFieldPresent(read: IrExpr, loc: SrcLoc, fn: IrKeyQuestion = "undef.fieldAbsent"): IrExpr | null {
   if (!isPlainField(read.type)) return null;
   return {
     kind: "unary",
     op: "!",
-    operand: { kind: "libCall", fn: "undef.fieldAbsent", args: [isUndefExpr(read, false, loc)], type: BOOL, loc },
+    operand: { kind: "libCall", fn, args: [isUndefExpr(read, false, loc)], type: BOOL, loc },
     type: BOOL,
     loc,
   };
 }
 
+/** The same for a list of the record's keys, in the order of its type: a key
+ * created out of that order stops by name. */
+export const plainFieldListed = (read: IrExpr, loc: SrcLoc): IrExpr | null => plainFieldPresent(read, loc, "undef.fieldUnlisted");
+
 /** Does a record field read in a spread supply the key? An optional field
- * holding undefined does not, and a plain field answers through the S119
- * (i) flags. Null where the field is always present. */
+ * holding undefined does not, and a plain field answers through the
+ * record (S119 (i)). Null where the field is always present. */
 export function spreadFieldPresent(L: Lowerer, read: IrExpr & { kind: "recordGet" }, loc: SrcLoc): IrExpr | null {
   const t = read.type;
   if (t.kind === "union") {

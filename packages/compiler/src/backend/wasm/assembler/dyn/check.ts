@@ -234,8 +234,7 @@ export const dynCheckPart = {
               // as the field's own undefined, as Node's does.
               put(f.name, slot, () => this.emitSlotUndef(f.type, loc, c));
               if (parts !== null && isPlainField(f.type)) {
-                c.i32Const(1);
-                parts.absent(f.name);
+                parts.missing(f.name);
               }
             } else {
               // Missing and required: the failure names the FIELD's path

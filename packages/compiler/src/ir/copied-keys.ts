@@ -48,3 +48,10 @@ export function markWritten(value: IrExpr): IrExpr {
   visit(value);
   return value;
 }
+
+/** The questions about a plain field's key (ir/nodes/lib-fn/date-bytes.ts). */
+export type IrKeyQuestion = "undef.fieldAbsent" | "undef.fieldUnlisted" | "undef.fieldMark";
+
+export function isKeyQuestion(fn: string): fn is IrKeyQuestion {
+  return fn === "undef.fieldAbsent" || fn === "undef.fieldUnlisted" || fn === "undef.fieldMark";
+}

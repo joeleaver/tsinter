@@ -26,7 +26,7 @@ import {
   emptyOrder,
 } from "./ir.js";
 import { dispatch } from "./key-walk.js";
-import { testable, undefTest, orderedShape, orderFields, fastPresent, lift } from "./shape.js";
+import { testable, undefTest, orderedShape, orderFields, fastListed, lift } from "./shape.js";
 import { addKey, materializeHelper } from "./writes.js";
 
 /** The order an object literal's own keys take when the literal spells
@@ -239,7 +239,7 @@ export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts:
         srcFields.forEach((sf) => {
           const ti = target(sf);
           if (ti < 0) return;
-          const has = fastPresent(sf, src, part.shapeId, loc);
+          const has = fastListed(sf, src, part.shapeId, loc);
           body.push(...(has === null ? add(ti) : [ifThen(has, add(ti), loc)]));
         });
       }

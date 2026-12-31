@@ -4,13 +4,18 @@
  * A plain field's slot holds the same undefined for a key that was stored so
  * and for one that is not there. A record made without some of its keys is
  * therefore of a struct type of its own, a subtype of its shape's: the same
- * fields, then one i32 of "missing" bits for every 32 fields. The key of a
- * field is missing if its slot holds undefined AND the record is of that
- * subtype AND its bit is set. Everything else is there, so a store nobody
- * noted is right, and a record that lacks nothing costs nothing.
+ * fields, then the marks, two bits a field (KEY_MISSING, KEY_LATE), sixteen
+ * fields to an i32. The key of a field is missing if its slot holds undefined
+ * AND the record is of that subtype AND its mark says so. Everything else is
+ * there, so a store nobody noted is right, and a record that lacks nothing
+ * costs nothing.
  *
  * Being of the subtype never means that a key is missing, and the subtype is
- * open: ask with a type test and the bit, never by comparing types.
+ * open: ask with a type test and the mark, never by comparing types.
+ *
+ * A key that a store of undefined creates late comes last in Node, and here
+ * at its type's place (SEMANTICS.md S041). Where another key follows it there,
+ * the store marks it late, and what lists the record's keys stops by name.
  *
  * `lackingStruct` is the one way to the subtype. Code that leaves something out
  * because no record of a shape lacks a key asks `mayLack` first; where such a
@@ -20,8 +25,10 @@
  * share theirs.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { IrRecordShape, IrType, SrcLoc } from "../../../../ir/nodes.js";
-import { isPlainField } from "../../../../ir/copied-keys.js";
+import { type IrRecordShape, type IrType, isArrayIndexKey, isUnitType, recordOrderFields, type SrcLoc } from "../../../../ir/nodes.js";
+import { type IrKeyQuestion, isPlainField } from "../../../../ir/copied-keys.js";
+import { DK, DYN_KIND } from "../../dynb/layout.js";
+import { NLIVE } from "../../map/layout.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
@@ -68,21 +75,49 @@ export type AskedField =
   | { read: WExpr & { kind: "recordGet" } }
   | { local: number; info: RecordInfo; shapeId: string; field: string; type: IrType };
 
-/** The field `undef.fieldAbsent` asks about: its argument is `isUndef` of the
+/** The field an IrKeyQuestion asks about: its argument is `isUndef` of the
  * field's read (the frontend's plainFieldPresent and dual-pass.ts's
  * presenceHelper; key-copies.ts). */
 export function askedField(arg: WExpr): AskedField {
   const read = arg.kind === "isUndef" ? (arg.operand as WExpr) : null;
-  if (read?.kind !== "recordGet") throw new Error(`wasm emitter bug: undef.fieldAbsent asked of ${(read ?? arg).kind}, not of a record's field`);
+  if (read?.kind !== "recordGet") throw new Error(`wasm emitter bug: a question of a key asked of ${(read ?? arg).kind}, not of a record's field`);
   return { read };
 }
 
-/** A field's bit: which word past the shape's own fields, and where in it. */
-function keyBit(info: RecordInfo, field: string): { word: number; mask: number } {
+/** A field's mark: its key is not there (while the slot holds undefined). */
+const KEY_MISSING = 1;
+/** Its key is there, created with undefined after one that follows it in the
+ * type. */
+const KEY_LATE = 2;
+
+/** Where a field's mark is: which word past the shape's own fields, and how
+ * far up in it. */
+function keyMark(info: RecordInfo, field: string): { word: number; shift: number } {
   const at = info.tuple ? Number(field) : info.fieldIndex.get(field);
   if (at === undefined) throw new Error(`wasm emitter bug: record field ${field} not on its shape`);
-  return { word: at >> 5, mask: (1 << (at & 31)) | 0 };
+  return { word: at >> 4, shift: (at & 15) * 2 };
 }
+
+const markWords = (shape: IrRecordShape): number => Math.ceil(shape.fields.length / 16);
+
+/** The fields listed after `field`: a key of it created after one of theirs
+ * is out of its place. None after an integer-like key, which Node sorts too. */
+function listedAfter(shape: IrRecordShape, field: string): IrRecordShape["fields"] {
+  if (shape.tuple === true || isArrayIndexKey(field)) return [];
+  const listed = recordOrderFields(shape);
+  const at = listed.findIndex((f) => f.name === field);
+  return at < 0 ? [] : listed.slice(at + 1);
+}
+
+/** What a question wants to know of a plain field: is its key missing (0 or
+ * 1); the same from what lists the keys in their order, which stops at a late
+ * one; or its mark, for a copy. */
+export type KeyQuestion = "missing" | "listed" | "mark";
+export const KEY_QUESTIONS: Readonly<Record<IrKeyQuestion, KeyQuestion>> = {
+  "undef.fieldAbsent": "missing",
+  "undef.fieldUnlisted": "listed",
+  "undef.fieldMark": "mark",
+};
 
 /** Can the value put into a slot be its undefined? */
 function mayBeUndef(v: WExpr): boolean {
@@ -112,7 +147,7 @@ export class RecordParts {
     private readonly shape: IrRecordShape,
     private readonly newLocal: (t: ValType) => number,
   ) {
-    for (let i = 0; i < Math.ceil(shape.fields.length / 32); i++) {
+    for (let i = 0; i < markWords(shape); i++) {
       this.words.push(newLocal(I32));
       c.i32Const(0);
       c.localSet(this.words[i]!);
@@ -132,11 +167,11 @@ export class RecordParts {
     this.c.localSet(this.values.get(field)!);
   }
 
-  /** [i32] → []: the key is missing where it is 1. */
-  absent(field: string): void {
-    const { word, mask } = keyBit(this.info, field);
-    this.c.i32Const(mask);
-    this.c.i32Mul();
+  /** [the field's mark] → []. */
+  mark(field: string): void {
+    const { word, shift } = keyMark(this.info, field);
+    this.c.i32Const(shift);
+    this.c.i32Shl();
     this.c.localGet(this.words[word]!);
     this.c.i32Or();
     this.c.localSet(this.words[word]!);
@@ -145,6 +180,12 @@ export class RecordParts {
   /** [] → [the map of the keys the type does not name]. */
   overflowMap(): void {
     this.c.localGet(this.overflow!);
+  }
+
+  /** The key is missing. */
+  missing(field: string): void {
+    this.c.i32Const(KEY_MISSING);
+    this.mark(field);
   }
 
   /** [] → [record]. */
@@ -200,7 +241,7 @@ export const recordLackingPart = {
     if (use === "made") this.lacking.makes(base);
     let made = this.lacking.types.get(base);
     if (made === undefined) {
-      const words = Array.from({ length: Math.ceil(shape.fields.length / 32) }, () => ({ storage: I32, mutable: true }));
+      const words = Array.from({ length: markWords(shape) }, () => ({ storage: I32, mutable: true }));
       this.mb.openStruct(base);
       made = this.mb.subStructType(`lacking:${base}`, [...this.mb.structFields(base), ...words], base, false);
       this.lacking.types.set(base, made);
@@ -214,54 +255,128 @@ export const recordLackingPart = {
     return this.undefSlots && this.lacking.may(recordAllocStruct(info), shapeId);
   },
 
-  /** `%w.lack.has|clear.<type>.<word>`: (record, bit) → is the bit set, or
-   * → (), the bit cleared. Any record of the shape, null too. */
-  lackingBitFn(what: "has" | "clear", info: RecordInfo, shape: IrRecordShape, word: number): number {
+  /** The body of a function (record, …) → results that has something to do
+   * only for a record of the subtype: `then` with the record in the local it
+   * is given, `other` for any other, null too. */
+  lackingFn(name: string, info: RecordInfo, shape: IrRecordShape, params: ValType[], results: ValType[], then: (c: Code, own: number, lack: number) => void, other: (c: Code) => void): number {
     const lack = this.lackingStruct(info, shape, "asked");
-    const key = `${what}.${lack}.${word}`;
-    const hit = this.lackingBitFns.get(key);
+    const key = `%w.lack.${name}.${lack}`;
+    const hit = this.lackingFns.get(key);
     if (hit !== undefined) return hit;
-    const slot = this.mb.structFields(recordAllocStruct(info)).length + word;
-    const rec: ValType = { kind: "ref", nullable: true, typeIndex: info.struct };
-    const idx = this.mb.declareFunc(this.mb.funcType([rec, I32], what === "has" ? [I32] : []), `%w.lack.${key}`);
-    this.lackingBitFns.set(key, idx);
+    const idx = this.mb.declareFunc(this.mb.funcType([{ kind: "ref", nullable: true, typeIndex: info.struct }, ...params], results), key);
+    this.lackingFns.set(key, idx);
     const c = new Code();
-    const own: ValType = { kind: "ref", nullable: true, typeIndex: lack };
-    const push = (): void => {
-      c.localGet(2);
-      c.structGet(lack, slot);
-      c.localGet(1);
-    };
+    const own = 1 + params.length;
     c.localGet(0);
     c.refTest(lack);
-    if (what === "has") c.ifResult(I32);
+    if (results.length > 0) c.ifResult(results[0]!);
     else c.ifVoid();
     c.localGet(0);
     c.refCast(lack);
-    c.localSet(2);
-    if (what === "has") {
-      push();
-      c.i32And();
-      c.i32Const(0);
-      c.i32Ne();
-      c.else_();
-      c.i32Const(0);
-    } else {
-      c.localGet(2);
-      push();
-      c.i32Const(-1);
-      c.i32Xor();
-      c.i32And();
-      c.structSet(lack, slot);
-    }
+    c.localSet(own);
+    then(c, own, lack);
+    c.else_();
+    other(c);
     c.end();
-    this.mb.setBody(idx, [own], c.bytes());
+    this.mb.setBody(idx, [{ kind: "ref", nullable: true, typeIndex: lack }], c.bytes());
     return idx;
   },
 
-  /** Is the key of the plain field missing? Leaves 0 or 1. Everything that
-   * asks does it here. */
-  emitFieldAbsent(asked: AskedField, into?: Code): void {
+  /** [record of the subtype in `own`] → [a field's mark]. */
+  emitMark(c: Code, info: RecordInfo, own: number, lack: number, field: string): void {
+    const { word, shift } = keyMark(info, field);
+    c.localGet(own);
+    c.structGet(lack, this.mb.structFields(recordAllocStruct(info)).length + word);
+    c.i32Const(shift);
+    c.i32ShrU();
+    c.i32Const(KEY_MISSING | KEY_LATE);
+    c.i32And();
+  },
+
+  /** `%w.lack.mark.<field>`: (record) → the field's mark. */
+  lackingMarkFn(info: RecordInfo, shape: IrRecordShape, field: string): number {
+    const { word, shift } = keyMark(info, field);
+    return this.lackingFn(`mark.${word}.${shift}`, info, shape, [], [I32], (c, own, lack) => this.emitMark(c, info, own, lack, field), (c) => c.i32Const(0));
+  },
+
+  /** [] → [has the record in `rec` a key listed after `field`]. */
+  emitHasKeyAfter(c: Code, info: RecordInfo, shape: IrRecordShape, field: string, rec: number): void {
+    let some = 0;
+    for (const f of listedAfter(shape, field)) {
+      if (isPlainField(f.type)) {
+        this.emitFieldAbsent({ local: rec, info, shapeId: shape.id, field: f.name, type: f.type }, "missing", c);
+        c.i32Eqz();
+      } else if (f.optional === true && !isUnitType(f.type)) {
+        c.localGet(rec);
+        emitRecordFieldGet(c, info, f.name);
+        if (f.type.kind === "union") this.emitIsUndefOnStack(f.type, c);
+        else {
+          c.structGet(this.dyn.dynT(), DYN_KIND);
+          c.i32Const(DK.UNDEF);
+          c.i32Eq();
+        }
+        c.i32Eqz();
+      } else if (f.optional === true) continue;
+      else c.i32Const(1);
+      if (some++ > 0) c.i32Or();
+    }
+    if (info.overflow !== null) {
+      c.localGet(rec);
+      c.structGet(info.struct, info.fieldIndex.size);
+      c.structGet(info.overflow.struct, NLIVE);
+      if (some++ > 0) c.i32Or();
+    }
+    if (some === 0) c.i32Const(0);
+  },
+
+  /** `%w.lack.listed.<shape>.<field>`: (record) → is the key missing? It stops
+   * at one out of its place. */
+  lackingListedFn(info: RecordInfo, shape: IrRecordShape, field: string): number {
+    return this.lackingFn(`listed.${shape.id}.${field}`, info, shape, [], [I32], (c, own, lack) => {
+      this.emitMark(c, info, own, lack, field);
+      c.i32Const(KEY_LATE);
+      c.i32Eq();
+      c.ifVoid();
+      this.emitHasKeyAfter(c, info, shape, field, own);
+      c.ifVoid();
+      this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, `listing the keys of a record whose missing key '${field}' was created later, with undefined, is not supported yet (SEMANTICS.md S119 (i))`));
+      c.end();
+      c.end();
+      this.emitMark(c, info, own, lack, field);
+      c.i32Const(KEY_MISSING);
+      c.i32And();
+    }, (c) => c.i32Const(0));
+  },
+
+  /** `%w.lack.stored.<shape>.<field>`: (record) → (), after a store of
+   * undefined: a key that was missing is there now, perhaps late. */
+  lackingStoredFn(info: RecordInfo, shape: IrRecordShape, field: string): number {
+    const { word, shift } = keyMark(info, field);
+    return this.lackingFn(`stored.${shape.id}.${field}`, info, shape, [], [], (c, own, lack) => {
+      const slot = this.mb.structFields(recordAllocStruct(info)).length + word;
+      this.emitMark(c, info, own, lack, field);
+      c.i32Const(KEY_MISSING);
+      c.i32Eq();
+      c.ifVoid();
+      // KEY_MISSING xor (KEY_MISSING | KEY_LATE) is KEY_LATE; with itself, 0.
+      c.localGet(own);
+      c.localGet(own);
+      c.structGet(lack, slot);
+      this.emitHasKeyAfter(c, info, shape, field, own);
+      c.ifResult(I32);
+      c.i32Const(((KEY_MISSING | KEY_LATE) << shift) | 0);
+      c.else_();
+      c.i32Const(KEY_MISSING << shift);
+      c.end();
+      c.i32Xor();
+      c.structSet(lack, slot);
+      c.end();
+    }, () => {});
+  },
+
+  /** Is the key of the plain field missing? Leaves 0 or 1, or its mark.
+   * Everything that asks does it here. */
+  emitFieldAbsent(asked: AskedField, question: KeyQuestion, into?: Code): void {
     const code = into ?? this.fn.code;
     if ("local" in asked) {
       const { info, shapeId, field, type, local } = asked;
@@ -271,7 +386,7 @@ export const recordLackingPart = {
       }
       code.localGet(local);
       emitRecordFieldGet(code, info, field);
-      this.emitAbsentIfUndef(code, info, shapeId, field, type, local);
+      this.emitAbsentIfUndef(code, info, shapeId, field, type, local, question);
       return;
     }
     const { read } = asked;
@@ -300,26 +415,33 @@ export const recordLackingPart = {
     if (lacks) {
       if (maybeNone) {
         this.openIfResult(I32);
-        code.i32Const(1);
+        code.i32Const(KEY_MISSING);
         code.else_();
       }
       code.localGet(o);
       if (info.tuple) this.emitTupleGetInline(info, read.field, read.single === true);
       else emitRecordFieldGet(code, info, read.field);
-      this.emitAbsentIfUndef(code, info, read.shapeId, read.field, read.type, o);
+      this.emitAbsentIfUndef(code, info, read.shapeId, read.field, read.type, o, question);
       if (maybeNone) this.close();
     }
     this.releaseScratch(rt, o);
   },
 
-  /** [the field's value] → [is its key missing in the record in `rec`]. */
-  emitAbsentIfUndef(code: Code, info: RecordInfo, shapeId: string, field: string, type: IrType, rec: number): void {
-    const { word, mask } = keyBit(info, field);
+  /** [the field's value] → [the question's answer for the record in `rec`]. */
+  emitAbsentIfUndef(code: Code, info: RecordInfo, shapeId: string, field: string, type: IrType, rec: number, question: KeyQuestion): void {
+    const shape = this.recordShapes.get(shapeId)!;
     this.emitIsUndefOnStack(type, code);
     code.ifResult(I32);
     code.localGet(rec);
-    code.i32Const(mask);
-    code.call(this.lackingBitFn("has", info, this.recordShapes.get(shapeId)!, word));
+    if (question === "listed" && (listedAfter(shape, field).length > 0 || info.overflow !== null)) {
+      code.call(this.lackingListedFn(info, shape, field));
+    } else {
+      code.call(this.lackingMarkFn(info, shape, field));
+      if (question !== "mark") {
+        code.i32Const(KEY_MISSING);
+        code.i32And();
+      }
+    }
     code.else_();
     code.i32Const(0);
     code.end();
@@ -333,13 +455,11 @@ export const recordLackingPart = {
   /** After a store of the value in `value`: an undefined one leaves the key
    * there all the same. (Any other shows it by itself.) */
   emitKeyStored(code: Code, info: RecordInfo, shapeId: string, field: string, type: IrType, rec: number, value: number): void {
-    const { word, mask } = keyBit(info, field);
     code.localGet(value);
     this.emitIsUndefOnStack(type, code);
     code.ifVoid();
     code.localGet(rec);
-    code.i32Const(mask);
-    code.call(this.lackingBitFn("clear", info, this.recordShapes.get(shapeId)!, word));
+    code.call(this.lackingStoredFn(info, this.recordShapes.get(shapeId)!, field));
     code.end();
   },
 
@@ -371,7 +491,7 @@ export const recordLackingPart = {
     for (const f of e.fields) {
       if (f.absent === undefined) continue;
       this.walkExpr(f.absent);
-      parts.absent(f.name);
+      parts.mark(f.name);
     }
     parts.make();
     for (const [t, l] of held.reverse()) this.releaseScratch(t, l);
@@ -398,8 +518,8 @@ export const recordLackingPart = {
     c.structNewDefault(lack);
     c.localSet(rec);
     for (const f of left) {
-      const { word, mask } = keyBit(info, f.name);
-      words.set(word, (words.get(word) ?? 0) | mask);
+      const { word, shift } = keyMark(info, f.name);
+      words.set(word, (words.get(word) ?? 0) | (KEY_MISSING << shift));
       c.localGet(rec);
       this.emitSlotUndef(f.type, loc, c);
       c.structSet(info.struct, info.fieldIndex.get(f.name)!);
@@ -418,7 +538,12 @@ declare module "../../emitter.js" {
   interface Assembler {
     lackingStruct: Part["lackingStruct"];
     mayLack: Part["mayLack"];
-    lackingBitFn: Part["lackingBitFn"];
+    lackingFn: Part["lackingFn"];
+    emitMark: Part["emitMark"];
+    lackingMarkFn: Part["lackingMarkFn"];
+    emitHasKeyAfter: Part["emitHasKeyAfter"];
+    lackingListedFn: Part["lackingListedFn"];
+    lackingStoredFn: Part["lackingStoredFn"];
     emitFieldAbsent: Part["emitFieldAbsent"];
     emitAbsentIfUndef: Part["emitAbsentIfUndef"];
     storeMayCreateKey: Part["storeMayCreateKey"];

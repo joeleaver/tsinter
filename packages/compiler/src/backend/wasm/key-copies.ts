@@ -7,17 +7,20 @@
  * sits in a local. So this pass runs before everything else, on the module as
  * the frontend made it. For each copied field of a literal
  *
- *   - it puts the question (`undef.fieldAbsent`) beside the read, its answer
+ *   - it puts the question (`undef.fieldMark`) beside the read, its answer
  *     into a hidden bool local, an ordinary one that the split keeps like any
  *     other;
  *   - it names that local as the field's `absent`, which the literal reads
  *     once all its values are there.
  *
  * An earlier copy that waits in a local (`%sprEarlier`) has a bool of its own.
+ * A dynamic object made member by member gets one with a missing key as a
+ * spread that adds nothing. A copy that stands nowhere of the kind asks on the
+ * spot, and a key that is really missing stops the program by name.
  * A field an index signature takes in has no such mark: a missing key is no
  * entry there. */
 import type { IrExpr, IrFunction, IrLocal, IrModule, IrStmt, IrType, SrcLoc } from "../../ir/nodes.js";
-import { handsOn, isPlainField } from "../../ir/copied-keys.js";
+import { handsOn, isKeyQuestion, isPlainField } from "../../ir/copied-keys.js";
 import { mapSame } from "../shared/missing/add-presence.js";
 import { presentLocals, provenPresent } from "../shared/may-throw.js";
 
@@ -25,11 +28,15 @@ type Lit = IrExpr & { kind: "recordLit" };
 type Entry = Lit["fields"][number];
 type Obj = Record<string, unknown>;
 
+type CopyQuestion = "undef.fieldMark" | "undef.fieldUnlisted";
+
 /** A read that copies a key: the field `field` of the record `obj`. */
 export interface KeyCopy {
   obj: IrExpr;
   shapeId: string;
-  question(obj: IrExpr): IrExpr;
+  /** Its mark for a copy that says it again (`fieldMark`), or is it missing,
+   * with a stop at one out of its order, for one that cannot. */
+  question(obj: IrExpr, fn: CopyQuestion): IrExpr;
 }
 
 const BOOL: IrType = { kind: "bool" };
@@ -45,11 +52,11 @@ const ANY = Symbol("any entry");
 function keyCopy(e: IrExpr, own: For): KeyCopy | null {
   if (e.kind === "call" && e.copiesKey !== undefined) {
     const { shapeId, asks } = e.copiesKey;
-    return { obj: e.args[0]!, shapeId, question: (obj) => ({ kind: "call", callee: asks, args: [obj], type: BOOL, loc: e.loc }) };
+    return { obj: e.args[0]!, shapeId, question: (obj, fn) => ({ kind: "call", callee: asks[fn], args: [obj], type: BOOL, loc: e.loc }) };
   }
   if (e.kind !== "recordGet" || !isPlainField(e.type) || !(e.spreadCopy === true || ((own === ANY || own === e.field) && e.written !== true))) return null;
-  const question = (obj: IrExpr): IrExpr =>
-    ({ kind: "libCall", fn: "undef.fieldAbsent", args: [{ kind: "isUndef", operand: { ...e, obj }, type: BOOL, loc: e.loc }], type: BOOL, loc: e.loc });
+  const question = (obj: IrExpr, fn: CopyQuestion): IrExpr =>
+    ({ kind: "libCall", fn, args: [{ kind: "isUndef", operand: { ...e, obj }, type: BOOL, loc: e.loc }], type: BOOL, loc: e.loc });
   return { obj: e.obj, shapeId: e.shapeId, question };
 }
 
@@ -89,7 +96,7 @@ const STORES: ReadonlySet<string> = new Set(["varDecl", "assign", "assignExpr"])
 const TAKES_COPIES: ReadonlySet<string> = new Set(["recordSet", "unionWrap", "dynFrom", "jsMarshal", "dynFromJsval"]);
 
 function isQuestion(e: IrExpr): boolean {
-  return e.kind === "libCall" && e.fn === "undef.fieldAbsent";
+  return e.kind === "libCall" && isKeyQuestion(e.fn);
 }
 
 /** A record's expression that can be read twice. */
@@ -108,12 +115,27 @@ function readsAlone(e: IrExpr): boolean {
   }
 }
 
+/** `e` with the copy of a key that it converts made `f` of; null where it
+ * converts none. */
+function withCopy(e: IrExpr, f: (read: IrExpr, copy: KeyCopy) => IrExpr): IrExpr | null {
+  const copy = keyCopy(e, null);
+  if (copy !== null) return f(e, copy);
+  if (e.kind === "jsMarshal") {
+    const value = withCopy(e.value, f);
+    return value === null ? null : { ...e, value };
+  }
+  if (e.kind !== "call" || e.args.length !== 1) return null;
+  const arg = withCopy(e.args[0]!, f);
+  return arg === null ? null : { ...e, args: [arg] };
+}
+
 /** The module with its copies marked, for the shapes in `lacking`. Into
  * `assumed` go the shapes copied from as if none of their records lacked a
- * key. */
-export function markKeyCopies(mod: IrModule, lacking: ReadonlySet<string>, assumed: Set<string>): IrModule {
+ * key, into `strays` the copies nothing around takes (none, in any program of
+ * the tests). */
+export function markKeyCopies(mod: IrModule, lacking: ReadonlySet<string>, assumed: Set<string>, strays: string[] = []): IrModule {
   const plainFields = plainFieldsOf(mod);
-  const functions = mapSame(mod.functions, (fn) => markFunction(fn, plainFields, lacking, assumed));
+  const functions = mapSame(mod.functions, (fn) => markFunction(fn, plainFields, lacking, assumed, strays));
   return functions === mod.functions ? mod : { ...mod, functions };
 }
 
@@ -122,7 +144,7 @@ export function plainFieldsOf(mod: IrModule): Map<string, ReadonlySet<string>> {
   return new Map((mod.records ?? []).map((r) => [r.id, new Set(r.fields.filter((f) => isPlainField(f.type)).map((f) => f.name))]));
 }
 
-function markFunction(fn: IrFunction, plainFields: ReadonlyMap<string, ReadonlySet<string>>, lacking: ReadonlySet<string>, assumed: Set<string>): IrFunction {
+function markFunction(fn: IrFunction, plainFields: ReadonlyMap<string, ReadonlySet<string>>, lacking: ReadonlySet<string>, assumed: Set<string>, strays: string[]): IrFunction {
   const added: IrLocal[] = [];
   let present: ReadonlySet<string> | null = null;
   const isThere = (e: IrExpr): boolean => provenPresent(e, (present ??= presentLocals(fn)));
@@ -139,6 +161,15 @@ function markFunction(fn: IrFunction, plainFields: ReadonlyMap<string, ReadonlyS
   const no = (loc: SrcLoc): IrExpr => ({ kind: "boolLit", value: false, type: BOOL, loc });
   const seq = (stmts: IrStmt[], result: IrExpr): IrExpr => ({ kind: "seqExpr", stmts, result, type: result.type, loc: result.loc });
 
+  /** The read `e` of a copy, and what goes before it: `ask` with the
+   * question. The record is read twice, so a computed one waits in a local. */
+  const asking = (e: IrExpr, copy: KeyCopy, fn: CopyQuestion, ask: (question: IrExpr) => IrStmt): { pre: IrStmt[]; read: IrExpr } => {
+    if (readsAlone(copy.obj)) return { pre: [ask(copy.question(copy.obj, fn))], read: e };
+    const id = local(copy.obj.type);
+    const obj: IrExpr = { kind: "varRef", localId: id, type: copy.obj.type, loc: e.loc };
+    return { pre: [set(id, copy.obj), ask(copy.question(obj, fn))], read: (e.kind === "call" ? { ...e, args: [obj] } : { ...e, obj }) as IrExpr };
+  };
+
   /** `value` with its copies' answers going into one bool, made when the
    * first of them needs it; null where none does. */
   const withFlag = (value: IrExpr, whose: For): { value: IrExpr; flag: string | null } => {
@@ -151,11 +182,8 @@ function markFunction(fn: IrFunction, plainFields: ReadonlyMap<string, ReadonlyS
         assumed.add(shapeId);
         if (e.kind !== "recordGet" || e.spreadCopy !== true || isThere(e.obj)) return e;
       }
-      if (readsAlone(copy.obj)) return seq([set(into(), copy.question(copy.obj))], e);
-      const id = local(copy.obj.type);
-      const obj: IrExpr = { kind: "varRef", localId: id, type: copy.obj.type, loc: e.loc };
-      const read = (e.kind === "call" ? { ...e, args: [obj] } : { ...e, obj }) as IrExpr;
-      return seq([set(id, copy.obj), set(into(), copy.question(obj))], read);
+      const { pre, read } = asking(e, copy, "undef.fieldMark", (question) => set(into(), question));
+      return seq(pre, read);
     };
 
     const rewrite = (n: unknown, own: For): unknown => {
@@ -206,27 +234,72 @@ function markFunction(fn: IrFunction, plainFields: ReadonlyMap<string, ReadonlyS
     return { ...f, value: seq([set(flag, no(value.loc))], value), absent: bool(flag, value.loc) };
   };
 
+  /** Whether records of the copy's shape can lack a key. */
+  const asks = (copy: KeyCopy): boolean => {
+    if (!lacking.has(copy.shapeId)) assumed.add(copy.shapeId);
+    return lacking.has(copy.shapeId);
+  };
+
+  /** A copy nothing takes. */
+  const stray = (e: IrExpr, copy: KeyCopy): IrExpr => {
+    const field = e.kind === "recordGet" ? e.field : "";
+    strays.push(`${fn.name}: ${field}`);
+    const message = `copying the key '${field}' of a record that lacks it is not supported here yet (SEMANTICS.md S119 (i))`;
+    const { pre, read } = asking(e, copy, "undef.fieldUnlisted", (cond) => ({ kind: "if", cond, then: [{ kind: "runtimeFence", code: "SC1090", message, loc: e.loc }], else_: null, loc: e.loc }));
+    return seq(pre, read);
+  };
+
+  /** A dynamic object's members: from the first copy of a key that may be
+   * missing on, they are spread into it one after the other. */
+  const members = (lit: IrExpr & { kind: "jsOp" }): IrExpr => {
+    const op = (name: "objSpread" | "objLit" | "undefLit", args: IrExpr[]): IrExpr => ({ kind: "jsOp", op: name, args, type: lit.type, loc: lit.loc });
+    let made: IrExpr | null = null;
+    let run: IrExpr[] = [];
+    const flush = (): IrExpr => {
+      const next = op("objLit", run);
+      run = [];
+      return made === null ? next : op("objSpread", [made, next]);
+    };
+    for (let i = 0; i < lit.args.length; i += 2) {
+      const [key, value] = [visit(lit.args[i]!, true) as IrExpr, visit(lit.args[i + 1]!, true) as IrExpr];
+      const cond: IrExpr[] = [];
+      const read = withCopy(value, (e, copy) => {
+        if (!asks(copy)) return e;
+        const missing = local(BOOL);
+        const asked = asking(e, copy, "undef.fieldUnlisted", (question) => set(missing, question));
+        cond.push(seq(asked.pre, bool(missing, e.loc)));
+        return asked.read;
+      });
+      if (read === null || cond.length === 0) {
+        run.push(key, value);
+        continue;
+      }
+      made = op("objSpread", [flush(), { kind: "ternary", cond: cond[0]!, then: op("undefLit", []), else_: op("objLit", [key, read]), type: lit.type, loc: value.loc }]);
+    }
+    if (made === null) return run.every((x, i) => x === lit.args[i]) ? lit : { ...lit, args: run };
+    return run.length > 0 ? flush() : made;
+  };
+
   /** The node with every literal in it marked. */
   const visit = (n: unknown, taken = false): unknown => {
     if (n === null || typeof n !== "object") return n;
     if (Array.isArray(n)) return mapSame(n, (x) => visit(x, taken));
     let out = n as Obj;
-    if (!taken && out["kind"] === "recordGet" && out["spreadCopy"] === true && isPlainField(out["type"] as IrType) && lacking.has(out["shapeId"] as string)) {
-      throw new Error(`compiler bug: the copy of the key ${String(out["field"])} in ${fn.name} goes nowhere that could say it is missing`);
-    }
     if (out["kind"] === "recordLit") {
       const lit = n as Lit;
       const plain = lit.type.kind === "record" ? plainFields.get(lit.type.shapeId) : undefined;
       const fields = mapSame(lit.fields, (f) => entry(f, plain));
       return fields === lit.fields ? lit : { ...lit, fields };
     }
+    if (out["kind"] === "jsOp" && out["op"] === "objLit") return members(n as IrExpr & { kind: "jsOp" });
     const takes = taken || TAKES_COPIES.has(out["kind"] as string) || isQuestion(n as IrExpr);
     for (const key of Object.keys(out)) {
       if (key === "type" || key === "loc") continue;
       const now = visit(out[key], takes);
       if (!Object.is(now, out[key])) out = { ...out, [key]: now };
     }
-    return out;
+    const copy = taken ? null : keyCopy(out as unknown as IrExpr, null);
+    return copy !== null && asks(copy) ? stray(out as unknown as IrExpr, copy) : out;
   };
 
   const body = visit(fn.body) as IrStmt[];

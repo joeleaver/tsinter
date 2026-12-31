@@ -21,7 +21,8 @@ import type { PathHostMember } from "../../../path.js";
 import { Code } from "../../../code.js";
 import { F64 } from "../../../module.js";
 import type { WExpr } from "../../../smb/wir.js";
-import { askedField } from "../../record/lacking.js";
+import { isKeyQuestion } from "../../../../../ir/copied-keys.js";
+import { askedField, KEY_QUESTIONS } from "../../record/lacking.js";
 import type { Assembler } from "../../../emitter.js";
 import type { PartMethods } from "../../../../../partial-class/install-part.js";
 
@@ -221,8 +222,8 @@ export const libCallPathHostPart = {
           code.call(this.hostNumFuncOrThrow());
           return;
         }
-        if (e.fn === "undef.fieldAbsent") {
-          this.emitFieldAbsent(askedField(e.args[0]!), code);
+        if (isKeyQuestion(e.fn)) {
+          this.emitFieldAbsent(askedField(e.args[0]!), KEY_QUESTIONS[e.fn], code);
           return;
         }
         if (e.fn === "process.isTTY") {

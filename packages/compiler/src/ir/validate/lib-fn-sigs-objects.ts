@@ -475,6 +475,8 @@ export const LIB_FN_SIGS_OBJECTS = {
   "fs.readFdSyncBytes": { argTypes: [F64], result: BYTES_U8 },
   "process.isTTY": { argTypes: [F64], result: BOOL },
   "undef.fieldAbsent": { argTypes: [BOOL], result: BOOL },
+  "undef.fieldUnlisted": { argTypes: [BOOL], result: BOOL },
+  "undef.fieldMark": { argTypes: [BOOL], result: BOOL },
   // Like process.envGet: the result is the module's interned
   // `number | undefined` union — checked by arms in the libCall case.
   "process.columns": { argTypes: [F64], result: VOID },

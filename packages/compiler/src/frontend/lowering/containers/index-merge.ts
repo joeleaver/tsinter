@@ -21,7 +21,7 @@ import {
 } from "../../../ir/nodes.js";
 import { not, whenHeld } from "../record-order/ir.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
-import { fastPresent, orderFields, orderedShape } from "../record-order/shape.js";
+import { fastListed, orderFields, orderedShape } from "../record-order/shape.js";
 import { addedKeyWalk } from "../rest-keys.js";
 import { WidthLift } from "../width-lift.js";
 
@@ -213,7 +213,7 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
           }];
         };
         const fast = orderFields(from).flatMap((ff): IrStmt[] => {
-          const has = fastPresent(ff, sRef, plan.shapeId, loc);
+          const has = fastListed(ff, sRef, plan.shapeId, loc);
           return has === null ? each(ff) : [{ kind: "if", cond: has, then: each(ff), else_: null, loc }];
         });
         copy.push(...orderedFieldStmts(L, sRef, plan.shapeId, fast, each, contributorLocal(ci), loc));

@@ -12,7 +12,9 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { conditionalSpreadTest, spreadSnapshotEntry } from "../record-order/copies.js";
+import { conditionalSpreadTest, hasOwnField, spreadSnapshotEntry } from "../record-order/copies.js";
+import { orderedShape } from "../record-order/shape.js";
+import { spreadFieldPresent } from "./holes.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
@@ -263,7 +265,7 @@ export function lowerUnionSourceSpread(
         `spread of '${f.name}' over an earlier conditional spread (the desugar keeps one entry per name — restructure so each name has one contributor)`,
       );
     }
-    const fRead = (): IrExpr => ({
+    const fRead = (): IrExpr & { kind: "recordGet" } => ({
       kind: "recordGet",
       obj: { kind: "unionNarrow", unionId: srcType.unionId, tag: recTag, value: srcRef(), type: recArm, loc: locOf(prop) },
       shapeId: recArm.shapeId,
@@ -320,6 +322,11 @@ export function lowerUnionSourceSpread(
       thenVal = L.applyWidthLift(lift, fRead(), targetType, locOf(prop));
     }
     const at = fields.findIndex((x) => x.name === f.name && !x.drop);
+    // Over an earlier contributor, a key the record lacks copies nothing
+    // (GH #1429).
+    const hasKey = at < 0 ? null : f.type.kind !== "union" ? spreadFieldPresent(L, fRead(), locOf(prop))
+      : typeEquals(f.type, targetType) && orderedShape(L, recArm.shapeId) !== null ? hasOwnField(L, fRead().obj, recArm.shapeId, f.name, locOf(prop)) : null;
+    if (hasKey !== null) cond = { kind: "logical", op: "&&", left: cond, right: hasKey, type: BOOL, loc: locOf(prop) };
     if (L.restKeysOn && at >= 0 && f.optional === true) sharedKey();
     const held = at >= 0 && heldSpreadSource(cx, srcLowered);
     const elseVal = held ? holdEarlierEntry(L, cx, prop, at) : at >= 0 ? fields[at]!.value : L.wrappedUndefined(targetType, locOf(prop)) ?? (targetType.kind === "dyn" ? dynUndefinedExpr(locOf(prop)) : null);

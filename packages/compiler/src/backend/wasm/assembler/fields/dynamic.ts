@@ -292,7 +292,7 @@ export class AssemblerDynamicState extends AssemblerHostState {
   /** The records that lack a key (record/lacking.ts), told before the
    * emission (emitter.ts newAssembler). */
   lacking = new LackingKeys();
-  readonly lackingBitFns = new Map<string, number>();
+  readonly lackingFns = new Map<string, number>();
   /** F2 (increment 21 review): jsOp:getProp's Number.prototype-six
    * placeholder, ONE interned dyn FUNC per NAME — never a fresh
    * struct.new per call site. Node's own answer requires this:
