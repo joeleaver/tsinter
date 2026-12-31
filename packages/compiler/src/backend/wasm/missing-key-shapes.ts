@@ -11,18 +11,22 @@
  *   - by a copy of a record that lacks one itself, or of undefined, which has
  *     no keys at all: a spread, a rest, a width copy (key-copies.ts).
  *
+ * The emitter goes by struct type, which shapes of one layout share: `{ id:
+ * string }` lacks a key wherever `{ name: string }` does.
+ *
  * Told from the module as the frontend made it, where a copied field still
  * stands in the literal it is copied into.
  *
  * It is a guess made ahead of the emission, to save time. A record of a shape
  * it leaves out is noticed where it is made, and the module is emitted again
  * (assembler/record/lacking.ts). */
-import type { IrExpr, IrFunction, IrModule, IrStmt, IrType } from "../../ir/nodes.js";
+import { type IrExpr, type IrFunction, type IrModule, type IrRecordShape, type IrStmt, type IrType, typeKey } from "../../ir/nodes.js";
 import { presentLocals, provenPresent } from "../shared/may-throw.js";
 import { fillsPlain, type KeyCopy, plainFieldsOf, visitCopies } from "./key-copies.js";
 
 /** The ids of the shapes a record of which can lack the key of a plain field:
- * those told from the module, `known`, and what is copied from either. A shape
+ * those told from the module, `known`, what is copied from either, and what
+ * has the layout of one of them. A shape
  * without a plain field is never one. */
 export function shapesThatCanLackKey(mod: IrModule, known: Iterable<string> = []): ReadonlySet<string> {
   const shapes = new Map((mod.records ?? []).map((r) => [r.id, r]));
@@ -32,9 +36,11 @@ export function shapesThatCanLackKey(mod: IrModule, known: Iterable<string> = []
   /** By a shape, those its records are copied into. */
   const copies = new Map<string, Set<string>>();
 
+  const twins = sameLayout(shapes);
   const lacks = (shapeId: string): void => {
     if (lacking.has(shapeId) || !plainFields.get(shapeId)?.size) return;
     lacking.add(shapeId);
+    for (const twin of twins(shapeId)) lacks(twin);
     for (const to of copies.get(shapeId) ?? []) lacks(to);
   };
 
@@ -134,4 +140,41 @@ export function shapesThatCanLackKey(mod: IrModule, known: Iterable<string> = []
   for (const id of known) lacks(id);
   for (const fn of mod.functions) visitFunction(fn);
   return lacking;
+}
+
+/** By a shape, those whose records are likely of the same struct type: their
+ * fields are of the same types one by one, whatever the names. */
+function sameLayout(shapes: ReadonlyMap<string, IrRecordShape>): (shapeId: string) => readonly string[] {
+  const keys = new Map<string, string>();
+  const ofType = (t: IrType): string => {
+    switch (t.kind) {
+      case "record": return ofShape(t.shapeId);
+      case "union": return "union";
+      case "array": return `[${ofType(t.elem)}]`;
+      default: return typeKey(t);
+    }
+  };
+  const ofShape = (id: string): string => {
+    const shape = shapes.get(id);
+    const known = keys.get(id);
+    if (shape === undefined || known !== undefined) return known ?? id;
+    keys.set(id, id); // (a shape inside itself is like no other)
+    const ordered = shape.literalKeys === true || shape.fields.some((f) => f.optional === true);
+    const index = shape.indexValue === undefined ? "" : ofType(shape.indexValue);
+    const key = `{${shape.fields.map((f) => ofType(f.type)).join()}|${index}|${ordered}|${shape.tuple === true}}`;
+    keys.set(id, key);
+    return key;
+  };
+  let byKey: Map<string, string[]> | null = null;
+  return (shapeId) => {
+    if (byKey === null) {
+      byKey = new Map();
+      for (const id of shapes.keys()) {
+        const twins = byKey.get(ofShape(id));
+        if (twins === undefined) byKey.set(ofShape(id), [id]);
+        else twins.push(id);
+      }
+    }
+    return byKey.get(ofShape(shapeId)) ?? [];
+  };
 }

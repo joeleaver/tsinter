@@ -60,3 +60,16 @@ console.log(q.a, copy.z, own.x, ofOwn());
     ),
   ).toEqual(["a,b,list", "m,s"]);
 });
+
+test("a record type with the layout of one that can lack a key is of the same struct type, so it is in the set", async () => {
+  expect(
+    await lacking(
+      "same-layout",
+      `const q = JSON.parse('{}') as { m: number; s: string };
+const twin = { k: 1, t: "s" };
+const other = { k: "s", t: 1 };
+console.log(q.m, twin.k, other.k);
+`,
+    ),
+  ).toEqual(["k,t", "m,s"]);
+});
