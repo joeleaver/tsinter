@@ -163,6 +163,18 @@ const f = (v: unknown): Record<string, number> => (typeof v === "object" && v !=
 console.log(f(parsed('{"x":1}')), f(4));`,
   },
   {
+    // The typed objects in the map stay the source's own: no copy of them.
+    id: "guarded-spread-shares-nested-objects",
+    src: `${SPREAD}
+type N = { n: number };
+const src = parsed('{"a":{"n":1},"b":{"n":3}}');
+const f = (v: unknown): Record<string, N> => (typeof v === "object" && v !== null ? { ...v } : {});
+const reset = (m: Record<string, N>): void => { for (const k in m) m[k]!.n = 0; };
+console.log(f(src).a === f(src).a);
+reset(f(src));
+console.log(Object.values(f(src)).reduce((s, e) => s + e.n, 0));`,
+  },
+  {
     // One object for each evaluation, the arms run in Node's order, and an arm
     // that is no literal is copied as it was.
     id: "guarded-spread-beside-an-effect",

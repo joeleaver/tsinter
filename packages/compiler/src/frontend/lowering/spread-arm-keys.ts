@@ -11,6 +11,12 @@
  * arm is copied as before. The literal is new and nobody else holds it, so
  * nothing can tell which of the two objects was made.
  *
+ * ONLY FOR A MAP THAT HOLDS NO TYPED OBJECT, LIST OR MAP (`partsShared`). An
+ * exit into such a map copies each of those too: `f(v).a === f(v).a` turns
+ * false, a write no longer reaches the source, and a source with a cycle
+ * overflows. S125 judged the program before that copy was there. So these maps
+ * keep only the named keys, as before (GH #1323); an `unknown` value is shared.
+ *
  * WHY A PASS, AND WHY AFTER S125 (widthCopyPass). A program that is refused for
  * such a copy has to stay refused, or come to the lift of GH #1323
  * (exprs/slot-map.ts), which compiles it in a later walk: the choices the
@@ -19,9 +25,11 @@
  * reports nothing.
  *
  * What it leaves alone (GH #1323): a value that was given a name of its own type
- * first (`const x = c ? { ...v } : {}`), `m ?? { ...v }` with a typed `m`, and a
- * slot of a type without an index signature. */
+ * first (`const x = c ? { ...v } : {}`), `m ?? { ...v }` with a typed `m`, a map
+ * of typed objects, lists or maps, and a slot of a type without an index
+ * signature. */
 import type { IrExpr, IrFunction, IrType } from "../../ir/nodes.js";
+import { partsShared } from "./island-views/freshness.js";
 import type { Lowerer } from "./lowerer.js";
 
 type Copy = IrExpr & { kind: "call" };
@@ -91,7 +99,7 @@ export function spreadArmKeysPass(L: Lowerer, functions: readonly IrFunction[]):
     const node = v as Record<string, unknown>;
     for (const key of Object.keys(node)) if (key !== "type" && key !== "loc") node[key] = visit(node[key]);
     const e = v as IrExpr;
-    if (e.kind !== "call" || !CAPTURE.test(e.callee) || !answersSpread(e.args[0]!) || !L.boundaryExitSafe(e.type)) return v;
+    if (e.kind !== "call" || !CAPTURE.test(e.callee) || !answersSpread(e.args[0]!) || !L.boundaryExitSafe(e.type) || partsShared(L, e.type)) return v;
     const moved = intoArms(e, e.args[0]!);
     done.set(v, moved);
     return moved;
