@@ -305,7 +305,14 @@ export function tryWalks(rounds: number, later: readonly Lift[], from: number, r
     });
     const ended = tried as Walked | null;
     const unheard = later.some((lift, i) => within(1 << i, lifts) && UNHEARD.includes(lift));
-    const says = ended === null || ended.built !== null || unheard ? null : settledNow(ended.refusal);
+    let says: Made["says"] = null;
+    // (What it says can take one more lowering.)
+    if (ended !== null && ended.built === null && !unheard) {
+      lowerAgain(() => {
+        says = settledNow(ended.refusal);
+        return null;
+      });
+    }
     const one: Made = { tried: ended, asked, says, ends: threwByRule || ended?.ruledOut?.() === true };
     if (builtBy(one) !== null) for (const [others, other] of made) if (builtBy(other) !== null) made.delete(others);
     made.set(lifts, one);
