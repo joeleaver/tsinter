@@ -144,6 +144,8 @@ export const LIB_FN_SIGS_OBJECTS = {
   "dyn.objKeys": { argTypes: [DYN], result: DYN },
   "dyn.objEntriesSym": { argTypes: [DYN], result: DYN },
   "dyn.hasOwn": { argTypes: [DYN, STRING], result: BOOL },
+  // assert.deepStrictEqual's verdict (a typed value's kept keys, GH #1428)
+  "dyn.deepEqual": { argTypes: [DYN, DYN], result: BOOL },
   "dyn.assign": { argTypes: [DYN, DYN], result: DYN },
   "dyn.assignExcept": { argTypes: [DYN, DYN, DYN], result: DYN },
   "dyn.propKey": { argTypes: [DYN], result: DYN },

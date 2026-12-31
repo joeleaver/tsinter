@@ -266,6 +266,7 @@ export function validateFunction(
       case "recordProto":
       case "copyOrigin":
       case "recordOvfKeys":
+      case "recordExtras":
       case "dynFrom":
       case "dynFromJsval":
       case "dynCall":

@@ -52,6 +52,7 @@ export const exprDispatchPart = {
       case "recordKeyGet":
       case "recordOrder":
       case "recordOvfKeys":
+      case "recordExtras":
         this.walkExprCollections(e);
         return;
 

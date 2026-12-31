@@ -14,6 +14,7 @@ import {
 import { locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { PoisonError } from "../lower-errors.js";
+import { canCarry, noteArmSpread } from "../carried-copies.js";
 import { spreadFieldPresent } from "./holes.js";
 import { copyAddedKeys, refuseAddedKeys } from "../rest-keys.js";
 import { literalComputedKey, propNameText } from "./object-literal-keys.js";
@@ -74,6 +75,8 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
   // are pure, so the reorder into the ternary is unobservable).
   if (srcType?.kind === "union") {
     lowerUnionSourceSpread(L, cx, prop, srcNode, srcLowered, srcType);
+    if (shape.fields.length > 0) noteArmSpread(L, srcNode);
+    else cx.carried.set(prop, srcLowered ?? L.lowerExpr(srcNode));
     return;
   }
   if (srcType?.kind !== "record") {
@@ -148,6 +151,7 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
       const entry = spreadSnapshotEntry(L, prop, sobj, sobj.type.shapeId, shape.id, locOf(prop));
       if (entry !== null) fields.push(entry);
     }
+    if (canCarry(srcShape)) cx.carried.set(prop, sobj);
   }
   if (type.kind === "record") copyAddedKeys(L, srcType, type, laterNames);
   for (const f of srcShape.fields) {

@@ -62,6 +62,7 @@ export const HOIST_SLOTS: Partial<Record<IrExpr["kind"], HoistSlot[]>> = {
   recordGet: ["obj"],
   recordKeyGet: ["obj", "key"],
   recordOvfKeys: ["obj"],
+  recordExtras: ["obj"],
   fieldGet: ["obj"],
   fieldIncDec: ["obj"],
   jsonStringify: ["value"],

@@ -234,6 +234,10 @@ export type IrExprDyn =
    * signature record, WasmGC lanes), only the enumerable keys are listed
    * unless `all` is set (a presence test lists every own key). */
   | { kind: "recordOvfKeys"; obj: IrExpr; shapeId: string; part?: "index" | "named"; all?: true; type: IrType; loc: SrcLoc }
+  /** The dynamic object that holds the keys a record's type does not name
+   * (a checked conversion keeps them: IrRecordShape.carries), or undefined
+   * where this value has none. */
+  | { kind: "recordExtras"; obj: IrExpr; shapeId: string; type: IrType; loc: SrcLoc }
   /** GH #132: a record's own-key ORDER, as V8 keeps it — a number[] laid
    * out as one presence flag per field of recordOrderFields(shape) (1 =
    * own key) followed by the field numbers of its own keys in creation

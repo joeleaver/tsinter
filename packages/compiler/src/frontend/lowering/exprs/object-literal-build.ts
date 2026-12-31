@@ -36,6 +36,8 @@ export interface ObjectLiteralBuild {
   readonly conditionalNames: Set<string>;
   readonly droppedNames: Set<string>;
   readonly shapeMismatch: (node: ts.Node) => never;
+  /** The spreads of values without fields, each with its read. */
+  readonly carried: Map<ts.Node, IrExpr>;
 }
 
 // A get/set accessor member of the field-by-field desugar: its closure fills

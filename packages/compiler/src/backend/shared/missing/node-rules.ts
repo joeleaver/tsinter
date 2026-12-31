@@ -100,6 +100,8 @@ export const EXPR_RULES: { [K in IrExpr["kind"]]: SlotRules<Extract<IrExpr, { ki
   // Any access but the program's own is a walk of our lowering's, over a record it tested.
   recordKeyGet: { obj: (e) => (e.written === true ? { key: "read" } : "made"), key: "made" },
   recordOvfKeys: { obj: "unreviewed" },
+  // (A missing record has no keys: undefined.)
+  recordExtras: { obj: "answers" },
   recordOrder: { obj: "unreviewed" },
   // Dynamic values.
   dynFrom: { value: "answers", fnNameKey: "unreviewed" },

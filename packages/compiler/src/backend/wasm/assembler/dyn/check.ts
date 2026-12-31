@@ -149,6 +149,8 @@ export const dynCheckPart = {
           this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, `Dynamic code handing typed code a value that has the method '${name}' of a prototype literal, as a record of its shape (the typed copy would lose it), is not supported yet (SEMANTICS.md S161)`), "SC1090");
           c.end();
         }
+        // A shape without fields that keeps the value's keys (GH #1428).
+        if (shape.carries === true) return this.emitCarriedCheck(w, shape, loc);
         {
           const o = this.wlocal(w, dyn.objRef());
           const m = this.wlocal(w, dyn.dynRef());

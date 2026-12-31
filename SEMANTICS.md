@@ -319,6 +319,12 @@ field, even one the program later prints (S125's GH #222 amendment: a
 value nothing else holds keeps this tolerance; the printed copy shows only
 the type's declared fields where Node shows every key).*
 
+*GH #1428 amendment (wasm and wasm-native): a record type WITHOUT fields (what
+`T` is in `read("stats", {})` over `JSON.parse(text) as T`) loses no keys in
+such a copy any more: S115 (d)'s amendment of the same issue says which readers
+see them. A type with at least one field keeps only its declared fields, as
+above.*
+
 `e as C` on a catch binding is a RUNTIME check: a payload that is an
 instance of `C` passes through, and anything else throws a catchable
 `TypeError` reading `caught value is not an instance of <C> (checked cast)`.
@@ -10044,6 +10050,36 @@ leaving into typed storage follows (d)). So:
   argument into typed storage, ... — type the parameter 'any' so it
   shares the caller's value, or copy explicitly inside the function with
   [...x] / { ...x }`.
+- **Keys of a type without fields (GH #1428, wasm and wasm-native).** A
+  checked conversion of a dynamic object into a record type that has no
+  field, no index signature and is no tuple keeps the object beside the
+  record when it has keys, wherever the program can meet them. The value
+  handed on to `unknown` or `any` IS that object (one identity, later writes
+  and the integrity level included), and JSON.stringify, a print, Object.keys,
+  values and entries, `for…in`, `in`, Object.hasOwn, Object.freeze and
+  Object.isFrozen act on it. A later cast of the value to a type that names
+  such a key checks it as a cast of the object itself does: a value of
+  another kind stops by name. deepStrictEqual and
+  isDeepStrictEqual compare them. Every copy agrees with the readers: a spread,
+  an object rest and Object.assign into a type without fields, or into a
+  Record, make a new object with every key in Node's order, a getter read
+  once; a copy into a type with declared fields converts the keys that type
+  names, as a cast of the object itself to that type does (a value of another
+  kind stops by name). JSON.stringify of such a value with a callable or
+  accessor `toJSON` stops by name, and so does `k in h` for a run-time `k`
+  that is a name of Object.prototype. One copy or reader that cannot agree
+  switches all of this off for the whole program, which then loses the keys
+  without a word everywhere, as before the issue: a copy into a type with
+  declared fields (`{ ...h, v: 2 }`, `const w: { a?: number } = h`) where the
+  program reads that type's keys (a print, a serialization, a listing, a test,
+  a comparison, a further copy); Object.values or Object.entries where
+  TypeScript gives the elements the type `never`; a rest beside other names
+  (`const { a, ...r }`); a spread of a union with such an arm into a type with
+  fields; a copy into a class or another type no dynamic value converts to.
+  In such a program deepStrictEqual finds `{a:1}` and `{a:2}` equal, and
+  Object.isFrozen answers true after Object.preventExtensions. The compiler's
+  own helpers that make a record from a record, and those that read a
+  record's keys, are closed lists (`frontend/lowering/carried-helpers.ts`).
 - **Class instances (one dynamic world on wasm and wasm-native, 2026-11-11
   with S133).** A typed class instance entering a dynamic slot (an `any[]`
   push, a null-initialized JavaScript field, a callback's argument, `fn.apply
@@ -12082,6 +12118,10 @@ not build:
   copy (and its refusal). A function RESULT of the wider type (`return
   existing` into `Promise<Record<string, unknown>>`) is still a copy
   judged by (c).
+- **A copy into a type without fields (GH #1428).** It keeps every key of a
+  dynamic object, for the readers S115 (d)'s amendment lists, so none of the
+  rules here about a key the copy lost concerns them. S115 (d) says what a
+  width copy, spread or rest made from it in turn keeps.
 - **A width copy that is printed (GH #222).** A dynamic value checked into
   a closed record type (or an array of one) keeps only the type's declared
   fields, where the JavaScript object keeps every key. (c) now counts a

@@ -246,8 +246,9 @@ export type IrExprClass =
    * the own-key order Node creates, or null when that is a runtime fact
    * (exprs/object-literal-key-order.ts). A fresh literal built as Node's
    * object (island-views/view-of.ts) reads it; a static record renders its
-   * shape's order instead. */
-  | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true; live?: true }[]; spreadKeys?: string[] | null; type: IrType; loc: SrcLoc }
+   * shape's order instead. `carry`, only while lowering: the note on what
+   * the literal copies (lowering/carried-copies.ts). */
+  | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true; live?: true }[]; spreadKeys?: string[] | null; carry?: number; type: IrType; loc: SrcLoc }
   /** Record field read `r.f` — mirrors `fieldGet`: refcounted fields come
    * out retained (+1). `single`: the program's own `t[1]`, which asks for
    * one position and answers undefined past the end. Any other read of a

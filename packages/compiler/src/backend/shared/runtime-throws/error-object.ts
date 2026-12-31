@@ -36,6 +36,7 @@ export const ERROR_OBJECT_THROWS = {
   "dyn.objKeys": THROWS,
   "dyn.objEntriesSym": THROWS,
   "dyn.hasOwn": THROWS,
+  "dyn.deepEqual": THROWS,
   "dyn.assign": THROWS,
   "dyn.assignExcept": THROWS,
   // a computed key's own toString

@@ -205,6 +205,11 @@ export interface IrRecordShape {
    * slots can also hold a plain array. Not identity; set once, on the
    * finished module (frontend lowering/tuple-open-pass.ts). */
   opens?: "tuple" | "either";
+  /** A checked conversion to this shape keeps the keys the shape does not
+   * name (backend record/carried.ts), and the readers of its keys ask for
+   * them. Only a shape without fields so far. Not identity; set once, on the
+   * finished module (frontend lowering/carried-keys.ts). */
+  carries?: true;
   /** A STRING INDEX SIGNATURE's value type (`{ input?: string;
    * [key: string]: unknown }`, `Record<string, string>`): the shape is a
    * HYBRID — declared fields keep their static struct slots (field access
