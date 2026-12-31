@@ -98,6 +98,9 @@ export interface LowerResult {
    * (settleOtherKeys): see passValid. */
   storeStops?: StoreStops;
   stats: LowerStats;
+  /** With TSINTER_COPY_PROOF=1: the lines on the program's copies
+   * (lowering/copy-proof.ts). */
+  copyProof?: readonly string[];
   /** --provenance-sources only: per-file statement attribution (the
    * coverage report aggregates it per provenance package). */
   statsByFile?: Map<string, { total: number; failed: number; island: number }>;

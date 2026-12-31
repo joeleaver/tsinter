@@ -5,6 +5,7 @@
 import type { IrExpr, IrFunction, IrGlobal, IrType, SrcLoc } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { type TuplePairs, tuplePairs } from "../../ir/tuple-pairs.js";
+import type { CopyNotes } from "./copy-list.js";
 import { PairedKeys } from "./tuple-pairs.js";
 
 export type Mode = "t" | "r" | "w";
@@ -146,6 +147,9 @@ export interface WidthCx {
   readonly mergeArgs: { t: IrType; view: boolean; spec: boolean }[];
   readonly nullTests: IrExpr[][];
   unseen: boolean;
+  /** Every copy of the program and what its proof asks by type (copy-list.ts);
+   * null unless TSINTER_COPY_PROOF is on (copy-proof.ts). */
+  readonly copyNotes: CopyNotes | null;
   /** Dynamic crossings (S125 (c)): every dynFrom of a value that holds a
    * reference, every dynCheck into one, and every typed function boxed
    * into a dynamic value. */
@@ -279,7 +283,7 @@ export interface DynJudgeCx extends WidthCx {
 
 /** A fresh state for one run of the pass over `functions` (`byName`
  * indexes them; `spreadParts`: WidthCx.spreadParts). */
-export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<string, IrFunction>, spreadParts = false): WidthCx {
+export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<string, IrFunction>, spreadParts = false, copyNotes: CopyNotes | null = null): WidthCx {
   const pairs = tuplePairs(L.shapes.shapes);
   const typeKeys = (): Set<string> => new PairedKeys(pairs);
   const reach = typeKeys();
@@ -300,6 +304,7 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     mergeArgs: [],
     nullTests: [],
     unseen: false,
+    copyNotes,
     dynSites: [],
     spreadExits: [],
     spreadParts,

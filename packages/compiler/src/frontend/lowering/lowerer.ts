@@ -134,6 +134,8 @@ export class Lowerer extends LowererTypeState {
   readonly lifted = new Map<Lift, readonly SrcLoc[]>();
   /** A spread of a converted list was lifted (width-copies.ts). */
   listsConverted = false;
+  /** The lines of copy-proof.ts on this lowering's copies, with its switch on. */
+  copyProof: readonly string[] | null = null;
   /** The `map` results of a certain length (GH #1318). */
   readonly mapFills = new MapFills();
   /** LowererMode.generics, and the generic functions this pass gave an

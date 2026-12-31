@@ -160,6 +160,7 @@ function* buildKeepingDefaults(entryPath: string, opts: ExecutableOptions, witho
  * only asks whether the module builds: everything is done but the C compiler's
  * part, and the result names the module. */
 function* buildExecutable(entryPath: string, opts: ExecutableOptions, lowered: LowerResult, sourceTexts: Map<string, string>, added: AddedLowerings, link = true): Steps<CompileResult> {
+  added.copyProof = lowered.copyProof;
   if (lowered.module === null) return { ok: false, diagnostics: lowered.diagnostics, sourceTexts };
   const validation = validateModule(lowered.module);
   if (validation.length > 0) return { ok: false, diagnostics: validation.map((v) => iceDiag(v.message, v.loc)), sourceTexts };

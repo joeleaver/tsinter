@@ -68,6 +68,9 @@
  *   across-records.ts     the records compared across two unions, judged
  *                         first and for every program: a closed list of
  *                         the sources that hand over a reference.
+ *   copy-list.ts, copy-facts.ts, copy-proof.ts
+ *                         every copy and whether it is proven; printed
+ *                         with TSINTER_COPY_PROOF=1, and nothing else.
  *   class-rest-judge.ts   GH #307's judgement of the object rests over a
  *                         class instance a subclass may widen.
  *   closed-slot-keys.ts   the keys a call through a closed slot would add
@@ -78,6 +81,8 @@ import type { IrFunction, IrStmt } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { judgeClosedSlotKeys } from "./closed-slot-keys.js";
 import { judgeRecordsAcross } from "./across-records.js";
+import { newCopyNotes } from "./copy-list.js";
+import { copyProofOn, proveCopies } from "./copy-proof.js";
 import { isUndef } from "./record-order/ir.js";
 import { hasWidenedRest, judgeClassRests } from "./class-rest-judge.js";
 import { judgeDynSites } from "./judge-dyn-sites.js";
@@ -94,13 +99,14 @@ export { isCopyHelper } from "./width-copy-tables.js";
  * list and refuses by name (SC1090) each one the program could observe. */
 export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   judgeRecordsAcross(L, functions);
+  const proofOn = copyProofOn();
   const byName = new Map<string, IrFunction>();
   for (const f of functions) byName.set(f.name, f);
   if (![...byName.keys()].some(isCopyHelper) && !functions.some((f) => hasDynCrossing(f.body)) &&
-    !hasWidenedRest(L, functions) && !L.closedSlotKeys.any) return;
+    !hasWidenedRest(L, functions) && !L.closedSlotKeys.any && !proofOn) return;
 
   const collect = (spreadParts: boolean): WidthCx => {
-    const cx = newWidthCx(L, functions, byName, spreadParts);
+    const cx = newWidthCx(L, functions, byName, spreadParts, proofOn ? newCopyNotes() : null);
     collectUses(cx);
     noteFoldedObservers(cx);
     buildReachSets(cx);
@@ -127,6 +133,7 @@ export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   judgeClassRests(cx);
   judgeClosedSlotKeys(cx);
   askForLift(judged, L.diags.slice(before));
+  if (proofOn) L.copyProof = proveCopies(judged, before);
 }
 
 /** A hole or an `undefined` of a converted list is `undefined` in the new

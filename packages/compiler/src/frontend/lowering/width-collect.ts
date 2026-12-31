@@ -5,6 +5,7 @@ import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MERGE_HELPER, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
 import type { Mode, Site, WidthCx } from "./width-cx.js";
 import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, isSpread, noteDynSearch, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
+import { noteCopyNode, noteSkippedBodies } from "./copy-list.js";
 import { isUnitConstant, noteDynEquality, noteUnseen, settleUnseen } from "./width-unseen.js";
 
 /** Visits `n`; `mode` says where a VALUE found directly here sits in
@@ -121,6 +122,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
   }
   noteDynNode(cx, r, parent, pkey);
   noteUnseen(cx, r);
+  const sitesBefore = cx.sites.length;
   let kids: readonly string[] = Object.hasOwn(TRANSPARENT, k) ? TRANSPARENT[k]! : [];
   let rest: Mode = PRINT_KINDS.has(k) || KEYS_KINDS.has(k) ? "r" : "w";
   switch (k) {
@@ -292,6 +294,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     default:
       break;
   }
+  if (cx.copyNotes !== null) noteCopyNode(cx, r, cx.sites[sitesBefore]);
   for (const key of Object.keys(r)) {
     if (key === "type" || key === "loc") continue;
     cx.stack.push([r, key]);
@@ -580,4 +583,5 @@ export function collectUses(cx: WidthCx): void {
     });
   }
   settleUnseen(cx);
+  if (cx.copyNotes !== null) noteSkippedBodies(cx);
 }

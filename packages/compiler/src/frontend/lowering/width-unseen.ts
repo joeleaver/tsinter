@@ -42,6 +42,7 @@
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { shapeHasReservedFields, type IrExpr, type IrJsOp, type IrLibFn, type IrStmt, type IrType } from "../../ir/nodes.js";
 import { BUILDER, isComposite, isCopyHelper, isDynType, isScalar, MUTATING_ARR, PASS_THROUGH, READING_ARR, tkey } from "./width-copy-tables.js";
+import { noteMet } from "./copy-list.js";
 import { PairedKeys } from "./tuple-pairs.js";
 import type { WidthCx } from "./width-cx.js";
 import { escape, forwardFrom, programFn, readsPart, refsOf } from "./width-uses.js";
@@ -224,18 +225,20 @@ const KNOWN: Record<Kind, boolean | ((r: Node, cx: WidthCx) => boolean)> = {
 };
 
 /** Does the value of `r` have a getter or setter a copy could lose (#1366)? */
-function hasAccessors(cx: WidthCx, r: Node): boolean {
-  const t = r["type"] as IrType | undefined;
+export function hasAccessors(cx: WidthCx, r: Pick<IrExpr, "type"> | Node): boolean {
+  const t = (r as Node)["type"] as IrType | undefined;
   const shape = t?.kind === "record" ? cx.L.shapes.get(t.shapeId) : undefined;
   return shape !== undefined && shapeHasReservedFields(shape);
 }
 
 /** Notes `r` where it is not known. */
 export function noteUnseen(cx: WidthCx, r: Node): void {
-  if (cx.unseen) return;
+  if (cx.unseen && cx.copyNotes === null) return;
   const how = KNOWN[r["kind"] as Kind] as (typeof KNOWN)[Kind] | undefined;
   const known = typeof how === "function" ? how(r, cx) : how === true || (how === false && hasOperand(r) && operandsScalar(r));
-  if (!known || hasAccessors(cx, r)) cx.unseen = true;
+  if (known && !hasAccessors(cx, r)) return;
+  cx.unseen = true;
+  if (cx.copyNotes !== null) noteMet(cx, r);
 }
 
 /** An island `===`: an operand that is a typed composite's view (or
