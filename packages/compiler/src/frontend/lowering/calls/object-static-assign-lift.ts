@@ -39,12 +39,13 @@ import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteSpreadRead } from "../record-order/live.js";
 import type { Lift } from "../refusal-lifts.js";
-import { entersWhole, keepsValue, typeOfValue } from "./assign-field-types.js";
+import { entersWhole, keepsValue, listLiteralInto, typeOfValue } from "./assign-field-types.js";
 import { recordAssignHelper } from "./object-static-helpers.js";
 
 const LIFT: Lift = "Object.assign into a record";
 
 type RecordType = IrType & { kind: "record" };
+type ListType = RecordType | (IrType & { kind: "array" });
 
 /** A source, evaluated by `decls`. */
 interface Source {
@@ -158,12 +159,15 @@ function literalSource(L: Lowerer, node: ts.ObjectLiteralExpression, targetType:
     if (slot === undefined || name === "__proto__" || fields.has(name) || isUnitType(slot.type)) return null;
     const value = ts.isPropertyAssignment(prop) ? prop.initializer : prop.name;
     const own = typeOfValue(L, value);
-    if (!entersWhole(L, ts.isPropertyAssignment(prop) ? prop.initializer : null, own, slot.type)) return null;
+    if (!entersWhole(L, value, own, slot.type)) return null;
     fields.set(name, own);
     members.push({ name, prop, type: slot.type });
   }
   const values = members.map(({ prop, type }) => {
-    if (ts.isPropertyAssignment(prop)) return held(L, L.lowerExprExpecting(prop.initializer, type), locOf(prop));
+    if (ts.isPropertyAssignment(prop)) {
+      const list = listLiteralInto(L, prop.initializer, type);
+      return held(L, list === null ? L.lowerExprExpecting(prop.initializer, type) : L.lowerArrayLiteral(list, type as ListType), locOf(prop));
+    }
     if (ts.isMethodDeclaration(prop)) L.rejectThisInObjectMethod(prop.body ?? prop);
     const value = ts.isMethodDeclaration(prop) ? L.lowerLambda(prop) : L.lowerShorthandValue(prop);
     return held(L, L.coerceInto(prop, value, type), locOf(prop));

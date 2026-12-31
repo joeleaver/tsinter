@@ -35,6 +35,12 @@ type K = { a?: number; b: number; c?: number };
 const t: K = { b: 1 }; Object.assign(t, { c: 3, a: 1, b: 2 }); show("t", t);
 const u: K = { c: 0, b: 1 }; Object.assign(u, { a: 1, c: undefined }); show("u", u); console.log("c" in u, u);
 const e: { v: string | null; w: number } = { v: "a", w: 1 }; Object.assign(e, { v: null }); show("e", e);`),
+  row("literal-values a value is built at the type of its field", `
+type P = { p: [number, number]; l: number[]; m: string | null; a: { b: { w?: number }; c?: string } | null };
+const t: P = { p: [1, 1], l: [1], m: "a", a: null }; const u = t;
+Object.assign(t, { p: [2, 3], l: [], m: null, a: { b: {} } }); u.l.push(4); console.log(t);
+Object.assign(t, { a: { b: { w: 2 }, c: "c" }, m: "z" }); console.log(u);
+const l = [7]; Object.assign(t, { l, m: null }); l.push(8); console.log(u, u.l === l);`),
   row("literal-order every value is evaluated before the first write", `
 const t: { a: number; b: number } = { a: 1, b: 2 }; Object.assign(t, { a: t.b, b: t.a }); console.log(t);
 const l: string[] = []; const n = (k: string, v: number): number => { l.push(k); return v; };
@@ -60,12 +66,12 @@ f({ z: 1, a: "a", m: true }); f({ m: true, z: 1, a: "a" }); f(undefined);`),
   row("record-several a later source sees the earlier writes only through the target", `
 const t: W = { w: 1 }; const a: W = { w: 5, s: "z" }; const same = t;
 Object.assign(t, a, same, { w: same.w }); show("t", t);
-const o: { s: string } = { s: "x" }; const r = Object.assign(t, o); console.log(r === t, r.s.length);`),
+const o: { s: string } = { s: "x" }; console.log(Object.assign(t, o).s.length); show("t", t);`),
   row("target-throws a frozen target and a missing one throw Node's errors", `
 const fz = Object.freeze({ w: 1, s: "a" } as W) as W;
 try { Object.assign(fz, { w: 2 }); console.log("no"); } catch (e) { console.log((e as Error).message); }
 const none: W[] = []; const n = (): number => { console.log("source"); return 1; };
-try { Object.assign(none[2]!, { w: n() }); console.log("no"); } catch (e) { console.log(e instanceof TypeError, (e as Error).message); }`),
+try { Object.assign(none[2]!, { w: n(), s: "x" }); console.log("no"); } catch (e) { console.log(e instanceof TypeError, (e as Error).message); }`),
 ];
 
 const PARSED = `const get = <T>(fallback: T): T => JSON.parse('{"w":5,"s":"parsed"}') as T;\n`;
@@ -73,9 +79,11 @@ const INDEX = `const t: { [k: string]: unknown } = { a: 1 }; const o: W = { w: 1
 const refused = (id: string, src: string): Row => ({ ...row(id, src), refuses: /SC2020/ });
 const REFUSED: Row[] = [
   refused("index-result", `${INDEX}const r = Object.assign(t, o); console.log(r);`),
-  refused("index-several", `${INDEX}Object.assign(t, o, { s: "x" }); console.log(t);`),
+  refused("index-missing", `${INDEX}const f = (x?: W): void => { Object.assign(t, x); console.log(t); }; f(o); f();`),
   refused("index-source", `const o: Record<string, string> = { s: "x" }; const t: W = { w: 1 }; Object.assign(t, o, { w: 2 }); console.log(t);`),
   refused("lost-keys", `${PARSED}const had = get({}); const t: W = { w: 1 }; Object.assign(t, had, { w: 2 }); console.log(t);`),
+  refused("lost-keys-within", `${PARSED}const t: { a: { b: { w?: number } }; n: number } = { a: { b: {} }, n: 1 }; Object.assign(t, { a: { b: get({}) } }); console.log(t);`),
+  refused("result-copy a result of a narrower type, held under a second name", `const t: W = { w: 1 }; const r = Object.assign(t, { s: "x" }); t.w = 2; console.log(r);`),
   refused("partial", `const f = (o: Partial<{ w: number; n: number }>): void => { const t = { w: 1, n: 1 }; Object.assign(t, o); console.log(t); }; f({ w: 3 });`),
   refused("narrower-field", `const n: number | undefined = [1].find((x) => x > 5); const t: W = { w: 1 }; Object.assign(t, { w: n }); console.log(t);`),
 ];
