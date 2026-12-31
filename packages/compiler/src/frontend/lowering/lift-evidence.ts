@@ -47,9 +47,10 @@ export interface RoundEvidence {
   readonly refusedFor: LiftPlaces;
 }
 
-/** "values of type T cannot be compiled", in its variants, and "uses of x
+/** "values of type T cannot be compiled", in its variants (SC2009: a shape over a
+ * type that cannot be a part of it), and "uses of x
  * inherit the blocker on its declaration". */
-const ABOUT_A_TYPE: ReadonlySet<string> = new Set(["SC2001", "SC2004", "SC2005", "SC2006"]);
+const ABOUT_A_TYPE: ReadonlySet<string> = new Set(["SC2001", "SC2004", "SC2005", "SC2006", "SC2009"]);
 /** A search refuses the type of its argument, and says so with SC2001. */
 const NAMES_A_TYPE: Lift = "search for a dynamic value";
 
