@@ -5,6 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { keyedReadRecv } from "../../../../ir/nodes.js";
+import { EARLY_KEY_KINDS } from "../../dynb/base.js";
 import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { icCacheableKey } from "../../ic-read.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
@@ -143,8 +144,7 @@ export const walkExprEntryPart = {
         this.emitPendingCheck();
         return;
       }
-      if (read.key.kind === "toString" && read.key.operand.type.kind === "dyn") this.emitRecvKey(read.key, "read");
-      else this.walkExpr(read.key);
+      this.emitRecvKey(read.key, "call");
       code.i32Const(0);
       code.call(this.dyn.keyGet());
       this.emitPendingCheck();
@@ -168,48 +168,60 @@ export const walkExprEntryPart = {
   },
 
   /** A keyed operation's operands after its receiver, which is on the stack:
-   * the key's string, then `rhs`. keyGet/keySet want the raw string key
-   * (canonIdx runs INSIDE them for the ARR/BYTES arms). A key that is a
-   * dynamic value (a jsval, or the frontend's plain `toString` of one) may
-   * run user code when it converts, so it does that in Node's place: after
-   * `rhs`, and after the receiver's nullish check (dynb/base.ts recvKey).
-   * With `op` null any key converts where it stands. */
-  emitRecvKey(key: WExpr, op: "read" | "set" | "own" | null, rhs?: WExpr): void {
+   * the key as the string keyGet/keySet want (canonIdx runs INSIDE them for
+   * the ARR/BYTES arms), then `rhs`. Who converts the key is said by the
+   * node: a jsval key (jsOp getIdx/setIdx) and a `lateKey` conversion are
+   * the operation's to convert, in the two steps of dynb/base.ts (earlyKey
+   * where the key stands, recvKey after `rhs` and the receiver's test). Any
+   * other key is an operand like the rest and runs where it stands. */
+  emitRecvKey(key: WExpr, op: "read" | "call" | "set" | "own", rhs?: WExpr): void {
     const code = this.fn.code;
-    const plain = key.kind === "toString" && key.operand.type.kind === "dyn" && key.hint === undefined && key.stringCall !== true;
-    if (op === null || (!plain && key.type.kind !== "jsval")) {
+    const late = key.kind === "toString" && key.lateKey === true;
+    if (!late && key.type.kind !== "jsval") {
       this.walkExpr(key);
-      this.guardDynKeyTop(key);
+      if (op !== "call") this.guardDynKeyTop(key);
       if (rhs !== undefined) this.walkExpr(rhs);
       return;
     }
+    const conv = late ? "toStrUser" : "toPropertyKey";
+    const dynT = this.dyn.dynT();
     const dynRef = this.dyn.dynRef();
     const [recv, k, v] = [this.acquireScratch(dynRef), this.acquireScratch(dynRef), this.acquireScratch(dynRef)];
     code.localTee(recv);
-    this.walkExpr(plain ? (key.operand as WExpr) : key);
+    this.walkExpr(late ? (key.operand as WExpr) : key);
     code.localSet(k);
     if (rhs !== undefined) {
+      code.localGet(k);
+      code.structGet(dynT, DYN_KIND);
+      code.i32Const(EARLY_KEY_KINDS);
+      code.i32GeU();
+      this.openIf();
+      code.localGet(k);
+      code.call(this.dyn.earlyKey(conv));
+      code.localSet(k);
+      this.emitPendingCheck();
+      this.close();
       this.walkExpr(rhs);
       code.localSet(v);
     }
-    if (!plain) {
+    if (!late) {
       // A string is its own key: the hot path, nothing to check or convert.
       code.localGet(k);
-      code.structGet(this.dyn.dynT(), DYN_KIND);
+      code.structGet(dynT, DYN_KIND);
       code.i32Const(DK.STR);
       code.i32Eq();
       this.openIfResult(this.strRef);
       code.localGet(k);
-      code.structGet(this.dyn.dynT(), DYN_REF);
+      code.structGet(dynT, DYN_REF);
       emitFlatCast(code, this.strType);
       code.else_();
     }
     code.localGet(recv);
     code.localGet(k);
-    code.call(this.dyn.recvKey(op, plain ? "toStrUser" : "toPropertyKey"));
-    if (!plain) this.close();
+    code.call(this.dyn.recvKey(op === "call" ? "read" : op, conv));
+    if (!late) this.close();
     this.emitPendingCheck();
-    if (plain) this.guardDynKeyTop(key);
+    if (late && op !== "call") this.guardDynKeyTop(key);
     if (rhs !== undefined) code.localGet(v);
     for (const l of [v, k, recv]) this.releaseScratch(dynRef, l);
   },

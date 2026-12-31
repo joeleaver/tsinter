@@ -95,7 +95,7 @@ export const libCallDynPart = {
         }
         if (e.fn === "dyn.hasOwn") {
           this.walkExpr(e.args[0]!);
-          this.emitRecvKey(e.args[1]!, e.recvFirst === true ? "own" : null);
+          this.emitRecvKey(e.args[1]!, "own");
           code.call(this.dyn.hasOwn());
           this.emitPendingCheck();
           return;
@@ -127,6 +127,12 @@ export const libCallDynPart = {
           code.call(this.dyn.hasKey());
           this.releaseScratch(this.strRef, k);
           this.releaseScratch(this.dyn.dynRef(), d);
+          this.emitPendingCheck();
+          return;
+        }
+        if (e.fn === "dyn.earlyKey") {
+          this.walkExpr(e.args[0]!);
+          code.call(this.dyn.earlyKey("toStrUser"));
           this.emitPendingCheck();
           return;
         }

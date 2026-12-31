@@ -8,6 +8,7 @@ import { tupleCheckStmt } from "../tuple-length.js";
 import { orderedPresence } from "../record-order/key-walk.js";
 import {
   BOOL,
+  DYN,
   accessorSlotProp,
   isInternalField,
   F64,
@@ -183,18 +184,21 @@ import { inPlaceOf, withTest } from "./carried-tests.js";
             const recvD0 = L.lowerExpr(expr.right);
             const recvD = L.sharedDynamic ? asDynOperand(recvD0) : recvD0;
             if (recvD.type.kind === "dyn") {
-              // A dynamic key converts after both operands have run and the
-              // receiver is known to be an object (dyn.inKey). Its toString
-              // may write either operand's variable: both are held.
+              // An object or array key converts after both operands have run
+              // and the receiver is known to be an object (dyn.inKey). Its
+              // toString may write either operand's variable: both are held.
               const held: IrStmt[] = [];
               const hold = (e: IrExpr): IrExpr => {
                 const t = L.declareHiddenLocal("%in", e.type);
                 held.push({ kind: "varDecl", localId: t.id, init: e, loc });
                 return { kind: "varRef", localId: t.id, type: e.type, loc };
               };
-              const rk = rawKey === null ? null : hold(rawKey);
-              const recvH = rk === null ? recvD : hold(recvD);
-              if (rk !== null) k = { kind: "libCall", fn: "dyn.inKey", args: [recvH, rk], type: STRING, loc };
+              let recvH = recvD;
+              if (rawKey !== null) {
+                const early = hold({ kind: "libCall", fn: "dyn.earlyKey", args: [rawKey], type: DYN, loc });
+                recvH = hold(recvD);
+                k = { kind: "libCall", fn: "dyn.inKey", args: [recvH, early], type: STRING, loc };
+              }
               // S015 (lead ruling): the not-own path asks whether the key
               // names an Object.prototype member (the named fence).
               const has = bindOnce(L, k, loc, (kr) => bindOnce(L, recvH, loc, (dr): IrExpr => ({

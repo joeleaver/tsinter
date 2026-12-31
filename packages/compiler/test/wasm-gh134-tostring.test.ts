@@ -556,19 +556,31 @@ for (const o of [null, undefined, {}] as any[]) {
 /** @returns {any} */ function k() { log.push("key"); const o = JSON.parse("{}"); o.toString = () => { log.push("conv"); return "k"; }; return o; }
 /** @returns {any} */ function bad() { log.push("key"); const o = JSON.parse("{}"); o.toString = () => { log.push("conv"); throw new Error("mine"); }; return o; }
 /** @param {() => any} key @param {any} o */ function go(key, o) { log.length = 0; try { console.log(key() in say(o), log.join()); } catch (e) { console.log(String(e), log.join()); } }
-for (const o of [JSON.parse("null"), undefined, JSON.parse("5"), JSON.parse('"abc"'), JSON.parse("true"), JSON.parse('{"k":1}'), JSON.parse("{}")]) {
-  go(k, o);
-  go(bad, o);
-}
-for (const o of [JSON.parse("null"), undefined, JSON.parse("5"), JSON.parse('"abc"')]) {
-  go(() => nest(3), o);
-  go(() => nest(9000), o);
-}
+for (const o of [JSON.parse("null"), undefined, JSON.parse("5"), JSON.parse('"abc"'), JSON.parse("true"), JSON.parse('{"k":1}'), JSON.parse("{}")]) for (const f of [k, bad]) go(f, o);
+for (const o of [JSON.parse("null"), undefined, JSON.parse("5"), JSON.parse('"abc"')]) for (const d of [3, 9000]) go(() => nest(d), o);
 go(() => nest(3), JSON.parse('{"1":1}'));
 /** @type {any} */ let recv = JSON.parse('{"k":1}');
 /** @type {any} */ let key = JSON.parse("{}");
 key.toString = () => { recv = JSON.parse("null"); key = "other"; return "k"; };
 console.log(key in recv, recv, key);`,
+  },
+  {
+    id: "KEY-03 a literal's computed key converts before its value, after a spread too",
+    entry: "main.js",
+    src: `/** @type {string[]} */ const log = []; const src = { z: 1 };
+/** @param {string} n @param {any} v @returns {any} */ function say(n, v) { log.push(n); return v; }
+/** @param {any} k */ function lit(k) { const o = { ...src, [say("key", k)]: say("val", 1) }; return o; }
+/** @param {any} k */ function set(k) { /** @type {any} */ const o = JSON.parse("{}"); o[say("key", k)] = say("val", 1); return o; }
+for (const f of [lit, set]) for (const bad of [false, true]) {
+  try { console.log(JSON.stringify(f({ toString() { log.push("conv"); if (bad) throw new Error("mine"); return "k"; } }))); } catch (e) { console.log(String(e)); }
+}
+console.log(log.join());`,
+  },
+  {
+    id: "KEY-04 a function as key on null stops by name before the right-hand side runs, in place of a message without its text",
+    src: `const z: any = null; const k: any = () => 1; console.log("before");
+try { z[k] = console.log("rhs"); } catch (e) { console.log((e as Error).message); }`,
+    fence: { text: /S019/, stdout: "before\n" },
   },
 ];
 

@@ -82,8 +82,12 @@ export type IrExprOperator =
    * `[object Array]`), which runs none of the program's code. `stringCall` (dyn and caught operands, GH
    * #600): the conversion is `String(u)` itself, where a symbol answers
    * its descriptive text ("Symbol(desc)") — every other ToString of a
-   * symbol is a TypeError. */
-  | { kind: "toString"; operand: IrExpr; hint?: "default" | "message"; stringCall?: true; type: IrType; loc: SrcLoc }
+   * symbol is a TypeError. `lateKey` (dyn operands only, objmodel/keys.ts
+   * lateKey): the key of the keyed read, write or Object.hasOwn this node is
+   * the key operand of, which converts it itself, after its receiver's test
+   * and a write's right side. Without it a key converts where it stands, as
+   * a literal's computed key does; so does one that is no such operand. */
+  | { kind: "toString"; operand: IrExpr; hint?: "default" | "message"; stringCall?: true; lateKey?: true; type: IrType; loc: SrcLoc }
   /** Lazily-branched conditional: exactly one arm evaluates. */
   | { kind: "ternary"; cond: IrExpr; then: IrExpr; else_: IrExpr; type: IrType; loc: SrcLoc }
   /** Nullish coalescing `a ?? b` — `logical`'s lazily-branched shape with

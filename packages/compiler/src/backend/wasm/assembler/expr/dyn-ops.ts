@@ -48,7 +48,7 @@ export const exprDynOpsPart = {
           this.emitPendingCheck();
           return;
         }
-        this.emitRecvKey(e.key, e.optional === true ? null : "read");
+        this.emitRecvKey(e.key, "read");
         code.i32Const(e.optional === true ? 1 : 0);
         code.call(this.dyn.keyGet());
         this.emitPendingCheck();

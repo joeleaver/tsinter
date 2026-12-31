@@ -12,6 +12,15 @@ import { DK, DYN_KIND, DYN_REF, EQ_HEAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
+/** A keyed operation that converts its own key, by the test Node makes of
+ * the receiver in front of the conversion. */
+export type KeyedOp = "read" | "set" | "own" | "define" | "in";
+
+/** The kinds from here on convert where the key stands (earlyKey): all but
+ * the primitives, OBJ and ARR. (A BigInt is among them; nothing can see when
+ * it converts.) */
+export const EARLY_KEY_KINDS = DK.BYTES;
+
 export const dynBasePart = {
   /** The builder internals objmodel.ts and its parts (om/) emit with. */
   omKit() {
@@ -86,71 +95,135 @@ export const dynBasePart = {
     });
   },
 
-  /** `%w.dyn.recvKey(recv, key)` → `key`'s string through `conv`. On an
-   * undefined or null `recv` Node throws the receiver's TypeError and never
-   * converts the key: an object key throws it here (any other converts
-   * unseen, and the operation itself throws). The message names the key only
-   * where V8 has a text without running code: `#<Object>`, but nothing for
-   * an array or an object with its own `toString`. Null: error pending.
-   * `in` also tests for the other primitives, and gives the text V8 names
-   * the key by, for the TypeError hasKey throws. */
-  recvKey(op: "read" | "set" | "own" | "in", conv: "toPropertyKey" | "toStrUser"): number {
+  /** The first half of a key's conversion, where the key stands:
+   * `%w.dyn.earlyKey(key)` → a value recvKey turns into the string. An
+   * object or an array stays as it is, because its conversion waits for the
+   * receiver's check; so does a primitive, whose conversion nothing can see.
+   * The rest (a function, a symbol, a promise, a typed array) converts here,
+   * to a string value. Null: the conversion's error is pending. */
+  earlyKey(conv: "toPropertyKey" | "toStrUser"): number {
+    return this.cached(`earlyKey.${conv}`, [this.dynRef()], [this.dynRef()], (idx) => {
+      const c = new Code();
+      const [K, S] = [1, 2];
+      c.localGet(0);
+      c.structGet(this.dynT(), DYN_KIND);
+      c.localTee(K);
+      c.i32Const(EARLY_KEY_KINDS);
+      c.i32LtU();
+      c.ifVoid();
+      c.localGet(0);
+      c.return_();
+      c.end();
+      c.localGet(0);
+      c.call(this[conv]());
+      c.localTee(S);
+      c.refIsNull();
+      c.ifVoid();
+      c.refNull(this.dynT());
+      c.return_();
+      c.end();
+      this.boxStr(c, (x) => x.localGet(S));
+      this.mb.setBody(idx, [I32, this.deps.strRef()], c.bytes());
+    });
+  },
+
+  /** The second half, once every operand has run: `%w.dyn.recvKey(recv,
+   * key)` → `key`'s string through `conv`; null with an error pending. An
+   * object or an array meets Node's test of the receiver first, so that its
+   * conversion, which runs code and can throw (SEMANTICS.md S183), doesn't
+   * happen in front of the receiver's TypeError. Every other key converts
+   * at once, and the operation tests the receiver itself.
+   * For `in` a failed test gives the text V8 names the key by, for the
+   * TypeError hasKey then throws; the others throw their own here. */
+  recvKey(op: KeyedOp, conv: "toPropertyKey" | "toStrUser"): number {
     return this.cached(`recvKey.${op}.${conv}`, [this.dynRef(), this.dynRef()], [this.deps.strRef()], (idx) => {
       const c = new Code();
-      const K = 2;
-      const T = 3;
-      const kindIs = (param: number, kinds: number[], body: () => void): void => {
+      const [K, T] = [2, 3];
+      const kindOf = (param: number): void => {
         c.localGet(param);
         c.structGet(this.dynT(), DYN_KIND);
         c.localSet(K);
-        this.arm(c, K, kinds, body);
       };
-      const convert = (): void => {
+      kindOf(1);
+      // The kinds that convert without an effect first: a loop's keys.
+      this.arm(c, K, [DK.NUM], () => {
         c.localGet(1);
-        c.call(this[conv]());
-      };
-      const primitive = [DK.BOOL, DK.NUM, DK.STR, DK.UNDEF, DK.NULL, DK.BIGINT, DK.SYMBOL];
-      if (op === "in") {
-        kindIs(1, primitive, convert);
-        kindIs(0, primitive, () => {
-          c.localGet(1);
-          c.call(this.v8Str());
-        });
-      } else for (const [kind, unit] of [[DK.UNDEF, "undefined"], [DK.NULL, "null"]] as const) {
-        kindIs(0, [kind], () => {
-          kindIs(1, primitive, convert);
-          if (op === "own") {
+        c.call(this.toStr());
+      });
+      this.arm(c, K, [DK.STR], () => {
+        c.localGet(1);
+        c.structGet(this.dynT(), DYN_REF);
+        emitFlatCast(c, this.deps.strType());
+      });
+      this.arm(c, K, [DK.OBJ, DK.ARR], () => {
+        kindOf(0);
+        if (op === "in") {
+          this.arm(c, K, [DK.BOOL, DK.NUM, DK.STR, DK.UNDEF, DK.NULL, DK.BIGINT, DK.SYMBOL], () => {
+            c.localGet(1);
+            c.call(this.v8Str());
+          });
+        } else if (op === "own") {
+          this.arm(c, K, [DK.UNDEF, DK.NULL], () => {
             this.pushToObjectFail(c);
-          } else {
-            const said = `Cannot ${op} properties of ${unit}`;
-            const named = `${said} (${op === "read" ? "reading" : "setting"} '`;
-            kindIs(1, [DK.OBJ], () => {
-              this.deps.lit(c, named);
-              c.localGet(1);
-              c.call(this.v8ObjStr());
-              c.call(this.deps.concat());
-              this.deps.lit(c, "')");
-              c.call(this.deps.concat());
-              c.localTee(T);
-              c.i32Const(named.length);
-              c.arrayGetU(this.deps.strType());
-              c.i32Const("[".charCodeAt(0)); // `[object Tag]`: V8 has no text
-              c.i32Eq();
-              c.ifVoid();
-              this.deps.lit(c, said);
-              c.localSet(T);
-              c.end();
+            c.refNull(this.deps.strType());
+          });
+        } else if (op === "define") {
+          c.localGet(K);
+          c.i32Const(DK.OBJ);
+          c.i32Ne();
+          for (const kind of [DK.FUNC, DK.ARR]) {
+            c.localGet(K);
+            c.i32Const(kind);
+            c.i32Ne();
+            c.i32And();
+          }
+          c.ifVoid();
+          this.deps.throwTypeError(c, (x) => this.deps.lit(x, "Object.defineProperty called on non-object"));
+          c.refNull(this.deps.strType());
+          c.return_();
+          c.end();
+        } else {
+          for (const [kind, unit] of [[DK.UNDEF, "undefined"], [DK.NULL, "null"]] as const) {
+            this.arm(c, K, [kind], () => {
+              this.nullishKeyMessage(c, 1, T, `Cannot ${op} properties of ${unit}`, op === "read" ? "reading" : "setting");
               this.deps.throwTypeError(c, (x) => x.localGet(T));
               c.refNull(this.deps.strType());
             });
-            this.deps.throwTypeError(c, (x) => this.deps.lit(x, said));
           }
-          c.refNull(this.deps.strType());
-        });
-      }
-      convert();
+        }
+        c.localGet(1);
+        c.call(this[conv]());
+      });
+      c.localGet(1);
+      c.call(this[conv]());
       this.mb.setBody(idx, [I32, this.deps.strRef()], c.bytes());
     });
+  },
+
+  /** Local `t` = V8's message for the object or array key in `key` on an
+   * undefined or null receiver: `said (doing 'text')` with v8Str's text,
+   * which `in` uses too, or `said` alone where that text is only the
+   * `[object Tag]` V8 falls back on (it asks NoSideEffectsToMaybeString). */
+  nullishKeyMessage(c: Code, key: number, t: number, said: string, doing: string): void {
+    c.localGet(key);
+    c.call(this.v8Str());
+    c.localSet(t);
+    ["[object Array]", "[object Object]", "[object RegExp]", "[object URL]"].forEach((tag, i) => {
+      c.localGet(t);
+      this.deps.lit(c, tag);
+      c.call(this.deps.strEq());
+      if (i > 0) c.i32Or();
+    });
+    c.ifResult(this.deps.strRef());
+    this.deps.lit(c, said);
+    c.else_();
+    this.deps.lit(c, `${said} (${doing} '`);
+    c.localGet(t);
+    c.call(this.deps.concat());
+    this.deps.lit(c, "')");
+    c.call(this.deps.concat());
+    c.end();
+    c.localSet(t);
   },
 
   /** `$dyn` — { kind, num, ref }, all const. Keyed by MEANING rather
@@ -278,7 +351,9 @@ declare module "../dyn.js" {
     omKit: (typeof dynBasePart)["omKit"];
     arrKit: (typeof dynBasePart)["arrKit"];
     toPropertyKey: (typeof dynBasePart)["toPropertyKey"];
+    earlyKey: (typeof dynBasePart)["earlyKey"];
     recvKey: (typeof dynBasePart)["recvKey"];
+    nullishKeyMessage: (typeof dynBasePart)["nullishKeyMessage"];
     dynT: (typeof dynBasePart)["dynT"];
     dynRef: (typeof dynBasePart)["dynRef"];
     pathT: (typeof dynBasePart)["pathT"];
