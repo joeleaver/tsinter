@@ -16863,3 +16863,48 @@ such a member (`frontend/lowering/lowering-rounds.ts`).
 
 **Tested by:** the rows `import-of-a-getter-...` of
 `packages/compiler/test/getter-methods.test.ts`. Tracked in GH #1148.
+
+## S183 — Converting a dynamic array to a string throws past 8,000 nested arrays; Node throws from about 3,046 on *(wasm and wasm-native)*
+
+```ts
+const nest = (d: number): unknown => { let l: unknown = 1; for (let i = 0; i < d; i++) l = [l]; return l; };
+const t = (d: number): void => { try { console.log(String(nest(d))); } catch (e) { console.log(String(e)); } };
+t(3000); t(5000); t(9000);
+// Node:     1, RangeError: Maximum call stack size exceeded, the same again
+// tsinter:  1, 1, RangeError: Maximum call stack size exceeded
+```
+
+The error, its message and that a `catch` gets it are Node's; the depth
+differs. Node's `join` recurses, so it throws where its stack ends: about 3,046
+levels with the default stack (v24.18), fewer when the program is already deep
+in calls, more under `--stack-size`. Here the conversion is a loop that counts
+the arrays being converted, and the limit is fixed (`MAX_JOIN_DEPTH`,
+`dynb/array-text.ts`). Between the two depths tsinter answers the text where
+Node throws.
+
+It holds wherever a dynamic array (`any`, `unknown`, or an element of an
+`unknown[]`) becomes a string: `String(x)`, a template, `+`, `x.toString()`,
+`x.join()`, `Number(x)`, the arithmetic and relational operators, a computed
+key. Arrays an element's own `toString` converts count together with those
+around it.
+
+A few places convert without running a `toString` of the program and can't
+throw from there: `o.hasOwnProperty(x)` (on an object, array, function, string
+or typed array), `o.propertyIsEnumerable(x)`, `n.toFixed(x)` on a dynamic
+number, and `arr.length = x` on a dynamic array. Past the limit they end the
+program with a named stop.
+
+An array or object used as a key on an undefined or null receiver, or on the
+left of `in` where the right side isn't an object, isn't converted, as in Node:
+the TypeError comes at every depth, for a write after its right-hand side ran,
+an `await` or `yield` in it included.
+
+A `toString` of the program's own that recurses is the program's recursion, not
+this limit: where it fills the stack, the program ends past its `catch`
+(GH #1393).
+
+**Rationale:** the conversion used to recurse, and past about 7,600 levels (wasm)
+or 19,700 (wasm-native) the program ended past every `catch`. 8,000 keeps each
+depth that worked on the wasm lane.
+
+**Tested by:** the `DEEP` rows of `packages/compiler/test/wasm-gh134-tostring.test.ts`.
