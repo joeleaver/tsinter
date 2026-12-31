@@ -198,7 +198,8 @@ async function buildExecutable(entryPath: string, opts: CompileOptions, lowered:
       return { ok: false, diagnostics: [invalidModuleDiag(entryPath)], sourceTexts, wasmSurvey: [INVALID_MODULE_KIND], ...irField };
     }
     // One that is only asked about is not written: what takes its place may
-    // yet be refused, and a refusal leaves no module.
+    // yet be refused, and a refusal writes no module (one that an earlier
+    // build left at this path stays).
     if (!link) return { ok: true, binaryPath: wasmPath, cPath: wasmPath, backend: "wasm", ...irField };
   }
   await mkdir(dirname(wasmPath), { recursive: true });

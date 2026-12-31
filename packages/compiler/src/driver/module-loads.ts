@@ -12,8 +12,10 @@
  *   - It has a limit another engine does not have. V8 takes no array.new_fixed
  *     of more than 10000 operands and no br_table of more than 65520 labels;
  *     wasmtime 47 takes both. Only the text of V8's error tells a limit from a
- *     mistake. (A function of more than 7654321 bytes or 50000 locals is
- *     refused: wasmtime has the same two limits.)
+ *     mistake. Most limits that wasmtime has too (10000 fields of a struct,
+ *     1000 parameters) are worded the same way, so a module over one goes out
+ *     as well, though neither loads it. Two are not, and are refused: 7654321
+ *     bytes and 50000 locals of a function.
  *
  * The features the emitter uses: WasmGC with typed function references, bulk
  * memory, saturating conversions, and, in a module with the island engine, a
@@ -52,8 +54,11 @@ const SAMPLE = new Uint8Array([
   ...section(11, 1, 1, 0), // the segment: passive, empty
 ]);
 
-/** How V8 words a limit that is or may be its own (Node 22 to 26). */
-const LIMIT = /too large, maximum is|> max |internal limit|greater than allowed|exceeds maximum|exceeds engine/;
+/** How V8 words a limit that is or may be its own (Node 22 to 26;
+ * test/module-loads.test.ts). The words count only with no quote after them:
+ * V8 puts a name of the program's (a function's, an export's) in quotes, so in
+ * a name they have its closing quote after them, whatever the name is. */
+const LIMIT = /(?:too large, maximum is|> max |internal limit|greater than allowed|exceeds maximum|exceeds engine)[^"']*$/;
 
 /** Is this module one that no engine loads? */
 export function neverLoads(bytes: Uint8Array): boolean {
@@ -63,7 +68,6 @@ export function neverLoads(bytes: Uint8Array): boolean {
     new engine.Module(bytes);
     return false;
   } catch (e) {
-    // The name of the function it is in is the program's.
-    return !LIMIT.test(String((e as Error).message).replace(/#\d+:".*?" failed/, ""));
+    return !LIMIT.test(String((e as Error).message));
   }
 }

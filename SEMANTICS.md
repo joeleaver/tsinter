@@ -10674,7 +10674,15 @@ invalid one refuses (`wasm2c:the module does not validate`). The wasm lane
 refuses it too (`wasm:the module does not validate`), unless the "no" may be
 only that of the engine the compiler runs on: one that lacks a feature the
 module uses, or V8's limits on `array.new_fixed` and `br_table`, which
-wasmtime does not have (`driver/module-loads.ts`).
+wasmtime does not have (`driver/module-loads.ts`). Only V8's error text tells
+a limit from a mistake, so a module over most limits that both engines have
+(a struct of more than 10000 fields, a function of more than 1000 parameters)
+still builds on the wasm lane, though neither loads it; a function of more than
+7654321 bytes or 50000 locals is refused. A build the wasm lane refuses writes
+no module, but does not delete one that an earlier build left at the output
+path. The wasm-native lane writes the module to its output directory before it
+validates it, so there the refused `.wasm` stays, and so does an earlier
+build's executable.
 
 **Tested by:** `tests/harness/wasmnative-differential.test.ts` (the whole
 corpus against Node; `SCRIPTC_WASMNATIVE_GC_STRESS=n` runs it with the

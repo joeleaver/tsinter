@@ -466,7 +466,7 @@ describe("a finished module that does not validate", () => {
   const out = join(scratch, "finished.wasm");
   const compiled = async (fails: typeof build.fails, library: boolean): Promise<string> => {
     writeFileSync(entry, "export function one(): number { return 1; }\n");
-    rmSync(out, { force: true });
+    rmSync(out, { force: true }); // a refusal would leave an earlier build's
     Object.assign(build, { fails, emitted: 0 });
     const res = await compile(entry, { backend: "wasm", outPath: out, outDir: scratch, ...(library ? { library: {} } : {}) });
     expect([res.ok, build.emitted]).toEqual([existsSync(out), 1]);
