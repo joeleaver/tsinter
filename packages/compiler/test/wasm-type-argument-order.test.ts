@@ -45,6 +45,20 @@ const v: unknown = "s"; if (is<C1, string>(C1, v)) console.log(v.length);` },
 g<number, string>(1, "x");
 const free: <A, B>(a: A) => void = <X, Y>(a: Y): void => { console.log(JSON.parse("5") as X); };
 free<number, string>(1);` },
+  { id: "TAO-06 a function left out for a call that is refused stays left out, beside a call put right", src: `${K}const bad = (): void => { const a: any = "x"; const n: number = a; };
+const refused: <A, B>(a: A, b: B) => number = <X, Y>(a: Y, b: X): number => { const l: Y[] = [a]; const m: X[] = [b]; return l.length + m.length; };
+const g: Two = ${SWAPPED} => a.tag + b.tag;
+const o: { f: any } = { f: <T,>(q: T) => { refused<number, string>(1, "x"); return g<C1, C2>(C1, C2); } };
+if (o.f) bad();
+console.log(g<C1, C2>(C1, C2));` },
+  { id: "TAO-07 a call that names the instance of another by its keys", src: `type O = { a: string; b: number };
+const o: O = { a: "A", b: 2 };
+function p0<X extends keyof O, Y extends keyof O>(o: O, a: Y, b: X): string { const v: O[Y] = o[a]; const w: O[X] = o[b]; return typeof v + typeof w + String(v) + String(w); }
+const p: <A extends keyof O, B extends keyof O>(o: O, a: A, b: B) => string = p0;
+console.log(p0<"a", "b">(o, "b", "a"), p<"a", "b">(o, "a", "b"));` },
+]; }
+const p: <A extends keyof O, B extends keyof O>(o: O, a: A, b: B) => string = p0;
+console.log(p0<"a", "b">(o, "b", "a"), p<"a", "b">(o, "a", "b"));` },
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {
