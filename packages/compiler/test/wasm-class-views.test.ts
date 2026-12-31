@@ -362,6 +362,13 @@ say(new S()); say(new T()); say(new Y()); say(new F(1));
 const held = (x: P): void => say(x); held(new P());
 const Late = class extends P { m = 2; }; held(new Late());`,
   },
+  {
+    // the rule's look at every write of the program registers no class
+    id: "CV-NAME-03 a class with a toString field beside a generic class only code never run makes (GH #1317)",
+    src: `class T { toString = (): string => "t"; } class Box<V> { constructor(public v: V) {} get(): V { return this.v; } }
+function never(): void { const o = { b: new Box(1n) }; o.b = new Box(2n); }
+console.log(new T().toString(), new Box(1).get());`,
+  },
 ];
 
 interface Out {
