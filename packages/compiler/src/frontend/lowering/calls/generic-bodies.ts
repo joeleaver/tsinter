@@ -443,7 +443,7 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
         fenceGenericSignatureResult(L, ref, retTs);
         L.badType(ref, retTs);
       }
-      return internGenericInstance(L, ref, info, params, returnType, () => bindings);
+      return internGenericInstance(L, ref, info, params, returnType, () => bindings, { value: true });
     } finally {
       L.typeParamBindings = prevBindings;
       L.instantiationContext = prevContext;

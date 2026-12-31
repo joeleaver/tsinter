@@ -7,7 +7,7 @@ import { IrExpr, IrType, JSVAL } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
 import type { ClassInfo } from "../classes/class-info.js";
-import { keyofConstrainedTypeParams } from "./generic-bindings.js";
+import { inOwnOrder, orderKnown, keyofConstrainedTypeParams } from "./generic-bindings.js";
 import { implicitCallInstance } from "./implicit-instances.js";
 import { armGenericCall } from "./arm-generic-calls.js";
 import type { ParamShape } from "./params.js";
@@ -150,6 +150,8 @@ export interface GenericInstance {
    * binding has already lost what the body needs — `T[K]` and `o[k]` reads
    * whose K is bound to one literal key (typeParamTsBindings). */
   tsBindings?: Map<ts.Symbol, ts.Type>;
+  /** Its key, or the part of it that leaves out its bindings (internGenericInstance). */
+  signature?: string;
   /** Rendered type arguments ("<number, string>") for diagnostics. */
   typeArgsText: string;
   /** Implicit instances only: param symbol → the call site's (widened)
@@ -258,16 +260,15 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
             : "*";
         })
         .join(",");
-      const inst = internGenericInstance(L, expr, info, params, returnType, () => bindings, {
+      return internGenericInstance(L, expr, info, params, returnType, () => bindings, {
         extraKey: `@${litKey}`,
         tsBindings,
+        known: () => orderKnown(L, expr, info, rsig),
       });
-      L.typeArguments.calls(inst, bindings);
-      return inst;
     }
     return internGenericInstance(L, expr, info, params, returnType, (tsBindings) =>
       L.inferTypeParamBindings(expr, info, rsig, tsBindings),
-      direct ? emptyLiteralArguments(L, expr, info, params) : {},
+      { ...(direct ? emptyLiteralArguments(L, expr, info, params) : {}), moved: inOwnOrder(L, expr, info, rsig), known: () => orderKnown(L, expr, info, rsig) },
     );
   }
 
@@ -316,24 +317,38 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
    * signature identity, so a call (`identity(1)`) and a pinned VALUE
    * (`const f: (x: number) => number = identity`) reuse one compiled
    * instance. `makeBindings` runs only for a NEW key (binding inference
-   * costs checker walks). */
+   * costs checker walks), but first where the bindings are part of the key: in
+   * a lowering that puts type arguments right (type-argument-order.ts).
+   * A call whose own bindings may be wrong takes the first instance of its
+   * signature there too, as it does elsewhere: that one may be right.
+   * `moved`: inOwnOrder of a call; `known`: orderKnown of it; `value`: the
+   * instance is made a value. */
   export function internGenericInstance(L: Lowerer, blame: ts.Node,
     info: GenericFnInfo,
     params: ParamShape[],
     returnType: IrType,
     makeBindings: (tsBindings: Map<ts.Symbol, ts.Type>) => Map<ts.Symbol, IrType>,
-    opts?: { extraKey?: string; tsBindings?: Map<ts.Symbol, ts.Type>; emptyLiterals?: readonly number[] },): GenericInstance {
+    opts?: { extraKey?: string; tsBindings?: Map<ts.Symbol, ts.Type>; emptyLiterals?: readonly number[]; moved?: readonly ts.Type[] | null; known?: () => boolean; value?: true },): GenericInstance {
     // keyof-constrained instantiations append their literal keys
     // (extraKey): the IR signature alone under-discriminates there — two
     // literals can map to one IR signature while their bodies read
     // different fields.
-    const key = `${params.map((s) => typeKey(s.type)).join(",")}=>${typeKey(returnType)}${opts?.extraKey ?? ""}`;
-    let inst = info.instances.get(key);
+    const signature = `${params.map((s) => typeKey(s.type)).join(",")}=>${typeKey(returnType)}${opts?.extraKey ?? ""}`;
+    const order = L.typeArguments;
+    const moved = opts?.moved ?? null;
+    const tsBindings = opts?.tsBindings ?? new Map<ts.Symbol, ts.Type>();
+    const early = opts?.tsBindings !== undefined || order.bindsFirst(info, moved !== null) ? makeBindings(tsBindings) : null;
+    const apart = early !== null && order.tellsApart(info);
+    const key = apart ? `${signature}|${bindingsKey(info, early, tsBindings)}` : signature;
+    const sure = !apart || (!order.isWrong(early) && info.typeParams.every((tp) => early.has(tp)) && (opts?.known?.() ?? true));
+    let inst = (sure ? undefined : [...info.instances.values()].find((i) => i.signature === signature)) ?? info.instances.get(key);
     if (!inst) {
-      const bound = instanceBoundExceeded(info, "generic");
-      if (bound !== null) L.unsupported("SC1090", blame, bound);
-      const tsBindings = opts?.tsBindings ?? new Map<ts.Symbol, ts.Type>();
-      const bindings = makeBindings(tsBindings);
+      const bound = instanceBoundExceeded(info, "generic") ?? (apart ? growsUnseen(info, signature) : null);
+      if (bound !== null) {
+        if (apart) order.lost = true;
+        L.unsupported("SC1090", blame, bound);
+      }
+      const bindings = early ?? makeBindings(tsBindings);
       const rendered = info.typeParams
         .map((tp) => {
           // A literal-bound keyof parameter renders its literal — the
@@ -358,9 +373,37 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
         tsBindings,
         typeArgsText,
         ...(opts?.emptyLiterals ? { emptyLiterals: opts.emptyLiterals } : {}),
+        signature,
       };
       info.instances.set(key, inst);
       L.instantiationQueue.push({ info, inst });
-    }
+    } else if (early === null && moved !== null) order.shares(info, inst, moved, blame);
+    if (early !== null) order.calls(inst, early);
+    if (opts?.value) order.value(info, inst);
+    if (loweringInstance !== null) order.usedBy(info, loweringInstance.info);
     return inst;
+  }
+
+/** What the body of an instance sees of its bindings: the IR types, and the
+   * literal where the checker's type is one. */
+  function bindingsKey(info: GenericFnInfo, bindings: Map<ts.Symbol, IrType>, tsBindings: Map<ts.Symbol, ts.Type>): string {
+    return info.typeParams
+      .map((tp) => {
+        const bound = bindings.get(tp);
+        const literal = tsBindings.get(tp);
+        const text = literal?.isStringLiteralType() || literal?.isNumberLiteralType() ? JSON.stringify(literal.value) : "";
+        return (bound === undefined ? "?" : typeKey(bound)) + text;
+      })
+      .join(";");
+  }
+
+/** The refusal of one more instance of `info` in a recursion that changes the
+   * bindings and not the signature: one instance served all of it before. A few
+   * levels are enough to tell, and types that double at each stay small. */
+  function growsUnseen(info: GenericFnInfo, signature: string): string | null {
+    let same = 0;
+    for (let p = loweringInstance; p !== null; p = p.inst.parent ?? null) {
+      if (p.info === info && p.inst.signature === signature) same++;
+    }
+    return same < 6 ? null : `unbounded generic instantiation ('${info.baseName}' instantiated recursively at ever-new types that its signature does not show)`;
   }

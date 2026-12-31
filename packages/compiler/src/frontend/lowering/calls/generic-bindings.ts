@@ -45,21 +45,37 @@ import { typeParamOrder } from "./same-signature.js";
     tsBindings?: Map<ts.Symbol, ts.Type>,): Map<ts.Symbol, IrType> {
     const written = (expr.typeArguments ?? []).map((a) => L.checker.getTypeFromTypeNode(a));
     const byPosition = bindTypeArguments(L, info, rsig, written, tsBindings);
-    const moved = inOwnOrder(L, info, rsig, written);
-    if (moved === null || !L.typeArguments.bindsRightly(L, info, byPosition)) return byPosition;
+    const moved = inOwnOrder(L, expr, info, rsig);
+    if (moved === null || !L.typeArguments.bindsRightly(L, info, expr, byPosition)) return byPosition;
     tsBindings?.clear();
     return bindTypeArguments(L, info, rsig, moved, tsBindings);
   }
 
-/** The type arguments of a call in the order of the function's own type
+/** The type arguments of the call `expr` in the order of the function's own type
    * parameters; null if they are in it, or if that isn't known. (A call that
    * leaves some to their defaults stays as it is.) */
-  function inOwnOrder(L: Lowerer, info: GenericFnInfo, rsig: ts.Signature, written: readonly ts.Type[]): ts.Type[] | null {
-    if (written.length < 2 || written.length !== info.typeParams.length) return null;
+  export function inOwnOrder(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo, rsig: ts.Signature): ts.Type[] | null {
+    if ((expr.typeArguments?.length ?? 0) < 2) return null;
+    const order = writtenOrder(L, expr, info, rsig);
+    if (order === null) return null;
+    const written = expr.typeArguments!.map((a) => L.checker.getTypeFromTypeNode(a));
+    const moved = order.map((j) => written[j]!);
+    return moved.every((t, i) => t === written[i]) ? null : moved;
+  }
+
+/** For each of the function's own type parameters, which of the type arguments
+   * that `expr` writes is its own; null if that isn't known. */
+  function writtenOrder(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo, rsig: ts.Signature): number[] | null {
     const named = L.checker.signatureDeclaration(rsig) as ts.SignatureDeclaration | undefined;
-    if (named === undefined || named === info.decl) return null;
-    const moved = typeParamOrder(L.checker, info.decl, named)?.map((j) => written[j]!);
-    return moved === undefined || moved.every((t, i) => t === written[i]) ? null : moved;
+    if (named === info.decl) return info.typeParams.map((_, i) => i);
+    if (named === undefined || expr.typeArguments?.length !== info.typeParams.length) return null;
+    return typeParamOrder(L.checker, info.decl, named);
+  }
+
+/** Are the type arguments of the call `expr` known to go to the right type
+   * parameters, once inOwnOrder has moved them? (Inferred ones are.) */
+  export function orderKnown(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo, rsig: ts.Signature): boolean {
+    return expr.typeArguments === undefined || writtenOrder(L, expr, info, rsig) !== null;
   }
 
 /** The bindings where the function's own type parameters have the type

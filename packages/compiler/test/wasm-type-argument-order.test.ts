@@ -75,6 +75,13 @@ const i: I<number | undefined> = new Impl();
 i.m<number | undefined>(1);` },
   { id: "TAO-11 a rest parameter beside a plain one inside a function type", src: `const g: <A, B>(f: (a: A[]) => void, b: B) => void = <X, Y>(f: (...r: Y[]) => void, b: X): void => { const u: any = JSON.parse("[7]"); console.log(JSON.stringify(u as Y)); };
 g<number, number[]>((a) => { console.log(a.length); }, [5]);` },
+  { id: "TAO-12 two calls of one signature whose bindings differ, the second right by position with those of the first", src: `const g: <A, B>(a?: A, b?: B, c?: boolean) => void = <X, Y>(a?: Y, b?: X, c?: boolean): void => { if (c) { const y = b as X; console.log(y ?? "none"); } };
+g<number | undefined, number>(1, 1);
+g<number, number | undefined>(1, undefined, true);` },
+  { id: "TAO-13 a call of the function itself, in its own order, beside a call put right", src: `function f<X, Y>(a?: Y, b?: X, c?: boolean): void { if (c) { const y = b as X; console.log(y ?? "none"); } }
+const g: <A, B>(a?: A, b?: B, c?: boolean) => void = f;
+g<number | undefined, number>(1, 1);
+f<number | undefined, number>(1, undefined, true);` },
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {
