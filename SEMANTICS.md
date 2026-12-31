@@ -14586,8 +14586,9 @@ Where the text can still differ from Node's:
   a string, an array or a record and nothing sets it to undefined. Any other
   is named by its class;
 - a `toString` field whose slot cannot tell whether the instance has it (a
-  `declare`d one; one the constructor assigns that may hold undefined, or
-  that is no function, string, array or record): an instance in a dynamic
+  `declare`d one; one the constructor assigns that is no function, string,
+  array or record; any, if some write to a property `toString` in the
+  program may set undefined, `undefined!` included): an instance in a dynamic
   value prints `[object Object]`, set or not, if the class it was held as
   when it became dynamic has the field, and else the name of that class,
   which can be a base of its own.
