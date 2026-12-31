@@ -2,18 +2,24 @@
  * spread, a rest, a width copy), some of which may be missing there
  * (record/lacking.ts, key-copies.ts, GH #1421).
  *
- * Nearly every record lacks nothing, and its copy costs what it would if no
- * record ever did: the values are stored as if every key were there, and each
- * SOURCE is asked once whether it is a record at all and not of the subtype
- * that can lack a key. Only where one is does a function of its own look at
- * the keys one by one, and make the record again with its marks.
- * A record used by its fields (`byField`) gets its marks in place, with no
- * call at all: V8 leaves such a copy out, but not beside a call that takes a
- * source, even one that never runs (measured, GH #1421).
+ * Nearly every record lacks nothing, and its copy costs about what it would
+ * if no record ever did. The values that are not copied wait in locals, and
+ * each SOURCE is asked once whether it is a record at all and not of the
+ * subtype that can lack a key. If all are whole, the record is made at once,
+ * the copied fields read straight into it; if not, a function of its own looks
+ * at the keys one by one and makes the record with its marks
+ * (emitCopyAskedFirst). No path hands the ordinary record to a call: V8 would
+ * forget what it knows of its fields (measured, GH #1421).
  *
- * A source is asked before anything runs that could change it, as its keys
- * are read then: so once at the end, or before the first value after it that
- * is more than a read.
+ * Three kinds of copy are filled field by field instead, as if every key were
+ * there, and get their marks in place where a source is not whole:
+ *   - a record used by its fields (`byField`), with no call at all: V8 leaves
+ *     such a copy out, but not beside a call that takes a source, even one that
+ *     never runs (measured, GH #1421);
+ *   - one with a value after a copied key that is more than a read: it could
+ *     change the source, whose keys are read before it, so the source is asked
+ *     before it;
+ *   - one of a shape with an index signature, whose map fills up in between.
  *
  * A copy whose question is not beside a plain read of a record in a local (a
  * computed source, a value an async function kept across an await, a tuple)
@@ -22,10 +28,10 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrRecordShape } from "../../../../ir/nodes.js";
 import { Code } from "../../code.js";
-import { I32, type ValType } from "../../module.js";
+import { type FieldType, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
-import type { RecordInfo } from "../state.js";
-import { emitRecordFieldGet, recordAllocStruct } from "./fields.js";
+import type { PlainRecordInfo, RecordInfo } from "../state.js";
+import { emitRecordFieldGet } from "./fields.js";
 import { keyMark, RecordParts } from "./lacking.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -89,6 +95,24 @@ function layersOf(value: WExpr): Layer[] | null {
   return [{ read, asked: question !== null }];
 }
 
+/** Must the group's source be asked: may a key copied from it be missing? */
+function isAsked(group: Group, source: number): boolean {
+  const s = group.sources[source]!;
+  return (s.lacks || s.maybeNone) && group.fields.some((f) => f.from.some((l) => l.source === source && l.asked));
+}
+
+/** What a wasm function takes at most, in every engine. */
+const MAX_PARAMS = 1000;
+
+const refTo = (typeIndex: number, nullable: boolean): ValType => ({ kind: "ref", nullable, typeIndex });
+
+/** The type of a field's slot among its record's. */
+function slotType(slots: readonly FieldType[], info: PlainRecordInfo, name: string): ValType {
+  const t = slots[info.fieldIndex.get(name)!]!.storage;
+  if (typeof t === "string") throw new Error(`wasm emitter bug: record field ${name} in a packed slot`);
+  return t;
+}
+
 /** Does evaluating it leave every record and local as they are? */
 function changesNothing(e: WExpr): boolean {
   switch (e.kind) {
@@ -136,7 +160,13 @@ export const recordLackingCopiesPart = {
     const asksEach = e.fields.filter((f) => f.absent !== undefined && !copied.has(f));
     const byField = e.byField === true && !info.tuple;
     const atOnce = asks.size === 0 && asksEach.length === 0 && !byField;
-    const parts = new RecordParts(this, code, info, shape, newLocal, { marks: !atOnce, byField });
+    const asked = group.sources.some((_, i) => isAsked(group, i));
+    if (atOnce && asked && !info.tuple && info.overflow === null && group.sources.length + e.fields.length - group.fields.length <= MAX_PARAMS) {
+      this.emitCopyAskedFirst(e, group, info, shape, newLocal);
+      for (const [t, l] of held.reverse()) this.releaseScratch(t, l);
+      return;
+    }
+    const parts = new RecordParts(this, code, info, shape, newLocal, { marks: !atOnce || asked, byField });
     e.fields.forEach((f, i) => {
       const before = asks.get(i);
       if (before !== undefined) this.emitGroupAsked(before, () => this.emitGroupMarks(code, before, info, parts, before.sources.map((s) => this.heldSource(s, newLocal)), newLocal, byField));
@@ -151,21 +181,78 @@ export const recordLackingCopiesPart = {
         code.call(this.maps.set(info.overflow));
       } else parts.put(f.name, () => this.walkValue(copied.get(f)?.[0]!.read ?? f.value));
     });
-    if (group.fields.length > 0) {
-      this.emitGroupAsked(group, () => {
-        if (!atOnce) return this.emitGroupMarks(code, group, info, parts, group.sources.map((s) => this.heldSource(s, newLocal)), newLocal, byField);
-        code.localGet(parts.rec);
-        for (const s of group.sources) this.walkExpr(s.ref);
-        code.call(this.lackingCopyFn(group, info, shape));
-        code.localSet(parts.rec);
-      });
-    }
+    this.emitGroupAsked(group, () => this.emitGroupMarks(code, group, info, parts, group.sources.map((s) => this.heldSource(s, newLocal)), newLocal, byField));
     for (const f of asksEach) {
       this.walkExpr(f.absent!);
       parts.mark(f.name);
     }
     parts.make();
     for (const [t, l] of held.reverse()) this.releaseScratch(t, l);
+  },
+
+  /** [] → [record]: every value that is not copied, then the question of each
+   * source, then the record, made in one go. */
+  emitCopyAskedFirst(e: Lit, group: Group, info: PlainRecordInfo, shape: IrRecordShape, newLocal: (t: ValType) => number): void {
+    const code = this.fn.code;
+    const slots = this.mb.structFields(info.struct);
+    const copied = new Map(group.fields.map((f) => [f.name, f.from[0]!]));
+    const values = new Map<string, number>();
+    const sources: number[] = [];
+    for (const f of e.fields) {
+      const first = copied.get(f.name);
+      if (f.drop === true) {
+        this.walkExpr(f.value);
+        if (f.value.type.kind !== "void") code.drop();
+      } else if (first === undefined) {
+        const l = newLocal(slotType(slots, info, f.name));
+        this.walkValue(f.value);
+        code.localSet(l);
+        values.set(f.name, l);
+      } else if (sources[first.source] === undefined) {
+        // Its first read, which throws where the record must be there and is not.
+        const s = group.sources[first.source]!;
+        const l = (sources[first.source] = this.heldSource(s, newLocal));
+        if (!this.undefSlots || s.maybeNone || this.recvProven(s.ref)) continue;
+        code.localGet(l);
+        this.throwIfUndefRecv(first.field, code);
+      }
+    }
+    group.sources.forEach((s, i) => (sources[i] ??= this.heldSource(s, newLocal)));
+    const made = refTo(info.struct, false);
+    // (Nothing in the two blocks unwinds, so fn.depth need not know of them.)
+    code.blockResult(made);
+    code.block();
+    const whole = group.sources.map((s, i) => {
+      if (!isAsked(group, i) && !s.maybeNone) return sources[i]!;
+      let l = sources[i]!;
+      code.localGet(l);
+      if (s.maybeNone) {
+        code.brOnNull(0);
+        code.localSet((l = newLocal(refTo(s.info.struct, false))));
+        if (s.lacks) code.localGet(l);
+      }
+      if (s.lacks) {
+        code.refTest(this.lackingStruct(s.info, s.shape, "asked"));
+        code.brIf(0);
+      }
+      return l;
+    });
+    for (const { name } of shape.fields) {
+      const from = copied.get(name);
+      code.localGet(from === undefined ? values.get(name)! : whole[from.source]!);
+      if (from !== undefined) emitRecordFieldGet(code, group.sources[from.source]!.info, from.field);
+    }
+    // The order pair starts empty; structNew adds what comes after it.
+    if (info.order !== null) {
+      this.pushZeroInto(code, slots[info.order]!.storage as ValType);
+      code.f64Const(0);
+    }
+    code.structNew(info.struct);
+    code.br(1);
+    code.end();
+    for (const l of [...sources, ...values.values()]) code.localGet(l);
+    code.call(this.lackingCopyFn(group, info, shape, [...values.keys()]));
+    code.end();
   },
 
   /** layersOf, where every layer can be read by a source that is asked: past
@@ -195,7 +282,7 @@ export const recordLackingCopiesPart = {
     const code = this.fn.code;
     let tests = 0;
     group.sources.forEach((s, i) => {
-      if ((!s.lacks && !s.maybeNone) || !group.fields.some((f) => f.from.some((l) => l.source === i && l.asked))) return;
+      if (!isAsked(group, i)) return;
       this.walkExpr(s.ref);
       if (!s.lacks) code.refIsNull();
       else {
@@ -219,23 +306,42 @@ export const recordLackingCopiesPart = {
     return l;
   },
 
-  /** `%w.lack.copy.<n>`: (record, the group's sources) → the record with what
-   * its sources lack: values from the next source, and marks. */
-  lackingCopyFn(group: Group, info: RecordInfo, shape: IrRecordShape): number {
-    const key = `copy ${shape.id} ${JSON.stringify([group.fields, group.sources.map((s) => [s.shape.id, s.lacks, s.maybeNone])])}`;
+  /** `%w.lack.copy.<n>`: (the group's sources, the values of the fields
+   * `others`) → the record, whatever its sources lack: a value from the next
+   * source that has the key, or the mark. */
+  lackingCopyFn(group: Group, info: PlainRecordInfo, shape: IrRecordShape, others: readonly string[]): number {
+    const key = `copy ${shape.id} ${JSON.stringify([others, group.fields, group.sources.map((s) => [s.shape.id, s.lacks, s.maybeNone])])}`;
     const hit = this.lackingFns.get(key);
     if (hit !== undefined) return hit;
-    const refTo = (typeIndex: number): ValType => ({ kind: "ref", nullable: true, typeIndex });
-    const rec = refTo(recordAllocStruct(info));
-    const params = [rec, ...group.sources.map((s) => refTo(s.info.struct))];
-    const idx = this.mb.declareFunc(this.mb.funcType(params, [rec]), `%w.lack.copy.${this.lackingFns.size}`);
+    const slots = this.mb.structFields(info.struct);
+    const params = [...group.sources.map((s) => refTo(s.info.struct, true)), ...others.map((name) => slotType(slots, info, name))];
+    const idx = this.mb.declareFunc(this.mb.funcType(params, [refTo(info.struct, false)]), `%w.lack.copy.${this.lackingFns.size}`);
     this.lackingFns.set(key, idx);
     const c = new Code();
     const locals: ValType[] = [];
     const newLocal = (t: ValType): number => params.length + locals.push(t) - 1;
-    const parts = new RecordParts(this, c, info, shape, newLocal, { made: 0 });
-    this.emitGroupMarks(c, group, info, parts, group.sources.map((_, i) => 1 + i), newLocal);
+    const parts = new RecordParts(this, c, info, shape, newLocal);
+    others.forEach((name, i) => parts.put(name, () => c.localGet(group.sources.length + i)));
+    for (const { name, from: [first] } of group.fields) {
+      const { source, field } = first!;
+      const s = group.sources[source]!;
+      parts.put(name, () => {
+        c.localGet(source);
+        if (s.maybeNone) {
+          // The slot's undefined of a record that is not there.
+          c.refIsNull();
+          c.ifResult(slotType(slots, info, name));
+          this.emitSlotUndef(shape.fields[info.fieldIndex.get(name)!]!.type, undefined, c);
+          c.else_();
+          c.localGet(source);
+        }
+        emitRecordFieldGet(c, s.info, field);
+        if (s.maybeNone) c.end();
+      });
+    }
+    this.emitGroupMarks(c, group, info, parts, group.sources.map((_, i) => i), newLocal);
     parts.make();
+    c.refAsNonNull();
     this.mb.setBody(idx, locals, c.bytes());
     return idx;
   },
@@ -346,6 +452,7 @@ type Part = typeof recordLackingCopiesPart;
 declare module "../../emitter.js" {
   interface Assembler {
     emitLiteralWithCopies: Part["emitLiteralWithCopies"];
+    emitCopyAskedFirst: Part["emitCopyAskedFirst"];
     copiedLayers: Part["copiedLayers"];
     sourceIn: Part["sourceIn"];
     emitGroupAsked: Part["emitGroupAsked"];

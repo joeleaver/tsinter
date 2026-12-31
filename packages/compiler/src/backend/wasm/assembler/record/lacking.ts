@@ -127,28 +127,24 @@ export class RecordParts {
 
   private readonly byField: boolean;
 
-  /** `marks` false: no key will be said to be missing. `made`: the local of a
-   * record made before, whose values are there. `byField`: reads and writes of
-   * its fields follow, and calls that take it (key-copies.ts). Then it is of
-   * the subtype from the start and its marks are stored into it, so that it
-   * stays one record in one local, and an engine can leave it out altogether. */
+  /** `marks` false: no key will be said to be missing. `byField`: reads and
+   * writes of its fields follow, and calls that take it (key-copies.ts). Then
+   * it is of the subtype from the start and its marks are stored into it, so
+   * that it stays one record in one local, and an engine can leave it out
+   * altogether. */
   constructor(
     private readonly asm: Assembler,
     private readonly c: Code,
     private readonly info: RecordInfo,
     private readonly shape: IrRecordShape,
     newLocal: (t: ValType) => number,
-    given: { marks?: boolean; made?: number; byField?: boolean } = {},
+    given: { marks?: boolean; byField?: boolean } = {},
   ) {
     this.byField = given.byField === true;
     for (let i = 0; given.marks !== false && i < markWords(shape); i++) {
       this.words.push(newLocal(I32));
       c.i32Const(0);
       c.localSet(this.words[i]!);
-    }
-    if (given.made !== undefined) {
-      this.rec = given.made;
-      return;
     }
     const struct = this.byField ? asm.lackingStruct(info, shape, "made") : recordAllocStruct(info);
     this.rec = newLocal({ kind: "ref", nullable: true, typeIndex: struct });
