@@ -99,6 +99,7 @@ import { dynMisfitPart } from "../src/backend/wasm/assembler/dyn/misfit.js";
 import { viewRequestPart } from "../src/backend/wasm/assembler/dyn/view-request.js";
 import { dynCoercePart } from "../src/backend/wasm/assembler/dyn/coerce.js";
 import { dynPropIcPart } from "../src/backend/wasm/assembler/dyn/prop-ic.js";
+import { dynGlobalReadPart } from "../src/backend/wasm/assembler/dyn/global-read.js";
 import { streamInitDynPart } from "../src/backend/wasm/assembler/stream/init-dyn.js";
 import { errorsSetCellPart } from "../src/backend/wasm/assembler/errors/set-cell.js";
 import { errorsFenceFatalPart } from "../src/backend/wasm/assembler/errors/fence-fatal.js";
@@ -303,6 +304,7 @@ describe("the Assembler's parts", () => {
     ["dynMisfitPart", dynMisfitPart],
     ["dynCoercePart", dynCoercePart],
     ["dynPropIcPart", dynPropIcPart],
+    ["dynGlobalReadPart", dynGlobalReadPart],
     ["streamInitDynPart", streamInitDynPart],
     ["errorsSetCellPart", errorsSetCellPart],
     ["errorsFenceFatalPart", errorsFenceFatalPart],
