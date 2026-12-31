@@ -35,11 +35,9 @@ export const dynObjPart = {
     return { kind: "ref", nullable: true, typeIndex: this.entryT() };
   },
 
-  /** The OBJ payload: a flat entry table with a LINEAR SCAN, which is
-   * exactly what the C runtime does (`scr_dyn_obj_get` is a memcmp walk —
-   * the dyn path has no hashmap and no shape cache, and porting one here
-   * would be a different data structure answering different questions
-   * about iteration order). */
+  /** The OBJ payload: a flat entry table in insertion order. A key is
+   * looked up by a linear scan, in a table past the shape cap through its
+   * index (key-index.ts); every walk reads the table itself. */
   objT(): number {
     if (this.objType !== null) return this.objType;
     this.objType = this.mb.openStructType("dyn:obj", this.objBaseFields());
@@ -244,6 +242,28 @@ export const dynObjPart = {
       c.localGet(0);
       c.structGet(objT, OBJ_LEN);
       c.localSet(N);
+      // a large table answers through its index (key-index.ts)
+      this.pushIndexed(c, N);
+      c.ifVoid();
+      c.localGet(0);
+      c.structGet(objT, OBJ_ENTRIES);
+      c.localGet(N);
+      c.localGet(1);
+      c.call(this.indexFind());
+      c.localTee(I);
+      c.i32Const(0);
+      c.i32LtS();
+      c.ifVoid();
+      c.refNull(this.dynT());
+      c.return_();
+      c.end();
+      c.localGet(0);
+      c.structGet(objT, OBJ_ENTRIES);
+      c.localGet(I);
+      c.arrayGet(entries);
+      c.structGet(entryT, ENTRY_VALUE);
+      c.return_();
+      c.end();
       c.i32Const(0);
       c.localSet(I);
       c.block();
@@ -332,6 +352,27 @@ export const dynObjPart = {
       c.structGet(objT, OBJ_LEN);
       c.localSet(N);
       if (scan) {
+      this.pushIndexed(c, N);
+      c.ifVoid();
+      c.localGet(0);
+      c.structGet(objT, OBJ_ENTRIES);
+      c.localGet(N);
+      c.localGet(1);
+      c.call(this.indexFind());
+      c.localTee(I);
+      c.i32Const(0);
+      c.i32GeS();
+      c.ifVoid();
+      this.shapes.emitReplace(c, 0, 2);
+      c.localGet(0);
+      c.structGet(objT, OBJ_ENTRIES);
+      c.localGet(I);
+      c.arrayGet(entries);
+      c.localGet(2);
+      c.structSet(entryT, ENTRY_VALUE);
+      c.return_();
+      c.end();
+      c.else_();
       c.i32Const(0);
       c.localSet(I);
       c.block();
@@ -363,6 +404,7 @@ export const dynObjPart = {
       c.br(0);
       c.end();
       c.end();
+      c.end();
       }
       // U8b: the shape walks to the key's child (or drops to dictionary
       // mode), and a shaped append stores the child's canonical key.
@@ -386,52 +428,7 @@ export const dynObjPart = {
     const objT = this.objT();
     const entries = this.entriesArrayType();
     const entryT = this.entryT();
-    // Append. Capacity is the buffer's length; C starts at 4 and
-    // doubles, and a null buffer is the "no capacity yet" state.
-    c.localGet(obj);
-    c.structGet(objT, OBJ_ENTRIES);
-    c.refIsNull();
-    c.ifResult(I32);
-    c.i32Const(1); // no buffer yet — C's `cap == 0`
-    c.else_();
-    c.localGet(n);
-    c.localGet(obj);
-    c.structGet(objT, OBJ_ENTRIES);
-    c.arrayLen();
-    c.i32GeU();
-    c.end();
-    c.ifVoid();
-    c.localGet(obj);
-    c.structGet(objT, OBJ_ENTRIES);
-    c.refIsNull();
-    c.ifResult(I32);
-    c.i32Const(4);
-    c.else_();
-    c.localGet(obj);
-    c.structGet(objT, OBJ_ENTRIES);
-    c.arrayLen();
-    c.i32Const(2);
-    c.i32Mul();
-    c.end();
-    c.arrayNewDefault(entries);
-    c.localSet(nb);
-    c.localGet(obj);
-    c.structGet(objT, OBJ_ENTRIES);
-    c.refIsNull();
-    c.i32Eqz();
-    c.ifVoid();
-    c.localGet(nb);
-    c.i32Const(0);
-    c.localGet(obj);
-    c.structGet(objT, OBJ_ENTRIES);
-    c.i32Const(0);
-    c.localGet(n);
-    c.arrayCopy(entries, entries);
-    c.end();
-    c.localGet(obj);
-    c.localGet(nb);
-    c.structSet(objT, OBJ_ENTRIES);
-    c.end();
+    this.emitTableRoom(c, (x) => x.localGet(obj), objT, OBJ_ENTRIES, n, nb);
     c.localGet(obj);
     c.structGet(objT, OBJ_ENTRIES);
     c.localGet(n);

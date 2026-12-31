@@ -13,7 +13,11 @@
  * stringify order), a literal with a getter, exotic receivers (RegExp,
  * Error, URL, typed array, class instance, Map and WeakSet stand-ins,
  * primitives, arrays), nullish receivers and `?.`, a
- * getter that throws, more than 64 keys and a `%`-prefixed key. Every row
+ * getter that throws, more than 64 keys and a `%`-prefixed key. The C rows
+ * are the tables past the 64 keys a shape holds, whose lookups go through a
+ * hash index (dynb/key-index.ts), each read often enough to build it, and
+ * the one-lookup read of an ambient global (assembler/dyn/global-read.ts).
+ * Every row
  * also runs shape-checked (u8-rows.ts): each hit re-verifies its answer
  * against the uncached read, so a stale hit traps instead of matching. */
 import { defineU8Rows } from "./u8-rows.js";
@@ -234,4 +238,105 @@ for (let r = 0; r < __R__; r++) for (let i = 0; i < xs.length; i++) { s += xs[i]
 xs[39].z = 1;
 delete xs[38].a;
 console.log(s, ks.join(","), JSON.stringify(xs.slice(36)));` },
+], { shapeCheck: true });
+
+/** `sum()` reads every key of `t` and two absent ones, six times over: more
+ * than enough walks for an index. */
+const TABLE = `const t: any = {};
+const keys: string[] = [];
+const add = (k: string, v: number): void => { t[k] = v; if (!keys.includes(k)) keys.push(k); };
+const sum = (): string => {
+  let s = 0, absent = 0;
+  for (let r = 0; r < 6; r++) for (const k of [...keys, "none", "k-1"]) { const v = t[k]; if (v === undefined) absent++; else s += v; }
+  return s + "/" + absent;
+};`;
+
+defineU8Rows("large tables (GH #1416)", [
+  { id: "U8b-C01 no delete: 63 to 140 keys, one more key and an overwrite between reads",
+    src: `${TABLE}
+for (let i = 0; i < 63; i++) add("k" + i, i);
+for (let r = 0; r < __R__ * 40; r++) { add("m" + r, r); add("k" + r, r * 3); if (r < 4 || r > 76) console.log(keys.length, sum()); }
+console.log(sum(), JSON.stringify(t), "m3" in t, "m99" in t);
+const parsed: any = JSON.parse(JSON.stringify(t));
+let s = 0;
+for (let r = 0; r < 6; r++) for (const k of keys) s += parsed[k];
+console.log(s, parsed.none);` },
+  { id: "U8b-C02 delete, add again, `in`, own keys and integer keys first, between reads",
+    src: `${TABLE}
+for (let i = 0; i < 100; i++) add(i % 10 === 0 ? String(200 - i) : "k" + i, i);
+console.log(sum());
+for (let r = 0; r < __R__ * 20; r++) {
+  const k = keys[(r * 37) % keys.length];
+  const v = t[k];
+  delete t[k];
+  const gone = String(t[k]) + (k in t) + Object.prototype.hasOwnProperty.call(t, k);
+  const mid = sum();
+  if (r % 3 !== 0) t[k] = v + 1000;
+  console.log(k, gone, mid, sum(), Object.keys(t).length);
+}
+console.log(Object.keys(t).join(), JSON.stringify(t));
+for (const k of keys) { delete t[k]; if (Object.keys(t).length === 64) console.log(sum()); }
+console.log(JSON.stringify(t), sum());
+for (let i = 0; i < 70; i++) add("again" + i, i);
+console.log(sum(), Object.keys(t).join());` },
+  { id: "U8b-C03 keys with one hash: 128 of them, then 256",
+    src: `${TABLE}
+const twins = (n: number): string[] => { let out = [""]; for (let i = 0; i < n; i++) out = out.flatMap((s) => [s + "Aa", s + "BB"]); return out; };
+twins(7).forEach((k, i) => add(k, i));
+console.log(sum());
+delete t[keys[5]];
+console.log(sum(), t[keys[5]], t[keys[127]]);
+for (let r = 0; r < __R__; r++) twins(8).forEach((k, i) => add(k, i * r));
+console.log(sum(), Object.keys(t).length, t[keys[383]]);` },
+  { id: "U8b-C04 hidden keys, getters, read-only keys and freeze in a large table, and as a prototype",
+    src: `"use strict";
+${TABLE}
+for (let i = 0; i < 90; i++) add("k" + i, i);
+let calls = 0;
+for (let i = 0; i < 90; i++) Object.defineProperty(t, "h" + i, { value: i, enumerable: false, configurable: true, writable: i % 2 === 0 });
+for (let i = 0; i < 90; i++) keys.push("h" + i);
+Object.defineProperty(t, "k7", { get() { calls++; t["late" + calls] = calls; return 7; }, enumerable: true, configurable: true });
+console.log(sum(), calls);
+for (let r = 0; r < __R__; r++) {
+  Object.defineProperty(t, "h" + (10 + r), { enumerable: true });
+  Object.defineProperty(t, "k" + (20 + r), { enumerable: false });
+  delete t["h" + (30 + r)];
+  console.log(sum(), Object.keys(t).length, Object.getOwnPropertyNames(t).join());
+}
+try { t.h1 = 5; console.log("wrote"); } catch (e) { console.log(e instanceof TypeError); }
+const child: any = Object.create(t);
+child.own = 1;
+let s = 0;
+for (let r = 0; r < 6; r++) for (let i = 31; i < 90; i++) s += child["k" + i] + child["h" + (i + 1 < 90 ? i + 1 : 40)];
+console.log(s, "h50" in child, Object.keys(child).join(), child.k7);
+Object.freeze(t);
+try { t.k1 = 5; console.log("wrote"); } catch (e) { console.log(e instanceof TypeError); }
+console.log(t.k1, t.h88, Object.isFrozen(t));` },
+  { id: "U8b-C05 ambient globals behind many names: absent, undefined, a getter, changed and added during a call",
+    src: `const G = globalThis as unknown as Record<string, unknown>;
+declare const g_early: number; declare const g_none: number; declare const g_undef: unknown; declare const g_get: number;
+declare const name: string; declare const length: number;
+declare function g_add(i: number): number; declare function g_new(i: number): number; declare function g_late(i: number): number;
+G.g_early = 1;
+for (let i = 0; i < 80; i++) G["g_n" + i] = i;
+G.g_undef = undefined;
+let calls = 0;
+Object.defineProperty(globalThis, "g_get", { get() { calls++; if (calls === 9) throw new RangeError("ninth"); return calls; }, configurable: true });
+G.g_late = (i: number): number => i + 1;
+G.g_add = (i: number): number => { G["g_new"] = (j: number): number => i * 100 + j; return g_new(1) + g_late(i); };
+const attempt = (f: () => unknown): string => { try { return String(f()); } catch (e) { return e instanceof Error ? e.name + ": " + e.message : "?"; } };
+for (let r = 0; r < __R__ * 3; r++) {
+  console.log(attempt(() => g_early), attempt(() => g_none), typeof g_none, attempt(() => g_undef), typeof g_undef, attempt(() => g_get), typeof g_early);
+  console.log(attempt(() => typeof g_get), attempt(() => g_add(r)), attempt(() => name), typeof name, attempt(() => length), typeof length);
+}
+G.name = "now"; G.length = 4;
+G.g_late = (i: number): number => -i;
+console.log(name, length, typeof length, g_add(5), calls);
+delete G.g_early;
+console.log(attempt(() => g_early), typeof g_early, g_late(2));` },
+  { id: "U8b-C06 the same table in a --dynamic build", dynamic: true,
+    src: `${TABLE}
+for (let i = 0; i < 100; i++) add("k" + i, i);
+for (let r = 0; r < __R__; r++) { console.log(sum()); add("k" + r * 9, -r); add("m" + r, r); console.log(sum()); }
+console.log(Object.keys(t).join());` },
 ], { shapeCheck: true });
