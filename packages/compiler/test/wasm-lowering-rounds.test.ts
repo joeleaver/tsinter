@@ -267,9 +267,9 @@ const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
       src: `import "./s.ts";\nimport { api } from "./lib.ts";\nconsole.log(Object.values(api).length);` },
   ]],
   // Both of the later lifts, each needed.
-  [1, ["none: refused", "search: refused", "search+fill: built", "fill: refused"], [{ id: "one-search-and-fill", src: SEARCHES + FILL }]],
-  // The search is met in JavaScript, which defers its refusal: it goes off again.
-  [1, ["none: refused", "search: refused", "search+fill: built", "fill: built"], [
+  [1, ["none: refused", "search+fill: built", "search: refused", "fill: refused"], [{ id: "one-search-and-fill", src: SEARCHES + FILL }]],
+  // The search is met in JavaScript, which defers its refusal: it never comes on.
+  [1, ["none: refused", "fill: built"], [
     neverSearched("one-fill-beside-a-search-never-run", "[1, 2]", FILL),
   ]],
   // The field's lift is on with the getter's, though the first round did not
@@ -291,8 +291,8 @@ const NO_INFER_PROGRAMS: typeof GETTER_PROGRAMS = [
       src: `import { go } from "./j.js";\nconsole.log(typeof go);` },
   ]],
   [1, ["none: refused", "noinfer: built"], [{ id: "one-noinfer", src: LIST }]],
-  // The older lift is tried alone first, and is needed as well.
-  [1, ["none: refused", "search: refused", "search+noinfer: built", "noinfer: refused"], [{ id: "one-noinfer-and-search", src: LIST + SEARCHES }]],
+  // Both come on together, and each is needed.
+  [1, ["none: refused", "search+noinfer: built", "search: refused", "noinfer: refused"], [{ id: "one-noinfer-and-search", src: LIST + SEARCHES }]],
 ];
 
 /** GH #1317: `k in r` for a run-time key and a record of fixed fields. */
@@ -308,8 +308,8 @@ const KEY_PROGRAMS: typeof GETTER_PROGRAMS = [
   [1, ["none: built"], [
     { id: "one-in-javascript", src: `import { has } from "./m.js";\nconsole.log(has({ a: 1 }, "a"));`, files: HAS_JS, fence: JS_IN },
   ]],
-  // The older lift is tried alone first, and is needed as well.
-  [1, ["none: refused", "search: refused", "search+key: built", "key: refused"], [{ id: "one-in-and-search", src: IN + SEARCHES }]],
+  // Both come on together, and each is needed.
+  [1, ["none: refused", "search+key: built", "search: refused", "key: refused"], [{ id: "one-in-and-search", src: IN + SEARCHES }]],
 ];
 
 /** GH #1176: `Set<T>[]` and `Map<K, V>[]`. */

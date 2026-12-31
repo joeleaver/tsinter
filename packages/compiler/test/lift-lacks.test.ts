@@ -1,5 +1,5 @@
 /* The lifts a refused round lacked (frontend/lowering/refusal-lifts.ts
- * RefusalLifts.lacked), read off the trace of the walks (lowering/walk-trace.ts):
+ * RefusalLifts.lacks), read off the trace of the walks (lowering/walk-trace.ts):
  * one program per lift that is refused for want of it. Not here: "type inside a
  * NoInfer", "list of Sets or Maps" and "module implemented by a file", asked for
  * without a place, "read of a tested list", never asked for, and "list under a
@@ -65,7 +65,7 @@ test.each(PROGRAMS)("%s is lacked where the refusal is", (lift, at, src) => {
 test("one that is asked for where nothing is refused is not lacked, and a walk has its line", () => {
   // The slot is that of a map, but no spread is in it.
   const lines = traced(`const g = (c: boolean): Record<string, unknown> => (c ? { a: 1 } : { b: 2 });\nconsole.log(g(true));\n${KEY}`);
-  expect(lines.map((l) => [l.split(": ")[0], part(l, "on")])).toEqual([["[walks] walk 1", "none"], ["[walks] walk 2", "keys of a spread in a map slot"], ["[walks] walk 3", "keys of a spread in a map slot; run-time key in a record of fixed fields"], ["[walks] walk 4", "run-time key in a record of fixed fields"]]);
+  expect(lines.map((l) => [l.split(": ")[0], part(l, "on")])).toEqual([["[walks] walk 1", "none"], ["[walks] walk 2", "run-time key in a record of fixed fields"]]);
   expect([part(lines[0]!, "lacked"), part(lines[0]!, "asked for elsewhere")]).toEqual(["run-time key in a record of fixed fields at main.ts:5:3", "keys of a spread in a map slot"]);
 }, 60_000);
 

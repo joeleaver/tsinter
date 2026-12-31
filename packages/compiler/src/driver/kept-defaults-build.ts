@@ -30,6 +30,13 @@
  * before there was that lift, by all the rules above, and this is the answer
  * (the same header).
  *
+ * A module of the lifts that came on together (lowering/lowering-walks.ts) is
+ * given only if it is the first of its build that is tried. If anything of it
+ * fails, all of that build is dropped, whatever else it came to and asked for,
+ * and the same whole build is made again from its start with the later lifts one
+ * by one, by all the rules above. That is a part of the whole build it is in,
+ * comes before the next one below, and is not one of their list.
+ *
  * AROUND ALL OF THAT, a program that fails every way may be built once or twice
  * more, all of it (WHOLE_BUILDS; analyze() asks the same code, buildFurther):
  * with the lists under a tuple type compiled, if it has one (GH #1318,
@@ -56,24 +63,26 @@
  * given: each is made only after a failure of all before it, and one that fails
  * is dropped.
  * Once a rule of the phantom fields has refused a module (lowering-rounds.ts
- * ruledOut), the rest of that whole build gives none. So where later lifts are
- * left out one at a time (lowering-walks.ts), one that could be left out after
- * that stays on.
+ * ruledOut), the rest of that lowering of the program gives none. So where later
+ * lifts are left out one at a time, one that could be left out after that stays
+ * on. Where it was a walk of lifts together, they come on one by one instead,
+ * and only the walks of that way count (lowering-walks.ts).
  *
  * COST: a whole build is one build from the first round, two for a crossing and
  * two for kept defaults, at most one from each round a failed module left, and
  * at most one more from the first round for the step; all of it again without
- * the newest lift, once for each later lift that gave a failing module; and all
- * of it once more for the lists and once more for the phantom fields, where they
- * were asked for. */
-import { readFile, writeFile } from "node:fs/promises";
+ * the newest lift, once for each later lift that gave a failing module; one more
+ * build from the first round, or two with the step, before all that, if a module
+ * of lifts together fails; and all of it once more for the lists and once more
+ * for the phantom fields, where they were asked for. */
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult, TupleLists } from "../frontend/lowering/lower-api.js";
 import { hasFallback } from "../frontend/lowering/keep-default.js";
 import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
 import { leavesRound } from "../frontend/lowering/lowering-walks.js";
 import { type AmbientUnionBuild, buildAmbientUnions, engineTakes } from "./ambient-union-build.js";
-import { runSteps, type Steps, wait } from "./build-steps.js";
+import { runSteps, runStepsNow, type Steps, wait } from "./build-steps.js";
 import type { IrModule } from "../ir/nodes.js";
 import { neverLoads } from "./module-loads.js";
 import type { CompileResult } from "./options.js";
@@ -117,6 +126,11 @@ export interface PhantomBuild {
 interface RoundsBuild {
   /** LowerOptions.laterLifts. */
   readonly laterLifts: number | undefined;
+  /** LowerOptions.liftsTogether is false. */
+  readonly oneByOne: boolean;
+  /** Has a lowering given a module of lifts that came on together
+   * (LowerResult.lift)? "failed": another lowering was made after it. */
+  together: "no" | "given" | "failed";
   /** LowerOptions.fromRound. */
   readonly from: number | undefined;
   /** The first round its lowerings leave to try (LowerResult.nextRound); 0
@@ -149,6 +163,10 @@ interface RoundsBuild {
   older: number | null;
 }
 
+/** The rounds of one build before its first lowering. */
+const startingRounds = (last: number, { laterLifts, oneByOne = false, from, stepNow = false }: Partial<Pick<RoundsBuild, "laterLifts" | "oneByOne" | "from" | "stepNow">> = {}): RoundsBuild =>
+  ({ laterLifts, oneByOne, together: "no", from, next: 0, beforeForms: false, refused: null, stepNow, stepLeft: false, last, mustLoad: false, unloadable: false, driverSays: false, older: null });
+
 /** Does the step wait for the rounds of the first walk that an earlier lowering
  * of the build left? */
 const stepWaits = (r: RoundsBuild): boolean => r.from === undefined && !r.stepNow && r.next > 0 && r.next <= r.last;
@@ -160,6 +178,9 @@ const succeeded = (end: End): boolean => "result" in end && end.result.ok;
  * that no engine takes? */
 const broke = (end: End, rounds: RoundsBuild): boolean =>
   rounds.unloadable || "error" in end || (!end.result.ok && end.result.diagnostics.some((d) => d.code === "SC9001"));
+
+/** Did a module of lifts that came on together fail? */
+const togetherFailed = (rounds: RoundsBuild, end: End): boolean => rounds.together === "failed" || (rounds.together === "given" && !succeeded(end));
 
 /** What a whole build has on in every lowering. */
 interface OnThroughout {
@@ -218,10 +239,35 @@ export function* buildFurther(build: Build, asked: OnThroughout, last = ROUNDS.l
   return null;
 }
 
+/** For analyze(), which has the first lowering of the program already, with a
+ * module of lifts together (LowerResult.lift): does that module build, or are
+ * the lifts to come on one by one? `build`: the rest of its build. */
+export function togetherHolds(build: Build): boolean {
+  try {
+    const none = { allowed: true, crossed: false };
+    return runStepsNow(build({ unions: { ...none }, defaults: { ...none }, rounds: startingRounds(ROUNDS.length), ...wholeBuild(WHOLE_BUILDS[0]) })).ok;
+  } catch {
+    return false;
+  }
+}
+
 /** The program built from its first lowering that gives a module, and from the
  * rounds that one leaves to try. `laterLifts`: LowerOptions.laterLifts, for the
- * build without the newest. */
-function* buildRounds(build: Build, whole: WholeBuild, last: number, laterLifts?: number): Steps<End> {
+ * build without the newest, which has the others one by one (`oneByOne`). */
+function* buildRounds(build: Build, whole: WholeBuild, last: number, laterLifts?: number, oneByOne = false): Steps<End> {
+  /** What the builds before this one asked for: more is asked by it alone. */
+  const before = { lists: whole.lists.asked, phantoms: whole.phantoms.asked };
+  /** The build again with the lifts one by one, after a module of lifts together
+   * failed. What the dropped one asked for is forgotten: the first walk asks
+   * again, and no other walk of it has a say in the further whole builds. So is
+   * the IR it wrote: the program can now be refused without any. */
+  const singly = function* (failed: End): Steps<End> {
+    const irPath = "result" in failed && !failed.result.ok ? failed.result.irPath : undefined;
+    if (irPath !== undefined) yield* wait(rm(irPath, { force: true }));
+    whole.lists.asked = before.lists;
+    whole.phantoms.asked = before.phantoms;
+    return yield* buildRounds(build, whole, last, laterLifts, true);
+  };
   const buildFrom = function* (rounds: RoundsBuild): Steps<End> {
     let end: End;
     try {
@@ -232,8 +278,7 @@ function* buildRounds(build: Build, whole: WholeBuild, last: number, laterLifts?
     if (broke(end, rounds)) rounds.driverSays = false;
     return succeeded(end) || rounds.refused === null ? end : { result: rounds.refused };
   };
-  const starting = (from?: number, stepNow = false): RoundsBuild =>
-    ({ laterLifts, from, next: 0, beforeForms: false, refused: null, stepNow, stepLeft: false, last, mustLoad: false, unloadable: false, driverSays: false, older: null });
+  const starting = (from?: number, stepNow = false): RoundsBuild => startingRounds(last, { laterLifts, oneByOne, from, stepNow });
   /** `end`, or where that failed what the rounds come to that it left. */
   const goOn = function* (begun: RoundsBuild, end: End): Steps<End> {
     let rounds = begun;
@@ -247,28 +292,31 @@ function* buildRounds(build: Build, whole: WholeBuild, last: number, laterLifts?
   /** The build whose failure is the program's. */
   let begun = starting();
   let first = yield* buildFrom(begun);
+  if (togetherFailed(begun, first)) return yield* singly(first);
   let end = yield* goOn(begun, first);
   // It goes as the first build did, and then has the step and the further walks.
   // Refused there too, the program says the same, with the step's hint.
   if (!succeeded(end) && begun.stepLeft) {
     const again = starting(undefined, true);
     const withStep = yield* buildFrom(again);
+    if (togetherFailed(again, withStep)) return yield* singly(withStep);
     end = yield* goOn(again, withStep);
     if ("result" in withStep) [begun, first] = [again, withStep];
   }
   if (succeeded(end)) return end;
   // Failed every way: as the program without the newest lift, if one came on
   // (a round to go on from is of the same walk); else as the first build did.
-  return begun.older !== null && !begun.driverSays ? yield* buildRounds(build, whole, last, begun.older) : first;
+  return begun.older !== null && !begun.driverSays ? yield* buildRounds(build, whole, last, begun.older, true) : first;
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; tupleLists: TupleLists; fromRound?: number; laterLifts?: number; newForms?: false; phantomFields?: true; lastStep?: false } => ({
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; tupleLists: TupleLists; fromRound?: number; laterLifts?: number; liftsTogether?: false; newForms?: false; phantomFields?: true; lastStep?: false } => ({
   ambientUnions: a.unions.allowed,
   keptDefaults: a.defaults.allowed,
   tupleLists: a.lists,
   ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}),
   ...(a.rounds.laterLifts !== undefined ? { laterLifts: a.rounds.laterLifts } : {}),
+  ...(a.rounds.oneByOne ? { liftsTogether: false as const } : {}),
   ...(a.rounds.beforeForms ? { newForms: false as const } : {}),
   ...(stepWaits(a.rounds) ? { lastStep: false as const } : {}),
   ...(a.phantoms.on ? { phantomFields: true as const } : {}),
@@ -280,6 +328,8 @@ export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: 
   a.defaults.crossed = lowered.keptDefaults === true;
   if (lowered.asksPhantoms === true) a.phantoms.asked = true;
   if (lowered.module === null && stepWaits(a.rounds)) a.rounds.stepLeft = true;
+  if (a.rounds.together !== "no") a.rounds.together = "failed";
+  else if (lowered.lift?.together === true) a.rounds.together = "given";
   const next = lowered.nextRound ?? 0;
   const tried = a.rounds.stepNow && next <= a.rounds.last;
   if (next > 0 && !tried && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
@@ -303,6 +353,10 @@ export function plainFirst(lowered: LowerResult): LowerResult | null {
 /** Has the module one of them? Then, if it fails, the next thing to try is
  * the program without it, and nothing else. */
 export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.defaults.crossed;
+
+/** Is a failure of the module nothing to go on from: the program is built one by
+ * one then (the header)? */
+export const failsWhole = (a: AddedLowerings): boolean => a.rounds.together !== "no";
 
 /** Is an engine asked about the module for what it was added (addedModuleRuns)? */
 const asksEngine = (a: AddedLowerings, trial: boolean): boolean => hasAdded(a) || (a.rounds.mustLoad && !trial);

@@ -53,8 +53,9 @@
  * fails afterwards: the driver goes on in the same walk. Where a later walk is
  * refused as well, it can at most choose what the program says, and all it leaves
  * is TupleLists.asked and LowerResult.asksPhantoms, which can only start a
- * further build. That one runs only where those before it gave no program at all,
- * so none that is given is ever replaced.
+ * further build. (One of lifts together that is dropped leaves not even these.)
+ * That one runs only where those before it gave no program at all, so none that
+ * is given is ever replaced.
  * A module that no engine loads is not given: it is refused (GH #1399). In a
  * further build a later walk can run also where the first build's first walk had
  * a module.
@@ -76,8 +77,10 @@
  * all are refused the step in each of them, its second go, and both again for
  * overloaded members of literals (last-step.ts says how many lowerings the step
  * takes in a round). With n later lifts asked for, a program refused every way
- * takes at most n + 1 walks, one that builds at most 2n: 24 rounds for one lift,
- * 48 and 72 for three, 72 and 120 for five, against 12 without. Rounds that
+ * takes at most n + 1 walks one by one, one that builds at most 2n: 24 rounds for
+ * one lift, 48 and 72 for three, 72 and 120 for five, against 12 without. All that
+ * a walk lacks come on together first: a program whose first walk names all n
+ * takes n + 2, and one that this way refuses the walks it took more. Rounds that
  * would repeat an earlier one are left out (below), so most programs take far
  * fewer. A walk takes nothing over from another. Building again is the
  * driver's, and multiplies this (driver/kept-defaults-build.ts).
@@ -127,8 +130,10 @@
  * same rounds, step and walks in the same order. LIST is on in all of these too, as it is where any new form is.
  * So a program that builds without the fields never meets them, and one
  * refused both ways says what it says without them. Once one of the three rules
- * of phantom-lift.ts has refused a module, no later lowering of that build gives one, in
- * whatever walk.
+ * of phantom-lift.ts has refused a module, no later lowering of that walk gives
+ * one, and no walk comes after it on its way: one by one the program gets none
+ * then, or keeps the module it has; together, the lifts come on one by one
+ * instead (lowering-walks.ts).
  *
  * TO TAKE A FORM OUT: its name leaves NEW_FORMS and Lift, and its `takes` and
  * `lifted` calls go. With no name left the pair is not there. It comes back
@@ -355,6 +360,9 @@ type Outcome = Ended | { readonly error: unknown };
  * RefusedWithoutThem. */
 export type RunRound = (on: Round, mayStop: boolean) => Omit<Ended, "on">;
 
+/** What is seen in a round that was not refused. */
+const nothingLacked = (): Pick<RoundSeen, "lacked" | "unexplained" | "unplaced"> => ({ lacked: new Map(), unexplained: false, unplaced: new Set() });
+
 /** What the rounds of a walk came to. */
 export interface Tried extends Walked {
   /** The last round that ran to its end. */
@@ -539,13 +547,14 @@ export function lowerInRounds(
   if (options.phantomFields === true && phantoms.names.size === 0) throw new PhantomsRuledOut();
   /** What every lowering of the build has on (the header). */
   const always: readonly Lift[] = [...(lists?.on === true ? [LISTS] : []), ...(options.phantomFields === true ? [PHANTOM, LIST] : [])];
-  /** Did a lowering ask for the phantom fields? */
+  /** Did a lowering of a walk that decides (`heard`) ask for the phantom fields? */
   let asksPhantoms = false;
-  /** Has a rule of phantom-lift.ts refused a module, in any walk? */
-  let ruledOut = false;
 
   /** One walk, from round `first` on, with the later lifts `later`. */
   const walkOnce = (later: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void, seen: RoundSeen[]): Walked => {
+    /** Has a rule of phantom-lift.ts refused a module? (tryWalks ends the
+     * walks that come after this one on its way.) */
+    let ruledOut = false;
     // (Each walk its own: what the ones before met is not known to it.)
     const modules = new OwnModules(program, false);
     const settingsOf = (on: Round): RoundSettings => ({
@@ -568,8 +577,9 @@ export function lowerInRounds(
       } catch (error) {
         if (!refusalLifts.ruledOut) throw error;
       } finally {
-        if (lists !== undefined && refusalLifts.asked.has(LISTS)) lists.asked = true;
-        asksPhantoms ||= refusalLifts.asked.has(PHANTOM);
+        // (Also where it threw: `noted` is not asked then.)
+        const further = [LISTS, PHANTOM].filter((lift) => refusalLifts.asked.has(lift));
+        if (further.length > 0) note(new Set(further));
       }
       ruledOut = true;
       throw new PhantomsRuledOut();
@@ -586,7 +596,7 @@ export function lowerInRounds(
       try {
         result = linked(settings, () => lower(settings));
       } catch (error) {
-        saw({ end: error instanceof RefusedWithoutThem ? "stopped" : "threw", refusals: 0, asked: settings.refusalLifts.asked, lacked: new Map() });
+        saw({ end: error instanceof RefusedWithoutThem ? "stopped" : "threw", refusals: 0, asked: settings.refusalLifts.asked, ...nothingLacked() });
         throw error;
       }
       // Asked for once the program is refused, and not where a use is met: a
@@ -595,11 +605,11 @@ export function lowerInRounds(
       settingsBy.set(result, settings);
       const says = noted(on, settings);
       const refused = result.module === null;
-      saw({ end: refused ? "refused" : "built", refusals: refused ? result.diagnostics.length : 0, asked: says.asked, lacked: refused ? settings.refusalLifts.lacked(result.diagnostics) : new Map() });
+      saw({ end: refused ? "refused" : "built", refusals: refused ? result.diagnostics.length : 0, asked: says.asked, ...(refused ? settings.refusalLifts.lacks(result.diagnostics) : nothingLacked()) });
       return { result, ...says };
     }, options.dynamic === true, options.newForms === false || (options.startupCrash ?? null) !== null, noFiles);
     // Below every round is refused, and none has run again for what to say.
-    if (tried.built !== null || step === undefined || !mayStep) return tried;
+    if (tried.built !== null || step === undefined || !mayStep) return { ...tried, ruledOut: () => ruledOut };
     /** The settings for `on`, and those of the round `as` refused. */
     const inStep = (on: Round, as: Ended): [RoundSettings, RoundSettings] => {
       const own = settingsBy.get(as.result)!;
@@ -619,6 +629,7 @@ export function lowerInRounds(
     if (built === null) {
       return {
         built,
+        ruledOut: () => ruledOut,
         refusal: () => {
           const refused = tried.refusal();
           // (A module that lacks exports is the driver's to word.)
@@ -629,14 +640,14 @@ export function lowerInRounds(
     }
     // The refusal its own round gave will do where there is no other.
     const said = diagnosticsOf(tried.refusal) ?? built.refusedAs;
-    return { built: said === undefined ? built : { ...built, refusedAs: said }, refusal: tried.refusal };
+    return { built: said === undefined ? built : { ...built, refusedAs: said }, refusal: tried.refusal, ruledOut: () => ruledOut };
   };
 
   const trace = walkTrace(program, options.phantomFields === true ? PHANTOM : lists?.on === true ? LISTS : null);
   /** The same, with what its rounds came to. */
-  const walk = (later: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void): Walked => {
+  const walk = (later: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void, together: boolean): Walked => {
     const seen: RoundSeen[] = [];
-    const told = trace?.([...later, ...always], first);
+    const told = trace?.([...later, ...always], first, together);
     const asked = new Set<Switch>();
     try {
       const walked = walkOnce(later, first, (met) => {
@@ -654,7 +665,14 @@ export function lowerInRounds(
   };
 
   // (Where the step has to wait, the walks after it do.)
-  const { built, refusal } = tryWalks(rounds.length, LATER.slice(0, options.laterLifts), from, walk, mayStep);
+  const { built, refusal } = tryWalks(rounds.length, LATER.slice(0, options.laterLifts), from, walk, {
+    further: mayStep,
+    together: options.liftsTogether !== false,
+    heard: (asked) => {
+      if (lists !== undefined && asked.has(LISTS)) lists.asked = true;
+      asksPhantoms ||= asked.has(PHANTOM);
+    },
+  });
   const answer = built ?? refusal();
   return asksPhantoms && (options.startupCrash ?? null) === null ? { ...answer, asksPhantoms } : answer;
 }

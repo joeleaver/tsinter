@@ -290,6 +290,45 @@ describe("a build that fails after the lowering", () => {
     expect({ tried, result }).toEqual({ tried: ["1", "1 uncrossed", "19"], result: says(true, "19") });
   });
 
+  test("a module of lifts that came on together is given only as the first: else the lifts come on one by one", async () => {
+    /** With the crossing, without it, and one by one: which modules build? */
+    const run = async (first: boolean, uncrossed: boolean) => {
+      const tried: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const o = addedOptions(added);
+        const single = o.liftsTogether === false;
+        const what = `${single ? "single" : "together"}${o.ambientUnions ? "" : " uncrossed"}`;
+        tried.push(what);
+        // It leaves a round to go on from, which is not gone on from.
+        noteAdded(added, { nextRound: 19, lift: { older: 2, driverSays: false, ...(single ? {} : { together: true }) }, ambientUnions: o.ambientUnions && !single } as unknown as LowerResult, () => new Map());
+        return says(single || (o.ambientUnions ? first : uncrossed), what);
+      });
+      return { tried, result };
+    };
+    expect(await run(true, true)).toEqual({ tried: ["together"], result: says(true, "together") });
+    for (const uncrossed of [true, false]) expect(await run(false, uncrossed)).toEqual({ tried: ["together", "together uncrossed", "single"], result: says(true, "single") });
+  });
+
+  test("in each whole build the lifts come on one by one after a failed module of lifts together, and what only that one asked for starts no build", async () => {
+    /** `asks`: the lowerings that ask for the lists and the phantom fields. */
+    const run = async (asks: "together uncrossed" | "single") => {
+      const tried: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const o = addedOptions(added);
+        const single = o.liftsTogether === false;
+        const way = `${single ? "single" : "together"}${o.ambientUnions ? "" : " uncrossed"}`;
+        tried.push(`${o.tupleLists.on ? "lists " : o.phantomFields === true ? "phantoms " : ""}${way}`);
+        if (way === asks) o.tupleLists.asked = true;
+        noteAdded(added, { module: single ? null : fibModule, ...(single ? {} : { lift: { older: 2, driverSays: false, together: true } }), ambientUnions: o.ambientUnions && !single, ...(way === asks ? { asksPhantoms: true } : {}) } as unknown as LowerResult, () => new Map());
+        return says(false, tried.at(-1)!);
+      });
+      return { tried, result };
+    };
+    const whole = ["together", "together uncrossed", "single"];
+    expect(await run("together uncrossed")).toEqual({ tried: whole, result: says(false, "single") });
+    expect(await run("single")).toEqual({ tried: ["", "lists ", "phantoms "].flatMap((on) => whole.map((way) => on + way)), result: says(false, "single") });
+  });
+
   test("where the step had to wait, the walks come with it", async () => {
     const tried: string[] = [];
     const result = await buildProgram(async (added) => {

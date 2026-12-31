@@ -29,7 +29,7 @@
  * TO LIFT ANOTHER REFUSAL: add its name to Lift and to LATER
  * (lowering-rounds.ts says why there), and where the refusal is about to be
  * made, compile the use only `if (L.refusalLifts.takes("name", node))`, `node`
- * being what the refusal will name (RefusalLifts.lacked). Ask before anything
+ * being what the refusal will name (RefusalLifts.lacks). Ask before anything
  * that leaves a trace in the lowering (mapping a type numbers its unions): the
  * refusing lowering can be the one that is kept.
  *
@@ -57,6 +57,7 @@ import type { PhantomScan } from "../types/phantom-fields.js";
 import { locOf } from "../program.js";
 import type * as ts from "../ts7/adapter.js";
 import type { SrcLoc } from "../../ir/nodes.js";
+import type { RoundSeen } from "./lowering-walks.js";
 
 /** Lifts, each with places in the program. */
 export type LiftPlaces = ReadonlyMap<Lift, readonly SrcLoc[]>;
@@ -143,6 +144,8 @@ export class RefusalLifts {
   /** Where those of `met` were met, as text positions: a node would keep its
    * program in memory. */
   private readonly places = new Map<Lift, Map<string, SrcLoc>>();
+  /** Those of `met` with a use that has no place. */
+  private readonly nowhere = new Set<Lift>();
 
   /** A module of this lowering was refused for its phantom fields
    * (phantom-lift.ts). */
@@ -158,33 +161,40 @@ export class RefusalLifts {
   takes(lift: Lift, at?: ts.Node | readonly (ts.Node | SrcLoc)[]): boolean {
     if (this.lifted(lift)) return true;
     this.met.add(lift);
-    if (at !== undefined) this.noteAt(lift, "kind" in at ? [at] : at);
+    this.noteAt(lift, at === undefined ? [] : "kind" in at ? [at] : at);
     return false;
   }
 
   private noteAt(lift: Lift, at: readonly (ts.Node | SrcLoc)[]): void {
+    const stands = at.map((one) => ("kind" in one ? placeOf(one) : one)).filter((place) => place !== null);
+    if (stands.length === 0) {
+      this.nowhere.add(lift);
+      return;
+    }
     let places = this.places.get(lift);
     if (places === undefined) this.places.set(lift, (places = new Map()));
-    for (const one of at) {
-      const place = "kind" in one ? placeOf(one) : one;
-      if (place !== null) places.set(keyOf(place), place);
-    }
+    for (const place of stands) places.set(keyOf(place), place);
   }
 
-  /** The lifts for want of which the program is refused, as far as `refusals`,
-   * those of the finished lowering, tell: one of them is where the use was met.
-   * A use met only in a trial, a probe or an earlier pass that was dropped has
-   * none, nor has a refusal that JavaScript defers. A lift asked for without a
-   * place is never here, though it may be lacked. */
-  lacked(refusals: readonly { readonly loc: SrcLoc }[]): LiftPlaces {
-    if (this.places.size === 0) return new Map();
+  /** What the refused lowering lacked, as far as `refusals`, those of the finished
+   * one, tell. `lacked`: the lifts for want of which it is refused: a refusal is
+   * where the use was met. A use met only in a trial, a probe or an earlier pass
+   * that was dropped has none, nor has a refusal that JavaScript defers.
+   * `unexplained`: there is a refusal that is at no such place, or none at all.
+   * `unplaced`: the lifts asked for without a place. They are in `lacked` only for
+   * another use, though they may be lacked. */
+  lacks(refusals: readonly { readonly loc: SrcLoc }[]): Pick<RoundSeen, "lacked" | "unexplained" | "unplaced"> {
+    if (this.places.size === 0) return { lacked: new Map(), unexplained: true, unplaced: this.nowhere };
     const refused = new Set(refusals.map((r) => keyOf(r.loc)));
+    const explained = new Set<string>();
     const lacked = new Map<Lift, readonly SrcLoc[]>();
     for (const [lift, places] of this.places) {
-      const at = [...places].filter(([key]) => refused.has(key)).map(([, place]) => place);
-      if (at.length > 0) lacked.set(lift, at);
+      const at = [...places].filter(([key]) => refused.has(key));
+      if (at.length === 0) continue;
+      lacked.set(lift, at.map(([, place]) => place));
+      for (const [key] of at) explained.add(key);
     }
-    return lacked;
+    return { lacked, unexplained: refused.size === 0 || explained.size < refused.size, unplaced: this.nowhere };
   }
 
   /** Does this lowering lift the refusal? It does not note that the use was
