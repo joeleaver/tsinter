@@ -652,7 +652,9 @@ describe("the step after the last round", () => {
     expect(stepsIn(undefined, { startupCrash })).toEqual(twice(six));
   });
   test("it is not made where a failed module is followed by the next round", () => {
-    for (const fromRound of [2, ROUNDS.length, ROUNDS.length + 1]) {
+    // (The number after the last names no round, and the driver goes on from none:
+    // lowering-walks.ts leavesRound.)
+    for (const fromRound of [2, ROUNDS.length]) {
       const { r, steps } = whole({ built: MODULE, hint: null }, { fromRound });
       expect([r.module, steps]).toEqual([null, 0]);
     }

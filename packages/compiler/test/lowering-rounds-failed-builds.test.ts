@@ -150,7 +150,7 @@ describe("a build that fails after the lowering", () => {
       const { name = "refused" } = lowered as { name?: string };
       log.push(name);
       const ok = (name === "6" && six === "builds") || (name === "step" && step === "builds");
-      return (ok ? { ok, what: name } : { ok, diagnostics: lowered.refusedAs ?? lowered.diagnostics }) as unknown as CompileResult;
+      return ok ? says(ok, name) : ({ ok, diagnostics: lowered.refusedAs ?? lowered.diagnostics } as unknown as CompileResult);
     });
     return { log, result };
   };

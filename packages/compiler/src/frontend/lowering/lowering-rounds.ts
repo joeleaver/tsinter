@@ -81,8 +81,9 @@
  * forms', as those reach develop before the rest of this list does; from then on
  * they are older for develop's programs than what follows, and a round put in
  * front of them would change what they build. 9 and 10: FILE_TYPES with them.
- * 11 and 12: FILE_TYPES without them. Then the last step, over all of these. So a program that the new forms build has the same rounds up to
- * there as without the rest, and one that builds here only by FILE_TYPES or the
+ * 11 and 12: FILE_TYPES without them. Then the last step, over all of these.
+ * So a program that the new forms build has the same rounds up to there as
+ * without the rest, and one that builds here only by FILE_TYPES or the
  * step meets the new forms first: it gets another module only where they, all
  * on, change something in it.
  * Why 11 and 12: the forms can refuse what builds without them. IMPLEMENTED
@@ -179,8 +180,8 @@
  *
  * A MODULE CAN FAIL AFTER THE LOWERING (the validator, the emitter, the link,
  * the load check below). It is the same in every walk, and the program lowered
- * again stays in its walk. One of the oldest four rounds is the answer all the same: its failure was the
- * program's before there was a newer round. After the first of a pair the driver
+ * again stays in its walk. One of the oldest four rounds is the answer all the
+ * same: its failure was the program's before there was a newer round. After the first of a pair the driver
  * has the program lowered again in the second (LowerResult.nextRound,
  * driver/kept-defaults-build.ts buildProgram), and there it ends, refused or
  * not: no failed module leads to another pair. Nor does it where the driver

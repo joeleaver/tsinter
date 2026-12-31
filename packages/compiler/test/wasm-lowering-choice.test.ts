@@ -476,7 +476,9 @@ describe("the lowerings", () => {
       },
     );
     expect(seconds).toEqual(again ? [[false, false, false]] : []);
-    expect(kept).toBe(result);
+    // The driver is told that the module loses one (LowerResult.lostDefaults).
+    if (again) expect(kept).toEqual({ ...result, lostDefaults: true });
+    else expect(kept).toBe(result);
   });
 
   // Only the lowering with the tuples alone asks isWhole.
