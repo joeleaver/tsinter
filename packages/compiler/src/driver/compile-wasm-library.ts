@@ -12,7 +12,7 @@ import { LibHostState, setLibHost } from "../frontend/lib-host.js";
 import { loadWasmProfile, type WasmLibProfile } from "../library/wasm-profile.js";
 import { BUDGET_LEFT_EXPORT, BUDGET_SET_EXPORT } from "../backend/wasm/lib-budget.js";
 import type { CompileOptions, WasmLibContract, CompileResult } from "./options.js";
-import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, failsWhole, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
 import { backendRefusalDiag, INVALID_MODULE_KIND, invalidModuleDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
 import { type LibraryEntry, setLibraryBoundary } from "./wasm-library-boundary.js";
@@ -23,8 +23,9 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
     const took: LibraryLowering = { genericValues: false, refusedAs: null };
     let built = await buildWasmLibrary(entryPath, opts, lib, true, took, added);
     // One with the crossing of its ambient unions, or with defaults kept, goes
-    // back to the program without that, and tries nothing else.
-    if (built.ok || hasAdded(added)) return built;
+    // back to the program without that, and tries nothing else. One of lifts that
+    // came on together is built one by one.
+    if (built.ok || hasAdded(added) || failsWhole(added)) return built;
     // GH #870: a module refused with the generic functions its `any` slots
     // take is the program without them.
     if (took.genericValues) built = await buildWasmLibrary(entryPath, opts, lib, false, took, added);

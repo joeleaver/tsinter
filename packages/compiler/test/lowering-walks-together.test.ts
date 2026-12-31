@@ -107,20 +107,22 @@ function* programs(firstMeets: readonly Met[], furtherMeet: readonly Met[], fail
 const mixes = function* (): Generator<Program> {
   yield* programs(["no", "elsewhere", "lacked", "unplaced"], ["no", "elsewhere", "lacked"], "refused");
   yield* programs(["no", "lacked"], ["no", "elsewhere", "unplaced"], "threw");
+  yield* programs(["no", "lacked", "unplaced"], ["no", "lacked", "unplaced"], "refused");
 };
 
 test("the lifts are of the list", () => {
   expect(LIFTS.every((l) => LATER.includes(l))).toBe(true);
 });
 
-test("where the lifts together build nothing, the answer is that of the walks one by one, all of them made, none twice", () => {
+test("where the lifts together build nothing, the answer is that of the walks one by one, all of them made, and none twice but one whose module another took the place of", () => {
   const wrong: unknown[] = [];
   let count = 0;
   for (const p of mixes()) {
     const was = reference(p);
     const { together, walks, ...now } = tried(p);
     const { walks: before, ...then } = was;
-    if (new Set(walks).size !== walks.length) wrong.push(["twice", p.ends, walks]);
+    const builds = (s: number): boolean => p.ends[s] === "built";
+    if (walks.some((s, i) => walks.slice(0, i).includes(s) && !(builds(s) && walks.slice(walks.lastIndexOf(s, i - 1) + 1, i).some(builds)))) wrong.push(["twice", p.ends, walks]);
     if (together) continue;
     count++;
     if (JSON.stringify(now) !== JSON.stringify(then) || !before.every((w) => walks.includes(w))) wrong.push([p.ends, before, walks, then, now]);
@@ -143,7 +145,7 @@ test("one by one alone, it is that order, walk for walk", () => {
 
 test("where they build, no program is lost, and another set of lifts stays on only for a known reason", () => {
   const wrong: unknown[] = [];
-  const met = { same: 0, buildsNow: 0, fewer: 0, helpsOnlyBeside: 0, eitherWould: 0 };
+  const met = { same: 0, elsewhere: 0, harm: 0, metInBetween: 0 };
   for (const p of mixes()) {
     const now = tried(p);
     if (!now.together) continue;
@@ -153,16 +155,22 @@ test("where they build, no program is lost, and another set of lifts stays on on
     if (!builds(on)) wrong.push(["no module", p.ends, now]);
     // Does a set that builds always build with more on?
     const grows = SETS.every((s) => !builds(s) || SETS.every((t) => (s & ~t) !== 0 || builds(t)));
+    const ever = (how: Met): boolean => SETS.some((s) => ALL.some((l) => (s & l) === 0 && p.met(s, l) === how));
     if (was.answer === on) met.same++;
-    else if (typeof was.answer === "string") met.buildsNow++;
-    else if ((on & ~was.answer) === 0) met.fewer++;
-    else if (!grows) met.helpsOnlyBeside++;
-    // Two sets of lifts would do, and none of ours could go.
-    else if (ALL.every((l) => (on & l) === 0 || !builds(on & ~l))) met.eitherWould++;
-    else wrong.push([p.ends, was, now]);
+    else if (ever("elsewhere")) met.elsewhere++;
+    else if (!grows) met.harm++;
+    // One by one, a lift the first walk never met came on before one it lacked.
+    else if (ALL.some((l) => p.met(0, l) === "no" && was.walks.some((w) => (w & l) !== 0 && w < now.walks[1]!))) met.metInBetween++;
+    else wrong.push([p.ends, ALL.map((l) => [p.met(0, l), p.met(l === 1 ? 2 : 1, l)]), was, now]);
   }
   expect(wrong.slice(0, 5)).toEqual([]);
   expect(Object.values(met).every((n) => n > 0), JSON.stringify(met)).toBe(true);
+});
+
+test("at most three walks for each lift", () => {
+  let most = 0;
+  for (const p of mixes()) most = Math.max(most, tried(p).walks.length);
+  expect(most).toBeLessThanOrEqual(3 * LIFTS.length);
 });
 
 test("a rule that refuses a module in a walk of lifts together ends only that way", () => {

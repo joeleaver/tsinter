@@ -75,7 +75,7 @@
  * build from the first round, or two with the step, before all that, if a module
  * of lifts together fails; and all of it once more for the lists and once more
  * for the phantom fields, where they were asked for. */
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult, TupleLists } from "../frontend/lowering/lower-api.js";
 import { hasFallback } from "../frontend/lowering/keep-default.js";
@@ -259,8 +259,11 @@ function* buildRounds(build: Build, whole: WholeBuild, last: number, laterLifts?
   const before = { lists: whole.lists.asked, phantoms: whole.phantoms.asked };
   /** The build again with the lifts one by one, after a module of lifts together
    * failed. What the dropped one asked for is forgotten: the first walk asks
-   * again, and no other walk of it has a say in the further whole builds. */
-  const singly = function* (): Steps<End> {
+   * again, and no other walk of it has a say in the further whole builds. So is
+   * the IR it wrote: the program can now be refused without any. */
+  const singly = function* (failed: End): Steps<End> {
+    const irPath = "result" in failed && !failed.result.ok ? failed.result.irPath : undefined;
+    if (irPath !== undefined) yield* wait(rm(irPath, { force: true }));
     whole.lists.asked = before.lists;
     whole.phantoms.asked = before.phantoms;
     return yield* buildRounds(build, whole, last, laterLifts, true);
@@ -289,14 +292,14 @@ function* buildRounds(build: Build, whole: WholeBuild, last: number, laterLifts?
   /** The build whose failure is the program's. */
   let begun = starting();
   let first = yield* buildFrom(begun);
-  if (togetherFailed(begun, first)) return yield* singly();
+  if (togetherFailed(begun, first)) return yield* singly(first);
   let end = yield* goOn(begun, first);
   // It goes as the first build did, and then has the step and the further walks.
   // Refused there too, the program says the same, with the step's hint.
   if (!succeeded(end) && begun.stepLeft) {
     const again = starting(undefined, true);
     const withStep = yield* buildFrom(again);
-    if (togetherFailed(again, withStep)) return yield* singly();
+    if (togetherFailed(again, withStep)) return yield* singly(withStep);
     end = yield* goOn(again, withStep);
     if ("result" in withStep) [begun, first] = [again, withStep];
   }

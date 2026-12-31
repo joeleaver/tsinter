@@ -17,20 +17,34 @@
  * TOGETHER. That is ONE BY ONE, the order that decides. Before it, a program that
  * lacks more than its oldest lift is tried a shorter way:
  *
- *   a. Each further walk has all lifts on that the walk before it lacked
- *      (`wantedBy`: what its refusals tell). If they tell none, the oldest it
- *      asked for, as in 2.
- *   b. When one builds, lifts are left out as in 3, but the last one too, and it
- *      first: the one that came on last (of some that came on together, the
- *      newest) goes out as long as the program builds without it, then the others
- *      are tried, the oldest first. So of two that came on one after the other
- *      and of which either would do, the first stays, as one by one, which never
- *      gets to the other.
+ *   a. Each further walk has all lifts on that the walk before it lacked: those a
+ *      refusal tells of by its place, and those asked for without a place (no
+ *      refusal can tell of them) that are older than one of these or than one
+ *      that is on, or all of them where a refusal has no such place
+ *      (`lackedBy`). If that gives none, the oldest it asked for, as in 2.
+ *   b. When one builds, each of its lifts is left out once, to see whether it is
+ *      needed. What that comes to is given only where it is what 2 and 3 end
+ *      with; else they run:
+ *      - They came on in ONE walk, the second. Then 2 has them on in the order
+ *        of the list, and stops at the first of them, counted from the oldest,
+ *        that build. So the newest goes out as long as the program builds
+ *        without it, and then the others are tried, the oldest first, as in 3.
+ *      - They came on in more walks, and NONE can go. Then no fewer of them
+ *        build, and the order says nothing. (Tried only within THE PRICE.)
+ *      - They came on in more walks, and one can go. Then either of two may do,
+ *        or one is there only for what another brought about, and which stay
+ *        depends on when 2 would have met each. Nothing here tells: 2 and 3 run.
+ *
+ * So two lifts that cure the same refusal, whether a place tells of them or not,
+ * come out as one by one. (Of today's, the search and the NoInfer do: a value is
+ * dynamic only because its type has a NoInfer in it. The place of a lift older
+ * than one that is needed matters for just that: one by one, it is on before.)
  *
  * If a. ends with every walk refused, 2 and 3 run as if there had been no a.:
  * they go by what their own walks asked for and say, never by what those of a.
  * did. A walk is the same whichever way it was come to (WHAT A WALK LEAVES,
- * below), so one that was made is not made again (`made`). A walk of a. that
+ * below), so one that was made is not made again (`made`), unless it built and
+ * another has built since. A walk of a. that
  * throws is a refused one. Where a. goes the way of 2, it is 2, and 3 follows.
  * Where a module of a. fails after the lowering, the driver has the program
  * built again one by one (LowerOptions.liftsTogether), and that is the answer:
@@ -39,13 +53,24 @@
  * way whose walk it was: no walk comes after that one. One by one, the program
  * gets no module then, or keeps the one it has. Together, whatever a. and b. had
  * is dropped, and 2 and 3 run: only their own walks end them.
- * What a. can change is which lifts stay on. A lift that only code asks for that
- * refuses nothing does not come on. One by one it does: it stays on where two such
- * can only go together, and the program stays refused where it does harm.
- * The program is then built by fewer lifts. Where either of two would do beside a
- * third, the other of them can stay than one by one: which one does depends there
- * on which was asked for first. And where a lift helps only beside another (it builds
- * with A, not with A and B, and again with A, B and C), a. can end with more.
+ *
+ * THE PRICE: where 2 and 3 have to run after all, the walks of a. and b. come on
+ * top. All of them are to be at most three for each lift asked for, where 2 and 3
+ * take up to two. So where lifts came on in several walks, b. is tried only if
+ * its walks and those of a. are no more than the lifts asked for, or two more
+ * where all of these are on. Then either 2 gets to all of them too, and 3 leaves
+ * them out in the order b. did, so those walks are made already; or it stops
+ * before, and 2 and 3 take two walks less.
+ *
+ * WHERE THE LIFTS THAT STAY CAN STILL BE OTHERS than one by one:
+ *   - A lift that only code asks for that refuses nothing does not come on. One
+ *     by one it does: it stays on where two such can only go together, and the
+ *     program stays refused where it does harm.
+ *   - A walk one by one, with fewer on, meets an older lift that would do in place
+ *     of a newer one, and the first walk did not. (Not with the search and the
+ *     NoInfer: they are the two oldest.)
+ *   - A lift does harm that a newer one makes good: it builds with A, not with A
+ *     and B, and again with A, B and C, all three lacked by the first walk.
  *
  * A lift appended to LATER changes no program that built without it: no walk has
  * it on before every older lift asked for is on and builds nothing. A lift that
@@ -187,18 +212,16 @@ function isDrivers(refusal: () => LowerResult): boolean {
   }
 }
 
-/** The lifts that a refused walk is to be walked again with: those it lacked, and
- * where a round is refused for something these don't explain, also those with a
- * use that has no place. One that nothing needs is left out again; one that was
- * met only where nothing is refused never comes on for it. */
-function wantedBy({ seen = [] }: Walked): ReadonlySet<Lift> {
-  const wanted = new Set<Lift>();
-  for (const round of seen) {
-    if (round.end !== "refused") continue;
-    for (const lift of round.lacked.keys()) wanted.add(lift);
-    if (round.unexplained) for (const lift of round.unplaced) wanted.add(lift);
-  }
-  return wanted;
+/** What a refused walk tells of the lifts it lacked: those that a refusal is for,
+ * those with a use that has no place, and whether it is refused for something the
+ * first don't explain. */
+function lackedBy({ seen = [] }: Walked): { readonly placed: ReadonlySet<Lift>; readonly unplaced: ReadonlySet<Lift>; readonly unexplained: boolean } {
+  const refused = seen.filter((round) => round.end === "refused");
+  return {
+    placed: new Set(refused.flatMap((round) => [...round.lacked.keys()])),
+    unplaced: new Set(refused.flatMap((round) => [...round.unplaced])),
+    unexplained: refused.some((round) => round.unexplained),
+  };
 }
 
 /** A walk that was made. */
@@ -257,9 +280,11 @@ export function tryWalks(rounds: number, later: readonly Lift[], from: number, r
   const refusal = settledNow(first.refusal);
 
   /** The walks made from the first round on, by their lifts: all that are
-   * refused, and the one that may be given. Nothing but its lifts tells one from
-   * another (the header). */
+   * refused, and of those that built the last. The host imports are that one's:
+   * an earlier one is made again if it is come to again. Nothing but its lifts
+   * tells one from another (the header). */
   const made = new Map<number, Made>([[0, { tried: first, asked: askedFirst, says: refusal, ends: first.ruledOut?.() === true }]]);
+  const builtBy = ({ tried }: Made): Given["walk"] | null => (tried !== null && tried.built !== null ? { ...tried, built: tried.built } : null);
   const walkWith = (lifts: number, joint: boolean): Made => {
     const before = made.get(lifts);
     if (before !== undefined) return before;
@@ -282,10 +307,10 @@ export function tryWalks(rounds: number, later: readonly Lift[], from: number, r
     const unheard = later.some((lift, i) => within(1 << i, lifts) && UNHEARD.includes(lift));
     const says = ended === null || ended.built !== null || unheard ? null : settledNow(ended.refusal);
     const one: Made = { tried: ended, asked, says, ends: threwByRule || ended?.ruledOut?.() === true };
+    if (builtBy(one) !== null) for (const [others, other] of made) if (builtBy(other) !== null) made.delete(others);
     made.set(lifts, one);
     return one;
   };
-  const builtBy = ({ tried }: Made): Given["walk"] | null => (tried !== null && tried.built !== null ? { ...tried, built: tried.built } : null);
 
   /** `best`, which has `came` on, in the order they came on, without the lifts
    * that it builds without: all but the last one, the oldest first. If not
@@ -304,8 +329,6 @@ export function tryWalks(rounds: number, later: readonly Lift[], from: number, r
       over = one.ends;
       const without = builtBy(one);
       if (without === null) return false;
-      // (Its module is not needed any more.)
-      made.delete(on);
       given = without;
       on &= ~lift;
       return true;
@@ -318,33 +341,53 @@ export function tryWalks(rounds: number, later: readonly Lift[], from: number, r
     return { walk: given, cameOn };
   };
 
+  /** Is the program refused without any one of the lifts `on`, none of whose
+   * walks ends the way? The oldest is tried first, as in 3 (THE PRICE). */
+  const allNeeded = (on: number): boolean =>
+    later.map((_, i) => 1 << i).filter((lift) => within(lift, on)).every((lift) => {
+      const one = walkWith(on & ~lift, true);
+      return !one.ends && builtBy(one) === null;
+    });
+
+  /** Are the walks that tell whether the lifts `on` are all needed to be made (THE
+   * PRICE)? `asked`: all lifts asked for; `steps`: how many walks brought on `on`. */
+  const worthTrying = (on: number, asked: number, steps: number): boolean => {
+    const count = (lifts: number): number => later.filter((_, i) => within(1 << i, lifts)).length;
+    return steps + count(on) <= count(asked) + (asked === on ? 2 : 0);
+  };
+
   /** The way of a. and b. Null where it builds nothing, where it is the way of 2,
-   * and where a rule ended it. */
+   * where that has to say which lifts stay, and where a rule ended it. */
   const allLacked = (): Given | null => {
     let one = made.get(0)!;
     let asked = bitsOf(one.asked);
+    let unplaced = 0;
     let on = 0;
-    const came: number[] = [];
+    let steps = 0;
     let differs = false;
-    let over = one.ends;
-    for (let missing = asked; missing !== 0 && !over; missing = asked & ~on) {
+    for (let missing = asked; missing !== 0 && !one.ends; missing = asked & ~on) {
       const oldest = missing & -missing;
-      const wanted = one.tried === null ? 0 : bitsOf(wantedBy(one.tried)) & ~on;
-      if (wanted !== 0 && wanted !== oldest) differs = true;
-      const next = wanted || oldest;
-      for (let lift = 1; lift <= next; lift <<= 1) if (within(lift, next)) came.push(lift);
+      const lacked = one.tried === null ? null : lackedBy(one.tried);
+      const placed = lacked === null ? 0 : bitsOf(lacked.placed) & ~on;
+      if (lacked !== null) unplaced |= bitsOf(lacked.unplaced);
+      // Those older than the newest there is then, or all.
+      const upTo = lacked?.unexplained === true ? ~0 : (on | placed) === 0 ? 0 : (1 << newest(on | placed)) - 1;
+      const next = placed | (unplaced & upTo & ~on) || oldest;
+      if (next !== oldest) differs = true;
       on |= next;
+      steps++;
       one = walkWith(on, true);
-      over = one.ends;
       asked |= bitsOf(one.asked);
       const built = builtBy(one);
       if (built === null) continue;
       if (!differs) return null;
-      const left = leaveOut(built, came, false, (tried) => (over ||= tried.ends));
-      if (!over) return left;
-      // (The host imports go with the last module made: one that the way of 2
-      // comes to is made again.)
-      for (const [lifts, one] of made) if (builtBy(one) !== null) made.delete(lifts);
+      let over = one.ends;
+      if (!over && steps === 1) {
+        const came = later.map((_, i) => 1 << i).filter((lift) => within(lift, on));
+        const left = leaveOut(built, came, false, (tried) => (over ||= tried.ends));
+        if (!over) return left;
+      } else if (!over && worthTrying(on, asked | on, steps) && allNeeded(on)) return { walk: built, cameOn: on };
+      return null;
     }
     return null;
   };
