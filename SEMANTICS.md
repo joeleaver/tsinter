@@ -16845,8 +16845,9 @@ or typed array), `o.propertyIsEnumerable(x)`, `n.toFixed(x)` on a dynamic
 number, and `arr.length = x` on a dynamic array. Past the limit they end the
 program with a named stop.
 
-A key on an undefined or null receiver isn't converted, as in Node: the
-TypeError comes at every depth.
+A key on an undefined or null receiver, and the left side of `in` where the
+right side isn't an object, isn't converted, as in Node: the TypeError comes at
+every depth.
 
 A `toString` of the program's own that recurses is the program's recursion, not
 this limit: where it fills the stack, the program ends past its `catch`

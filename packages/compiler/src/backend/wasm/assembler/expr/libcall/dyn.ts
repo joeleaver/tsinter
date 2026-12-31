@@ -130,6 +130,13 @@ export const libCallDynPart = {
           this.emitPendingCheck();
           return;
         }
+        if (e.fn === "dyn.inKey") {
+          this.walkExpr(e.args[0]!);
+          this.walkExpr(e.args[1]!);
+          code.call(this.dyn.recvKey("in", "toStrUser"));
+          this.emitPendingCheck();
+          return;
+        }
         if (e.fn === "dyn.objKeys" || e.fn === "dyn.objValues" || e.fn === "dyn.objEntries") {
           // One walk, three modes — the runtime's own shape
           // (scr_dyn_objwalk). Nullish receivers throw ToObject's

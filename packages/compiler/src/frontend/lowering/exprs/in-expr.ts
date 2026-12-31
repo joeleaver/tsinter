@@ -178,13 +178,26 @@ import { inPlaceOf, withTest } from "./carried-tests.js";
           }
           let k = L.lowerExpr(expr.left); // JS order: the key evaluates first
           if (k.type.kind === "f64" || k.type.kind === "string" || k.type.kind === "dyn") {
+            const rawKey = k.type.kind === "dyn" ? k : null;
             k = undefinedAsText(L.ensureString(k, expr.left), loc);
             const recvD0 = L.lowerExpr(expr.right);
             const recvD = L.sharedDynamic ? asDynOperand(recvD0) : recvD0;
             if (recvD.type.kind === "dyn") {
+              // A dynamic key converts after both operands have run and the
+              // receiver is known to be an object (dyn.inKey). Its toString
+              // may write either operand's variable: both are held.
+              const held: IrStmt[] = [];
+              const hold = (e: IrExpr): IrExpr => {
+                const t = L.declareHiddenLocal("%in", e.type);
+                held.push({ kind: "varDecl", localId: t.id, init: e, loc });
+                return { kind: "varRef", localId: t.id, type: e.type, loc };
+              };
+              const rk = rawKey === null ? null : hold(rawKey);
+              const recvH = rk === null ? recvD : hold(recvD);
+              if (rk !== null) k = { kind: "libCall", fn: "dyn.inKey", args: [recvH, rk], type: STRING, loc };
               // S015 (lead ruling): the not-own path asks whether the key
               // names an Object.prototype member (the named fence).
-              return bindOnce(L, k, loc, (kr) => bindOnce(L, recvD, loc, (dr) => ({
+              const has = bindOnce(L, k, loc, (kr) => bindOnce(L, recvH, loc, (dr): IrExpr => ({
                 kind: "logical",
                 op: "||",
                 left: { kind: "libCall", fn: "dyn.hasKey", args: [dr, kr], type: BOOL, loc },
@@ -192,6 +205,7 @@ import { inPlaceOf, withTest } from "./carried-tests.js";
                 type: BOOL,
                 loc,
               })));
+              return held.length === 0 ? has : { kind: "seqExpr", stmts: held, result: has, type: BOOL, loc };
             }
           }
         }

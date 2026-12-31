@@ -547,6 +547,29 @@ for (const o of [null, undefined, {}] as any[]) {
   if (o == null) t("plain keys", () => { try { o[{} as any]; } catch (e) { log.push(String(e)); } o[[1] as any] = 1; });
 }`,
   },
+  {
+    id: "KEY-02 `in` converts its key after both operands, and only for an object",
+    entry: "main.js",
+    src: `/** @param {number} n @returns {any} */ function nest(n) { /** @type {any} */ let l = JSON.parse("1"); for (let i = 0; i < n; i++) { const a = JSON.parse("[]"); a.push(l); l = a; } return l; }
+/** @type {string[]} */ const log = [];
+/** @param {any} v @returns {any} */ function say(v) { log.push("recv"); return v; }
+/** @returns {any} */ function k() { log.push("key"); const o = JSON.parse("{}"); o.toString = () => { log.push("conv"); return "k"; }; return o; }
+/** @returns {any} */ function bad() { log.push("key"); const o = JSON.parse("{}"); o.toString = () => { log.push("conv"); throw new Error("mine"); }; return o; }
+/** @param {() => any} key @param {any} o */ function go(key, o) { log.length = 0; try { console.log(key() in say(o), log.join()); } catch (e) { console.log(String(e), log.join()); } }
+for (const o of [JSON.parse("null"), undefined, JSON.parse("5"), JSON.parse('"abc"'), JSON.parse("true"), JSON.parse('{"k":1}'), JSON.parse("{}")]) {
+  go(k, o);
+  go(bad, o);
+}
+for (const o of [JSON.parse("null"), undefined, JSON.parse("5"), JSON.parse('"abc"')]) {
+  go(() => nest(3), o);
+  go(() => nest(9000), o);
+}
+go(() => nest(3), JSON.parse('{"1":1}'));
+/** @type {any} */ let recv = JSON.parse('{"k":1}');
+/** @type {any} */ let key = JSON.parse("{}");
+key.toString = () => { recv = JSON.parse("null"); key = "other"; return "k"; };
+console.log(key in recv, recv, key);`,
+  },
 ];
 
 function write(row: Row, backend: string): string {

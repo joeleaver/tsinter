@@ -91,8 +91,10 @@ export const dynBasePart = {
    * converts the key: an object key throws it here (any other converts
    * unseen, and the operation itself throws). The message names the key only
    * where V8 has a text without running code: `#<Object>`, but nothing for
-   * an array or an object with its own `toString`. Null: error pending. */
-  recvKey(op: "read" | "set" | "own", conv: "toPropertyKey" | "toStrUser"): number {
+   * an array or an object with its own `toString`. Null: error pending.
+   * `in` also tests for the other primitives, and gives the text V8 names
+   * the key by, for the TypeError hasKey throws. */
+  recvKey(op: "read" | "set" | "own" | "in", conv: "toPropertyKey" | "toStrUser"): number {
     return this.cached(`recvKey.${op}.${conv}`, [this.dynRef(), this.dynRef()], [this.deps.strRef()], (idx) => {
       const c = new Code();
       const K = 2;
@@ -107,9 +109,16 @@ export const dynBasePart = {
         c.localGet(1);
         c.call(this[conv]());
       };
-      for (const [kind, unit] of [[DK.UNDEF, "undefined"], [DK.NULL, "null"]] as const) {
+      const primitive = [DK.BOOL, DK.NUM, DK.STR, DK.UNDEF, DK.NULL, DK.BIGINT, DK.SYMBOL];
+      if (op === "in") {
+        kindIs(1, primitive, convert);
+        kindIs(0, primitive, () => {
+          c.localGet(1);
+          c.call(this.v8Str());
+        });
+      } else for (const [kind, unit] of [[DK.UNDEF, "undefined"], [DK.NULL, "null"]] as const) {
         kindIs(0, [kind], () => {
-          kindIs(1, [DK.BOOL, DK.NUM, DK.STR, DK.UNDEF, DK.NULL, DK.BIGINT, DK.SYMBOL], convert);
+          kindIs(1, primitive, convert);
           if (op === "own") {
             this.pushToObjectFail(c);
           } else {
