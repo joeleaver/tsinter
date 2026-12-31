@@ -11101,21 +11101,12 @@ A width copy to a type with more fields leaves out the keys the source's type
 does not name. A type's missing key is known only where the type names it:
 what an index signature takes in is an entry or none.
 
-Two things still stop by name (S122). (1) Listing the keys of a record in
-which a key holds undefined and a missing key was created later, out of the
-type's order: Node lists the created key last, this tier in its type's place
-(S041). The key that holds undefined may be the created one
-(`r.b = undefined` where a key that follows `b` was there) or another
-(`r.a = "v"` where `b` holds undefined). Making a dynamic value or a copy
-with an index signature lists the keys too; reading the field, `in`,
-`Object.hasOwn`, a spread and a later write do not. A record of a type with
-an optional field keeps its keys' order and lists them as Node does. (2) A
-missing key copied to a place that has no way to say so ("copying the key …
-is not supported here yet"); no program of the tests has such a place.
-Where no key holds undefined, a real value created late (`r.b = "v"`) is
-listed in its type's place, not last, silently, as S041 says of any two
-orders.
-**Tested by:** AGV-40, 41, 43 and 48..55
+One thing still stops by name (S122): a missing key copied to a place that
+has no way to say so ("copying the key … is not supported here yet"); no
+program of the tests has such a place. Where a missing key is created later,
+the order in which it is listed can differ from Node's (S041's GH #1421
+amendment); which keys there are never does.
+**Tested by:** AGV-40, 41, 43, 48..55 and MK-1..7
 (`packages/compiler/test/ambient-union-missing-keys.test.ts`).
 
 (j) **`fs.existsSync` of a non-path** answers `false`, as Node does (a slot
