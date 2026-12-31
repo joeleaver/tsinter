@@ -30,11 +30,12 @@ async function lacking(id: string, main: string): Promise<string[]> {
 }
 
 /** `a,b,list` is checked with what it holds (`m,s`); `own` and what is
- * copied from it are made by the program itself. */
+ * copied from it are made by the program itself, and laid out like none of
+ * the checked ones. */
 const checked = `interface In { m: number; s: string }
 interface Q { a: number; b: string; list: In[] }
 const q: Q = JSON.parse('{"a":1,"list":[]}');
-const own = { x: 1, y: "s" };
+const own = { x: 1, y: true };
 function ofOwn(): number {
   const v = { v: 1 };
   const both = { ...v, w: 2 };
