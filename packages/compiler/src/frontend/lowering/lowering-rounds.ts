@@ -53,8 +53,9 @@
  * fails afterwards: the driver goes on in the same walk. Where a later walk is
  * refused as well, it can at most choose what the program says, and all it leaves
  * is TupleLists.asked and LowerResult.asksPhantoms, which can only start a
- * further build. (One of lifts together that is dropped leaves not even these.) That one runs only where those before it gave no program at all,
- * so none that is given is ever replaced.
+ * further build. (One of lifts together that is dropped leaves not even these.)
+ * That one runs only where those before it gave no program at all, so none that
+ * is given is ever replaced.
  * A module that no engine loads is not given: it is refused (GH #1399). In a
  * further build a later walk can run also where the first build's first walk had
  * a module.
