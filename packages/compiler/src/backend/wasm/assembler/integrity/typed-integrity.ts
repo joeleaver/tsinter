@@ -37,6 +37,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrRecordShape, IrType } from "../../../../ir/nodes.js";
 import { FRAME_SHAPE_PREFIX } from "../consts/layout.js";
+import { markDefined } from "../dyn/message-marks.js";
 import { type FieldType, I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { recordOrderSlot } from "../state.js";
@@ -271,9 +272,21 @@ export const typedIntegrityPart = {
    * is 0 there, so the word is the whole slot), or with `guarded` only
    * while the level is 0. A store that keeps nothing is one constant
    * store. With `word`, the store goes to that spill word (the guard still
-   * reads the level slot). Nothing on a hierarchy that is not live. */
+   * reads the level slot). Nothing on a hierarchy that is not live. With
+   * `member`, that field's own mark is set instead (dyn/message-marks.ts);
+   * nothing where it has none. */
   emitTypedDefined(e: WExpr & { kind: "typedDefined" }): void {
     const c = this.fn.code;
+    if (e.member !== undefined) {
+      const info = e.value.type.kind === "object" ? this.classInfo(e.value.type.className, e.loc) : null;
+      if (info?.marks?.has(e.member) !== true) return;
+      const o = this.acquireScratch(this.classes.ref(info));
+      this.walkExpr(e.value);
+      c.localSet(o);
+      markDefined(c, info, e.member, o);
+      this.releaseScratch(this.classes.ref(info), o);
+      return;
+    }
     const slot = this.levelSlotOf(e.value);
     if (slot === null) return;
     const field = this.presenceField(slot, e.word);
