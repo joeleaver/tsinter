@@ -64,6 +64,9 @@ export type Lift =
   /** `t.map(f) as T`, T a tuple type of as many positions as `t` has items (GH
    * #1318, containers/map-fills.ts). */
   | "map result that fills a tuple"
+  /** `k in r` for a run-time key `k` and a record `r` of fixed fields (GH
+   * #1317, exprs/in-fixed-record.ts). Not asked for in JavaScript. */
+  | "run-time key in a record of fixed fields"
   /** A list under a tuple type, by a cast or a type guard, read, written or
    * measured (GH #1318, exprs/narrowing.ts listUnderTupleRecv). No round and no
    * walk has it: it is on for a whole build (the header). */
