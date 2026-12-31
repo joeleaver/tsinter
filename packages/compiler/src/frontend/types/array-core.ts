@@ -47,11 +47,11 @@ export function arrayCoreOf(elemTs: ts.Type, ctx: TypeMapperCtx): IrType | null 
   // arrays, elements flow into the regex intrinsics unchanged, and
   // indexOf/includes/=== are the REF kind's pointer identity — exactly
   // JS object identity for RegExp values.
+  // Set and Map elements ride REF too, behind a refusal lift (GH #1176).
   if (
     !elem ||
     elem.kind === "void" ||
-    elem.kind === "map" ||
-    elem.kind === "set" ||
+    ((elem.kind === "map" || elem.kind === "set") && ctx.listOfCollections?.() !== true) ||
     elem.kind === "url" ||
     elem.kind === "searchParams" ||
     elem.kind === "stats" ||
@@ -68,7 +68,7 @@ export function arrayCoreOf(elemTs: ts.Type, ctx: TypeMapperCtx): IrType | null 
     elem.kind === "procStream" ||
     elem.kind === "generator"
   ) {
-    return null; // ScrArr has no closure/map/regex/url element kinds yet
+    return null; // ScrArr has no element kind for these yet
   }
   // A dyn ELEMENT makes the WHOLE array the checked-dynamic value:
   // `unknown[]`, `object[]`, and the collapsed `(string | object)[]`

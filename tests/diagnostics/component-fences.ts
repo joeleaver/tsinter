@@ -13,8 +13,8 @@ console.log(listeners);
 const flags = new Set<Generator<number>>();
 console.log(flags);
 
-// Arrays cannot hold Map elements yet.
-const rows: Map<string, number>[] = [];
+// Arrays cannot hold URL elements yet (Maps and Sets they can: GH #1176).
+const rows: URL[] = [];
 console.log(rows);
 
 // A Map arm beside a data arm has no home in a compiled union (beside
@@ -25,9 +25,9 @@ function report(maybe: Map<string, number> | string): number {
 console.log(report("none"));
 
 // A rest parameter of uncompilable elements has no calling convention.
-const countMaps = (...ms: Map<string, number>[]): number => ms.length;
-const storedCount = countMaps;
-console.log(storedCount(new Map()));
+const countUrls = (...us: URL[]): number => us.length;
+const storedCount = countUrls;
+console.log(storedCount(new URL("http://a.test/")));
 
 // A function's return type carries the failure. The value arrives through
 // a cast, not an ambient declare (a declare-rooted chain would compile to

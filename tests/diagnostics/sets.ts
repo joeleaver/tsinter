@@ -26,7 +26,7 @@ function maybeSet(cond: boolean): Set<string> | string {
   return "none";
 }
 
-// Sets as array elements: ScrArr has no set element kind.
+// Sets as array elements compile (GH #1176): nothing is said of this line.
 const rows: Set<string>[] = [];
 
 // Sets are not JSON (Node stringifies them as the useless "{}" husk;
