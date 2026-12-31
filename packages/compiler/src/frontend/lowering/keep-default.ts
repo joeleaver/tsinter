@@ -25,7 +25,9 @@
  * build would go on to a different module should the first one fail
  * (hasFallback), it could otherwise take the place of a module it was never
  * compared with. So it carries the first one (withoutKeptDefaults), and the
- * driver builds that one before it (GH #1387). */
+ * driver builds that one before it (GH #1387).
+ *
+ * A left that is no tuple needs none of this: nullish-default.ts. */
 import * as ts from "../ts7/adapter.js";
 import { type IrExpr, type IrType, typeEquals } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
@@ -36,6 +38,7 @@ import { isUndefExpr, mayHoldSlotUndef } from "./exprs/undef-values.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
 import type { LowerSettings } from "./lowering-choice.js";
+import { literalDefault } from "./nullish-default.js";
 import { MissingTests } from "./missing-tests.js";
 import { passValidBeside } from "./pass-valid.js";
 import { TupleArms } from "./tuple-arms.js";
@@ -65,6 +68,7 @@ export function noteLostDefault(L: Lowerer, node: ts.BinaryExpression, left: IrE
 export function keepDefault(L: Lowerer, node: ts.Node, expr: IrExpr, slot: IrType): IrExpr | null {
   const lost = L.lostDefaults.get(expr);
   if (lost === undefined || lost === null || L.tupleArms.share) return null;
+  if (!isTuple(L, expr.type)) return literalDefault(L, node, expr, slot, lost);
   if (!mayHoldSlotUndef(expr) || !takesTuple(L, expr.type, slot)) return null;
   const right = plainDefault(L, lost.right);
   if (right === null) return null;
@@ -95,7 +99,7 @@ export function keepDefault(L: Lowerer, node: ts.Node, expr: IrExpr, slot: IrTyp
 /** Does a tuple of type `t` enter `slot` as the object it is: the array it can
  * be, or a union with that very tuple in it? */
 function takesTuple(L: Lowerer, t: IrType, slot: IrType): boolean {
-  if (t.kind !== "record" || L.shapes.get(t.shapeId)?.tuple !== true) return false;
+  if (!isTuple(L, t)) return false;
   if (slot.kind === "array") {
     const tuple = tupleOverArray(L, t);
     return tuple !== null && typeEquals(tuple.elem, slot.elem);
@@ -103,11 +107,13 @@ function takesTuple(L: Lowerer, t: IrType, slot: IrType): boolean {
   return slot.kind === "union" && armOf(L, t, slot);
 }
 
+const isTuple = (L: Lowerer, t: IrType): boolean => t.kind === "record" && L.shapes.get(t.shapeId)?.tuple === true;
+
 const armOf = (L: Lowerer, t: IrType, union: IrType & { kind: "union" }): boolean =>
   L.unions.get(union.unionId)?.arms.some((a) => typeEquals(a, t)) ?? false;
 
 /** Is a value of type `t` one of `slot` with no copy and no check? */
-const entersUnconverted = (L: Lowerer, t: IrType, slot: IrType): boolean =>
+export const entersUnconverted = (L: Lowerer, t: IrType, slot: IrType): boolean =>
   typeEquals(t, slot) || (slot.kind === "union" && armOf(L, t, slot));
 
 /** Is `e` a literal, or a variable's value just as it is stored? The read of a

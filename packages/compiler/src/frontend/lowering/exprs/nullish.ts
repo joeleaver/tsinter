@@ -18,6 +18,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
 import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
 import { noteLostDefault } from "../keep-default.js";
+import { intoArm, observedDefault } from "../nullish-default.js";
 import { probeLower } from "./probes.js";
 import { defaultInSlotMap, fillsMapSlot } from "./slot-map.js";
 import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from "./carried-tests.js";
@@ -80,16 +81,20 @@ import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from ".
       // Unit U (SEMANTICS.md S119): a plain-typed left (or a union with no
       // unit arm, holding its reserved undefined) can hold undefined on
       // the WasmGC lanes — the default runs then. A default the left's
-      // slot cannot take keeps the historical fold.
+      // slot cannot take is refused; where the checker's type of the whole is
+      // wider than the left's (the left has a type parameter's type), it is
+      // kept or lost as nullish-default.ts says.
       const whole = mayHoldSlotUndef(left) ? L.mapTypeOf(L.typeOf(expr)) : null;
       if (whole !== null && typeEquals(whole, left.type)) {
-        const right = L.lowerExprExpecting(expr.right, left.type);
+        const right = intoArm(L, L.lowerExprExpecting(expr.right, left.type), left.type);
         if (typeEquals(right.type, left.type)) {
           return bindOnce(L, left, loc, (read) => ({
             kind: "ternary", cond: isUndefExpr(read, false, loc), then: right, else_: read, type: left.type, loc,
           }));
         }
       }
+      const wider = observedDefault(L, expr, left, whole);
+      if (wider !== null) return wider;
       refuseLostDefault(L, expr, left);
       noteLostDefault(L, expr, left);
       return left;
