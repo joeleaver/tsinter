@@ -71,6 +71,27 @@ for (const c of [seen, names, rows]) {
 console.log(text);` },
   { id: "FC-7 passed on", src: `${HEAD}const sizeOf = (x: { size: number }): number => x.size;
 for (const c of [seen, rows]) { c.clear(); console.log(sizeOf(c)); }`, refuses: /SC2009/, refusesText: DIFFERENT },
+  // The dynamic arm of `need` lowers its other instance, where both elements are
+  // of one type, in the middle of this loop's body.
+  { id: "FC-8 another instance lowered inside the body", src: `type Item = { name: string; count: number };
+function need<H extends { name: string }, A, B>(held: H, a: Set<A>, b: Set<B>, n: number): H {
+  for (const c of [a, b]) {
+    if (n > 0) {
+      const loose: any = { name: "in", count: 1 };
+      const item: Item = loose;
+      item.count += 1;
+      const same = need(item, new Set([1, 2]), new Set([3]), n - 1);
+      same.count += 1;
+      console.log(loose.count, loose === same);
+    }
+    console.log(n, c.size);
+    c.clear();
+    console.log(n, c.size);
+  }
+  return held;
+}
+const o = { name: "o", count: 0 };
+console.log(need(o, new Set([1]), new Set(["x", "y"]), 1) === o);` },
 ];
 
 describe("a loop over a literal of Sets and Maps of different types (GH #1176)", () => {
