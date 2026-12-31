@@ -26,7 +26,7 @@ import {
   emptyOrder,
 } from "./ir.js";
 import { orderedFieldStmts } from "./key-walk.js";
-import { orderedShape, orderFields, fastListed, lift } from "./shape.js";
+import { orderedShape, orderFields, fastPresent, lift } from "./shape.js";
 
 /* ── GH #227: an own-key list, and an order taken from one ─────────────── */
 
@@ -50,7 +50,7 @@ export function ownKeysHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string 
     }
     const name = (f: Field): IrExpr => ({ kind: "strLit", value: f.name, type: STRING, loc });
     const fast: IrStmt[] = fields.map((f) => {
-      const has = fastListed(f, o, shapeId, loc);
+      const has = fastPresent(f, o, shapeId, loc);
       return has === null ? pushK(name(f)) : ifThen(has, [pushK(name(f))], loc);
     });
     body.push(...orderedFieldStmts(L, o, shapeId, fast, (f) => [pushK(name(f))], (n0, type) => {

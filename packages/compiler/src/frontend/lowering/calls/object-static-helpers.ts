@@ -25,7 +25,7 @@ import { isTypedComposite } from "../island-views/shared.js";
 import { declaredFields, orderedShape } from "../record-order/shape.js";
 import { whenHeld } from "../record-order/ir.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
-import { plainFieldListed, plainFieldPresent } from "../exprs/holes.js";
+import { plainFieldPresent } from "../exprs/holes.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { accessorMemberOrder } from "../accessor-members.js";
@@ -39,7 +39,7 @@ import { afterStmts, runTests } from "../exprs/carried-tests.js";
    * construction, interned per shape, shared by Object.keys and for-in —
    * for-in iterates exactly the keys Object.keys answers. */
   export function guardPlainField(read: IrExpr, stmt: IrStmt, loc: SrcLoc): IrStmt {
-    const cond = plainFieldListed(read, loc);
+    const cond = plainFieldPresent(read, loc);
     return cond === null ? stmt : { kind: "if", cond, then: [stmt], else_: null, loc };
   }
 

@@ -170,7 +170,7 @@ export const dynFromPart = {
             c.i32Ne();
             c.ifVoid();
           } else if (plain) {
-            this.emitFieldAbsent({ local: 0, info, shapeId: shape.id, field: f.name, type: f.type }, "listed", c);
+            this.emitFieldAbsent({ local: 0, info, shapeId: shape.id, field: f.name, type: f.type }, c);
             c.i32Eqz();
             c.ifVoid();
           }

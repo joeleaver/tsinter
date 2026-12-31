@@ -14,9 +14,9 @@ export type IrExprCall =
    * `known`: a varRef's flag of that name, on a deferred field's read and on
    * the call of a generator function, which always answers a generator.
    * `copiesKey`: the call reads a field of its argument, a record of that
-   * shape, to copy the key; the functions in `asks` answer the two questions
-   * of the same argument's key (backend/wasm/key-copies.ts). */
-  | { kind: "call"; callee: string; args: IrExpr[]; type: IrType; keepThis?: true; known?: true; copiesKey?: { shapeId: string; asks: Record<"undef.fieldMark" | "undef.fieldUnlisted", string> }; loc: SrcLoc }
+   * shape, to copy the key; the function `absent` answers of the same
+   * argument whether the key is missing (backend/wasm/key-copies.ts). */
+  | { kind: "call"; callee: string; args: IrExpr[]; type: IrType; keepThis?: true; known?: true; copiesKey?: { shapeId: string; absent: string }; loc: SrcLoc }
   /** Library mode (WasmGC): a call of a host import, `module`.`name`, one
    * of IrModule.wasmLib.imports. The arguments are TS values in the IR
    * types of the import's classes (wasmLibClassType); the backend applies

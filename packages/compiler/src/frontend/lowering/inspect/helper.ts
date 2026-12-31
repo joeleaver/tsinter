@@ -19,7 +19,7 @@ import {
   shapeHasAccessorSlots,
   typeKey,
 } from "../../../ir/nodes.js";
-import { plainFieldListed, holeFenceStmt } from "../exprs/holes.js";
+import { plainFieldPresent, holeFenceStmt } from "../exprs/holes.js";
 import { isUndefExpr } from "../exprs/undef-values.js";
 import { orderFields, orderedShape } from "../record-order/shape.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
@@ -349,7 +349,7 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       };
       body = [];
       const shown = order.filter((fname) => byName.has(fname));
-      const presentOf = (fname: string, ft: IrType): IrExpr | null => presence(fname, ft) ?? plainFieldListed(get(fname, ft), loc);
+      const presentOf = (fname: string, ft: IrType): IrExpr | null => presence(fname, ft) ?? plainFieldPresent(get(fname, ft), loc);
       if (shown.length > 0 && shown.every((fname) => presentOf(fname, byName.get(fname)!) !== null)) {
         // Every key may be absent: Node's empty form `{}` (before the
         // depth cutoff, like any empty object).

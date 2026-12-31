@@ -48,7 +48,7 @@ import {
   type IrType,
   type SrcLoc,
 } from "../../../ir/nodes.js";
-import { plainFieldListed, plainFieldPresent } from "../exprs/holes.js";
+import { plainFieldPresent } from "../exprs/holes.js";
 import { type Field, isUndef, not, getF } from "./ir.js";
 
 /** Can this field type be asked "do you hold undefined"? */
@@ -93,16 +93,7 @@ export const declaredFields = orderFields;
  * checked dynamic value did (SEMANTICS.md S119 (i)), which the record itself
  * answers. */
 export function fastPresent(f: Field, o: IrExpr, shapeId: string, loc: SrcLoc): IrExpr | null {
-  return fastTest(f, o, shapeId, loc, plainFieldPresent);
-}
-
-/** The same for a list of the keys in the fast path's order. */
-export function fastListed(f: Field, o: IrExpr, shapeId: string, loc: SrcLoc): IrExpr | null {
-  return fastTest(f, o, shapeId, loc, plainFieldListed);
-}
-
-function fastTest(f: Field, o: IrExpr, shapeId: string, loc: SrcLoc, required: typeof plainFieldListed): IrExpr | null {
-  if (f.optional !== true) return required(getF(o, shapeId, f, loc), loc);
+  if (f.optional !== true) return plainFieldPresent(getF(o, shapeId, f, loc), loc);
   if (!testable(f.type)) return { kind: "boolLit", value: false, type: BOOL, loc };
   return not(undefTest(getF(o, shapeId, f, loc), loc), loc);
 }

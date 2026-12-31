@@ -23,7 +23,7 @@ import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { noteSpreadRead } from "../record-order/live.js";
 import { orderedShape } from "../record-order/shape.js";
 import { afterArgs, evaluateArgsFirst } from "../exprs/operands.js";
-import { plainFieldListed } from "../exprs/holes.js";
+import { plainFieldPresent } from "../exprs/holes.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { addedKeyWalk } from "../rest-keys.js";
@@ -200,7 +200,7 @@ import { WidthLift } from "../width-lift.js";
       // A required one may lack its key too (SEMANTICS.md S119 (i)).
       const cond: IrExpr | null = utag >= 0 && ff.type.kind === "union"
         ? { kind: "unionIsTag", unionId: ff.type.unionId, tag: utag, negated: true, value: raw, type: BOOL, loc }
-        : plainFieldListed(raw, loc);
+        : plainFieldPresent(raw, loc);
       body.push(cond === null ? write : { kind: "if", cond, then: [write], else_: null, loc });
     }
     // The source overflow, in JS own-key order (only index-signature

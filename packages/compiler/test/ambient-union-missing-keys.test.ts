@@ -2,8 +2,8 @@
  * every reader and every copy tells the two apart, as in Node. The AGV rows
  * do it in a program that an ambient union's crossing (S115, GH #1001) alone
  * gives a conversion from a dynamic value (GH #1042). */
-import { describe, expect, test } from "vitest";
-import { checkRow, type Row, runCrash, scratchDir } from "./top10-paperclip-rows.js";
+import { describe, test } from "vitest";
+import { checkDiffers, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("ambient-union-missing-keys");
 const LANES = ["wasm", "wasm-native"] as const;
@@ -147,29 +147,32 @@ console.log(u, Object.keys(u), "b" in { ...u });
 `),
 ];
 
-/** Listing keys that were created out of the type's order. */
-const STOPS: Row[] = [
-  plain("MK-6 a key created with undefined before one that follows it in the type", `const r = JSON.parse('{"b":"x"}') as R;
+/** A key created later than one that follows it in the type is listed in the
+ * type's place (SEMANTICS.md S041): Node's output, and ours. */
+const DIFFER: { row: Row; node: string; ours: string }[] = [
+  {
+    row: plain("MK-6 a key created with undefined before one that follows it in the type", `const r = JSON.parse('{"b":"x"}') as R;
 r.a = undefined!;
-console.log(Object.keys(r));
+console.log(Object.keys(r), r);
 `),
-  plain("MK-7 a key created with a value after one that follows it and holds undefined, seen through a copy", `const r = JSON.parse("{}") as R;
+    node: "[ 'b', 'a' ] { b: 'x', a: undefined }\n",
+    ours: "[ 'a', 'b' ] { a: undefined, b: 'x' }\n",
+  },
+  {
+    row: plain("MK-7 a key created with a value after one that follows it and holds undefined, seen through a copy", `const r = JSON.parse("{}") as R;
 r.b = undefined!;
 r.a = "v";
 console.log(Object.keys({ ...r }));
 `),
+    node: "[ 'b', 'a' ]\n",
+    ours: "[ 'a', 'b' ]\n",
+  },
 ];
 
 describe("a missing key and a stored undefined", () => {
-  for (const r of STOPS) {
+  for (const { row: r, node, ours } of DIFFER) {
     test(r.id, async () => {
-      for (const lane of LANES) {
-        const { node, got } = await runCrash(scratch, r, lane);
-        expect(node.exitCode, r.id).toBe(0);
-        expect(got.exitCode, r.id).not.toBe(0);
-        expect(got.stdout, r.id).toBe("");
-        expect(got.stderr, r.id).toContain("listing the keys of a record whose missing key was created later, out of its type's order");
-      }
+      for (const lane of LANES) await checkDiffers(scratch, r, lane, node, ours);
     });
   }
   for (const r of AS_NODE) {

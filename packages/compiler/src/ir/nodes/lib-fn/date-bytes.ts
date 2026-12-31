@@ -113,13 +113,8 @@ export type IrLibFnDateBytes =
   /** Unit U (WasmGC lanes, SEMANTICS.md S119 (i)): is a plain record field
    * whose read holds undefined (the arg) a MISSING key rather than an
    * explicit undefined? The record itself knows
-   * (backend/wasm/assembler/record/lacking.ts). `fieldUnlisted` asks for a
-   * list of the record's keys, and stops where the key was created late, out
-   * of its type's order. `fieldMark` asks for a copy: its answer, 0 for no,
-   * goes into the literal's `absent` as it is. */
+   * (backend/wasm/assembler/record/lacking.ts). */
   | "undef.fieldAbsent"
-  | "undef.fieldUnlisted"
-  | "undef.fieldMark"
   /** process.stdin.destroy(): a deliberate no-op (no stream machinery
    * exists to tear down; documented in SEMANTICS.md). */
   | "process.stdinDestroy"

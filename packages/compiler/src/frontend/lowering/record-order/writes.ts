@@ -42,8 +42,7 @@ import {
   setHi,
   emptyOrder,
 } from "./ir.js";
-import { plainFieldMissing } from "../exprs/holes.js";
-import { testable, undefTest, orderedShape, orderFields, fastListed, fastPresent, lift } from "./shape.js";
+import { testable, undefTest, orderedShape, orderFields, fastPresent, lift } from "./shape.js";
 
 /** Statements adding field number `i` (an f64 expression, re-readable) to
  * the order vector `a` (a pure read) when it is not an own key yet:
@@ -87,7 +86,7 @@ export function materializeHelper(L: Lowerer, shape: IrRecordShape, loc: SrcLoc)
     const body: IrStmt[] = [decl("a.0", emptyOrder(fields.length, loc), loc)];
     fields.forEach((f, i) => {
       const put = [setAt(a, num(i, loc), num(1, loc), loc), push(a, num(i, loc), loc)];
-      const has = fastListed(f, o, shape.id, loc);
+      const has = fastPresent(f, o, shape.id, loc);
       body.push(...(has === null ? put : [ifThen(has, put, loc)]));
     });
     if (shape.indexValue !== undefined) {
@@ -187,20 +186,14 @@ export function orderNoteWrite(L: Lowerer, o: IrExpr, shapeId: string, field: st
   if (f === undefined) return [];
   // (#235 review) A REQUIRED field whose key a `delete` removed (the record
   // then carries an order without it) gets its key back, appended as Node
-  // appends it. So does one the record was made without (S119 (i)), which it
-  // may lack on the fast path too: the order then starts here.
+  // appends it; on the fast path every required key is present already.
   if (f.optional !== true) {
-    const t: IrExpr = { kind: "boolLit", value: true, type: BOOL, loc };
     const call: IrStmt = {
       kind: "exprStmt",
-      expr: { kind: "call", callee: writeHelper(L, shape, loc), args: [o, num(i, loc), t, t, num(isArrayIndexKey(field) ? 1 : 0, loc)], type: VOID, loc },
+      expr: { kind: "call", callee: writeHelper(L, shape, loc), args: [o, num(i, loc), { kind: "boolLit", value: false, type: BOOL, loc }, { kind: "boolLit", value: false, type: BOOL, loc }, num(isArrayIndexKey(field) ? 1 : 0, loc)], type: VOID, loc },
       loc,
     };
-    const off = ifThen(not(isUndef(ordOf(o, shapeId, loc), loc), loc), [call], loc);
-    // (A test of its own, which goes where no record of the shape lacks a key:
-    // backend/wasm/key-copies.ts.)
-    const missing = plainFieldMissing(getF(o, shapeId, f, loc), loc);
-    return missing === null ? [off] : [off, ifThen(missing, [call], loc)];
+    return [ifThen(not(isUndef(ordOf(o, shapeId, loc), loc), loc), [call], loc)];
   }
   const vUndef: IrExpr = isUnitType(value.type)
     ? { kind: "boolLit", value: value.type.kind === "undefinedT", type: BOOL, loc }
