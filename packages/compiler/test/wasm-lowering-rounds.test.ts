@@ -347,9 +347,9 @@ const LISTS_PROGRAMS: typeof GETTER_PROGRAMS = [
 const LOOP = `const a = new Set([1]); const b = new Map([["k", { n: 1 }]]); for (const c of [a, b]) c.clear(); console.log(a.size, b.size);\n`;
 const LOOP_PROGRAMS: typeof GETTER_PROGRAMS = [
   [1, ["none: refused", "loop: built"], [{ id: "one-loop", src: LOOP }]],
-  // The older lift is tried alone first, and is needed as well.
-  [1, ["none: refused", "lists: refused", "lists+loop: built", "loop: refused"], [{ id: "one-loop-and-lists", src: LISTS + LOOP }]],
-  [1, ["none: refused", "loop: refused", "loop+merges: built", "merges: refused"], [{ id: "one-merge-and-loop", src: `${LOOP}${FULL}const merge = (p: Partial<F>): Record<string, unknown> => ({ ...p });\nconsole.log(JSON.stringify(merge(full)));` }]],
+  // Both come on together (lowering-walks.ts TOGETHER), then each is left out once: both are needed.
+  [1, ["none: refused", "lists+loop: built", "lists: refused", "loop: refused"], [{ id: "one-loop-and-lists", src: LISTS + LOOP }]],
+  [1, ["none: refused", "loop+merges: built", "loop: refused", "merges: refused"], [{ id: "one-merge-and-loop", src: `${LOOP}${FULL}const merge = (p: Partial<F>): Record<string, unknown> => ({ ...p });\nconsole.log(JSON.stringify(merge(full)));` }]],
 ];
 
 /** Programs that the form, compiled without its lift, made stop or answer
