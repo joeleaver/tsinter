@@ -89,22 +89,26 @@ function builtinArrayReceiver(L: Lowerer, e: ts.Expression): boolean {
   return L.checker.isArrayType(t) || L.checker.isTupleType(t);
 }
 
-/** The user function a call can only ever reach — a function
- * declaration (TypeScript forbids reassigning one) or a `const` binding of
- * a function literal; never a method (overridable), a `let`, a
- * parameter, an async function or a generator. */
-export function fixedUserFunction(L: Lowerer, e: ts.CallExpression): ts.FunctionLikeDeclaration | null {
-  if (!ts.isIdentifier(e.expression)) return null;
-  const sym = L.resolveValueSymbol(e.expression);
+/** The function literal or declaration `name` is bound to for good: a function
+ * declaration (TypeScript forbids reassigning one) or a `const` with a
+ * function literal as its initializer. */
+export function functionBoundTo(L: Lowerer, name: ts.Identifier): ts.FunctionLikeDeclaration | null {
+  const sym = L.resolveValueSymbol(name);
   const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;
   if (!decl || decl.getSourceFile().isDeclarationFile) return null;
-  let fn: ts.FunctionLikeDeclaration | null = null;
-  if (ts.isFunctionDeclaration(decl) && decl.body) fn = decl;
-  else if (ts.isVariableDeclaration(decl) && decl.initializer && ts.isVariableDeclarationList(decl.parent) &&
-      (decl.parent.flags & ts.NodeFlags.Const) !== 0) {
-    const init = unwrapTs(decl.initializer);
-    if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) fn = init;
-  }
+  if (ts.isFunctionDeclaration(decl)) return decl.body ? decl : null;
+  if (!ts.isVariableDeclaration(decl) || !decl.initializer || !ts.isVariableDeclarationList(decl.parent) ||
+      (decl.parent.flags & ts.NodeFlags.Const) === 0) return null;
+  const init = unwrapTs(decl.initializer);
+  return ts.isArrowFunction(init) || ts.isFunctionExpression(init) ? init : null;
+}
+
+/** The user function a call can only ever reach (functionBoundTo); never a
+ * method (overridable), a `let`, a parameter, an async function or a
+ * generator. */
+export function fixedUserFunction(L: Lowerer, e: ts.CallExpression): ts.FunctionLikeDeclaration | null {
+  if (!ts.isIdentifier(e.expression)) return null;
+  const fn = functionBoundTo(L, e.expression);
   if (!fn) return null;
   if ((ts.getModifiers(fn) ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) return null;
   if ((fn as { asteriskToken?: unknown }).asteriskToken) return null;

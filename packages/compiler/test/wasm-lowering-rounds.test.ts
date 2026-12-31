@@ -11,9 +11,9 @@
  * wrongly with them on.
  *
  * The search for a dynamic value (GH #1321), the type inside a NoInfer (GH
- * #1136), the keys of a spread in a map slot (#1323) and the merges and null
- * tests beside a copy (#1330) have no round of their own: each is on in a
- * further walk over the same rounds. */
+ * #1136), the keys of a spread in a map slot (#1323), the map result that fills
+ * a tuple (GH #1318) and the merges and null tests beside a copy (#1330) have no
+ * round of their own: each is on in a further walk over the same rounds. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,7 +38,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search", refusalLifts.lifted("type inside a NoInfer") && "noinfer", refusalLifts.lifted("keys of a spread in a map slot") && "keys", refusalLifts.lifted("merges and null tests beside a copy") && "merges"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search", refusalLifts.lifted("type inside a NoInfer") && "noinfer", refusalLifts.lifted("keys of a spread in a map slot") && "keys", refusalLifts.lifted("map result that fills a tuple") && "fill", refusalLifts.lifted("merges and null tests beside a copy") && "merges"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -213,7 +213,9 @@ const MERGE_PROGRAMS: typeof GETTER_PROGRAMS = [
     { id: "one-merge-through-optional-members", src: `${FULL}const merge = (p: Partial<F>): Record<string, unknown> => ({ ...p });\nconsole.log(JSON.stringify(merge(full)));` },
   ]],
 ];
-/** The round is the one each has without its search. */
+/** GH #1318: a map result that fills a tuple. */
+const FILL = `type P3 = [number, number, number];\nconst t: P3 = [1, 2, 3];\nconst u = t.map((x) => x * 2) as P3;\nconsole.log(u, u.length);\n`;
+/** The round is the one each has without its search and its fill. */
 const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
   [1, ["none: built"], [
     neverSearched("one-search-list", "[1, 2]", `const u: any = JSON.parse("[1,2]");\nconst l = u as number[];\nconst keep: number[][] = [l];\nconsole.log(keep.length, l[1], u.length);`),
@@ -239,6 +241,12 @@ const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
   [3, ["none: refused", "types: refused", "field+getter: refused", "search: refused", "types+search: built"], [
     { id: "three-search-in-ts-beside-js", entry: "main.js", files: { "lib.ts": USES_PT + API + PLAIN + SATISFIES, "s.ts": `${HAS}export {};\n`, ...PT },
       src: `import "./s.ts";\nimport { api } from "./lib.ts";\nconsole.log(Object.values(api).length);` },
+  ]],
+  // Both of the later lifts, each needed.
+  [1, ["none: refused", "search: refused", "search+fill: built", "fill: refused"], [{ id: "one-search-and-fill", src: HAS + FILL }]],
+  // The search is met in JavaScript, which defers its refusal: it goes off again.
+  [1, ["none: refused", "search: refused", "search+fill: built", "fill: built"], [
+    neverSearched("one-fill-beside-a-search-never-run", "[1, 2]", FILL),
   ]],
   // The field's lift is on with the getter's, though the first round did not
   // ask for it: without it `o.a` has no function (GH #870).
