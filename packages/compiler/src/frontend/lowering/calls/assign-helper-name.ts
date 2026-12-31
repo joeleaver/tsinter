@@ -4,12 +4,17 @@
  * into an index signature (containers/index-capture.ts). */
 import type { Lowerer } from "../lowerer.js";
 
-/** A free name for a new helper that `table` is to hold: numbered by the size
- * of its table, past the names either table has given. The two count apart, so
- * the size alone can give one name twice. */
+/** The name of a new helper that `table` is to hold: numbered by the size of its
+ * table. The two tables count apart, so one name can come up twice, and such a
+ * module is refused as an internal error. A program with the lift "Object.assign
+ * into a record" takes the next number that is free. Without the lift the name
+ * stays as it is: a lowering that is refused for it today, and whose place
+ * another takes, would be kept (refusal-lifts.ts). */
 export function assignHelperName(L: Lowerer, table: ReadonlyMap<string, string>): string {
-  const given = new Set([...L.arrHofHelpers.values(), ...L.widthHelpers.values()]);
   let n = table.size;
-  while (given.has(`%obj.assign.${n}`)) n++;
+  if (L.refusalLifts.lifted("Object.assign into a record")) {
+    const given = new Set([...L.arrHofHelpers.values(), ...L.widthHelpers.values()]);
+    while (given.has(`%obj.assign.${n}`)) n++;
+  }
   return `%obj.assign.${n}`;
 }
