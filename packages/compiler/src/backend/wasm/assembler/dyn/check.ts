@@ -157,14 +157,14 @@ export const dynCheckPart = {
           const r = this.wlocal(w, val);
           dyn.objPayload(c, (x) => x.localGet(0));
           c.localSet(o);
-          // Where a key can be missing, the record is made once all its
-          // values are there (record/lacking.ts).
+          // Where a key can be missing, the record is made with its marks
+          // (record/lacking.ts).
           const parts = this.undefSlots && shape.fields.some((f) => isPlainField(f.type)) ? new RecordParts(this, c, info, shape, (l) => this.wlocal(w, l)) : null;
           const put = (name: string, slot: number, push: () => void): void => {
-            if (parts === null) c.localGet(r);
+            if (parts !== null) return parts.put(name, push);
+            c.localGet(r);
             push();
-            if (parts === null) c.structSet(info.struct, slot);
-            else parts.set(name);
+            c.structSet(info.struct, slot);
           };
           if (parts === null) {
             c.structNewDefault(info.struct);
