@@ -32,6 +32,11 @@ interface Api { choice<const C extends string>(name: string, choices: readonly C
 /** Where a rest may stand. */
 const RESTS: Row[] = [
   row("rest-of-a-result", `${RESULT}const { name, ...r } = api.choice("x");\nconsole.log(name, r, Object.keys(r), JSON.stringify(r), "action" in r);`),
+  // The mark that a class's `toString` is defined (GH #1317) makes no record.
+  row("rest-of-a-result-beside-a-toString-field", `${RESULT}class C { h: Handle = kept; o: { u?: number; w: number } = { u: undefined, w: 1 }; toString!: () => string; }
+const c = new C();
+const { name, ...r } = api.choice("x");
+console.log(name, r, c.h === kept, c.o);`),
   row("rest-of-a-field-written-later", `${LATER}const all: Handle[] = [{ name: "k", width: 1 }, { width: 2, name: "l" }];
 const api: Api = { choice(name: string, choices: readonly string[]) { return all[choices.length - 1]!; }, version: 1 };
 const d = api.choice("a", ["x", "y"]);
