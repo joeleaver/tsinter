@@ -23,6 +23,7 @@
  * the eager copy, as before U2b. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
+import { castsMapToTuple } from "./containers/map-fills.js";
 import { BOOL, JSVAL, typeEquals, type IrExpr, type IrGlobal, type IrLocal, type IrStmt, type IrType } from "../../ir/nodes.js";
 import { PoisonError } from "./lower-errors.js";
 import { exitIsFresh } from "./island-views/freshness.js";
@@ -112,6 +113,7 @@ function specShapeOf(L: Lowerer, decl: ts.VariableDeclaration): { inner: ts.Expr
   if ((L.typeOf(inner).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0) return null;
   const target = L.mapTypeOf(L.checker.getTypeFromTypeNode(typeNode));
   if (target === null || !L.copiesOnCrossing(target) || !L.boundaryExitSafe(target)) return null;
+  if (castsMapToTuple(L, inner, target)) return null;
   if (L.mapTypeOf(L.typeOf(inner))?.kind !== "jsval") return null;
   if (!exitIsFresh(L, inner, target)) return null;
   return { inner, target };
