@@ -14,6 +14,7 @@ import { structuralGenericCall } from "./structural-class.js";
 import type { ParamShape } from "./params.js";
 import { familyInstanceKey } from "../record-families.js";
 import { emptyLiteralArguments } from "../exprs/empty-keys-loop.js";
+import { startsGenerator } from "../exprs/surely-there.js";
 import { fenceGenericSignatureResult } from "./signatures.js";
 
 /** Instantiation cap per generic CLASS (generic functions use MAX_GENERIC_DEPTH
@@ -207,7 +208,7 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
       ? implicitCallInstance(L, expr, info)
       : genericCallInstance(L, expr, info, true);
     const args = L.completeArgs(expr.arguments, instance.params, loc, expr);
-    return { kind: "call", callee: instance.name, args, type: instance.returnType, loc };
+    return { kind: "call", callee: instance.name, args, type: instance.returnType, ...(startsGenerator(info.decl) ? { known: true as const } : {}), loc };
   }
 
 /** The instance a CALL of a generic function-like names: resolved

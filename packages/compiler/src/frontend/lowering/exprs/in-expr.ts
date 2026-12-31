@@ -26,19 +26,21 @@ import { assignsThisMemberConditionally, classInstanceMemberNames } from "../cla
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
 import { holeFencedArray, plainFieldPresent } from "./holes.js";
 import { objectOnly, primitiveArmsTaken } from "./in-beside-primitive.js";
+import { fieldPresent, liftsKeyInFixedRecord, lowerKeyInFixedRecord } from "./in-fixed-record.js";
 import { answerClassHasKey, armHasKey } from "./in-class-arm.js";
 import { OBJECT_PROTO_NAMES, protoMissCall, protoInFenceExpr, dynInRecvGuard } from "./in-proto.js";
 import { foldedStringKeyOf } from "./object-literal-keys.js";
 import { heldFirst } from "./operand-hold.js";
 import { droppableStatic, bindOnce, holdGetterRead, pureReemittable } from "./operands.js";
 import { lowerPrivateIn } from "./private-in.js";
-import { mayBeMissing, presentForIn } from "./present.js";
+import { presentForIn } from "./present.js";
 import { probeLowerDyn } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { undefThrowGuard } from "./undef-guards.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
 import { lowerProtoIn } from "../proto-literal/reads.js";
 import { askBelow } from "../classes/late-classes.js";
+import { inPlaceOf, withTest } from "./carried-tests.js";
 
 /** `"key" in v` — the key-presence test. Three lowered receivers:
    * process.env (getenv(3) presence — Node-exact, an empty value still
@@ -53,8 +55,8 @@ import { askBelow } from "../classes/late-classes.js";
    * false here; SEMANTICS.md 55). A program class's instance answers from
    * the class's declaration (in-class-arm.ts), and a union of fixed shapes
    * and such classes by its tag; index-signature keys stay fenced.
-   * Keys are literal strings — a computed key over a shape would need the
-   * runtime key table. */
+   * A run-time key over a record is compared with the record's own names
+   * (lowerRuntimeKeyIn, and behind a refusal lift in-fixed-record.ts). */
   export function lowerInExpression(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr {
     // `#name in obj` — the ergonomic brand check (ES2022) — resolves
     // before any string-key machinery: the left operand is a private
@@ -128,18 +130,6 @@ import { askBelow } from "../classes/late-classes.js";
     });
   }
 
-  /** Has the record the field `read` reads? (The answers inWithKey gives a
-   * literal key.) */
-  function fieldPresent(L: Lowerer, read: IrExpr, loc: SrcLoc): IrExpr {
-    if (read.kind !== "recordGet") return { kind: "boolLit", value: true, type: BOOL, loc };
-    const t = read.type;
-    const tag = t.kind === "union" ? L.armTag(t.unionId, UNDEFINED_T) : -1;
-    const has: IrExpr = t.kind === "union" && tag >= 0
-      ? L.markPresence({ kind: "unionIsTag", unionId: t.unionId, tag, negated: true, value: read, type: BOOL, loc }, read.shapeId, read.field)
-      : plainFieldPresent(read, loc) ?? { kind: "boolLit", value: true, type: BOOL, loc };
-    return orderedPresence(L, read.obj, read.shapeId, read.field, has, loc);
-  }
-
   /** The test with its key's spelling, or null for a run-time key. */
   function inWithKey(L: Lowerer, expr: ts.BinaryExpression, key: string | null, loc: SrcLoc): IrExpr {
     // `"unref" in timer` on a Timeout/Immediate handle (paperclip's
@@ -157,7 +147,7 @@ import { askBelow } from "../classes/late-classes.js";
         const handle = L.lowerExpr(expr.right);
         if (handle.type.kind !== "f64") L.unsupported("SC1090", expr, `'in' on a '${L.fmt(handle.type)}' value typed as a timer handle`);
         const yes: IrExpr = { kind: "boolLit", value: true, type: BOOL, loc };
-        return droppableStatic(handle) ? yes : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: handle, loc }], result: yes, type: BOOL, loc };
+        return droppableStatic(handle) ? inPlaceOf(handle, yes) : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: handle, loc }], result: yes, type: BOOL, loc };
       }
     }
     if (key === null) {
@@ -165,9 +155,9 @@ import { askBelow } from "../classes/late-classes.js";
       // `names.filter((k) => k in config)` idiom): the interned key-
       // presence helper — declared fields answer statically per name
       // (optional slots per value: the undefined arm reads absent, stance
-      // 55), then the overflow map's live keys. Other receivers keep the
-      // fence: fixed shapes want the literal folds above, and there is no
-      // runtime key table to ask.
+      // 55), then the overflow map's live keys. A record without an index
+      // signature is asked last, behind a lift (in-fixed-record.ts); other
+      // receivers keep the fence.
       const rIn = lowerRuntimeKeyIn(L, expr, loc);
       if (rIn) return rIn;
       // A runtime key over a CHECKED-DYNAMIC receiver (`name in
@@ -208,6 +198,8 @@ import { askBelow } from "../classes/late-classes.js";
           }
         }
       }
+      const fixed = liftsKeyInFixedRecord(L, expr) ? lowerKeyInFixedRecord(L, expr, loc) : null;
+      if (fixed) return fixed;
       L.unsupported(
         "SC1090",
         expr.left,
@@ -238,8 +230,7 @@ import { askBelow } from "../classes/late-classes.js";
    * that may be missing is tested (a caught value never is). */
   function alwaysHas(L: Lowerer, recv: IrExpr, key: string, loc: SrcLoc): IrExpr {
     const yes: IrExpr = { kind: "boolLit", value: true, type: BOOL, loc };
-    if (!mayBeMissing(L, recv)) return yes;
-    return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: presentForIn(L, recv, key), loc }], result: yes, type: BOOL, loc };
+    return withTest(yes, presentForIn(L, recv, key));
   }
 
   /** inWithKey over the lowered receiver `recv0`. */
@@ -431,7 +422,7 @@ import { askBelow } from "../classes/late-classes.js";
         // S015 (lead ruling): an Object.prototype name the class lacks.
         if (!has && OBJECT_PROTO_NAMES.has(key)) return protoInFenceExpr(L, operand, loc);
         const answer: IrExpr = { kind: "boolLit", value: has, type: BOOL, loc };
-        return operand === recv && droppableStatic(recv) ? answer : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: operand, loc }], result: answer, type: BOOL, loc };
+        return operand === recv && droppableStatic(recv) ? inPlaceOf(recv, answer) : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: operand, loc }], result: answer, type: BOOL, loc };
       }
     }
     if (recv.type.kind !== "record") {
@@ -449,7 +440,7 @@ import { askBelow } from "../classes/late-classes.js";
     // A tuple's keys are its type's while its length is (SEMANTICS.md S164).
     const guardedIn = (answer: IrExpr): IrExpr =>
       shape.tuple === true ? { kind: "seqExpr", stmts: [tupleCheckStmt(inGuard, loc)], result: answer, type: BOOL, loc }
-      : inGuard === recv ? answer : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: inGuard, loc }], result: answer, type: BOOL, loc };
+      : inGuard === recv ? inPlaceOf(recv, answer) : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: inGuard, loc }], result: answer, type: BOOL, loc };
     const field = shape.fields.find((f) => f.name === key);
     if (field) {
       if (field.type.kind === "union" && L.armTag(field.type.unionId, UNDEFINED_T) >= 0) {

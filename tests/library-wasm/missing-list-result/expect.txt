@@ -1,0 +1,5 @@
+put_bytes [1,2]
+pick -> [1,2]
+report 2 "tsinter: the result of pick is not a list<u8>: undefined"
+pick trapped
+error "tsinter: the result of pick is not a list<u8>: undefined"

@@ -204,6 +204,13 @@ function isArrayMethod(L: Lowerer, callee: ts.PropertyAccessExpression): boolean
   });
 }
 
+const WRAPPER = "%builtin.cb.";
+
+/** Is `e` a wrapper made here: a built-in that gets all Node passes it? */
+export function isBuiltinCallback(e: IrExpr): boolean {
+  return e.kind === "closure" && e.fnName.startsWith(WRAPPER);
+}
+
 const wrappersOf = new WeakMap<Lowerer, Map<string, IrExpr & { kind: "closure" }>>();
 
 /** A covered built-in read as a value at an array-method callback
@@ -226,7 +233,7 @@ export function lowerBuiltinCallbackValue(L: Lowerer, expr: ts.Expression): IrEx
   const key = `${builtin.surface}(${params.map(typeKey).join(",")})${slot.predicate ? "?" : ""}`;
   const known = wrappers.get(key);
   if (known !== undefined) return { ...known, loc };
-  const fn = buildWrapper(L, `%builtin.cb.${builtin.surface}.${wrappers.size}`, builtin, params, slot.predicate, expr, loc);
+  const fn = buildWrapper(L, `${WRAPPER}${builtin.surface}.${wrappers.size}`, builtin, params, slot.predicate, expr, loc);
   const closure: IrExpr & { kind: "closure" } = { kind: "closure", fnName: fn.name, captures: [], type: funcOf(params, fn.returnType), loc };
   wrappers.set(key, closure);
   return closure;

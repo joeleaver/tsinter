@@ -8,6 +8,7 @@
  * what the SC4002/SC4004/SC4007 refusals key on; the marshalling check
  * (SC4003) runs later against the lowered IrFunction's types. */
 import * as ts from "./ts7/adapter.js";
+import { seeingThroughNoInfer, throughNoInfer } from "./ts7/no-infer.js";
 import type { SrcLoc } from "../ir/nodes.js";
 
 export interface EntryExportInfo {
@@ -49,9 +50,11 @@ export function entryFunctionExports(entry: ts.SourceFile, checker: ts.TypeCheck
 }
 
 /** Is `t` named `Buffer`? For a type the mapper made bytes<u8>: a program's
- * own type of that name maps to something else (types/map-type-node.ts). */
+ * own type of that name maps to something else (types/map-type-node.ts). A
+ * `NoInfer<Buffer>` is (GH #1136), whichever lowering asks, or none: the
+ * exports are read before any. */
 export function isNamedBuffer(t: ts.Type): boolean {
-  return t.getSymbol()?.name === "Buffer";
+  return seeingThroughNoInfer(true, () => throughNoInfer(t)).getSymbol()?.name === "Buffer";
 }
 
 /** Library mode on the WasmGC lane (docs/design/wasm-library-mode.md, the

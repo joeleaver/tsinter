@@ -46,18 +46,34 @@ export const stmtStoresThrowPart = {
           if (info.overflow === null) {
             throw new Error(`emitter bug: recordKeySet overflowOnly on non-hybrid shape ${objT.shapeId}`);
           }
-          this.walkExpr(s.obj);
-          code.structGet(info.struct, info.fieldIndex.size);
-          this.walkExpr(s.key);
-          this.walkExpr(s.value);
+          if (s.checked !== undefined) {
+            this.emitKeyedOperands(s.obj, s.key, s.value);
+            const v = this.mapType(s.value.type, s.loc)!;
+            const [key, value] = [this.acquireScratch(this.strRef), this.acquireScratch(v)];
+            code.localSet(value);
+            code.localSet(key);
+            code.structGet(info.struct, info.fieldIndex.size);
+            code.localGet(key);
+            code.localGet(value);
+            this.releaseScratch(v, value);
+            this.releaseScratch(this.strRef, key);
+          } else {
+            this.walkExpr(s.obj);
+            code.structGet(info.struct, info.fieldIndex.size);
+            this.walkExpr(s.key);
+            this.walkExpr(s.value);
+          }
           code.call(this.maps.set(info.overflow));
           return;
         }
         const helper = this.recordKeySetHelper(objT.shapeId, s.loc);
         if (helper === null) return;
-        this.walkExpr(s.obj);
-        this.walkExpr(s.key);
-        this.walkExpr(s.value);
+        if (s.checked !== undefined) this.emitKeyedOperands(s.obj, s.key, s.value);
+        else {
+          this.walkExpr(s.obj);
+          this.walkExpr(s.key);
+          this.walkExpr(s.value);
+        }
         code.call(helper);
         // MAY THROW: a dyn-valued declared field validating, or a
         // signature-free shape's key MISS — may-throw.ts's own condition,
@@ -201,6 +217,7 @@ export const stmtStoresThrowPart = {
         this.walkExpr(s.index);
         if (s.sure !== true && (rt.elem === "f32" || rt.elem === "f64")) this.walkFloatStored(s.value);
         else this.walkExpr(s.value);
+        if (s.checked !== undefined) this.emitElementCheck("set", 1);
         code.call(this.bytesB.setElem(rt.elem));
         return;
       }

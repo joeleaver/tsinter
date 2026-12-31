@@ -12,7 +12,13 @@
  *
  * The new forms' pair: an index record in a slot with fixed fields (GH #1135),
  * `in` beside a primitive (GH #1104) and a class instance passed as its
- * structure (GH #1137). */
+ * structure (GH #1137).
+ *
+ * The search for a dynamic value (GH #1321), the type inside a NoInfer (GH
+ * #1136), the keys of a spread in a map slot (#1323), the map result that
+ * fills a tuple (GH #1318) and the run-time key in a record of fixed fields
+ * (GH #1317) have no round of their own: each is on in a further walk over the
+ * same rounds. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,7 +44,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
       // (`lifted` would note each form as used: refusal-lifts.ts.)
-      const on = [ownModules.on && "types", refusalLifts.offers("field of the records left") && "field", refusalLifts.offers("getter for a method") && "getter", refusalLifts.offers("spread of a converted list") && "spread", refusalLifts.offers("index record as fixed fields") && "index", refusalLifts.offers("in beside a primitive") && "in", refusalLifts.offers("module implemented by a file") && "files", refusalLifts.offers("class instance as its structure") && "structure", refusalLifts.offers("read of a tested list") && "list"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.offers("field of the records left") && "field", refusalLifts.offers("getter for a method") && "getter", refusalLifts.offers("spread of a converted list") && "spread", refusalLifts.offers("index record as fixed fields") && "index", refusalLifts.offers("in beside a primitive") && "in", refusalLifts.offers("module implemented by a file") && "files", refusalLifts.offers("class instance as its structure") && "structure", refusalLifts.offers("read of a tested list") && "list", refusalLifts.offers("search for a dynamic value") && "search", refusalLifts.offers("type inside a NoInfer") && "noinfer", refusalLifts.offers("keys of a spread in a map slot") && "keys", refusalLifts.offers("map result that fills a tuple") && "fill", refusalLifts.offers("run-time key in a record of fixed fields") && "key"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -191,6 +197,160 @@ console.log(f({ v: 1 }, false));` },
   ]],
 ];
 
+/** #1323: refused without the lift. */
+const KEYS = `const f = (c: boolean, v: object): Record<string, unknown> => (c ? { ...v, k: 1 } : { k: 2 });
+console.log(f(true, JSON.parse('{"b":1}') as object), f(false, {}));
+`;
+/** GH #1321: JavaScript whose search for a dynamic value never runs, beside a
+ * copy of a dynamic value. Compiled, the search would have the copy refused
+ * (S125): it hands on a `number[]`, or compares a `{ b: number }`. */
+const neverSearched = (id: string, list: string, src: string): Row => ({
+  id,
+  src: `import { never } from "./m.js";\n${src}\nif (process.argv.length > 99) console.log(never(1));`,
+  files: { "m.js": `const L = ${list};\n/** @param {any} x */\nexport function never(x) { return L.includes(x); }\n` },
+});
+const SEARCHES = `const L = ["a", "b"];\nconst has = (x: any): boolean => L.includes(x);\nconsole.log(has("a"), has(1));\n`;
+/** A `declare module` block with a type too large to map (types/map-type.ts):
+ * 2^19 paths, and each ends in a record that reaches the first again. */
+const HUGE = `declare module "@x/h" {
+${Array.from({ length: 19 }, (_, i) => `type L${i} = { a?: L${i + 1}; b?: L${i + 1} };`).join("\n")}
+type L19 = { first?: L0 };
+export interface H { x: number; big?: L0 }
+}
+`;
+/** The round is the one each has without its `f`. */
+const KEYS_PROGRAMS: typeof GETTER_PROGRAMS = [
+  [1, ["none: refused", "keys: built"], [
+    // With the getter lifted, the record would come out empty (S178, #1355).
+    // (--dynamic has no spread of an `object` into a map, but one of a map.)
+    { id: "one-keys-beside-a-getter-never-called", dynamic: true, files: { "lib.ts": API + PLAIN + NEVER },
+      src: `export {};\n${KEYS.replace("v: object", "v: Record<string, unknown>").replace("as object", "as Record<string, unknown>")}const m = await import("./lib.ts");\nconsole.log(Object.keys(m.api).length, typeof m.api.press, JSON.stringify(m.api.at));` },
+  ]],
+  // The round with the types finds one of them too large. Without them it is no
+  // type of the program's, in the second walk as in the first.
+  [1, ["none: refused", "types: refused", "keys: built"], [
+    { id: "one-keys-beside-a-huge-type", entry: "main.js",
+      files: { "s.ts": `${KEYS}export {};\n`, "t.ts": `/// <reference path="./h.d.ts" />\nexport {};\n`, "h.d.ts": HUGE },
+      src: `import "./s.ts";\nimport "./t.ts";\n/** @param {import("@x/h").H} h */\nfunction f(h) { return h.x; }\ntry { console.log(f({ x: 1 })); } catch (e) { console.log("caught"); }` },
+  ]],
+  [5, ["none: refused", "field+getter: refused", "keys: refused", "field+getter+keys: built"], [
+    { id: "five-keys-and-a-getter", src: PRESS + KEYS },
+  ]],
+];
+/** GH #1318: a map result that fills a tuple. */
+const FILL = `type P3 = [number, number, number];\nconst t: P3 = [1, 2, 3];\nconst u = t.map((x) => x * 2) as P3;\nconsole.log(u, u.length);\n`;
+/** The round is the one each has without its search and its fill. */
+const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
+  [1, ["none: built"], [
+    neverSearched("one-search-list", "[1, 2]", `const u: any = JSON.parse("[1,2]");\nconst l = u as number[];\nconst keep: number[][] = [l];\nconsole.log(keep.length, l[1], u.length);`),
+    neverSearched("one-search-record", "[{ b: 1 }]", `const u: any = JSON.parse('{"b":5}');\nconst ps: { b: number }[] = [];\nps.push(u as { b: number });\nconsole.log(ps[0]!.b, u.b);`),
+  ]],
+  [1, ["none: refused", "search: built"], [
+    // With the getter lifted, the record would come out empty (S178).
+    { id: "one-search-beside-a-getter-never-called", dynamic: true, files: { "lib.ts": API + PLAIN + NEVER },
+      src: `export {};\n${SEARCHES}const m = await import("./lib.ts");\nconsole.log(Object.keys(m.api).length, typeof m.api.press, JSON.stringify(m.api.at));` },
+    { id: "one-search", src: `const L = ["a", "b"];\nconst has = (x: unknown): boolean => L.includes(x as any);\nconsole.log(has("a"), has(1), L.indexOf(JSON.parse('"b"')));` },
+  ]],
+  [2, ["none: refused", "field: refused", "search: refused", "field+search: built"], [
+    { id: "two-search-and-read", src: READ + SEARCHES },
+  ]],
+  // The round with the types finds one of them too large. Without them it is no
+  // type of the program's, in the second walk as in the first.
+  [1, ["none: refused", "types: refused", "search: built"], [
+    { id: "one-search-beside-a-huge-type", entry: "main.js",
+      files: { "s.ts": `${SEARCHES}export {};\n`, "t.ts": `/// <reference path="./h.d.ts" />\nexport {};\n`, "h.d.ts": HUGE },
+      src: `import "./s.ts";\nimport "./t.ts";\n/** @param {import("@x/h").H} h */\nfunction f(h) { return h.x; }\ntry { console.log(f({ x: 1 })); } catch (e) { console.log("caught"); }` },
+  ]],
+  // The types alone do for the getter. With its lift, Object.values would stop.
+  [3, ["none: refused", "types: refused", "field+getter: refused", "search: refused", "types+search: built"], [
+    { id: "three-search-in-ts-beside-js", entry: "main.js", files: { "lib.ts": USES_PT + API + PLAIN + SATISFIES, "s.ts": `${SEARCHES}export {};\n`, ...PT },
+      src: `import "./s.ts";\nimport { api } from "./lib.ts";\nconsole.log(Object.values(api).length);` },
+  ]],
+  // Both of the later lifts, each needed.
+  [1, ["none: refused", "search: refused", "search+fill: built", "fill: refused"], [{ id: "one-search-and-fill", src: SEARCHES + FILL }]],
+  // The search is met in JavaScript, which defers its refusal: it goes off again.
+  [1, ["none: refused", "search: refused", "search+fill: built", "fill: built"], [
+    neverSearched("one-fill-beside-a-search-never-run", "[1, 2]", FILL),
+  ]],
+  // The field's lift is on with the getter's, though the first round did not
+  // ask for it: without it `o.a` has no function (GH #870).
+  [5, ["none: refused", "field+getter: refused", "search: refused", "field+getter+search: built"], [
+    { id: "five-search-and-a-function-in-any", src: `function rd<T>(x: T, r: number | A | B): number { return typeof r === "number" ? r : r.n; }
+interface A { n: number } interface B { n: number; s: string }
+const o: { a: any } = { a: rd };\nconsole.log(typeof o.a);\n${PRESS}${SEARCHES}` },
+  ]],
+];
+
+const LIST = `const xs: NoInfer<number[]> = [1];\nxs.push(2);\nconsole.log(xs.length);\n`;
+const NO_INFER_PROGRAMS: typeof GETTER_PROGRAMS = [
+  [1, ["none: built"], [
+    // TypeScript drops it around a primitive type, and a function type maps.
+    { id: "one-noinfer-gone", src: `const or = <V extends string>(xs: readonly V[], d: NoInfer<V>): V => xs[0] ?? d;\nconst on = (f: NoInfer<(n: number) => void>): void => f(3);\non((n) => { console.log(n, or(["a"], "a")); });` },
+    // Its JavaScript stops when it runs, as it does without the lift.
+    { id: "one-noinfer-in-js", files: { "j.js": `/** @param {NoInfer<number[]>} xs */\nexport function go(xs) { xs.push(2); console.log(xs.length); }\n` },
+      src: `import { go } from "./j.js";\nconsole.log(typeof go);` },
+  ]],
+  [1, ["none: refused", "noinfer: built"], [{ id: "one-noinfer", src: LIST }]],
+  // The older lift is tried alone first, and is needed as well.
+  [1, ["none: refused", "search: refused", "search+noinfer: built", "noinfer: refused"], [{ id: "one-noinfer-and-search", src: LIST + SEARCHES }]],
+];
+
+/** GH #1317: `k in r` for a run-time key and a record of fixed fields. */
+const IN = `const SIZES = { s: 1, m: 2 };\nconst isSize = (k: string): boolean => k in SIZES;\nconsole.log(isSize("s"), isSize("zz"));\n`;
+const HAS_JS = { "m.js": `/** @param {{ a: number }} r @param {string} k */\nexport function has(r, k) { return k in r; }\n` };
+const JS_IN = { text: /'in' with computed \(non-literal\) keys .*m\.js:2/, stdout: "" };
+const KEY_PROGRAMS: typeof GETTER_PROGRAMS = [
+  [1, ["none: refused", "key: built"], [
+    { id: "one-in", src: IN },
+    // JavaScript stops there as ever, also where TypeScript has the lift on.
+    { id: "one-in-beside-javascript", src: `import { has } from "./m.js";\n${IN}console.log(has({ a: 1 }, "a"));`, files: HAS_JS, fence: { ...JS_IN, stdout: "true false\n" } },
+  ]],
+  [1, ["none: built"], [
+    { id: "one-in-javascript", src: `import { has } from "./m.js";\nconsole.log(has({ a: 1 }, "a"));`, files: HAS_JS, fence: JS_IN },
+  ]],
+  // The older lift is tried alone first, and is needed as well.
+  [1, ["none: refused", "search: refused", "search+key: built", "key: refused"], [{ id: "one-in-and-search", src: IN + SEARCHES }]],
+];
+
+/** Programs that the form, compiled without its lift, made stop or answer
+ * wrongly (GH #1386). The lowering tries the use and drops it: `o.f` is
+ * missing (GH #870), or the crossing of `fz`. */
+const FN_BAD = `const bad = (): void => { const a: any = "x"; const n: number = a; };\n`;
+const FN_KS = `const SIZES = { s: 1, m: 2 }; const ks = ["s", "zz"];\n`;
+const inFn = (body: string): string => `const o: { f: any } = { f: <T,>(q: T) => { ${body} return 0; } };\n`;
+const thenBad = (id: string, before: string, body: string): Row => ({ id, src: `${FN_BAD}${before}\n${inFn(body)}if (o.f) bad();\nconsole.log("end");\nexport {};` });
+const thenRun = (id: string, before: string, body: string): Row => ({ id, src: `const t: [number, number] = [1, 2];\n${before}\n${inFn(body)}if (o.f) o.f(1);\nconsole.log("end");\nexport {};` });
+const POP = "const y: any = t; y.pop();";
+const REF_G = `/// <reference path="./g.d.ts" />\n`;
+const FZ = { "g.d.ts": "declare function fz(x: unknown): { n: number } | number;\n" };
+const USE_FZ = `const use = (): void => { const r = fz(ks[0]! in SIZES); if (typeof r !== "number") console.log(r.n); };\nif (typeof fz !== "undefined") use();\n`;
+const OR_LIST = `type T2 = [number, number]; const l: T2[] = []; const d: number[] = [1];\n`;
+const LIST_OR = `const z: number[] = (l[0] as T2 | undefined) ?? d; console.log(z);\nexport {};`;
+const OR_SEVEN = `const l: [number, number][] = []; type T2 = [number, number];\n`;
+const SEVEN = `const z: T2 | number = (l[0] as T2 | undefined) ?? 7; console.log(z);\nexport {};`;
+const LEFT_ALONE: Row[] = [
+  thenRun("in-stop", FN_KS, `const s = ks[0]! in SIZES; ${POP}`),
+  thenBad("in-if", FN_KS, "const s = ks[0]! in SIZES;"),
+  thenRun("in-json", FN_KS, `const s = ks[0]! in SIZES; const n: number = JSON.parse("\\"x\\"");`),
+  thenRun("in-T-key", FN_KS, `const s = (q as unknown as string) in SIZES; ${POP}`),
+  thenBad("f-guard-local", `const ks = ["a"];`, "const R = { a: 1, b: 2 }; const s = ks.filter((k) => k in R).length;"),
+  thenBad("rest-in-gen", `class A { n = 1; m = 2; } class B extends A { x = "x"; }\nconst b: A = new B(); const { n, ...r } = b;\nconsole.log(r);`, "const s = String(q) in r;"),
+  { id: "kd-in", src: FN_KS + OR_LIST + inFn("const s = ks[0]! in SIZES;") + LIST_OR },
+  { id: "k7-in", src: FN_KS + OR_SEVEN + inFn("const s = ks[0]! in SIZES;") + SEVEN },
+  { id: "a-kd-in", src: REF_G + FN_KS + OR_LIST + USE_FZ + LIST_OR, files: FZ },
+  { id: "a7-in", src: REF_G + FN_KS + OR_SEVEN + USE_FZ + SEVEN, files: FZ },
+  { id: "s-order-in", src: `${FN_KS}const ab: { a: number; b: number } = { b: 2, a: 1 };\n${inFn("const s = ks[0]! in SIZES;")}if (o.f && JSON.stringify(ab) !== '{"b":2,"a":1}') console.log("order lost");\nconsole.log("end");\nexport {};` },
+  thenRun("in-numkey", `const R = { 1: "a", 2: "b" }; const ns = [1, 5];`, `const s = ns[0]! in R; ${POP}`),
+  thenBad("f-union", `const R = { a: 1, 1: 2 }; const us: (string | number | null)[] = ["a", 1, null];`, "const s = (us[0]! as string | number) in R;"),
+  thenBad("f-unionnull", `const R = { a: 1, null: 2 }; const us: (string | null)[] = ["a", null];`, "const s = (us[0] as string) in R;"),
+  thenRun("in-anykey", "const SIZES = { s: 1, m: 2 };", `const k: any = q; const s = k in SIZES; ${POP}`),
+  thenRun("in-optional", `const R: { a?: number; b: number } = { b: 1 }; const ks = ["s", "zz"];`, `const s = ks[0]! in R; ${POP}`),
+  thenBad("f-getter", `const R = { get a() { return 1; }, b: 2 }; const ks = ["a"];`, "const s = ks[0]! in R;"),
+  thenBad("f-frozen", `const R = Object.freeze({ a: 1 }); const ks = ["a"];`, "const s = ks[0]! in R;"),
+  thenBad("f-missing", `const gone: { a: number }[] = []; const ks = ["a"];`, "try { console.log(ks[0]! in gone[0]!); } catch { }"),
+  thenBad("f-missing-any", "const gone: { a: number }[] = [];", "const k: any = q; try { console.log(k in gone[0]!); } catch { }"),
+];
+
 /** The module of `row`, and the lowerings it took. */
 async function moduleOf(row: Row, which: string): Promise<{ bytes: Buffer; seen: string[] }> {
   const dir = join(scratch, `${row.id}-${which}`);
@@ -222,7 +382,8 @@ for (const [round, seen, rows] of PROGRAMS) {
   });
 }
 
-for (const [round, seen, rows, whose] of [...GETTER_PROGRAMS.map((p) => [...p, "one of the getter's"] as const), ...IN_PROGRAMS.map((p) => [...p, "with an `in` beside a primitive"] as const)]) {
+for (const [round, seen, rows, whose] of [...GETTER_PROGRAMS.map((p) => [...p, "one of the getter's"] as const), ...IN_PROGRAMS.map((p) => [...p, "with an `in` beside a primitive"] as const),
+  ...[...SEARCH_PROGRAMS, ...NO_INFER_PROGRAMS, ...KEYS_PROGRAMS, ...KEY_PROGRAMS].map((p) => [...p, `${p[2][0]!.id} and the like`] as const)]) {
   describe(`built in round ${round}, ${whose}: ${seen.length} lowerings`, () => {
     for (const row of rows) {
       for (const backend of ["wasm", "wasm-native"] as const) {
@@ -234,6 +395,19 @@ for (const [round, seen, rows, whose] of [...GETTER_PROGRAMS.map((p) => [...p, "
     }
   });
 }
+
+describe("a program that was right without `k in r` is built without it (GH #1317)", () => {
+  for (const row of LEFT_ALONE) {
+    for (const backend of ["wasm", "wasm-native"] as const) {
+      test(`${row.id} (${backend})`, async () => {
+        await check(row, backend);
+        // (Some take a second build, for a default that is kept.)
+        expect(lowered.seen).toContain("none: built");
+        expect(lowered.seen.filter((s) => /\bin:/.test(s))).toEqual([]);
+      }, 120_000);
+    }
+  }
+});
 
 describe("with --dynamic the types stay off", () => {
   const row = (id: string): Row => pressed(id, READ + ORDER, { dynamic: true });

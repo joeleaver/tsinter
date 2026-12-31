@@ -6,7 +6,8 @@
  * it, and the helper puts Node's default there. */
 import { UNDEF_F64_BITS } from "../undef.js";
 import { Code } from "../code.js";
-import { F64 } from "../module.js";
+import { F64, I32 } from "../module.js";
+import { BUF, LEN } from "../vec/layout.js";
 import type { BytesBuilder } from "../typedarrays.js";
 
 /** Pushes the f64 of an argument that is not given. */
@@ -85,6 +86,85 @@ export function concatOptionalLenHelper(bytes: BytesBuilder): number {
     c.localGet(TOTAL);
     c.call(bytes.concatLenHelper());
     bytes.mb.setBody(idx, [], c.bytes());
+    return idx;
+  });
+}
+
+/** `Buffer.concat(list, total)` where the list or an element of it may be
+ * missing (SEMANTICS.md S119), and the total too: (list, f64 total). Node
+ * asks for the list, then the total, unless the list is empty, then looks at
+ * every element. */
+export function concatCheckedHelper(bytes: BytesBuilder): number {
+  return bytes.cached("concatChecked", () => {
+    const v = bytes.deps.bytesVec();
+    const idx = bytes.mb.declareFunc(
+      bytes.mb.funcType([bytes.bytesVecRef(), F64], [bytes.bytesRef()]),
+      "%w.bytes.concatChecked",
+    );
+    const c = new Code();
+    const LIST = 0, TOTAL = 1, I = 2;
+    const fail = (pushMessage: (x: Code) => void): void => {
+      bytes.deps.throwError(c, "%TypeError", "TypeError", pushMessage, "ERR_INVALID_ARG_TYPE");
+      c.refNull(bytes.bytesType());
+      c.return_();
+    };
+    c.localGet(LIST);
+    c.refIsNull();
+    c.ifVoid();
+    fail((x) => bytes.deps.lit(x, 'The "list" argument must be an instance of Array. Received undefined'));
+    c.end();
+    // A total out of range is an error before any element is.
+    c.block();
+    emitIsMissing(c, TOTAL);
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(TOTAL);
+    c.f64Floor();
+    c.localGet(TOTAL);
+    c.f64Ne();
+    c.localGet(TOTAL);
+    c.f64Const(0);
+    c.f64Lt();
+    c.i32Or();
+    c.localGet(TOTAL);
+    c.f64Const(9007199254740991);
+    c.f64Gt();
+    c.i32Or();
+    c.brIf(1);
+    c.end();
+    c.loop();
+    c.localGet(I);
+    c.localGet(LIST);
+    c.structGet(v.struct, LEN);
+    c.i32GeS();
+    c.brIf(1);
+    c.localGet(LIST);
+    c.structGet(v.struct, BUF);
+    c.localGet(I);
+    c.arrayGet(v.bufType);
+    c.refIsNull();
+    c.ifVoid();
+    fail((x) => {
+      bytes.deps.lit(x, 'The "list[');
+      x.localGet(I);
+      x.f64ConvertI32S();
+      x.call(bytes.deps.f64ToStr());
+      x.call(bytes.deps.concat());
+      bytes.deps.lit(x, ']" argument must be an instance of Buffer or Uint8Array. Received undefined');
+      x.call(bytes.deps.concat());
+    });
+    c.end();
+    c.localGet(I);
+    c.i32Const(1);
+    c.i32Add();
+    c.localSet(I);
+    c.br(0);
+    c.end();
+    c.end();
+    c.localGet(LIST);
+    c.localGet(TOTAL);
+    c.call(concatOptionalLenHelper(bytes));
+    bytes.mb.setBody(idx, [I32], c.bytes());
     return idx;
   });
 }

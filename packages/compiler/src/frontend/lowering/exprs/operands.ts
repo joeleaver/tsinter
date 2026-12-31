@@ -4,6 +4,7 @@ import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { checksNarrowing } from "../../../ir/class-unions.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
+import { afterStmts, testedNow } from "./carried-tests.js";
 
   /** A static expression whose evaluation is unobservable — safe to DROP
    * (typeof's constant fold: JS evaluates the operand, but when nothing in
@@ -113,7 +114,7 @@ export function evaluateArgsFirst(L: Lowerer, values: IrExpr[], loc: SrcLoc, for
   const stmts: IrStmt[] = [];
   const out = values.map((v, i): IrExpr => {
     if (i > last) return v;
-    if (v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit") return v;
+    if (v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit") return testedNow(v, stmts);
     if (isLengthConstant(v)) return holdLengths(L, v, stmts, loc);
     if (isUnitType(v.type)) {
       stmts.push({ kind: "exprStmt", expr: v, loc });
@@ -128,7 +129,7 @@ export function evaluateArgsFirst(L: Lowerer, values: IrExpr[], loc: SrcLoc, for
 
 /** `result` after `stmts` (evaluateArgsFirst's bound values). */
 export function afterArgs(stmts: IrStmt[], result: IrExpr, loc: SrcLoc): IrExpr {
-  return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
+  return afterStmts(stmts, result, loc);
 }
 
 /** Where narrowings are checked, a union's arms by id: set for the run of
@@ -197,22 +198,32 @@ const INERT = new Set<IrExpr["kind"]>([
  * accessor slot's recordGet, or anything outside INERT (a class getter is
  * a call, a dynamic read may be one). False in a program with no getter. */
 export function mayReachGetter(e: IrExpr): boolean {
-  if (!gettersSpelled) return false;
-  const reaches = (n: unknown): boolean => {
-    if (n === null || typeof n !== "object") return false;
-    if (Array.isArray(n)) return n.some(reaches);
-    const r = n as Record<string, unknown>;
-    if (typeof r["kind"] === "string") {
-      if (r["kind"] === "toString") return (r["operand"] as IrExpr).type.kind !== "string" && (r["operand"] as IrExpr).type.kind !== "f64" || reaches(r["operand"]);
-      if (!INERT.has(r["kind"] as IrExpr["kind"])) return true;
-      if (r["kind"] === "recordGet") {
-        const g = n as IrExpr & { kind: "recordGet" };
-        if (g.field.startsWith("%get:") || getterFields?.(g.shapeId, g.field) === true) return true;
-      }
+  return gettersSpelled && !inert(e);
+}
+
+/** May evaluating the lowered `e` run program code, or write a variable: a
+ * call, an assignment, a getter? One that droppableStatic takes does not. */
+export function mayRunCode(e: IrExpr): boolean {
+  return !droppableStatic(e) && !inert(e);
+}
+
+/** Is every node of `n` one of INERT, reading no getter's member? */
+function inert(n: unknown): boolean {
+  if (n === null || typeof n !== "object") return true;
+  if (Array.isArray(n)) return n.every(inert);
+  const r = n as Record<string, unknown>;
+  if (typeof r["kind"] === "string") {
+    if (r["kind"] === "toString") {
+      const operand = r["operand"] as IrExpr;
+      return (operand.type.kind === "string" || operand.type.kind === "f64") && inert(operand);
     }
-    return Object.keys(r).some((k) => k !== "type" && k !== "loc" && reaches(r[k]));
-  };
-  return reaches(e);
+    if (!INERT.has(r["kind"] as IrExpr["kind"])) return false;
+    if (r["kind"] === "recordGet") {
+      const g = n as IrExpr & { kind: "recordGet" };
+      if (g.field.startsWith("%get:") || getterFields?.(g.shapeId, g.field) === true) return false;
+    }
+  }
+  return Object.keys(r).every((k) => k === "type" || k === "loc" || inert(r[k]));
 }
 
 /** Is `e` a chain of field reads that may run a getter on the way (`x.v`,

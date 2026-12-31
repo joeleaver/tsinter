@@ -35,6 +35,7 @@ import { lowerProcessEnvWriteStmt } from "../builtins/process-env-write.js";
 import { lowerDynPrivateAssign } from "../exprs/private-dyn.js";
 import { lowerStaticFieldWrite } from "./static-field-write.js";
 import { lowerClassIntegrityStatement } from "../integrity-classes.js";
+import { runTests, runsTestsOnly } from "../exprs/carried-tests.js";
 
 /** `c ? f() : g()` whose value nobody reads (a statement, a void
    * arrow's concise body — `(er, v) => er ? rej(er) : res(v)`), with a
@@ -59,7 +60,7 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
     }
     const cond = L.lowerCondition(expr.condition);
     const arm = (e: ts.Expression): IrStmt[] => [lowerExprStatement(L, e)];
-    if (cond.kind === "boolLit") return { kind: "block", body: arm(cond.value ? expr.whenTrue : expr.whenFalse), loc: locOf(expr) };
+    if (cond.kind === "boolLit") return { kind: "block", body: [...runTests(cond), ...arm(cond.value ? expr.whenTrue : expr.whenFalse)], loc: locOf(expr) };
     return { kind: "if", cond, then: arm(expr.whenTrue), else_: arm(expr.whenFalse), loc: locOf(expr) };
   }
 
@@ -68,7 +69,9 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
   export function returned(s: IrStmt): IrStmt {
     if (s.kind === "exprStmt") return { ...s, gives: true };
     if (s.kind === "if") return { ...s, then: s.then.map(returned), else_: s.else_?.map(returned) ?? null };
-    return s.kind === "block" && s.body.length === 1 ? { ...s, body: s.body.map(returned) } : s;
+    return s.kind === "block" && s.body.filter((x) => !runsTestsOnly(x)).length === 1
+      ? { ...s, body: s.body.map((x) => (runsTestsOnly(x) ? x : returned(x))) }
+      : s;
   }
 
   /** Expression-position statements: assignments, calls. Shared with

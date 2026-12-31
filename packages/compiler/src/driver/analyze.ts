@@ -1,6 +1,7 @@
 /* analyze(): the frontend's verdict on a program, without a build. */
 
 import { provenanceSources } from "../frontend/provenance-registry.js";
+import type { TupleLists } from "../frontend/lowering/lower-api.js";
 import type { AnalyzeResult, AnalyzeOptions } from "./options.js";
 import { frontendOrGate } from "./frontend.js";
 import { checkBackendOption } from "./backend-option.js";
@@ -9,6 +10,21 @@ import { checkBackendOption } from "./backend-option.js";
  * Unlike compile(), lowering diagnostics are data here, not failure. */
 export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeResult {
   checkBackendOption(opts.backend);
+  // As a build does (kept-defaults-build.ts buildProgram): lists under a tuple
+  // type are compiled only in a program that is refused without.
+  const lists: TupleLists = { on: false, asked: false };
+  const result = analyzeOnce(entryPath, opts, lists);
+  if (result.coverage.diagnostics.length === 0 || !lists.asked) return result;
+  try {
+    const withLists = analyzeOnce(entryPath, opts, { on: true, asked: false });
+    return withLists.coverage.diagnostics.length === 0 ? withLists : result;
+  } catch {
+    // It failed with them: the report without them stands.
+    return result;
+  }
+}
+
+function analyzeOnce(entryPath: string, opts: AnalyzeOptions, tupleLists: TupleLists): AnalyzeResult {
   // Both WasmGC lanes (the only ones since N4) lower the same way;
   // `opts.backend` names which of the two the caller means.
   const fe = frontendOrGate(entryPath, opts.npmStatic);
@@ -57,6 +73,7 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
     const lowered = fe.lower({
       dynamic: opts.dynamic ?? false,
       coverage: true,
+      tupleLists,
     });
     const provenance = provenanceSources();
     return {

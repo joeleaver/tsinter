@@ -72,7 +72,7 @@ import { locOf } from "../../program.js";
       const read = (fn: "sp.size" | "sp.keyAt" | "sp.valAt", idx: boolean): IrExpr => ({
         kind: "libCall",
         fn,
-        args: idx ? [ref(sp.id, SP), ref(i.id, F64)] : [ref(sp.id, SP)],
+        args: [{ kind: "varRef", localId: sp.id, known: true, type: SP, loc }, ...(idx ? [ref(i.id, F64)] : [])],
         type: idx ? STRING : F64,
         loc,
       });

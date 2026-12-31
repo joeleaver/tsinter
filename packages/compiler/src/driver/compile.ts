@@ -1,6 +1,6 @@
 /* compile(): an executable build. */
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { emitWasmModule, surveyWasmModule, WasmUnsupportedError } from "../backend/wasm/emitter.js";
 import { EngineFormatError } from "../backend/wasm/engine.js";
@@ -10,11 +10,11 @@ import { checkerPanicDiag, iceDiag, isCheckerPanic } from "../diagnostics/regist
 import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import { serializeModule } from "../ir/serialize.js";
 import { validateModule } from "../ir/validate/module.js";
-import type { LowerResult } from "../frontend/lowering/lower-api.js";
+import type { LowerOptions, LowerResult } from "../frontend/lowering/lower-api.js";
 import type { CompileOptions, CompileResult } from "./options.js";
-import { backendRefusalDiag } from "./backend-refusals.js";
+import { backendRefusalDiag, INVALID_MODULE_KIND, invalidModuleDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
-import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, hasAdded, noteAdded } from "./kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
 import { backendOptionRefusal } from "./backend-option.js";
 
@@ -36,28 +36,28 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
   return buildProgram((added) => compileExecutable(entryPath, opts, added));
 }
 
-async function compileExecutable(entryPath: string, opts: CompileOptions, added: AddedLowerings): Promise<CompileResult> {
+/** What the program lowers to, or why it has no lowering. `also`: options for
+ * this lowering alone. */
+function lowerExecutable(entryPath: string, opts: CompileOptions, added: AddedLowerings, also: LowerOptions = {}): { lowered: LowerResult; sourceTexts: Map<string, string> } | { refused: CompileResult } {
   const fe = frontendOrGate(entryPath, opts.npmStatic);
-  if (!("preflight" in fe)) return { ok: false, diagnostics: [fe], sourceTexts: new Map() };
-  let lowered: LowerResult;
-  let sourceTexts: Map<string, string>;
+  if (!("preflight" in fe)) return { refused: { ok: false, diagnostics: [fe], sourceTexts: new Map() } };
   // The frontend (and its tsgo server) is released as soon as lowering
   // ends — clang and the link never hold it open.
   try {
-    const fail = (diagnostics: ScrDiagnostic[]): CompileResult => ({
-      ok: false,
-      diagnostics,
-      sourceTexts: fe.sourceTexts(),
+    const fail = (diagnostics: ScrDiagnostic[]): { refused: CompileResult } => ({
+      refused: { ok: false, diagnostics, sourceTexts: fe.sourceTexts() },
     });
 
     if (fe.preflight.length > 0) return fail(fe.preflight);
 
+    let lowered: LowerResult;
     try {
       lowered = fe.lower({
         dynamic: opts.dynamic ?? false,
         ...addedOptions(added),
         ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
         ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
+        ...also,
       });
     } catch (e) {
       // The last-resort panic fence: an upstream tsgo panic that crossed a
@@ -68,27 +68,71 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, added:
         checkerPanicDiag(e.message.split("\n", 1)[0]!, { file: entryPath, start: 0, end: 0 }),
       ]);
     }
-    noteAdded(added, lowered, () => fe.sourceTexts());
-    if (lowered.module === null) return fail(lowered.diagnostics);
-    sourceTexts = fe.sourceTexts();
+    return { lowered, sourceTexts: fe.sourceTexts() };
   } finally {
     fe.dispose();
   }
-  let built = await buildExecutable(entryPath, opts, lowered, sourceTexts, added);
+}
+
+async function compileExecutable(entryPath: string, opts: CompileOptions, added: AddedLowerings): Promise<CompileResult> {
+  const answer = lowerExecutable(entryPath, opts, added);
+  if ("refused" in answer) return answer.refused;
+  const { lowered, sourceTexts } = answer;
+  noteAdded(added, lowered, () => sourceTexts);
+  if (lowered.module === null) return { ok: false, diagnostics: lowered.diagnostics, sourceTexts };
+  // The one without its kept defaults first (plainFirst): a failure of that
+  // one is none of the defaults', and goes on below as if there were none.
+  const plain = plainFirst(lowered);
+  if (plain !== null) added.defaults.crossed = false;
+  const first = plain ?? lowered;
+  let built = await buildExecutable(entryPath, opts, first, sourceTexts, added, plain === null);
+  if (plain !== null && built.ok) {
+    added.defaults.crossed = true;
+    return buildExecutable(entryPath, opts, lowered, sourceTexts, added);
+  }
   // GH #870: a module refused with the generic functions its `any` slots
   // take is the program without them. One with the crossing of its ambient
   // unions, or with defaults kept, is not tried so: it goes back to the
   // program without that first.
-  const without = lowered.withoutGenericValues;
   if (built.ok || hasAdded(added)) return built;
-  if (without !== undefined) built = await buildExecutable(entryPath, opts, without, sourceTexts, added);
+  const without = first.withoutGenericValues;
+  if (without !== undefined) {
+    const kept = first.lostDefaults === true ? await buildKeepingDefaults(entryPath, opts, without, added) : null;
+    built = kept ?? (await buildExecutable(entryPath, opts, without, sourceTexts, added));
+  }
   // A refused program that was lowered again and is refused here: refused
   // as it was the first time (LowerResult.refusedAs).
-  return !built.ok && lowered.refusedAs !== undefined ? { ok: false, diagnostics: lowered.refusedAs, sourceTexts } : built;
+  return !built.ok && first.refusedAs !== undefined ? { ok: false, diagnostics: first.refusedAs, sourceTexts } : built;
 }
 
-/** The rest of the pipeline, over what the program lowered to. */
-async function buildExecutable(entryPath: string, opts: CompileOptions, lowered: LowerResult, sourceTexts: Map<string, string>, added: AddedLowerings): Promise<CompileResult> {
+/** The build of `without`, the program without the generic functions its `any`
+ * slots would take, with the defaults kept that it loses; null where they
+ * cannot be, or where either of the two does not build. The frontend that made
+ * `without` is gone, so the program is lowered again, and the lowering that
+ * the kept defaults were compared with must be the same module. */
+async function buildKeepingDefaults(entryPath: string, opts: CompileOptions, without: LowerResult, added: AddedLowerings): Promise<CompileResult | null> {
+  try {
+    const answer = lowerExecutable(entryPath, opts, added, { genericValues: false, ambientUnions: false });
+    if ("refused" in answer) return null;
+    const { lowered, sourceTexts } = answer;
+    const plain = lowered.withoutKeptDefaults?.module ?? null;
+    if (plain === null || without.module === null || serializeModule(plain) !== serializeModule(without.module)) return null;
+    if (!(await buildExecutable(entryPath, opts, without, sourceTexts, added, false)).ok) return null;
+    added.defaults.crossed = true;
+    const built = await buildExecutable(entryPath, opts, lowered, sourceTexts, added);
+    return built.ok ? built : null;
+  } catch {
+    // Whatever it died of, the build of `without` alone answers.
+    return null;
+  } finally {
+    added.defaults.crossed = false;
+  }
+}
+
+/** The rest of the pipeline, over what the program lowered to. `link` false
+ * only asks whether the module builds: everything is done but the C compiler's
+ * part, and the result names the module. */
+async function buildExecutable(entryPath: string, opts: CompileOptions, lowered: LowerResult, sourceTexts: Map<string, string>, added: AddedLowerings, link = true): Promise<CompileResult> {
   if (lowered.module === null) return { ok: false, diagnostics: lowered.diagnostics, sourceTexts };
   const validation = validateModule(lowered.module);
   if (validation.length > 0) return { ok: false, diagnostics: validation.map((v) => iceDiag(v.message, v.loc)), sourceTexts };
@@ -145,7 +189,20 @@ async function buildExecutable(entryPath: string, opts: CompileOptions, lowered:
       ...irField,
     };
   }
-  if (!addedModuleRuns(added, bytes)) return { ok: false, diagnostics: [], sourceTexts };
+  if (!addedModuleRuns(added, bytes, !link)) {
+    // What is built or refused in its place does not leave this one's IR.
+    if (wasmIrPath !== undefined) await rm(wasmIrPath);
+    return { ok: false, diagnostics: [], sourceTexts };
+  }
+  if (opts.backend === "wasm") {
+    if (finishedNeverLoads(added, bytes, !link)) {
+      return { ok: false, diagnostics: [invalidModuleDiag(entryPath)], sourceTexts, wasmSurvey: [INVALID_MODULE_KIND], ...irField };
+    }
+    // One that is only asked about is not written: what takes its place may
+    // yet be refused, and a refusal writes no module (one that an earlier
+    // build left at this path stays).
+    if (!link) return { ok: true, binaryPath: wasmPath, cPath: wasmPath, backend: "wasm", ...irField };
+  }
   await mkdir(dirname(wasmPath), { recursive: true });
   await writeFile(wasmPath, bytes);
   if (opts.backend === "wasm-native") {
@@ -193,6 +250,7 @@ async function buildExecutable(entryPath: string, opts: CompileOptions, lowered:
         ...irField,
       };
     }
+    if (!link) return { ok: true, binaryPath: wasmPath, cPath: wasmPath, backend: "wasm-native", ...irField };
     const nativeC = join(opts.outDir, `${stem}.c`);
     await writeFile(nativeC, c);
     await mkdir(dirname(opts.outPath), { recursive: true });

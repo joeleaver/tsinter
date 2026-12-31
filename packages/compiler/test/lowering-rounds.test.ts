@@ -1,13 +1,15 @@
 /* The rounds a refused program is lowered in (frontend/lowering/
  * lowering-rounds.ts), over lowerings made up here. What they do to real
  * programs: wasm-lowering-rounds.test.ts; a build that fails after the
- * lowering: lowering-rounds-failed-builds.test.ts. */
+ * lowering: lowering-rounds-failed-builds.test.ts; the walks over the rounds:
+ * lowering-walks.test.ts. */
 import { describe, expect, test } from "vitest";
 import { type LibHostState, setLibHost } from "../src/frontend/lib-host.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import type { FamilyChoice } from "../src/frontend/lowering/record-family-choice.js";
-import { lowerInRounds, type Round, ROUNDS, roundsWith, type RunRound, type Switch, type RoundSettings, stepAfter, toldOf, type Tried, tryRounds } from "../src/frontend/lowering/lowering-rounds.js";
+import { lowerInRounds, type Round, ROUNDS, roundsWith, type RunRound, type Switch, type RoundSettings, type Tried, tryRounds } from "../src/frontend/lowering/lowering-rounds.js";
+import { stepAfter, toldOf } from "../src/frontend/lowering/round-steps.js";
 import { RefusedWithoutThem } from "../src/frontend/lowering/own-module-types.js";
 import { type Lift, RefusalLifts } from "../src/frontend/lowering/refusal-lifts.js";
 import { fibModule } from "./fixtures/fib-ir.js";

@@ -35,12 +35,15 @@ import { familyConversions, stampLostKeys, unsafeFamilies } from "./record-famil
 import { ClosedSlotChoice, hasLiteralMembers } from "./closed-slot-choice.js";
 import { chooseKeepingDefaults, KeptDefaults, type KeepingSettings } from "./keep-default.js";
 import { TestedInterfaces } from "../types/sole-class.js";
-import { lowerInRounds, type RoundSettings, type StepLowerings } from "./lowering-rounds.js";
+import { lowerInRounds, type RoundSettings } from "./lowering-rounds.js";
+import type { AllSteps, StepLowerings } from "./round-steps.js";
+import { seeingThroughNoInfer } from "../ts7/no-infer.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import { hasSharedChecks, runsEngine } from "../../ir/shared-checks.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
 import { Lowerer } from "./lowerer.js";
+import { MissingTests } from "./missing-tests.js";
 
 /** Does a --dynamic program carry a JavaScript source: a .js/.cjs/.mjs
  * file of the program, or any file of an npm package it loaded (package
@@ -98,21 +101,42 @@ export function lowerToIr(
   /** What each round leaves for the step after the last one (last-step.ts). */
   const left = new Map<RoundSettings, RefusedRound>();
   const inStep = (round: RoundSettings) => (settings: LowerSettings): LowerResult => lower({ ...settings, keptDefaults: new KeptDefaults(false) }, round);
-  const steps = (literals: boolean): StepLowerings => {
+  /** `run`, its types seen as the round's lifts have it. */
+  const seeing = <T>(round: RoundSettings, run: () => T): T => seeingThroughNoInfer(round.refusalLifts.lifted(NO_INFER), run);
+  /** The step's module, or null where it counts as refused. */
+  const whole = (round: RoundSettings, built: LowerResult | null): LowerResult | null =>
+    built === null || refusedForNoInfer(options, round, built).module === null ? null : built;
+  const stepsOf = (literals: boolean): StepLowerings => {
     const slotsIn = (round: RoundSettings): SlotsOf => (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut, round.ownModules, literals);
     return {
-      first: (round, as) => lastStep(options, left.get(as)!, inStep(round), slotsIn(round)),
-      later: (later, round, as) => laterStep(later, left.get(as)!, inStep(round), slotsIn(round)),
+      first: (round, as) => {
+        const step = seeing(round, () => lastStep(options, left.get(as)!, inStep(round), slotsIn(round)));
+        return { ...step, built: whole(round, step.built) };
+      },
+      later: (later, round, as) => whole(round, seeing(round, () => laterStep(later, left.get(as)!, inStep(round), slotsIn(round)))),
     };
   };
+  const steps: AllSteps = { ...stepsOf(false), withLiterals: () => (hasLiteralMembers(program) ? stepsOf(true) : null) };
   return lowerInRounds(program, options, () => options.dynamic !== true && !js(), (round) => {
     const refused = new RefusedRound();
     left.set(round, refused);
-    return chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => lower(settings, round));
-  }, {
-    ...steps(false),
-    withLiterals: () => (hasLiteralMembers(program) ? steps(true) : null),
-  });
+    return refusedForNoInfer(options, round, seeing(round, () =>
+      chooseKeepingDefaults(options, (one) => chooseLowering(options, js, one, refused), (settings) => lower(settings, round))));
+  }, steps);
+}
+
+const NO_INFER = "type inside a NoInfer";
+
+/** `lowered`, refused if it lacks an export of a library and met a `NoInfer`.
+ * Nothing in the program calls an export, so a `NoInfer` in its signature only
+ * leaves it out, and the driver refuses the module. Refused here, the program
+ * is lowered again with the lift. What is wrong with it is still the driver's
+ * to say, of this module where no other takes its place. */
+function refusedForNoInfer(options: LowerOptions, round: RoundSettings, lowered: LowerResult): LowerResult {
+  if (options.libRoots === undefined || lowered.module === null || !round.refusalLifts.asked.has(NO_INFER)) return lowered;
+  const there = new Set(lowered.module.functions.map((f) => f.name));
+  if (options.libRoots.every((name) => there.has(name))) return lowered;
+  return { module: null, diagnostics: [], runtimeFences: lowered.runtimeFences, stats: lowered.stats, lacksExports: lowered };
 }
 
 /** What is on in one lowering, for every pass of it (LowererMode). */
@@ -269,11 +293,14 @@ function lowerSetUp(
   // The shapes laid out as index records (index-targets.ts, GH #1135), kept
   // for all that follows: the casts that ask for them stay in the program.
   let indexTargets: ReadonlySet<string> = new Set();
+  // (Its own count of tests: nothing it lowers is kept, and it looks at reads
+  // before the dead-zone analysis has shown which ones need none.)
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     indexTargets,
     sharedDynamic,
     generics,
     ...settings,
+    missingTests: new MissingTests(settings.missingTests.on),
     testedInterfaces,
   });
   let reachRoots = [...(options.libRoots ?? [])];

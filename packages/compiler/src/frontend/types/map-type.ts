@@ -6,6 +6,7 @@
  * mappers bump two counters through bumpContextResolutions and
  * bumpMapRecordBackRefs). */
 import * as ts from "../ts7/adapter.js";
+import { namesNoInfer } from "../ts7/no-infer.js";
 import { type IrType, DYN, JSVAL } from "../../ir/nodes.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import {
@@ -24,7 +25,7 @@ import {
 } from "./record-groups.js";
 import { type RecordShapeParts, mapRecordTypeWalk, mapRecordTypeInner } from "./record-type.js";
 import { ShapeRegistry, UnionRegistry } from "./registries.js";
-import { notePassMemory } from "./pass-memory.js";
+import { WalkTable } from "./pass-memory.js";
 import { contextReadCount, forgetRememberedTypes, rememberedType, rememberType } from "./remembered-types.js";
 import { mapCallableOrRecordType } from "./map-type-callable.js";
 import { mapNodeHandleType, mapNodeStreamType } from "./map-type-node.js";
@@ -107,19 +108,14 @@ let mapTypeBudgetTripped = false;
 export const mapRecordStack: ts.Type[] = [];
 
 /** Top-level types whose mapping exceeded the budget → the path named. */
-const mapTypeExhausted = new WeakMap<ts.Type, string>();
+const mapTypeExhausted = new WalkTable<ts.Type, string>("exhausted type");
 
 /** The record types a budget-exceeding walk was inside when it tripped →
  * the path named. A later mapping entering one refuses at once: the type
  * graph that re-expands is the same one (an AST's node interfaces reach
  * each other within a few steps), and a program in which one site refused
  * already fails its build — every other site naming it costs nothing. */
-const mapRecordExhausted = new WeakMap<ts.Type, string>();
-
-function exhausted(type: ts.Type, path: string): void {
-  notePassMemory("exhausted type");
-  mapTypeExhausted.set(type, path);
-}
+const mapRecordExhausted = new WalkTable<ts.Type, string>("exhausted type");
 
 /** A mapping request exceeded MAP_TYPE_STEP_BUDGET; `path` names the
  * record types it was inside when it did. */
@@ -186,14 +182,14 @@ function mapTopLevelType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   try {
     answer = mapTypeStep(type, ctx);
   } catch (e) {
-    if (e instanceof MapTypeBudgetError) exhausted(type, e.path);
+    if (e instanceof MapTypeBudgetError) mapTypeExhausted.set(type, e.path);
     throw e;
   }
   // A budget error something below swallowed still refuses by name: the
   // answer it left behind is a truncated walk's.
   if (mapTypeBudgetTripped) {
     const path = "the mapping was cut short";
-    exhausted(type, path);
+    mapTypeExhausted.set(type, path);
     throw new MapTypeBudgetError(path);
   }
   return answer;
@@ -210,7 +206,6 @@ export function mapTypeStep(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
     // Types that reach these records refuse from now on, those that mapped
     // before included.
     forgetRememberedTypes();
-    // (mapType tells pass-memory.ts, once the question has unwound to it.)
     for (const t of mapRecordStack) if (!mapRecordExhausted.has(t)) mapRecordExhausted.set(t, path);
     throw new MapTypeBudgetError(path);
   }
@@ -285,6 +280,7 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   if (mapped !== undefined) return mapped;
   mapped = mapUnionType(ctx, unions, widened);
   if (mapped !== undefined) return mapped;
+  if (namesNoInfer(type)) ctx.noInferRefused?.();
   return null;
 }
 
@@ -347,8 +343,7 @@ export function mapRecordType(widened: ts.Type, ctx: TypeMapperCtx): IrType | nu
     if (mapRecursiveGroup(widened, ctx)) {
       return { kind: "record", shapeId: shapes.recursiveShapeFor(widened)! };
     }
-    if (!groupFallback.has(widened)) notePassMemory("record group mapped per path");
-    groupFallback.add(widened);
+    groupFallback.set(widened, true);
     answer = mapRecordTypeWalk(widened, ctx, contextResolutions);
     mapRecordBackRefs++; // never memoized: the answer depends on the stack
   }

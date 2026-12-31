@@ -176,6 +176,9 @@ export function checkChainStringExprs(cx: CheckCx, e: IrExpr): void {
       }
       case "toString":
         checkExpr(e.operand);
+        if (e.hint === "message" && e.operand.type.kind !== "dyn") {
+          err(`toString with the message hint of a ${e.operand.type.kind} operand (dynamic operands only)`, e.loc);
+        }
         if (e.operand.type.kind === "union") {
           // Union operands dispatch through the per-union ToString helper;
           // every arm needs a text (unit/string/f64/bool, plus the Buffer

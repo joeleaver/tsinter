@@ -7,6 +7,7 @@
 import { presentLocals, provenPresent } from "../../../shared/may-throw.js";
 import { Code } from "../../code.js";
 import { F64 } from "../../module.js";
+import { NOT_ITERABLE_MSG } from "../../../../ir/nodes.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { FnState } from "../state.js";
 import type { Assembler } from "../../emitter.js";
@@ -104,12 +105,19 @@ export const undefReceiverThrowsPart = {
    * index `i` of undefined — the one shared cold path of every run-time
    * index read. */
   undefIndexThrowHelper(): number {
-    if (this.undefIndexThrowFunc !== null) return this.undefIndexThrowFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([F64], []), "%w.undef.index");
-    this.undefIndexThrowFunc = idx;
+    return (this.undefIndexThrowFunc ??= this.indexThrowFn("%w.undef.index", "Cannot read properties of undefined (reading '"));
+  },
+
+  /** %w.undef.indexSet(i): the same for a write. */
+  undefIndexSetThrowHelper(): number {
+    return (this.undefIndexSetThrowFunc ??= this.indexThrowFn("%w.undef.indexSet", "Cannot set properties of undefined (setting '"));
+  },
+
+  indexThrowFn(name: string, before: string): number {
+    const idx = this.mb.declareFunc(this.mb.funcType([F64], []), name);
     const c = new Code();
     this.emitSetCellError(c, "%TypeError", "TypeError", (x) => {
-      this.pushStrLitInto(x, "Cannot read properties of undefined (reading '");
+      this.pushStrLitInto(x, before);
       x.localGet(0);
       x.call(this.f64ToStrHelper());
       x.call(this.concatHelper());
@@ -127,16 +135,28 @@ export const undefReceiverThrowsPart = {
     if (hit !== undefined) return hit;
     const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], []), unit === "null" ? "%w.null.key" : "%w.undef.key");
     this.undefKeyThrowFuncs[unit] = idx;
+    this.setKeyThrowBody(idx, `Cannot read properties of ${unit} (reading '`);
+    return idx;
+  },
+
+  /** %w.undef.keySet(k): the same for a write under the run-time key `k`. */
+  undefKeySetThrowHelper(): number {
+    if (this.undefKeyThrowFuncs.set !== undefined) return this.undefKeyThrowFuncs.set;
+    const idx = (this.undefKeyThrowFuncs.set = this.mb.declareFunc(this.mb.funcType([this.strRef], []), "%w.undef.keySet"));
+    this.setKeyThrowBody(idx, "Cannot set properties of undefined (setting '");
+    return idx;
+  },
+
+  setKeyThrowBody(idx: number, before: string): void {
     const c = new Code();
     this.emitSetCellError(c, "%TypeError", "TypeError", (x) => {
-      this.pushStrLitInto(x, `Cannot read properties of ${unit} (reading '`);
+      this.pushStrLitInto(x, before);
       x.localGet(0);
       x.call(this.concatHelper());
       this.pushStrLitInto(x, "')");
       x.call(this.concatHelper());
     }, null);
     this.mb.setBody(idx, [], c.bytes());
-    return idx;
   },
 
   /** Whether the receiver of a member read needs no undefined test
@@ -180,7 +200,11 @@ export const undefReceiverThrowsPart = {
     } else {
       const setter = member.startsWith("set:");
       const name = member.replace(/^[gs]et:/, "");
-      c.call(this.undefThunk(setter ? `Cannot set properties of undefined (setting '${name}')` : `Cannot read properties of undefined (reading '${name}')`, (c2, text) =>
+      // (Only iterating a value calls the method behind `[Symbol.iterator]`.)
+      const said = setter ? `Cannot set properties of undefined (setting '${name}')`
+        : member === "sym:iterator" ? NOT_ITERABLE_MSG
+          : `Cannot read properties of undefined (reading '${name}')`;
+      c.call(this.undefThunk(said, (c2, text) =>
         this.emitSetCellError(c2, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, text), null),
       ));
       this.emitUnwind();
@@ -229,7 +253,11 @@ declare module "../../emitter.js" {
     emitNullishReadThrow: (typeof undefReceiverThrowsPart)["emitNullishReadThrow"];
     undefThunk: (typeof undefReceiverThrowsPart)["undefThunk"];
     undefIndexThrowHelper: (typeof undefReceiverThrowsPart)["undefIndexThrowHelper"];
+    undefIndexSetThrowHelper: (typeof undefReceiverThrowsPart)["undefIndexSetThrowHelper"];
+    indexThrowFn: (typeof undefReceiverThrowsPart)["indexThrowFn"];
     undefKeyThrowHelper: (typeof undefReceiverThrowsPart)["undefKeyThrowHelper"];
+    undefKeySetThrowHelper: (typeof undefReceiverThrowsPart)["undefKeySetThrowHelper"];
+    setKeyThrowBody: (typeof undefReceiverThrowsPart)["setKeyThrowBody"];
     recvProven: (typeof undefReceiverThrowsPart)["recvProven"];
     setterChecksLate: (typeof undefReceiverThrowsPart)["setterChecksLate"];
     walkSetterValue: (typeof undefReceiverThrowsPart)["walkSetterValue"];

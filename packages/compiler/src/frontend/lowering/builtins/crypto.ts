@@ -8,6 +8,7 @@ import { constantValueOf } from "../exprs/literal-key.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { evaluatedAround, foldedArgGuard } from "../exprs/literal-arg.js";
 import { BOOL, BYTES_U8, F64, IrExpr, IrStmt, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
+import { runsTestsOnly } from "../exprs/carried-tests.js";
 
 /** The composed crypto pattern: `randomBytes(n).toString(enc)` lowers
    * as ONE string-producing libCall — the Buffer between the two calls
@@ -157,7 +158,7 @@ const HASH_ALGORITHMS = ["sha256", "sha1", "sha-256", "sha2-256", "rsa-sha256"];
     const { fn, data } = lowerHashData(L, dataNode);
     const encGuard = foldedArgGuard(L, encNode, encName, ["hex", "base64"], "the encoding of Hash.digest");
     const enc = encGuard?.value ?? L.lowerExprExpecting(encNode, STRING);
-    const encRuns = encGuard !== null && encGuard.bind.some((s) => s.kind !== "varDecl" || s.init === null || !droppableStatic(s.init));
+    const encRuns = encGuard !== null && encGuard.bind.some((s) => !runsTestsOnly(s) && (s.kind !== "varDecl" || s.init === null || !droppableStatic(s.init)));
     const taken: IrExpr = data.type.kind === "bytes" && encRuns ? { kind: "bytesNew", source: data, bytesKind: "internal", type: data.type, loc } : data;
     const { stmts, before } = evaluatedAround(L, [taken], encGuard?.bind ?? [], [], loc);
     const all: IrStmt[] = [...(algGuard?.bind ?? []), ...(algGuard?.check ?? []), ...stmts, ...(encGuard?.check ?? [])];

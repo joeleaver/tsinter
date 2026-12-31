@@ -1,8 +1,12 @@
 /* GH #1199, on both lanes against Node: the forms over a collection
  * (width-collection-rows.ts), the order of a missing receiver's test and the
- * arguments (argument-order-rows.ts), and who catches (missing-place-rows.ts). */
+ * arguments (argument-order-rows.ts), who catches (missing-place-rows.ts), and
+ * typed arrays, buffers and URLs (missing-bytes-rows.ts), and generators, class
+ * values, records, tuples, codecs and weak targets (missing-class-rows.ts). */
 import { describe, test } from "vitest";
 import { ARGUMENTS } from "./argument-order-rows.js";
+import { LOOPS, METHODS } from "./missing-bytes-rows.js";
+import { CLASSES } from "./missing-class-rows.js";
 import { PLACES } from "./missing-place-rows.js";
 import { check } from "./two-lane-rows.js";
 import { REFUSED, ROWS } from "./width-collection-rows.js";
@@ -26,5 +30,8 @@ describe.each(["wasm", "wasm-native"] as const)("missing values (%s)", (lane) =>
   test.each(REFUSED)("a collection of records, refused as before: $id", (row) => check(row, lane), 60_000);
   test.each(ARGUMENTS)("the test comes before the arguments: $id", (row) => check(row, lane), 60_000);
   test.each(PLACES)("who catches: $id", (row) => check(row, lane), 60_000);
+  test.each(LOOPS)("a loop over a typed array: $id", (row) => check(row, lane), 60_000);
+  test.each(METHODS)("typed arrays, buffers and URLs: $id", (row) => check(row, lane), 60_000);
+  test.each(CLASSES)("a missing $id", (row) => check(row, lane), 60_000);
   test("a number is evaluated before the bigint on its right", () => check(NUMBER_FIRST, lane), 60_000);
 });

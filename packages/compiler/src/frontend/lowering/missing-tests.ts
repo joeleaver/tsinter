@@ -3,7 +3,8 @@
 
 export class MissingTests {
   /** Did a pass of the lowering add one, or lower anything otherwise for it?
-   * One that was dropped again counts. */
+   * One that was dropped again counts, one of a discovery pass, whose bodies
+   * are all dropped, does not (lower-entry.ts). */
   added = false;
 
   /** `on` false: the program is lowered without them, whatever it is built
