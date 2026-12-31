@@ -8487,10 +8487,12 @@ with SC1090).
      name; the cell remains for the other conversions (a return, a field, an element);
   2. the dynamic conversion, where one still happens, keeps this entry's printing rule for a record on
      the fast path: `querystring.stringify` of `{ a: "1" }` typed `{ a: string; w?: string }` gives
-     `a=1&w=` where Node gives `a=1`. The sources of an `Object.assign` or a spread into a
-     dynamic value are no part of it (GH #1440): an absent optional key stays out, so the target keeps its
-     value, and one present as `undefined` overwrites it, cell 1's records included. An absent key of a
-     record held in a FIELD of the source still crosses as `undefined`, and so does one of (c)'s fields;
+     `a=1&w=` where Node gives `a=1`. The sources of an `Object.assign` onto a dynamic
+     value are no part of it (GH #1440): an absent optional key stays out, so the target keeps its value,
+     and one present as `undefined` overwrites it, a record of cell 1 included. Two things still cross as
+     `undefined`: an absent key of a record held in a FIELD of the source, and an absent key declared
+     optional only after an identical type declared it required (`{ a: number | undefined }`, then
+     `{ a?: number }`; (c)'s fields too), whose undefined the record cannot tell from an explicit one;
   3. a field REQUIRED in its own type but undefined-armed, of a shape a checked conversion builds, still
      prints `undefined` when the source lacked it (the (c) mechanism: `{ a: undefined, b: 1 }` where Node
      prints `{ b: 1 }`);

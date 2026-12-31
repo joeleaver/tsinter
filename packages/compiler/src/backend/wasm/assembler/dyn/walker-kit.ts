@@ -147,8 +147,9 @@ export const dynWalkerKitPart = {
    * DEEP-COPIES composites: a dyn value never aliases static storage, so
    * a later mutation of the source cannot be observed through the dyn
    * tree. Never throws. Null (refusal recorded) when a part is out of
-   * tier — the refusal names the SHAPE, not just "dynFrom". `ownKeys`: the node's flag of that name, for `t` and
-   * the arms or elements it is made of, not for the fields inside. */
+   * tier — the refusal names the SHAPE, not just "dynFrom". `ownKeys`: the
+   * node's flag of that name, for `t` and the arms or elements it is made
+   * of, not for the fields inside. */
   dynFromHelper(t: IrType, loc: SrcLoc | undefined, ownKeys = false): number | null {
     if (!this.qsDynFromDirect && this.qsNullProtoType(t)) {
       // A dynamic copy would gain Object.prototype (hasOwnProperty,

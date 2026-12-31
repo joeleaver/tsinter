@@ -13,7 +13,6 @@ import { onlyStubTouches } from "../stub-builtins.js";
 import { isTypedErrorNode, typedErrorAsDyn } from "../typed-error-dyn.js";
 import { noteSpreadRead } from "../record-order/live.js";
 import { literalComputedKey } from "./object-literal-keys.js";
-import { ownKeysOnly } from "../calls/object-static-helpers.js";
 import { probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { undefinedAsText } from "./undef-values.js";
@@ -123,7 +122,7 @@ export function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpressi
         // the checker's type): spread the dynamic value itself.
         const unwrapped = raw.kind === "dynCheck" && raw.value.type.kind === "dyn" ? raw.value : raw;
         noteSpreadRead(L, unwrapped.type);
-        const src = ownKeysOnly(L, L.coerceToExpected(asDynOperand(unwrapped), DYN));
+        const src = L.coerceToExpected(asDynOperand(unwrapped), DYN);
         if (src.type.kind !== "dyn") {
           L.unsupported("SC1090", prop, `spreading '${L.fmt(src.type)}' values into a runtime-keyed object literal`);
         }

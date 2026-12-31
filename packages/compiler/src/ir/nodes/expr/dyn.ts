@@ -31,7 +31,7 @@ export type IrExprDyn =
    * async functions) — or'd with GH #156's kind bits FN_PROTO_ASYNC /
    * FN_PROTO_GENERATOR (inspect's `[AsyncFunction: f]` header). `provenBuffer`: a bytes<u8>
    * value whose expression proves it a Buffer (frontend/lowering/buffer-proof.ts). `ownKeys`: only the value's own keys
-   * are read off the copy (a source of Object.assign or of a spread), so a
+   * are read off the copy (a source of Object.assign), so a
    * record's optional key that is absent stays out of it, where it otherwise
    * holds undefined (SEMANTICS.md S091 (d)); a key stored as undefined is in
    * it either way. */
