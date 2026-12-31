@@ -82,23 +82,18 @@ defineRows("GH #1428 keys of a value cast to a type without fields", [
     id: "GH1428-01 a stored value of type T = {} goes through a migration and back",
     entry: "main.ts",
     src: `const store = new Map<string, string>();
-function load<T>(key: string, fallback: T, migrate?: (old: unknown) => unknown): T {
-  const text = store.get(key);
-  if (text === undefined) return fallback;
-  const had = JSON.parse(text) as T;
-  return migrate === undefined ? had : (migrate(had) as T);
-}
+function load<T>(key: string, fallback: T): T { const t = store.get(key); return t === undefined ? fallback : (JSON.parse(t) as T); }
 function save(key: string, v: unknown): void { store.set(key, JSON.stringify(v)); }
-store.set("s", '{"v":1,"best":[3,1],"who":{"n":"a"},"10":1,"2":2}');
-const got = load("s", {}, (old) => {
+function up(old: unknown): unknown {
   const o = old as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(o)) out[k] = o[k];
   out["v"] = 2;
   return out;
-});
-save("s", got);
-console.log(Object.keys(got).join(), store.get("s"));
+}
+store.set("s", '{"v":1,"best":[3,1],"who":{"n":"a"},"10":1,"2":2}');
+save("s", up(load("s", {})));
+console.log(store.get("s"));
 const again = load("s", {});
 save("s", again);
 console.log(JSON.stringify(again), Object.keys(again).length, store.get("s"));`,

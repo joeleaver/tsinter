@@ -10055,8 +10055,8 @@ leaving into typed storage follows (d)). So:
   Object.isFrozen act on it. A later cast of the value to a type that names
   such a key checks it as a cast of the object itself does: a value of
   another kind stops by name. NOT kept yet, and missing without a word:
-  a spread, Object.assign, an object rest and a width copy into another
-  record type read the declared fields only; an object that has no key at
+  a spread, Object.assign where the result is a record type, an object rest
+  and a width copy into another record type read the declared fields only; an object that has no key at
   the conversion becomes a plain record, which does not see keys the object
   gets later; and where TypeScript gives Object.values or Object.entries of
   such a type the element type `never`, values that are not numbers leave the
