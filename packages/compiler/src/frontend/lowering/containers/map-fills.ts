@@ -144,7 +144,7 @@ export function mapIntoTuple(L: Lowerer, target: ts.TypeNode, list: IrExpr): IrE
   const fill = L.mapFills.noted.get(list);
   if (fill === undefined || list.type.kind !== "array") return null;
   const targetTs = L.checker.getTypeFromTypeNode(target);
-  if (!mayHavePositions(L, targetTs, fill.count) || !L.refusalLifts.takes(LIFT)) return null;
+  if (!mayHavePositions(L, targetTs, fill.count) || !L.refusalLifts.takes(LIFT, target.parent)) return null;
   const type = L.mapTypeOf(targetTs);
   if (type === null || !fits(L, fill.count, list.type.elem, type)) return null;
   // The calls take the place of the list.
@@ -167,7 +167,7 @@ export function castsMapToTuple(L: Lowerer, inner: ts.Expression, target: IrType
   const recv = call.expression.expression;
   const literal = plainLiteral(recv);
   if (literal !== null ? literal.elements.length !== count : !mayHavePositions(L, L.typeOf(recv), count)) return false;
-  if (!L.refusalLifts.takes(LIFT)) return false;
+  if (!L.refusalLifts.takes(LIFT, inner.parent)) return false;
   const list = L.mapTypeOf(L.typeOf(call));
   return list?.kind === "array" && fits(L, count, list.elem, target);
 }

@@ -139,9 +139,9 @@ export const lwBoundaryPart = {
     if (typeEquals(actual, expected)) return;
     // (A class instance at a structure: a call that passes one may build in a
     // later round, GH #1137.)
-    const structural = actual.kind === "object" && expected.kind === "record" && this.refusalLifts.takes("class instance as its structure");
+    const structural = actual.kind === "object" && expected.kind === "record" && this.refusalLifts.takes("class instance as its structure", node);
     soleClassShapeCheck(this, node, actual, expected);
-    noteIndexTargets(this, actual, expected);
+    noteIndexTargets(this, node, actual, expected);
     // dyn mismatches first. A dyn ('unknown') value flowing into a typed
     // slot needs a CHECKED cast — the hint points at `as <type>`; tsc
     // usually rejects this before we do, so the fence is mostly defensive.

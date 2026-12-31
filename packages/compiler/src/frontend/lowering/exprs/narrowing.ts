@@ -213,7 +213,7 @@ export function listUnderTupleRecv(L: Lowerer, node: ts.Expression, value: IrExp
   const list = present[0];
   // Asked before anything leaves a trace: without the lift the lowering is the
   // one there would be without this function.
-  if (present.length !== 1 || list?.kind !== "array" || !L.refusalLifts.takes("list under a tuple type")) return null;
+  if (present.length !== 1 || list?.kind !== "array" || !L.refusalLifts.takes("list under a tuple type", node)) return null;
   if (type.kind !== "union") return value as IrExpr & { type: ListType };
   const loc = locOf(node);
   const callee = L.narrowedArmHelper(type.unionId, list, loc);

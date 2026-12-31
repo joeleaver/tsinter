@@ -28,9 +28,10 @@
  *
  * TO LIFT ANOTHER REFUSAL: add its name to Lift and to LATER
  * (lowering-rounds.ts says why there), and where the refusal is about to be
- * made, compile the use only `if (L.refusalLifts.takes("name"))`. Ask before
- * anything that leaves a trace in the lowering (mapping a type numbers its
- * unions): the refusing lowering can be the one that is kept.
+ * made, compile the use only `if (L.refusalLifts.takes("name", node))`, `node`
+ * being what the refusal will name (RefusalLifts.lacked). Ask before anything
+ * that leaves a trace in the lowering (mapping a type numbers its unions): the
+ * refusing lowering can be the one that is kept.
  *
  * `takes` or `lifted`? `takes` belongs where the refusal is made: where the
  * answer is no, it notes that the use was met, and only a noted use has the
@@ -52,6 +53,22 @@
  * Where a refusal in JavaScript stops only the statement that runs it, the
  * module builds, and so nothing is lifted there. */
 import type { PhantomScan } from "../types/phantom-fields.js";
+
+import { locOf } from "../program.js";
+import type * as ts from "../ts7/adapter.js";
+import type { SrcLoc } from "../../ir/nodes.js";
+
+/** Lifts, each with places in the program. */
+export type LiftPlaces = ReadonlyMap<Lift, readonly SrcLoc[]>;
+
+const keyOf = (at: SrcLoc): string => `${at.start}-${at.end} ${at.file}`;
+
+/** Where `node` stands; null for one that stands in no file (made by a factory,
+ * not parsed). */
+function placeOf(node: ts.Node): SrcLoc | null {
+  const file: ts.SourceFile | undefined = node.getSourceFile();
+  return node.pos < 0 || file?.fileName === undefined ? null : locOf(node);
+}
 
 export type Lift =
   /** `r.n` on a union the checker narrowed to its records (GH #1133,
@@ -118,6 +135,9 @@ export type Lift =
 export class RefusalLifts {
   private readonly met = new Set<Lift>();
   private readonly had = new Set<Lift>();
+  /** Where those of `met` were met, as text positions: a node would keep its
+   * program in memory. */
+  private readonly places = new Map<Lift, Map<string, SrcLoc>>();
 
   /** A module of this lowering was refused for its phantom fields
    * (phantom-lift.ts). */
@@ -127,11 +147,39 @@ export class RefusalLifts {
    * lift for them is neither made nor asked for without. */
   constructor(private readonly on: readonly Lift[] = [], readonly phantoms: PhantomScan | null = null) {}
 
-  /** Is the use to be compiled? If not, it is to be refused as ever. */
-  takes(lift: Lift): boolean {
+  /** Is the use to be compiled? If not, it is to be refused as ever. `at`: what
+   * the refusal will name, or all that it may; left out where there is none (the
+   * type mapper knows no node). It has no say in the answer. */
+  takes(lift: Lift, at?: ts.Node | readonly (ts.Node | SrcLoc)[]): boolean {
     if (this.lifted(lift)) return true;
     this.met.add(lift);
+    if (at !== undefined) this.noteAt(lift, "kind" in at ? [at] : at);
     return false;
+  }
+
+  private noteAt(lift: Lift, at: readonly (ts.Node | SrcLoc)[]): void {
+    let places = this.places.get(lift);
+    if (places === undefined) this.places.set(lift, (places = new Map()));
+    for (const one of at) {
+      const place = "kind" in one ? placeOf(one) : one;
+      if (place !== null) places.set(keyOf(place), place);
+    }
+  }
+
+  /** The lifts for want of which the program is refused, as far as `refusals`,
+   * those of the finished lowering, tell: one of them is where the use was met.
+   * A use met only in a trial, a probe or an earlier pass that was dropped has
+   * none, nor has a refusal that JavaScript defers. A lift asked for without a
+   * place is never here, though it may be lacked. */
+  lacked(refusals: readonly { readonly loc: SrcLoc }[]): LiftPlaces {
+    if (this.places.size === 0) return new Map();
+    const refused = new Set(refusals.map((r) => keyOf(r.loc)));
+    const lacked = new Map<Lift, readonly SrcLoc[]>();
+    for (const [lift, places] of this.places) {
+      const at = [...places].filter(([key]) => refused.has(key)).map(([, place]) => place);
+      if (at.length > 0) lacked.set(lift, at);
+    }
+    return lacked;
   }
 
   /** Does this lowering lift the refusal? It does not note that the use was

@@ -275,7 +275,7 @@ import { OwnModules } from "../types/own-modules.js";
 import { isProgramOwnedDtsFile } from "../types/program-dts.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { withHint } from "./last-step.js";
-import { tryWalks, type Walked } from "./lowering-walks.js";
+import { type RoundSeen, tryWalks, type Walked } from "./lowering-walks.js";
 import { RefusedWithoutThem } from "./own-module-types.js";
 import { PhantomScan } from "../types/phantom-fields.js";
 import { PhantomsRuledOut } from "./phantom-lift.js";
@@ -283,6 +283,7 @@ import { type Lift, RefusalLifts } from "./refusal-lifts.js";
 import { broken, type Ended, repeats } from "./round-outcome.js";
 import { type AllSteps, stepAfter, type StepLowerings, type StepsMade, toldOf } from "./round-steps.js";
 import { programStdlibFiles } from "./stdlib-files.js";
+import { walkTrace } from "./walk-trace.js";
 
 const OWN_TYPES = "types of own modules";
 const FILE_TYPES = "types of modules that a file implements";
@@ -543,7 +544,7 @@ export function lowerInRounds(
   let ruledOut = false;
 
   /** One walk, from round `first` on, with the later lifts `later`. */
-  const walk = (later: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void): Walked => {
+  const walkOnce = (later: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void, seen: RoundSeen[]): Walked => {
     // (Each walk its own: what the ones before met is not known to it.)
     const modules = new OwnModules(program, false);
     const settingsOf = (on: Round): RoundSettings => ({
@@ -577,13 +578,24 @@ export function lowerInRounds(
     const noFiles = (): boolean => !rounds[first - 1]?.includes(FILE_TYPES) && !modules.metFile;
     const tried = tryRounds(rounds, first, (on, mayStop) => {
       const settings = settingsOf(on);
+      const start = performance.now();
+      const saw = (one: Omit<RoundSeen, "round" | "ms">): void => void seen.push({ round: rounds.indexOf(on) + 1, ms: performance.now() - start, ...one });
       if (mayStop) settings.ownModules.mayStop = refusalsStand;
-      const result = linked(settings, () => lower(settings));
+      let result: LowerResult;
+      try {
+        result = linked(settings, () => lower(settings));
+      } catch (error) {
+        saw({ end: error instanceof RefusedWithoutThem ? "stopped" : "threw", refusals: 0, asked: settings.refusalLifts.asked, lacked: new Map() });
+        throw error;
+      }
       // Asked for once the program is refused, and not where a use is met: a
       // lowering without the links takes no notice of them.
       if (result.module === null && !on.includes(IMPLEMENTED) && implemented(modules).size > 0) settings.refusalLifts.takes(IMPLEMENTED);
       settingsBy.set(result, settings);
-      return { result, ...noted(on, settings) };
+      const says = noted(on, settings);
+      const refused = result.module === null;
+      saw({ end: refused ? "refused" : "built", refusals: refused ? result.diagnostics.length : 0, asked: says.asked, lacked: refused ? settings.refusalLifts.lacked(result.diagnostics) : new Map() });
+      return { result, ...says };
     }, options.dynamic === true, options.newForms === false || (options.startupCrash ?? null) !== null, noFiles);
     // Below every round is refused, and none has run again for what to say.
     if (tried.built !== null || step === undefined || !mayStep) return tried;
@@ -617,6 +629,27 @@ export function lowerInRounds(
     // The refusal its own round gave will do where there is no other.
     const said = diagnosticsOf(tried.refusal) ?? built.refusedAs;
     return { built: said === undefined ? built : { ...built, refusedAs: said }, refusal: tried.refusal };
+  };
+
+  const trace = walkTrace(program);
+  /** The same, with what its rounds came to. */
+  const walk = (later: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void): Walked => {
+    const seen: RoundSeen[] = [];
+    const told = trace?.([...later, ...(lists?.on === true ? [LISTS] : [])], first);
+    const asked = new Set<Switch>();
+    try {
+      const walked = walkOnce(later, first, (met) => {
+        for (const s of met) asked.add(s);
+        note(met);
+      }, seen);
+      // (A copy: what the program says can take one more round.)
+      const all = { ...walked, seen: [...seen] };
+      told?.(all.seen, walked.built === null ? "refused" : "built", asked);
+      return all;
+    } catch (error) {
+      told?.(seen, "threw", asked);
+      throw error;
+    }
   };
 
   // (Where the step has to wait, the walks after it do.)
