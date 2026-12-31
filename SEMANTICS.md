@@ -15365,6 +15365,20 @@ the key the program really holds decides, as in Node:
 - dynamic values (patterns over `any`, `in` on `unknown`) use the key as
   it is.
 
+**`k in m` for a key whose type names no literal** (GH #1317; a string,
+number, boolean, a union of those with or without null and undefined, or
+`any` where the program does not name `Symbol`) over a record without an
+index signature answers from the record's own fields in the same way, and
+stops by name in the two cases below that apply to `in`: a name of
+`Object.prototype` the record does not own (S015), and a key the record may
+have lost in a copy (S125). Unlike the accesses above, it is compiled only in
+a program that is refused without it, and never in JavaScript, where it stays
+a stop by name. Where the record is missing, Node's TypeError names the key.
+A class instance as an `any` key is named there as in the message of
+`list.sort(x)` for an `x` that is no function: for a class expression, a
+generic class or one a function makes, by the compiler's name for the class
+(`#<cx10.>`), not by Node's.
+
 **Any number indexes a tuple whose positions share one type** (GH #1174):
 `v[i]`, `v[i] = x`, `v[i] += x` and `v[i]++` on a `[number, number, number]`
 or a `readonly` one. The read has the type of an element, as an array's has,
