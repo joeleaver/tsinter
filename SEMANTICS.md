@@ -14590,6 +14590,13 @@ still differ from Node's:
   field's type does. Any other is named by the class it is, or was held as
   when it became dynamic, which can show the compiler's own name for a class
   expression or a generic class (`#<cx10.>`).
+- A `toString` field holding a generic arrow or function (`toString =
+  <V>(...v: V[]) => "g"`), own or inherited, which is compiled per call site:
+  Node prints `[object Object]` once it is defined. Here an instance in a
+  dynamic value stops by name (reading the method `toString`), before the
+  field is defined too, and a frozen one prints `#<C>`. Where a class
+  expression has the field and the instance became dynamic as its base, which
+  has none, the text names the base.
 
 `C.name` of a class under a computed key is `""`, not the key, and a static
 accessor or method `name` is not what `C.name` answers. `console.log(c)` and

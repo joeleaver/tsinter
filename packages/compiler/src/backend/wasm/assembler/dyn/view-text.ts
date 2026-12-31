@@ -48,7 +48,8 @@ export const dynViewTextPart = {
         const steps = meta.def.messageSteps ?? [];
         const settled = steps.findIndex((s) => s.when === "always");
         for (const s of settled < 0 ? steps : steps.slice(0, settled)) this.definedMemberText(c, meta, s);
-        this.pushStrLitInto(c, steps[settled]?.text ?? messageText(messageClassName(meta.def)));
+        if (steps[settled]?.standIn === true) c.refNull(this.strType);
+        else this.pushStrLitInto(c, steps[settled]?.text ?? messageText(messageClassName(meta.def)));
         c.return_();
         c.end();
       }

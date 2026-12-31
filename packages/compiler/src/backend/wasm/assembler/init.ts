@@ -128,7 +128,7 @@ export type AssemblerInit = Omit<Assembler, (typeof ASSEMBLER_INIT_FIELDS)[numbe
 };
 
 /** What one emission assumes of the finished module, null where it makes its
- * own guess: whether a dynamic value can be a byte array (dynb/bytes-dyn.ts)
+ * own guess: whether a dynamic value can be a byte array (dynb/bytes-dyn.ts),
  * whether byte arrays carry their class (codeb/bytes-marks.ts), and whether
  * class fields have the marks messages read (dyn/message-marks.ts). */
 export interface EmissionGuess {

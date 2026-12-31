@@ -374,6 +374,20 @@ class D { n = 1; declare toString: () => string; }
 const t = new T(); [t.toString] = [undefined!]; say(t); say(new U()); say(new N()); new P(undefined!);
 const d = new D(); say(d); (d as any).toString = undefined; say(d); console.log(d.n);`,
   },
+  {
+    // a class expression, whose place gives it a name
+    id: "CV-NAME-04 a toString field holding a generic arrow stops a message by name, never answered from the class's name (GH #1317)",
+    src: `const say = (x: any): void => { const l: any = [2, 1]; try { l.sort(x); } catch (e) { console.log((e as Error).message); } };
+const X = class { n = 1; toString = <V>(...v: V[]): string => "g" + v.length; }; const x = new X(); console.log(x.toString(1, 2)); say(x);`,
+    fence: { text: /reading the method 'toString' \(compiled per call site/, stdout: "g2\n" },
+  },
+  {
+    id: "CV-NAME-05 the same for one a class expression inherits from a generic class (GH #1317)",
+    src: `const say = (x: any): void => { const l: any = [2, 1]; try { l.sort(x); } catch (e) { console.log((e as Error).message); } };
+class G<W> { constructor(public w: W) {} toString = <V>(...v: V[]): string => "g" + v.length; }
+const S = class extends G<number> { m = 1; }; const s = new S(1); console.log(s.toString(), s.w); say(s);`,
+    fence: { text: /reading the method 'toString' \(compiled per call site/, stdout: "g0 1\n" },
+  },
 ];
 
 interface Out {

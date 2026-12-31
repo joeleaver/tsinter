@@ -12,7 +12,8 @@ export interface IrMessageStep {
    * ("always"), or those whose field is "defined" yet. */
   when: "always" | "defined";
   text: string;
-  /** The text is a stand-in: Node's names the function the member holds. */
+  /** The text is a stand-in: Node's names the function the member holds, or
+   * depends on a member no table has (frontend class-message-steps.ts). */
   standIn?: true;
   /** The text for a value that is no function, where only the value itself
    * tells (a dynamic `constructor`). */
