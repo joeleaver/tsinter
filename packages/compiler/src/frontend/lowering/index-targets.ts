@@ -22,6 +22,7 @@
  * and exprs/field-target.ts refuses a compound assignment to one. */
 import { type IrRecordShape, type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
 import { programHasJsFile } from "../program.js";
+import type * as ts from "../ts7/adapter.js";
 import { indexTargetKey, isIndexTargetValue, oneFieldType } from "../types/index-target-shape.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -32,12 +33,12 @@ export function notedIndexTargets(L: Lowerer): ReadonlySet<string> {
   return noted.get(L) ?? new Set();
 }
 
-/** A value of type `actual` is about to be refused in a slot of type
+/** The value of `node`, of type `actual`, is about to be refused in a slot of type
  * `expected`: notes the shapes that would let it in. */
-export function noteIndexTargets(L: Lowerer, actual: IrType, expected: IrType): void {
+export function noteIndexTargets(L: Lowerer, node: ts.Node, actual: IrType, expected: IrType): void {
   const found = new Set<string>();
   collect(L, actual, expected, found, new Set());
-  if (found.size === 0 || programHasJsFile(L.program, L.moduleOrder) || !L.refusalLifts.takes("index record as fixed fields")) return;
+  if (found.size === 0 || programHasJsFile(L.program, L.moduleOrder) || !L.refusalLifts.takes("index record as fixed fields", node)) return;
   noted.set(L, new Set([...notedIndexTargets(L), ...found]));
 }
 

@@ -299,7 +299,7 @@ import { inPlaceOf } from "../exprs/carried-tests.js";
         // A list of another element type (GH #1142): all of it is read and
         // converted into a list of the receiver's type, which is then
         // appended. S125 judges its elements as those of a loop of pushes.
-        if (src.type.kind === "array" && !typeEquals(src.type, receiverIr) && !boxesPart(L, src.type, receiverIr) && L.refusalLifts.takes("spread of a converted list")) {
+        if (src.type.kind === "array" && !typeEquals(src.type, receiverIr) && !boxesPart(L, src.type, receiverIr) && L.refusalLifts.takes("spread of a converted list", spreadArg)) {
           src = L.widthCoerce(src, receiverIr) ?? src;
         }
         if (!typeEquals(src.type, receiverIr)) {

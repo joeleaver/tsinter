@@ -37,7 +37,7 @@ export function primitiveArmsTaken(L: Lowerer, expr: ts.BinaryExpression, unionI
   // without a look at a class arm. That is harmless: armHasKey reads
   // declarations and asks the checker for symbols, and writes nothing in `L`.
   if (primitives.some((p) => p.tag < 0) || others.some((arm) => armHasKey(L, unionId, arm, key) === null)) return [];
-  return L.refusalLifts.takes("in beside a primitive") ? primitives : [];
+  return L.refusalLifts.takes("in beside a primitive", expr) ? primitives : [];
 }
 
 /** `value`, or Node's TypeError where it is at one of `primitives`. */

@@ -65,14 +65,32 @@ import { startWalkMemory } from "../types/pass-memory.js";
 import { lowerAgain } from "../lib-host.js";
 import type { LowerResult } from "./lower-api.js";
 import type { Switch } from "./lowering-rounds.js";
-import type { Lift } from "./refusal-lifts.js";
+import type { Lift, LiftPlaces } from "./refusal-lifts.js";
 
 /** The lifts whose walks have no say in what a refused program says (the
  * header). */
 const UNHEARD: readonly Lift[] = ["map result that fills a tuple"];
 
+/** What a round of a walk came to. (No lowering and no node in it: it may be
+ * kept from walk to walk.) */
+export interface RoundSeen {
+  /** Its number, from 1. */
+  readonly round: number;
+  /** "stopped": the early stop (own-module-types.ts). */
+  readonly end: "built" | "refused" | "stopped" | "threw";
+  /** How many refusals it holds. */
+  readonly refusals: number;
+  /** The lifts that were asked for and are off. */
+  readonly asked: ReadonlySet<Switch>;
+  /** Those of them that a refusal is for (RefusalLifts.lacked). */
+  readonly lacked: LiftPlaces;
+  readonly ms: number;
+}
+
 /** What a walk came to. */
 export interface Walked {
+  /** The rounds that were lowered, in order; left out: not known. */
+  readonly seen?: readonly RoundSeen[];
   /** The answer, or null where all of it is refused. */
   readonly built: LowerResult | null;
   /** What a program refused in all of it says; it can throw. The first round may
