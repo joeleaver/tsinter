@@ -7,8 +7,9 @@
  * fields, then the marks, one bit a field, 32 fields to an i32. The key of a
  * field is missing if its slot holds undefined AND the record is of that
  * subtype AND its mark is set. Everything else is there, so a store nobody
- * noted is right, and a record that lacks nothing costs nothing. A store of
- * undefined takes the mark away; one of a value need not.
+ * noted is right, and a record that lacks nothing costs nothing (a copy that is
+ * only used by its fields apart: `byField`, below). A store of undefined takes
+ * the mark away; one of a value need not.
  *
  * Being of the subtype never means that a key is missing, and the subtype is
  * open: ask with a type test and the mark, never by comparing types.
@@ -114,9 +115,9 @@ function mayBeUndef(v: IrExpr, there: ReadonlySet<string>): boolean {
 }
 
 /** A record made from its values, with its marks: the one maker of records
- * that lack a key, with emitNewRuntimeRecord. It is made as any other of its
- * shape. Only one that lacks a key in the end is made again, of the subtype
- * (lackingCloseFn): nobody holds it before `make`. */
+ * that lack a key, with emitNewRuntimeRecord. Without `byField` it is made as
+ * any other of its shape, and only one that lacks a key in the end is made
+ * again, of the subtype (lackingCloseFn): nobody holds it before `make`. */
 export class RecordParts {
   /** The local that holds the record. */
   readonly rec: number;
