@@ -15391,7 +15391,11 @@ program that deletes a typed record's field through `any` or adds one
 as well. A function with properties (`Object.assign(f, { tag: 1 })`) is no
 such record, for it has `call`, `name` and `length` too: `k in f` stays
 refused, and in a copy of `f` at the type `{ tag: number }` every key but
-`tag` stops (S125). The program names `Symbol` where its text has the word: with the
+`tag` stops (S125, a name of `Object.prototype` by S015). Two copies answer
+false where Node answers true, as `"b" in r` with the key written out does:
+a class at a record type (`const r: { tag: number } = C`) for a static
+member the type does not have (GH #670, S125), and a copy of `f` at a type
+with an optional `name` or `length` for that key. The program names `Symbol` where its text has the word: with the
 name spelled by an escape (`S\u0079mbol("q")`) an `any` key that holds a
 symbol throws "Cannot convert a Symbol value to a string" where Node
 answers, as `Object.hasOwn(z, k)` does. Unlike the accesses above, it is
