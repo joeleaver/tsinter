@@ -77,8 +77,11 @@ import type { GenericFnInfo } from "./generic-instances.js";
    * X)` under `<A, B>(a: A, b: B)` gives Y the first argument and X the
    * second. What a parameter meets there decides:
    *   - its namesake by position, among others: that one;
-   *   - another type parameter: that one's argument;
-   *   - only other types (`Ctor<X>` under `Ctor<C>`): no argument;
+   *   - another type parameter, alone or in a union or an intersection with
+   *     other types (`B | undefined`, `NonNullable<B>`): that one's argument;
+   *   - only another type (`Ctor<X>` under `Ctor<C>`): no argument, unless its
+   *     namesake stands in the same value parameter and is nobody else's
+   *     (`X` under `A[]`): that one, as ever;
    *   - nothing, though both signatures mention exactly one such parameter:
    *     they belong together;
    *   - nothing else: its position. TypeScript relates such a parameter to
@@ -90,29 +93,34 @@ import type { GenericFnInfo } from "./generic-instances.js";
     const theirSig = L.checker.getSignatureFromDeclaration(named);
     const theirs = (theirSig?.getTypeParameters() ?? []).map((t) => t.getSymbol());
     if (theirSig === undefined || theirs.length === 0) return position;
-    const met = new Map<ts.Symbol, (number | null)[]>();
-    matchSignature(L, info, theirSig, (tp, t, returned) => {
-      const at = t.isTypeParameter() ? theirs.indexOf(t.getSymbol()) : -1;
-      // `unknown`, a result's type and an intersection (`NonNullable<A>`)
-      // only bound the parameter: they do not say what it is.
-      if (at < 0 && (returned || t.isIntersectionType() || t.flags & (ts.TypeFlags.AnyOrUnknown | ts.TypeFlags.Void | ts.TypeFlags.Never))) return;
-      met.set(tp, [...(met.get(tp) ?? []), at < 0 ? null : at]);
+    const met = new Map<ts.Symbol, { at: number; param: number }[]>();
+    matchSignature(L, info, theirSig, (tp, t, param) => {
+      const parts = t.isUnionType() || t.isIntersectionType() ? t.getTypes() : [t];
+      const among = parts.map((p) => (p.isTypeParameter() ? theirs.indexOf(p.getSymbol()) : -1)).filter((j) => j >= 0);
+      const at = among.length === 1 ? among[0]! : -1;
+      // `unknown` and a result's type only bound the parameter.
+      if (at < 0 && (param < 0 || t.flags & (ts.TypeFlags.AnyOrUnknown | ts.TypeFlags.Void | ts.TypeFlags.Never))) return;
+      met.set(tp, [...(met.get(tp) ?? []), { at, param }]);
     }, true);
-    const taken = new Set([...met.values()].flat());
-    const ownLeft = position.filter((i) => !met.has(info.typeParams[i]!) && mentions(L, info.decl, info.typeParams[i]));
-    const theirLeft = theirs.flatMap((tp, j) => (!taken.has(j) && mentions(L, named, tp) ? [j] : []));
+    const taken = new Set([...met.values()].flat().map((m) => m.at));
+    const ownLeft = position.filter((i) => !met.has(info.typeParams[i]!) && mentions(L, [...info.decl.parameters, info.decl], info.typeParams[i]));
+    const theirLeft = theirs.flatMap((tp, j) => (!taken.has(j) && mentions(L, [...named.parameters, named], tp) ? [j] : []));
     return position.map((i) => {
       const at = met.get(info.typeParams[i]!);
-      if (at !== undefined) return at.includes(i) ? i : at[0]!;
+      if (at !== undefined) {
+        const first = at[0]!;
+        if (at.some((m) => m.at === i) || (first.at < 0 && !taken.has(i) && mentions(L, [named.parameters[first.param]!], theirs[i]))) return i;
+        return first.at < 0 ? null : first.at;
+      }
       return ownLeft.length === 1 && theirLeft.length === 1 && ownLeft[0] === i ? theirLeft[0]! : i;
     });
   }
 
-/** Whether a parameter's or the result's written type names `tp`. */
-  function mentions(L: Lowerer, decl: ts.SignatureDeclaration, tp: ts.Symbol | undefined): boolean {
+/** Whether the written type of one of `typed` names `tp`. */
+  function mentions(L: Lowerer, typed: readonly { readonly type?: ts.TypeNode | undefined }[], tp: ts.Symbol | undefined): boolean {
     const names = (n: ts.Node): boolean =>
       ts.isIdentifier(n) ? L.checker.getSymbolAtLocation(n) === tp : ts.forEachChild(n, names) === true;
-    return tp !== undefined && [...decl.parameters.map((p) => p.type), decl.type].some((t) => t !== undefined && names(t));
+    return tp !== undefined && typed.some((t) => t.type !== undefined && names(t.type));
   }
 
 /** Type parameters still unbound after unification take their declared
@@ -166,15 +174,15 @@ import type { GenericFnInfo } from "./generic-instances.js";
 
 /** Walks the function's DECLARED signature and `rsig` in parallel, and calls
    * `meet` with each own type parameter and the type that stands in its place
-   * (`returned`: in the result). `wide` also looks into construct and index
+   * (`param`: in which value parameter, -1 in the result). `wide` also looks into construct and index
    * signatures, unions and intersections of several parts, and conditional,
    * indexed, keyof and template types. Inference leaves those out: it takes the
    * first type it meets, so seeing more could bind another one. */
   function matchSignature(L: Lowerer, info: GenericFnInfo, rsig: ts.Signature,
-    meet: (tp: ts.Symbol, inst: ts.Type, returned: boolean) => void,
+    meet: (tp: ts.Symbol, inst: ts.Type, param: number) => void,
     wide: boolean,): void {
     const tpSet = new Set(info.typeParams);
-    let returned = false;
+    let param = -1;
     // (the wide walk can branch more often than the depth cap alone bounds)
     let steps = wide ? 5000 : Infinity;
 
@@ -192,7 +200,7 @@ import type { GenericFnInfo } from "./generic-instances.js";
       if (depth > MAX_UNIFY_DEPTH || steps-- <= 0) return;
       if (declared.flags & ts.TypeFlags.TypeParameter) {
         const sym: ts.Symbol | undefined = declared.getSymbol();
-        if (sym && tpSet.has(sym)) meet(sym, inst, returned);
+        if (sym && tpSet.has(sym)) meet(sym, inst, param);
         return;
       }
       if (seen.has(declared)) return;
@@ -289,9 +297,10 @@ import type { GenericFnInfo } from "./generic-instances.js";
     const unifySignatures = (ds: ts.Signature, is: ts.Signature, depth: number, outer = false): void => {
       ds.getParameters().forEach((dp, i) => {
         const ip = is.getParameters()[i];
+        if (outer) param = i;
         if (ip) unify(L.checker.getTypeOfSymbol(dp), L.checker.getTypeOfSymbol(ip), depth);
       });
-      if (outer) returned = true;
+      if (outer) param = -1;
       unify(L.checker.getReturnTypeOfSignature(ds), L.checker.getReturnTypeOfSignature(is), depth);
     };
     // The parts of a union or an intersection have no order: a pair is the only
