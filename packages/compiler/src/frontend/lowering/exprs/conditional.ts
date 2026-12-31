@@ -12,6 +12,7 @@ import { decidedKeeping } from "../lower-class-unions.js";
 import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";
 import { isArrayKind } from "../isarray-narrowing.js";
+import { slotMapType, unitBesideMap } from "./slot-map.js";
 import { afterStmts, inPlaceOf } from "./carried-tests.js";
 
 /** `c ? a : b` — see the inline comments. `expected` plays the contextual
@@ -200,7 +201,8 @@ import { afterStmts, inPlaceOf } from "./carried-tests.js";
       // themselves (a context- or sibling-built literal arm can carry a
       // tagged element type the checker's own type doesn't spell).
       const own = L.mapTypeOf(L.typeOf(expr));
-      const useCtx =
+      const withMap = slotMapType(L, expr, own, [{ node: expr.whenTrue, value: thenRaw }, { node: expr.whenFalse, value: elseRaw }]);
+      const useCtx = !unitBesideMap(L, expr, withMap, own, ctxMapped) &&
         (ctxMapped?.kind === "record" || ctxMapped?.kind === "union" || ctxMapped?.kind === "object") &&
         (own === null ||
           (own.kind === "union" && !typeEquals(own, ctxMapped) && !L.inLogicalLeftPosition(expr)));
@@ -262,7 +264,7 @@ import { afterStmts, inPlaceOf } from "./carried-tests.js";
             : (anyJoin ??
               (useCtx && ctxMapped
                 ? ctxMapped
-                : L.irTypeOf(expr)));
+                : (withMap ?? L.irTypeOf(expr))));
       // Each arm flows into the ternary's type through the slot-coercion
       // path: union arms wrap, dyn slots reject the non-dyn arm with
       // SC1101, mismatched record shapes get SC2002; coerceInto is

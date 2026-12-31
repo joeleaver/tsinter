@@ -57,6 +57,10 @@ export type Lift =
    * ts7/no-infer.ts). It is asked where such a type finds no mapping
    * (types/map-type.ts); a lowering that lifts it never meets one. */
   | "type inside a NoInfer"
+  /** `c ? { ...v } : {}` in the slot of a map, `v` being `unknown` (GH #1323,
+   * exprs/slot-map.ts). Asked for at the slot, before it is known whether the
+   * program is refused for it. */
+  | "keys of a spread in a map slot"
   /** `t.map(f) as T`, T a tuple type of as many positions as `t` has items (GH
    * #1318, containers/map-fills.ts). */
   | "map result that fills a tuple"

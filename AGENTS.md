@@ -146,7 +146,7 @@ our file.)
 
 ## New forms the compiler accepts
 
-A form that `develop` refuses, or lowers to invalid IR, is compiled only behind a lift or in a whole second build after a failure. With the lift off, the lowering is `develop`'s to the byte. A refusal and invalid IR are not interchangeable: the choices around the place treat them differently. How: the headers of `refusal-lifts.ts` and `lowering-rounds.ts` in `packages/compiler/src/frontend/lowering/`.
+A form that `develop` refuses, or lowers to invalid IR, is compiled only behind a lift or in a whole second build after a failure. There is at most one such build, for all lifts that need one together. With the lift off, the lowering is `develop`'s to the byte. A refusal and invalid IR are not interchangeable: the choices around the place treat them differently. How: the headers of `refusal-lifts.ts` and `lowering-rounds.ts` in `packages/compiler/src/frontend/lowering/`.
 
 ## Where things live
 

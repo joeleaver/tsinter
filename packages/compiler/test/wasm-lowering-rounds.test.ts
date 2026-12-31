@@ -11,8 +11,9 @@
  * wrongly with them on.
  *
  * The search for a dynamic value (GH #1321), the type inside a NoInfer (GH
- * #1136) and the map result that fills a tuple (GH #1318) have no round of their
- * own: each is on in a further walk over the same rounds. */
+ * #1136), the keys of a spread in a map slot (#1323) and the map result that
+ * fills a tuple (GH #1318) have no round of their own: each is on in a further
+ * walk over the same rounds. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,7 +38,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search", refusalLifts.lifted("type inside a NoInfer") && "noinfer", refusalLifts.lifted("map result that fills a tuple") && "fill"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search", refusalLifts.lifted("type inside a NoInfer") && "noinfer", refusalLifts.lifted("keys of a spread in a map slot") && "keys", refusalLifts.lifted("map result that fills a tuple") && "fill"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -157,6 +158,10 @@ const GETTER_PROGRAMS: [round: number, seen: string[], rows: Row[]][] = [
   ]],
 ];
 
+/** #1323: refused without the lift. */
+const KEYS = `const f = (c: boolean, v: object): Record<string, unknown> => (c ? { ...v, k: 1 } : { k: 2 });
+console.log(f(true, JSON.parse('{"b":1}') as object), f(false, {}));
+`;
 /** GH #1321: JavaScript whose search for a dynamic value never runs, beside a
  * copy of a dynamic value. Compiled, the search would have the copy refused
  * (S125): it hands on a `number[]`, or compares a `{ b: number }`. */
@@ -174,6 +179,25 @@ type L19 = { first?: L0 };
 export interface H { x: number; big?: L0 }
 }
 `;
+/** The round is the one each has without its `f`. */
+const KEYS_PROGRAMS: typeof GETTER_PROGRAMS = [
+  [1, ["none: refused", "keys: built"], [
+    // With the getter lifted, the record would come out empty (S178, #1355).
+    // (--dynamic has no spread of an `object` into a map, but one of a map.)
+    { id: "one-keys-beside-a-getter-never-called", dynamic: true, files: { "lib.ts": API + PLAIN + NEVER },
+      src: `export {};\n${KEYS.replace("v: object", "v: Record<string, unknown>").replace("as object", "as Record<string, unknown>")}const m = await import("./lib.ts");\nconsole.log(Object.keys(m.api).length, typeof m.api.press, JSON.stringify(m.api.at));` },
+  ]],
+  // The round with the types finds one of them too large. Without them it is no
+  // type of the program's, in the second walk as in the first.
+  [1, ["none: refused", "types: refused", "keys: built"], [
+    { id: "one-keys-beside-a-huge-type", entry: "main.js",
+      files: { "s.ts": `${KEYS}export {};\n`, "t.ts": `/// <reference path="./h.d.ts" />\nexport {};\n`, "h.d.ts": HUGE },
+      src: `import "./s.ts";\nimport "./t.ts";\n/** @param {import("@x/h").H} h */\nfunction f(h) { return h.x; }\ntry { console.log(f({ x: 1 })); } catch (e) { console.log("caught"); }` },
+  ]],
+  [5, ["none: refused", "field+getter: refused", "keys: refused", "field+getter+keys: built"], [
+    { id: "five-keys-and-a-getter", src: PRESS + KEYS },
+  ]],
+];
 /** GH #1318: a map result that fills a tuple. */
 const FILL = `type P3 = [number, number, number];\nconst t: P3 = [1, 2, 3];\nconst u = t.map((x) => x * 2) as P3;\nconsole.log(u, u.length);\n`;
 /** The round is the one each has without its search and its fill. */
@@ -263,7 +287,7 @@ for (const [round, seen, rows] of PROGRAMS) {
   });
 }
 
-for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...SEARCH_PROGRAMS, ...NO_INFER_PROGRAMS]) {
+for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...SEARCH_PROGRAMS, ...NO_INFER_PROGRAMS, ...KEYS_PROGRAMS]) {
   describe(`built in round ${round}, ${rows[0]!.id} and the like: ${seen.length} lowerings`, () => {
     for (const row of rows) {
       for (const backend of ["wasm", "wasm-native"] as const) {

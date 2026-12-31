@@ -29,6 +29,7 @@ import { refuseStatsRecast } from "../lower-bigint.js";
 import { noteVoidCast } from "../thenables/lost-void.js";
 import { assertedRecvGuard } from "./narrowing.js";
 import { asDynOperand } from "./unary.js";
+import { castSlot, inSlot } from "./slot-map.js";
 
 const stripParensTs = (e: ts.Expression): ts.Expression => { let c = e; while (ts.isParenthesizedExpression(c)) c = c.expression; return c; };
 
@@ -221,7 +222,7 @@ export function jsonDocCopyDrops(L: Lowerer, value: ts.Expression, target: IrTyp
           ((narrowed.kind === "dyn" || (L.sharedDynamic && narrowed.kind === "jsval")) && isJsSourceFile(expr.getSourceFile())));
       if (!bridged) L.unsupported("SC1063", expr);
     }
-    const inner = L.lowerExpr(expr.expression);
+    const inner = inSlot(L, expr.expression, () => castSlot(L, expr), () => L.lowerExpr(expr.expression));
     const filled = mapIntoTuple(L, expr.type, inner);
     if (filled !== null) return filled;
     if (inner.type.kind !== "dyn" && inner.type.kind !== "jsval") {

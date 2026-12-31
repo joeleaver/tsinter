@@ -53,6 +53,9 @@
  * module must load, as one of a later lift must (below). If both fail, the
  * program says what the first build says, its last answer included where that
  * was built without the newest lift (below).
+ * There is at most ONE second whole build. A further lift that needs one goes on
+ * in it together with this one, all that were asked for at once: a build for
+ * each, or for each combination, would multiply what a refused program costs.
  *
  * WHAT THE LATER WALKS AND THE SECOND BUILD MAY CHANGE. In the first build no
  * later walk runs for a program that the first walk lowers, also where its module
@@ -80,6 +83,9 @@
  * again without the newest lift (below): one more build for each such lift at
  * most. One that asked for the lists and fails without them is built twice, so
  * it can take all of that twice.
+ * So each later lift asked for costs a refused program at most 6 more rounds a
+ * build (one that builds 12) and one more whole build, and twice that with the
+ * second build.
  *
  * WHAT A ROUND LEAVES FOR THE NEXT. The passes keep some answers in module-level
  * tables (types/pass-memory.ts WalkTable), such as the types too large to map.
@@ -171,6 +177,7 @@ const OWN_TYPES = "types of own modules";
 const FIELD: Lift = "field of the records left";
 const GETTER: Lift = "getter for a method";
 const SEARCH: Lift = "search for a dynamic value";
+const KEYS: Lift = "keys of a spread in a map slot";
 const MAP_FILL: Lift = "map result that fills a tuple";
 /** On for a whole build, in no round (the header). */
 const LISTS: Lift = "list under a tuple type";
@@ -191,7 +198,7 @@ export const ROUNDS: readonly Round[] = [
 ];
 
 /** The lifts that came after the rounds. */
-export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer", MAP_FILL];
+export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer", KEYS, MAP_FILL];
 
 /** The lifts whose walks have no say in what a refused program says (the
  * header). */
