@@ -18,7 +18,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
 import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
 import { noteLostDefault } from "../keep-default.js";
-import { intoArm, observedDefault } from "../nullish-default.js";
+import { observedDefault } from "../nullish-default.js";
 import { probeLower } from "./probes.js";
 import { defaultInSlotMap, fillsMapSlot } from "./slot-map.js";
 import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from "./carried-tests.js";
@@ -86,7 +86,7 @@ import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from ".
       // kept or lost as nullish-default.ts says.
       const whole = mayHoldSlotUndef(left) ? L.mapTypeOf(L.typeOf(expr)) : null;
       if (whole !== null && typeEquals(whole, left.type)) {
-        const right = intoArm(L, L.lowerExprExpecting(expr.right, left.type), left.type);
+        const right = L.lowerExprExpecting(expr.right, left.type);
         if (typeEquals(right.type, left.type)) {
           return bindOnce(L, left, loc, (read) => ({
             kind: "ternary", cond: isUndefExpr(read, false, loc), then: right, else_: read, type: left.type, loc,

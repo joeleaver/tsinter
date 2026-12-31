@@ -38,7 +38,7 @@ import { isUndefExpr, mayHoldSlotUndef } from "./exprs/undef-values.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
 import type { LowerSettings } from "./lowering-choice.js";
-import { literalDefault } from "./nullish-default.js";
+import { defaultInSlot, noteDropped } from "./nullish-default.js";
 import { MissingTests } from "./missing-tests.js";
 import { passValidBeside } from "./pass-valid.js";
 import { TupleArms } from "./tuple-arms.js";
@@ -60,6 +60,7 @@ export function noteLostDefault(L: Lowerer, node: ts.BinaryExpression, left: IrE
   // Of `(x ?? d) ?? e`, both answered by x's value, neither default alone is
   // the answer.
   L.lostDefaults.set(left, L.lostDefaults.has(left) ? null : node);
+  if (!L.droppedDefaults.has(left)) noteDropped(L, node, left);
 }
 
 /** `expr`, lowered from `node`, as a value of the type `slot` with the default
@@ -68,7 +69,7 @@ export function noteLostDefault(L: Lowerer, node: ts.BinaryExpression, left: IrE
 export function keepDefault(L: Lowerer, node: ts.Node, expr: IrExpr, slot: IrType): IrExpr | null {
   const lost = L.lostDefaults.get(expr);
   if (lost === undefined || lost === null || L.tupleArms.share) return null;
-  if (!isTuple(L, expr.type)) return literalDefault(L, node, expr, slot, lost);
+  if (!isTuple(L, expr.type)) return defaultInSlot(L, node, expr, slot, lost);
   if (!mayHoldSlotUndef(expr) || !takesTuple(L, expr.type, slot)) return null;
   const right = plainDefault(L, lost.right);
   if (right === null) return null;
@@ -90,6 +91,7 @@ export function keepDefault(L: Lowerer, node: ts.Node, expr: IrExpr, slot: IrTyp
       loc,
     }));
     L.keepsDefault = true;
+    L.droppedDefaults.delete(expr);
     return kept;
   } finally {
     L.lostDefaults.set(expr, lost);

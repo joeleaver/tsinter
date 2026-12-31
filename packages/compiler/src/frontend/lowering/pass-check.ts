@@ -87,6 +87,7 @@ export function describePass({ emit, result }: LoweredPass): Map<string, string>
     emitterFamilies: emit.emitterStaticRetry,
     missedBodies: emit.missedEdges,
     classQuestion: emit.answeredClassQuestion,
+    droppedDefaults: [...emit.droppedDefaults.values()],
   };
   for (const [name, value] of Object.entries(asked)) parts.set(name, describe(value));
   return parts;

@@ -118,7 +118,7 @@ function setUpOf(r: LowerResult): string {
 
 /** Is `crossed` at least as whole as `baseline` (the header)? One the
  * baseline refuses is more. */
-function asWhole(crossed: LowerResult, baseline: LowerResult): boolean {
+export function asWhole(crossed: LowerResult, baseline: LowerResult): boolean {
   if (crossed.module === null) return false;
   if (baseline.module === null) return true;
   const c = crossed.wholeProgram;
@@ -136,7 +136,7 @@ function asWhole(crossed: LowerResult, baseline: LowerResult): boolean {
 /** The host functions a library module names to its host: a new one would
  * be an import the host does not have. (With a profile, they are the
  * profile's in every lowering.) */
-function hostNames(): string {
+export function hostNames(): string {
   return JSON.stringify((libHost()?.imports() ?? []).map((i) => `${i.module}.${i.name}`).sort());
 }
 

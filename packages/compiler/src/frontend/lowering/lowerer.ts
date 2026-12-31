@@ -46,6 +46,7 @@ import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
+import type { DroppedDefaults } from "./nullish-default.js";
 import { MissingTests } from "./missing-tests.js";
 import { RefusalLifts } from "./refusal-lifts.js";
 import { MapFills } from "./containers/map-fills.js";
@@ -116,6 +117,9 @@ export class Lowerer extends LowererTypeState {
   readonly keptDefaults: KeptDefaults;
   readonly lostDefaults = new WeakMap<IrExpr, ts.BinaryExpression | null>();
   keepsDefault = false;
+  /** LowererMode.wideDefaults, and the defaults this pass dropped. */
+  readonly wideDefaults: boolean;
+  readonly droppedDefaults: DroppedDefaults = new Map();
   /** The slots being filled, by the expression whose value goes in; none in a
    * lowering without the lift (exprs/slot-map.ts). */
   readonly slots = new Map<ts.Expression, Slot>();
@@ -272,6 +276,7 @@ export class Lowerer extends LowererTypeState {
     this.ambientUnions = mode.ambientUnions ?? new AmbientUnions(false);
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
     this.keptDefaults = mode.keptDefaults ?? new KeptDefaults(false);
+    this.wideDefaults = mode.wideDefaults ?? false;
     this.refusalLifts = mode.refusalLifts ?? new RefusalLifts();
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();

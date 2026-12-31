@@ -16,6 +16,7 @@ import { backendRefusalDiag, INVALID_MODULE_KIND, invalidModuleDiag } from "./ba
 import { frontendOrGate } from "./frontend.js";
 import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
+import { uncorrectedModules } from "./corrected-build.js";
 import { backendOptionRefusal } from "./backend-option.js";
 
 /** The whole pipeline: load → preflight → lower → validate → emit (the
@@ -77,9 +78,14 @@ function lowerExecutable(entryPath: string, opts: CompileOptions, added: AddedLo
 async function compileExecutable(entryPath: string, opts: CompileOptions, added: AddedLowerings): Promise<CompileResult> {
   const answer = lowerExecutable(entryPath, opts, added);
   if ("refused" in answer) return answer.refused;
-  const { lowered, sourceTexts } = answer;
-  noteAdded(added, lowered, () => sourceTexts);
+  const { sourceTexts } = answer;
+  noteAdded(added, answer.lowered, () => sourceTexts);
+  const lowered = answer.lowered.uncorrected ?? answer.lowered;
   if (lowered.module === null) return { ok: false, diagnostics: lowered.diagnostics, sourceTexts };
+  if (lowered !== answer.lowered) {
+    const corrected = await buildCorrected(entryPath, opts, answer.lowered, lowered, sourceTexts, added);
+    if (corrected !== null) return corrected;
+  }
   // The one without its kept defaults first (plainFirst): a failure of that
   // one is none of the defaults', and goes on below as if there were none.
   const plain = plainFirst(lowered);
@@ -102,6 +108,19 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, added:
   }
   // Refused again with its tuples shared: refused as it was without.
   return !built.ok && first.refusedAs !== undefined ? { ok: false, diagnostics: first.refusedAs, sourceTexts } : built;
+}
+
+/** The build of `lowered`, which has something put right, or null where that or
+ * `first`, without it, does not build (corrected-build.ts). */
+async function buildCorrected(entryPath: string, opts: CompileOptions, lowered: LowerResult, first: LowerResult, sourceTexts: Map<string, string>, added: AddedLowerings): Promise<CompileResult | null> {
+  try {
+    for (const r of uncorrectedModules(first)) if (!(await buildExecutable(entryPath, opts, r, sourceTexts, added, false)).ok) return null;
+    const built = await buildExecutable(entryPath, opts, lowered, sourceTexts, added);
+    return built.ok ? built : null;
+  } catch {
+    // Whatever it died of, the build of `first` answers.
+    return null;
+  }
 }
 
 /** The build of `without`, the program without the generic functions its `any`

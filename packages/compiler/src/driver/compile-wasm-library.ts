@@ -14,6 +14,7 @@ import { BUDGET_LEFT_EXPORT, BUDGET_SET_EXPORT } from "../backend/wasm/lib-budge
 import type { CompileOptions, WasmLibContract, CompileResult } from "./options.js";
 import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
 import { backendRefusalDiag, INVALID_MODULE_KIND, invalidModuleDiag } from "./backend-refusals.js";
+import { correctedBuilds } from "./corrected-build.js";
 import { frontendOrGate } from "./frontend.js";
 import { type LibraryEntry, setLibraryBoundary } from "./wasm-library-boundary.js";
 import { WASMLIB_IMPORT_CAPABILITY, WASMLIB_KIND_RE } from "./wasm-library-refusals.js";
@@ -103,11 +104,13 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
       }
       noteAdded(added, lowered, () => fe.sourceTexts());
       if (lowered.module === null) return fail(lowered.diagnostics);
-      plain = plainFirst(lowered);
+      const entry: LibraryEntry = { profile, host, exportNames, entryInfo, constants, entryLoc };
+      const first = lowered.uncorrected;
+      if (first !== undefined && !correctedBuilds(lowered, first, fe.sourceTexts(), (m) => setLibraryBoundary(m, entry).length === 0)) lowered = first;
+      plain = first === lowered || first === undefined ? plainFirst(lowered) : null;
       // (Of kept defaults that fail, the next module is the one without them.)
       took.genericValues = (plain ?? lowered).withoutGenericValues !== undefined;
       took.refusedAs = lowered.refusedAs ?? null;
-      const entry: LibraryEntry = { profile, host, exportNames, entryInfo, constants, entryLoc };
       // The one without its kept defaults first (plainFirst): a failure of
       // that one is none of the defaults'.
       if (plain !== null) {

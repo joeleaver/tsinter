@@ -6,6 +6,7 @@ import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
 import type { KeptDefaults } from "./keep-default.js";
+import type { DroppedDefault } from "./nullish-default.js";
 import type { MissingTests } from "./missing-tests.js";
 import type { RefusalLifts } from "./refusal-lifts.js";
 import type { RestKeys } from "./rest-keys.js";
@@ -143,6 +144,12 @@ export interface LowerResult {
   withoutKeptDefaults?: LowerResult;
   /** The lowering loses a default that keep-default.ts looked at keeping. */
   lostDefaults?: boolean;
+  /** The `??`s whose left may be missing and whose default is dropped, and why
+   * (nullish-default.ts). */
+  droppedDefaults?: readonly DroppedDefault[];
+  /** Set on a module with something put right (correct-lowering.ts): the one it
+   * takes the place of. If either fails after the lowering, that one goes on. */
+  uncorrected?: LowerResult;
   /** Set on the module of a program that is refused with its tuples as
    * copies and was lowered again with them shared (tuple-arms.ts): the
    * first lowering's diagnostics, for a module refused after the lowering. */
@@ -212,6 +219,9 @@ export interface LowerOptions {
   ambientUnions?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
+  /** What the emitter does otherwise for the code of `second` that `first` has
+   * too (driver/corrected-build.ts), or null. */
+  emittedOtherwise?: (first: IrModule, second: IrModule) => string | null;
   /** How many of the later lifts there are (lowering-rounds.ts LATER, from its
    * start); left out, all. */
   laterLifts?: number;
@@ -280,6 +290,9 @@ export interface LowererMode {
   /** GH #1026 (keep-default.ts): does a `??` that would lose its default
    * keep it where it can? Left out, no. */
   keptDefaults?: KeptDefaults;
+  /** Does a `??` keep a default that makes its type wider than its left's
+   * (nullish-default.ts)? Left out, no. */
+  wideDefaults?: boolean;
   /** GH #1106 (types/own-modules.ts): are the types of a `declare module` block
    * whose module the program implements its own? Left out, no. */
   ownModules?: OwnModules;

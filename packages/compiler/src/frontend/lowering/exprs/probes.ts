@@ -97,13 +97,13 @@ import { asDynOperand } from "./unary.js";
     return e !== null && L.sharedDynamic ? asDynOperand(e) : e;
   }
 
-  export function probeLower(L: Lowerer, node: ts.Expression): IrExpr | null {
+  export function probeLower(L: Lowerer, node: ts.Expression, lower = (): IrExpr => L.lowerExpr(node)): IrExpr | null {
     const saved = L.diagSink;
     const captured: typeof L.diags = [];
     L.diagSink = captured;
     let result: IrExpr | null;
     try {
-      result = L.lowerExpr(node);
+      result = lower();
     } catch (e) {
       if (e instanceof PoisonError) {
         L.diagSink = saved;

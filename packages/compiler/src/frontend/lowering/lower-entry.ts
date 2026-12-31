@@ -220,8 +220,8 @@ function lowerNarrowed(
       const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested, generics, settings);
       const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
       // Refused with its lost defaults kept, the program is lowered without them
-      // (keep-default.ts): no other read changes for them.
-      if (r.module === null && unchecked.length === 0 && !settings.keptDefaults.on) back = narrowing.putBackFor(r.diagnostics);
+      // (keep-default.ts, nullish-default.ts): no other read changes for them.
+      if (r.module === null && unchecked.length === 0 && !settings.keptDefaults.on && !settings.wideDefaults) back = narrowing.putBackFor(r.diagnostics);
       if (back.size === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
     } finally {
       narrowing.dispose();
@@ -449,8 +449,9 @@ function lowerSetUp(
   }
   const { emit, dynArmSites, noSpec, exactSites } = outcome;
   // Only a program with such a use is compared with another lowering of it.
-  const compared = settings.ambientUnions.used || settings.keptDefaults.found;
-  const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
+  const droppedDefaults = [...emit.droppedDefaults.values()];
+  const compared = settings.ambientUnions.used || settings.keptDefaults.found || settings.wideDefaults || droppedDefaults.some((d) => d.curable);
+  const lowered = { ...outcome.result, ...(emit.keepsDefault ? { keptDefaults: true } : {}), ...(droppedDefaults.length > 0 ? { droppedDefaults } : {}) };
   const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings) } : lowered;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);

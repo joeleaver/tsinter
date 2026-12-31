@@ -36,19 +36,19 @@ export interface StoreStops {
 export function passValid(r: LowerResult): boolean {
   if (r.module === null) return false;
   const { module, storeStops } = r;
-  return valid(storeStops === undefined ? module
+  return validates(storeStops === undefined ? module
     : { ...module, functions: module.functions.filter((f) => !storeStops.names.has(f.name)) });
 }
 
 /** passValid where `base`, another lowering of the program, stops at every
  * keyed write `r` stops at: then those are not `r`'s doing. */
 export function passValidBeside(r: LowerResult, base: LowerResult): boolean {
-  return r.storeStops !== undefined && r.module !== null && stopsWithin(r.storeStops.writes, base.storeStops?.writes ?? []) ? valid(r.module) : passValid(r);
+  return r.storeStops !== undefined && r.module !== null && stopsWithin(r.storeStops.writes, base.storeStops?.writes ?? []) ? validates(r.module) : passValid(r);
 }
 
 /** A library's driver declares its host imports on the finished module, so
  * they are handed to the check here. */
-const valid = (module: IrModule): boolean => validateModule(module, libHost()?.imports()).length === 0;
+export const validates = (module: IrModule): boolean => validateModule(module, libHost()?.imports()).length === 0;
 
 /** Is each stop among `writes` known to be one of `base`, the writes of
  * another lowering? Only where both have one write at its place, in code that

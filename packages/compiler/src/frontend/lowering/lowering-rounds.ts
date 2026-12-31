@@ -170,12 +170,16 @@
  * of the compiler itself is no such word: an exception, an internal error
  * (SC9001), a module that does not load.
  *
- * Within a round the lowering makes all of its own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
+ * Within a round the lowering makes all of its own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts).
+ * The round that is the answer may be lowered once more, to put right what its
+ * module gets wrong (correct-lowering.ts). No round or walk hears of that. */
 import type * as ts from "../ts7/adapter.js";
+import type { IrModule } from "../../ir/nodes.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { lowerAgain } from "../lib-host.js";
 import { OwnModules } from "../types/own-modules.js";
 import { startWalkMemory } from "../types/pass-memory.js";
+import { corrected } from "./correct-lowering.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { RefusedWithoutThem } from "./own-module-types.js";
 import { type Lift, RefusalLifts } from "./refusal-lifts.js";
@@ -219,6 +223,8 @@ const OLDEST = 4;
 export interface RoundSettings {
   readonly ownModules: OwnModules;
   readonly refusalLifts: RefusalLifts;
+  /** Is this the round lowered once more (correct-lowering.ts)? */
+  readonly wideDefaults: boolean;
 }
 
 /** A round that ran to its end: its lowering, and what that asked for and did
@@ -503,7 +509,10 @@ export function lowerInRounds(
 ): LowerResult {
   const modules = new OwnModules(program, false);
   const lists = options.tupleLists;
-  const settingsOf = (on: readonly Switch[]): RoundSettings => ({
+  /** The switches each module was lowered with. */
+  const roundOf = new Map<IrModule, readonly Switch[]>();
+  const settingsOf = (on: readonly Switch[], wideDefaults = false): RoundSettings => ({
+    wideDefaults,
     ownModules: modules.again(on.includes(OWN_TYPES)),
     refusalLifts: new RefusalLifts([...on.filter((s) => s !== OWN_TYPES), ...(lists?.on === true ? [LISTS] : [])]),
   });
@@ -516,8 +525,10 @@ export function lowerInRounds(
     } finally {
       if (lists !== undefined && settings.refusalLifts.asked.has(LISTS)) lists.asked = true;
     }
+    if (result.module !== null) roundOf.set(result.module, on);
     return { result, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
   }, options.dynamic === true);
-  // Here every round is refused, and none has run again for what to say.
-  return tried.built ?? tried.refusal();
+  const { built } = tried;
+  // Without it, every round is refused, and none has run again for what to say.
+  return built === null ? tried.refusal() : corrected(options, built, () => lower(settingsOf(roundOf.get(built.module!)!, true)));
 }
