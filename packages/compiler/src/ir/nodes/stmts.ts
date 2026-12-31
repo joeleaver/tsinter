@@ -107,7 +107,8 @@ export type IrStmt =
        * in sloppy code too): "add" for a new field, "redefine" for a field a
        * base already has. With `seedOnly`, the define of a field that has no
        * initializer: the integrity pass (frontend/lowering/integrity-writes.ts)
-       * turns it into its check or drops it, so no backend sees one. */
+       * turns it into its check, the node that marks the field as defined
+       * (class-message-steps.ts), both or neither, so no backend sees one. */
       define?: "add" | "redefine"; seedOnly?: true; loc: SrcLoc }
   /** Record field write `r.f = v` — mirrors `fieldSet` exactly (evaluation
    * order obj then value; old value released; refcounted new value moved

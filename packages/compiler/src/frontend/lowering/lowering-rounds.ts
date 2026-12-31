@@ -335,7 +335,7 @@ export const roundsWith = (forms: readonly Lift[]): readonly Round[] => {
 export const ROUNDS: readonly Round[] = roundsWith(NEW_FORMS);
 
 /** The lifts that came after the rounds, each on in walks of its own. */
-export const LATER: readonly Lift[] = ["search for a dynamic value", "type inside a NoInfer", "keys of a spread in a map slot", "map result that fills a tuple", "run-time key in a record of fixed fields"];
+export const LATER: readonly Lift[] = ["search for a dynamic value", "type inside a NoInfer", "keys of a spread in a map slot", "map result that fills a tuple", "run-time key in a record of fixed fields", "list of Sets or Maps"];
 
 const NO_FORMS: ReadonlySet<Switch> = new Set<Switch>([...BEFORE_FORMS.flat(), FILE_TYPES, ...LATER]);
 const isForm = (s: Switch): boolean => !NO_FORMS.has(s);

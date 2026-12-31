@@ -14,6 +14,7 @@ import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_OBJ, DYNTHEN_THEN, DYNTHEN_CATCH, DYNTHEN_FINALLY } from "../consts/layout.js";
 import { PROMISE_REACTION_METHODS, DYN_TEST_KINDS } from "../consts/surfaces.js";
+import { markDefined } from "../dyn/message-marks.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -525,6 +526,7 @@ export const exprDynFieldsPart = {
           code.localSet(next);
           this.dyn.boxNum(code, (c) => c.localGet(next));
           code.structSet(dynField.info.struct, dynField.index);
+          markDefined(code, dynField.info, e.field, o);
           code.localGet(e.prefix ? next : old);
           this.releaseScratch(F64, next);
           this.releaseScratch(F64, old);
@@ -562,6 +564,7 @@ export const exprDynFieldsPart = {
         else code.f64Sub();
         code.localTee(next);
         code.structSet(field.info.struct, field.index);
+        markDefined(code, field.info, e.field, o);
         if (this.errMirrorField(e.className, e.field)) {
           // GH #191 (errFieldSync, as fieldSet)
           code.localGet(o);

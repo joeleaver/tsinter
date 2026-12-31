@@ -30,7 +30,7 @@
  * code can raise a level every type crossing as a view is frozen too; a
  * dynamic copy takes the level, or stops by name where it cannot. */
 import * as ts from "../ts7/adapter.js";
-import { BOOL, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { BOOL, typeKey, VOID, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
 import { mayHoldSlotUndef } from "./exprs/undef-values.js";
@@ -39,6 +39,7 @@ import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
 import { tuplePairs } from "../../ir/tuple-pairs.js";
 import { presencePass } from "./integrity-presence.js";
+import { asksDefined } from "./class-message-steps.js";
 import { addIntegrityViews, dynIntegrityUse, guardViewAdds, viewSites } from "./integrity-views.js";
 import { cloneArguments, copyCarryingLevel, dynFrozenViews, type CopyCx } from "./integrity-crossing.js";
 import { guardArrayMutator, guardArraySet, guardSetLength, uncheckedBody, type ArrayGuardCx } from "./integrity-arrays.js";
@@ -220,7 +221,7 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
     const cond = (o: IrExpr, maybeUndef: boolean, op: WriteOp, field: string | null, k: IrExpr | null, loc: SrcLoc, overflowOnly?: true): IrExpr => {
       const p = o.type.kind === "object" && field !== null ? presence.presenceOf(o.type.className, field) : null;
       const site = { type: o.type, field, op, sloppy: sloppyAt(loc), ...(overflowOnly ? { overflowOnly } : {}), ...(p !== null ? { presence: p } : {}) };
-      const callee = writeHelper(L, site, loc);
+      const callee = writeHelper(L, site, presence, loc);
       const call: IrExpr = { kind: "call", callee, args: k === null ? [o] : [o, k], type: BOOL, loc };
       const base = or(not(leveled(o, loc), loc), call, loc);
       return maybeUndef ? or({ kind: "isUndef", operand: o, type: BOOL, loc }, base, loc) : base;
@@ -280,12 +281,16 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
       if (guarded.has(s)) return null;
       if (s.kind === "fieldSet" && s.seedOnly === true) {
         // An initializer-less field: nothing to store (allocation seeded
-        // it), only the define's check when the class is frozen.
+        // it), only the define's check when the class is frozen, and the
+        // note that the field is defined where V8's messages ask it.
         const t = target(s);
         guarded.add(s);
-        if (t === null) return [];
+        const noted: IrStmt[] = asksDefined(L, s.className, s.field)
+          ? [{ kind: "exprStmt", expr: { kind: "typedDefined", value: s.obj, set: 1, keep: 0, member: s.field, type: VOID, loc: s.loc }, loc: s.loc }]
+          : [];
+        if (t === null) return noted;
         // `this` in a constructor is never its slot's undefined.
-        return [{ kind: "exprStmt", expr: cond(s.obj, false, t.op, t.field, null, s.loc), loc: s.loc }];
+        return [{ kind: "exprStmt", expr: cond(s.obj, false, t.op, t.field, null, s.loc), loc: s.loc }, ...noted];
       }
       if (s.kind === "block" && s.writePrefix !== undefined) {
         const w = blockWrite(s.body.slice(s.writePrefix));

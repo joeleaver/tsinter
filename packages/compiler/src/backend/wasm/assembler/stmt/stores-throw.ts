@@ -6,6 +6,7 @@ import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr, WStmt } from "../../smb/wir.js";
 import { ANY_REF } from "../consts/layout.js";
+import { markDefined } from "../dyn/message-marks.js";
 import { emitRecordFieldInit, emitRecordFieldSet, recordHasField } from "../record/fields.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -180,7 +181,8 @@ export const stmtStoresThrowPart = {
         // `name` or `message` slot write records what it makes own
         // (errNameOwned after, errMessageWriting before).
         const mirrorField = this.errMirrorField(s.className, s.field);
-        const mirror = mirrorField || errSlot ? this.acquireScratch(this.classes.ref(field.info)) : -1;
+        const marked = field.info.marks?.has(s.field) === true;
+        const mirror = mirrorField || errSlot || marked ? this.acquireScratch(this.classes.ref(field.info)) : -1;
         this.walkExpr(s.obj);
         if (mirror >= 0) code.localTee(mirror);
         if (this.nodesLive && !errSlot) this.walkValue(s.value);
@@ -195,6 +197,7 @@ export const stmtStoresThrowPart = {
         }
         code.structSet(field.info.struct, field.index);
         if (mirror >= 0) {
+          markDefined(code, field.info, s.field, mirror);
           if (errSlot && s.field === "name") {
             code.localGet(mirror);
             code.call(this.dyn.errNameOwned());

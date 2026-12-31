@@ -62,7 +62,7 @@ const CARRIES: ReadonlySet<string> = new Set<Kind>([
   // missing here: it counts as a maker, and the lowering is refused for it.)
   "present",
   "fieldGet", "recordGet", "recordKeyGet", "recordOvfKeys", "recordOrder", "arrayGet", "arrayLit", "arrayNewLen", "mapNew", "setNew",
-  "upcast", "downcast", "arityWiden", "instanceOf", "typedIntegrity", "typedLevel", "tupleOpen", "tupleLength", "tupleCheck",
+  "upcast", "downcast", "arityWiden", "instanceOf", "typedIntegrity", "typedLevel", "typedDefined", "tupleOpen", "tupleLength", "tupleCheck",
   "unionWrap", "unionNarrow", "unionIsTag", "unionDisc", "unionKeyGet", "unionEq", "caughtNarrow", "caughtCheck",
   "awaitExpr", "awaitUnionExpr", "yieldExpr", "newPromise", "asyncDelegate", "promiseVoidWiden",
   // to and from dynamic values

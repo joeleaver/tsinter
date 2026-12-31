@@ -81,6 +81,9 @@ export interface TypeMapperCtx {
   /** A type that is or names a `NoInfer` found no mapping (namesNoInfer in
    * ts7/no-infer.ts). */
   noInferRefused?: () => void;
+  /** May a list hold Sets and Maps in this lowering (the refusal lift "list of
+   * Sets or Maps", GH #1176)? Asked only where one does; a no is noted. */
+  listOfCollections?: () => boolean;
   /** True for the STANDARD LIBRARY's files — the shipped ambient .d.ts or a
    * lib.*.d.ts bundled with typescript (program.isSourceFileDefaultLibrary).
    * Map/RegExp/Promise recognition needs declaration provenance: the name

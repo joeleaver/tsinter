@@ -16,11 +16,26 @@ import { foldNegation } from "../../../float-fold.js";
 import { isQuietNumber, isSureNumber, planSureNumbers, type SureNumbers } from "../../sure-numbers.js";
 import { emitNumberOfSlot, negatedNaNHelper } from "../../typed/required-args.js";
 import type { BytesElem } from "../../typedarrays.js";
+import type { PlainRecordInfo } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 /** An f64's sign bit. */
 const SIGN = BigInt.asIntN(64, 1n << 63n);
+
+/** A plain field whose key may be missing, of the record an expression reads
+ * it from or of the one in a local. */
+export type AskedField =
+  | { read: WExpr & { kind: "recordGet" } }
+  | { local: number; info: PlainRecordInfo; field: string; type: IrType };
+
+/** The field `undef.fieldAbsent` asks about: its argument is `isUndef` of the
+ * field's read (the frontend's plainFieldPresent). */
+export function askedField(arg: WExpr): AskedField {
+  const read = arg.kind === "isUndef" ? (arg.operand as WExpr) : null;
+  if (read?.kind !== "recordGet") throw new Error(`wasm emitter bug: undef.fieldAbsent asked of ${(read ?? arg).kind}, not of a record's field`);
+  return { read };
+}
 
 export const undefSlotUndefPart = {
   /* ── unit U: the undefined of a typed slot (SEMANTICS.md S119) ────────
@@ -170,7 +185,8 @@ export const undefSlotUndefPart = {
    * flags set it cannot tell, and stops. Where the marks are on only for the
    * crossing, the program without it has none and answers "present"
    * everywhere, so this does too until the crossing has begun, whatever the
-   * flags say (GH #1042). It is the flags' only reader. */
+   * flags say (GH #1042). It is the flags' only reader, called by
+   * emitFieldAbsent alone. */
   fieldAbsentHelper(): number {
     if (this.fieldAbsentFunc !== null) return this.fieldAbsentFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([I32], [I32]), "%w.undef.absent");
@@ -196,6 +212,25 @@ export const undefSlotUndefPart = {
     c.i32Const(1);
     this.mb.setBody(idx, [], c.bytes());
     return idx;
+  },
+
+  /** Is the key of the plain field missing? Leaves 0 or 1. Everything that
+   * asks does it here, in a module with the marks (undefMarksLive). */
+  emitFieldAbsent(this: Assembler, asked: AskedField, code: Code = this.fn.code): void {
+    let type: IrType;
+    if ("read" in asked) {
+      type = asked.read.type;
+      // (A string's undefined is its null value, as `isUndef` tests it.)
+      if (type.kind === "string") this.walkValue(asked.read);
+      else this.walkExpr(asked.read);
+    } else {
+      const { info, field } = asked;
+      type = asked.type;
+      code.localGet(asked.local);
+      code.structGet(info.struct, info.fieldIndex.get(field)!);
+    }
+    this.emitIsUndefOnStack(type, code);
+    code.call(this.fieldAbsentHelper());
   },
 
   /** The value of a plain record field is on the stack: note an explicit
@@ -404,6 +439,7 @@ declare module "../../emitter.js" {
     marksForCrossing: (typeof undefSlotUndefPart)["marksForCrossing"];
     crossingBegunGlobal: (typeof undefSlotUndefPart)["crossingBegunGlobal"];
     fieldAbsentHelper: (typeof undefSlotUndefPart)["fieldAbsentHelper"];
+    emitFieldAbsent: (typeof undefSlotUndefPart)["emitFieldAbsent"];
     emitNoteExplicitUndef: (typeof undefSlotUndefPart)["emitNoteExplicitUndef"];
     holesMadeGlobal: (typeof undefSlotUndefPart)["holesMadeGlobal"];
     emitConcatOperandsNaNFenced: (typeof undefSlotUndefPart)["emitConcatOperandsNaNFenced"];
