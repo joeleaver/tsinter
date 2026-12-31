@@ -240,6 +240,16 @@ function markFunction(fn: IrFunction, plainFields: ReadonlyMap<string, ReadonlyS
     return lacking.has(copy.shapeId);
   };
 
+  /** `if (<the key is missing>) …` on a shape whose records lack none does
+   * nothing, and costs nothing. */
+  const noMissingKey = (s: IrStmt): IrStmt | null => {
+    if (s.kind !== "if" || s.cond.kind !== "libCall" || !isQuestion(s.cond) || s.else_ !== null) return null;
+    const read = s.cond.args[0]!.kind === "isUndef" ? s.cond.args[0]!.operand : null;
+    if (read?.kind !== "recordGet" || lacking.has(read.shapeId)) return null;
+    assumed.add(read.shapeId);
+    return { kind: "block", body: [], loc: s.loc };
+  };
+
   /** A copy nothing takes. */
   const stray = (e: IrExpr, copy: KeyCopy): IrExpr => {
     const field = e.kind === "recordGet" ? e.field : "";
@@ -292,6 +302,8 @@ function markFunction(fn: IrFunction, plainFields: ReadonlyMap<string, ReadonlyS
       return fields === lit.fields ? lit : { ...lit, fields };
     }
     if (out["kind"] === "jsOp" && out["op"] === "objLit") return members(n as IrExpr & { kind: "jsOp" });
+    const unasked = noMissingKey(n as IrStmt);
+    if (unasked !== null) return unasked;
     const takes = taken || TAKES_COPIES.has(out["kind"] as string) || isQuestion(n as IrExpr);
     for (const key of Object.keys(out)) {
       if (key === "type" || key === "loc") continue;

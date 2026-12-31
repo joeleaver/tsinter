@@ -16,6 +16,9 @@
  * A key that a store of undefined creates late comes last in Node, and here
  * at its type's place (SEMANTICS.md S041). Where another key follows it there,
  * the store marks it late, and what lists the record's keys stops by name.
+ * A key created late with a real value costs its store nothing and leaves its
+ * mark at missing: that tells a key holding undefined that one listed before
+ * it came later, perhaps after it, and the listing stops there too.
  *
  * `lackingStruct` is the one way to the subtype. Code that leaves something out
  * because no record of a shape lacks a key asks `mayLack` first; where such a
@@ -107,6 +110,14 @@ function listedAfter(shape: IrRecordShape, field: string): IrRecordShape["fields
   const listed = recordOrderFields(shape);
   const at = listed.findIndex((f) => f.name === field);
   return at < 0 ? [] : listed.slice(at + 1);
+}
+
+/** The plain fields listed before `field` by the type's order alone: a key of
+ * theirs created after its own is out of its place. */
+function listedBefore(shape: IrRecordShape, field: string): IrRecordShape["fields"] {
+  if (shape.tuple === true || isArrayIndexKey(field)) return [];
+  const listed = recordOrderFields(shape);
+  return listed.slice(0, Math.max(0, listed.findIndex((f) => f.name === field))).filter((f) => isPlainField(f.type) && !isArrayIndexKey(f.name));
 }
 
 /** What a question wants to know of a plain field: is its key missing (0 or
@@ -329,22 +340,51 @@ export const recordLackingPart = {
     if (some === 0) c.i32Const(0);
   },
 
+  /** `%w.lack.place.<shape>.<field>`: (record) → the mark of a field that
+   * holds undefined, late too where a key listed before it was created since
+   * the record was made. */
+  lackingPlaceFn(info: RecordInfo, shape: IrRecordShape, field: string): number {
+    const before = listedBefore(shape, field);
+    if (before.length === 0) return this.lackingMarkFn(info, shape, field);
+    return this.lackingFn(`place.${shape.id}.${field}`, info, shape, [], [I32], (c, own, lack) => {
+      this.emitMark(c, info, own, lack, field);
+      c.i32Const(0);
+      c.i32Ne();
+      c.ifResult(I32);
+      this.emitMark(c, info, own, lack, field);
+      c.else_();
+      c.i32Const(KEY_LATE);
+      c.i32Const(0);
+      before.forEach((f, i) => {
+        this.emitMark(c, info, own, lack, f.name);
+        c.i32Const(KEY_MISSING);
+        c.i32Eq();
+        c.localGet(own);
+        emitRecordFieldGet(c, info, f.name);
+        this.emitIsUndefOnStack(f.type, c);
+        c.i32Eqz();
+        c.i32And();
+        if (i > 0) c.i32Or();
+      });
+      c.select();
+      c.end();
+    }, (c) => c.i32Const(0));
+  },
+
   /** `%w.lack.listed.<shape>.<field>`: (record) → is the key missing? It stops
    * at one out of its place. */
   lackingListedFn(info: RecordInfo, shape: IrRecordShape, field: string): number {
-    return this.lackingFn(`listed.${shape.id}.${field}`, info, shape, [], [I32], (c, own, lack) => {
-      this.emitMark(c, info, own, lack, field);
+    const place = this.lackingPlaceFn(info, shape, field);
+    return this.lackingFn(`listed.${shape.id}.${field}`, info, shape, [], [I32], (c, own) => {
+      c.localGet(own);
+      c.call(place);
       c.i32Const(KEY_LATE);
       c.i32Eq();
       c.ifVoid();
-      this.emitHasKeyAfter(c, info, shape, field, own);
-      c.ifVoid();
-      this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, `listing the keys of a record whose missing key '${field}' was created later, with undefined, is not supported yet (SEMANTICS.md S119 (i))`));
+      this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, `listing the keys of a record whose missing key was created later, out of its type's order, is not supported yet where its key '${field}' holds undefined (SEMANTICS.md S119 (i))`));
       c.end();
-      c.end();
-      this.emitMark(c, info, own, lack, field);
-      c.i32Const(KEY_MISSING);
-      c.i32And();
+      c.localGet(own);
+      c.call(place);
     }, (c) => c.i32Const(0));
   },
 
@@ -433,14 +473,12 @@ export const recordLackingPart = {
     this.emitIsUndefOnStack(type, code);
     code.ifResult(I32);
     code.localGet(rec);
-    if (question === "listed" && (listedAfter(shape, field).length > 0 || info.overflow !== null)) {
-      code.call(this.lackingListedFn(info, shape, field));
-    } else {
+    if (question === "listed") code.call(this.lackingListedFn(info, shape, field));
+    else if (question === "mark") code.call(this.lackingPlaceFn(info, shape, field));
+    else {
       code.call(this.lackingMarkFn(info, shape, field));
-      if (question !== "mark") {
-        code.i32Const(KEY_MISSING);
-        code.i32And();
-      }
+      code.i32Const(KEY_MISSING);
+      code.i32And();
     }
     code.else_();
     code.i32Const(0);
@@ -542,6 +580,7 @@ declare module "../../emitter.js" {
     emitMark: Part["emitMark"];
     lackingMarkFn: Part["lackingMarkFn"];
     emitHasKeyAfter: Part["emitHasKeyAfter"];
+    lackingPlaceFn: Part["lackingPlaceFn"];
     lackingListedFn: Part["lackingListedFn"];
     lackingStoredFn: Part["lackingStoredFn"];
     emitFieldAbsent: Part["emitFieldAbsent"];

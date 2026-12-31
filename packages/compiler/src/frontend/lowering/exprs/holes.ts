@@ -75,20 +75,21 @@ export function holeFencedArray(L: Lowerer, recv: IrExpr, what: string, loc: Src
  * lacks, and the slot's undefined cannot tell that from an explicit one;
  * the record does (backend/wasm/assembler/record/lacking.ts). Null where
  * the question does not arise. */
-export function plainFieldPresent(read: IrExpr, loc: SrcLoc, fn: IrKeyQuestion = "undef.fieldAbsent"): IrExpr | null {
-  if (!isPlainField(read.type)) return null;
-  return {
-    kind: "unary",
-    op: "!",
-    operand: { kind: "libCall", fn, args: [isUndefExpr(read, false, loc)], type: BOOL, loc },
-    type: BOOL,
-    loc,
-  };
+export function plainFieldPresent(read: IrExpr, loc: SrcLoc): IrExpr | null {
+  return negated(plainFieldMissing(read, loc), loc);
 }
+
+/** The same question the other way round. */
+export function plainFieldMissing(read: IrExpr, loc: SrcLoc, fn: IrKeyQuestion = "undef.fieldAbsent"): IrExpr | null {
+  return isPlainField(read.type) ? { kind: "libCall", fn, args: [isUndefExpr(read, false, loc)], type: BOOL, loc } : null;
+}
+
+const negated = (missing: IrExpr | null, loc: SrcLoc): IrExpr | null =>
+  missing === null ? null : { kind: "unary", op: "!", operand: missing, type: BOOL, loc };
 
 /** The same for a list of the record's keys, in the order of its type: a key
  * created out of that order stops by name. */
-export const plainFieldListed = (read: IrExpr, loc: SrcLoc): IrExpr | null => plainFieldPresent(read, loc, "undef.fieldUnlisted");
+export const plainFieldListed = (read: IrExpr, loc: SrcLoc): IrExpr | null => negated(plainFieldMissing(read, loc, "undef.fieldUnlisted"), loc);
 
 /** Does a record field read in a spread supply the key? An optional field
  * holding undefined does not, and a plain field answers through the

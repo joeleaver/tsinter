@@ -42,6 +42,7 @@ import {
   setHi,
   emptyOrder,
 } from "./ir.js";
+import { plainFieldMissing } from "../exprs/holes.js";
 import { testable, undefTest, orderedShape, orderFields, fastListed, fastPresent, lift } from "./shape.js";
 
 /** Statements adding field number `i` (an f64 expression, re-readable) to
@@ -195,9 +196,11 @@ export function orderNoteWrite(L: Lowerer, o: IrExpr, shapeId: string, field: st
       expr: { kind: "call", callee: writeHelper(L, shape, loc), args: [o, num(i, loc), t, t, num(isArrayIndexKey(field) ? 1 : 0, loc)], type: VOID, loc },
       loc,
     };
-    const has = fastPresent(f, o, shapeId, loc);
-    const off = not(isUndef(ordOf(o, shapeId, loc), loc), loc);
-    return [ifThen(has === null ? off : or(off, not(has, loc), loc), [call], loc)];
+    const off = ifThen(not(isUndef(ordOf(o, shapeId, loc), loc), loc), [call], loc);
+    // (A test of its own, which goes where no record of the shape lacks a key:
+    // backend/wasm/key-copies.ts.)
+    const missing = plainFieldMissing(getF(o, shapeId, f, loc), loc);
+    return missing === null ? [off] : [off, ifThen(missing, [call], loc)];
   }
   const vUndef: IrExpr = isUnitType(value.type)
     ? { kind: "boolLit", value: value.type.kind === "undefinedT", type: BOOL, loc }
