@@ -35,6 +35,7 @@ import { dynIterCursorPart } from "../src/backend/wasm/dynb/iter-cursor.js";
 import { dynTypedUrlPart } from "../src/backend/wasm/dynb/typed-url.js";
 import { dynRegexPart } from "../src/backend/wasm/dynb/regex.js";
 import { dynLinkedObjectsPart } from "../src/backend/wasm/dynb/linked-objects.js";
+import { dynKeyIndexPart } from "../src/backend/wasm/dynb/key-index.js";
 import { dynFuncPart } from "../src/backend/wasm/dynb/func.js";
 import { dynReceiverConstsPart } from "../src/backend/wasm/dynb/receiver-consts.js";
 import { dynViewsPart } from "../src/backend/wasm/dynb/views.js";
@@ -157,6 +158,7 @@ describe("the DynBuilder's parts", () => {
     ["dynTypedUrlPart", dynTypedUrlPart],
     ["dynRegexPart", dynRegexPart],
     ["dynLinkedObjectsPart", dynLinkedObjectsPart],
+    ["dynKeyIndexPart", dynKeyIndexPart],
     ["dynFuncPart", dynFuncPart],
     ["dynReceiverConstsPart", dynReceiverConstsPart],
     ["dynViewsPart", dynViewsPart],
