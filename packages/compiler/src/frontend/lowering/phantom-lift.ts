@@ -40,6 +40,7 @@ export function settlePhantoms(L: Lowerer, module: IrModule | null): void {
     if (!s.fields.some((f) => f.optional === true && names.has(f.name))) continue;
     const key = JSON.stringify(s.fields.map((f) => (names.has(f.name) ? f.name : [f.name, typeKey(f.type)])));
     if (seen.has(key)) {
+      // (No place: none of the refusals is known to be for it.)
       lifts.takes("phantom field");
       return;
     }

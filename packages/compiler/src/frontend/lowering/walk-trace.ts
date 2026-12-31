@@ -2,8 +2,10 @@
  * (lowering-walks.ts), for whoever works on the lifts. Off, nothing is printed,
  * and nothing is asked that is not asked anyway. A line has
  *
- *   the walk's number (from 1 in every whole build: the driver can make more
- *   than one), the lifts on in all of it, the outcome and the time;
+ *   the walk's number (from 1 in every lowering of the program: the driver can
+ *   make more than one), which whole build it is of, named by the lift that is
+ *   on for it (driver/kept-defaults-build.ts), the lifts on in all of it, the
+ *   outcome and the time;
  *   the rounds it lowered, by number, each with its refusals and its time (one
  *   that is missing was left out), and the time of what came after them, the
  *   step for the most part;
@@ -23,9 +25,10 @@ type EndOfWalk = (seen: readonly RoundSeen[], outcome: "built" | "refused" | "th
 const ms = (n: number): string => `${Math.round(n)} ms`;
 const listed = (all: readonly string[]): string => all.join("; ") || "none";
 
-/** The trace of one whole build, or null where it is off: called when a walk
- * begins, with the lifts on and the first round. */
-export function walkTrace(program: ts.Program): ((on: readonly Lift[], first: number) => EndOfWalk) | null {
+/** The trace of one lowering of the program, in the whole build with `whole` or
+ * in the first one, or null where it is off: called when a walk begins, with the
+ * lifts on and the first round. */
+export function walkTrace(program: ts.Program, whole: Lift | null): ((on: readonly Lift[], first: number) => EndOfWalk) | null {
   if (process.env.TSINTER_TRACE_WALKS !== "1") return null;
   const placed = ({ file, start }: SrcLoc): string => {
     const at = program.getSourceFile(file)?.getLineAndCharacterOfPosition(start);
@@ -46,7 +49,7 @@ export function walkTrace(program: ts.Program): ((on: readonly Lift[], first: nu
       }
       const others = new Set([...asked, ...seen.flatMap((r) => [...r.asked])].filter((s) => !lacked.has(s)));
       const rounds = seen.map((r) => `${r.round} ${r.end}${r.end === "refused" ? ` (${r.refusals})` : ""} ${ms(r.ms)}`);
-      process.stderr.write(`[walks] walk ${number}${first > 1 ? ` from round ${first}` : ""}: ${outcome} in ${ms(time)} | on: ${listed([...on])} | rounds: ${listed(rounds)}; after them ${ms(after)}` +
+      process.stderr.write(`[walks] walk ${number}${first > 1 ? ` from round ${first}` : ""}: ${outcome} in ${ms(time)} | whole build: ${whole ?? "first"} | on: ${listed([...on])} | rounds: ${listed(rounds)}; after them ${ms(after)}` +
         ` | lacked: ${listed([...lacked].map(([lift, at]) => `${lift} at ${[...at].join(", ")}`))} | asked for elsewhere: ${listed([...others])}\n`);
     };
   };

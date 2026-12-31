@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Lift } from "../src/frontend/lowering/refusal-lifts.js";
-import { compile } from "../src/index.js";
+import { analyze, compile } from "../src/index.js";
 import { build, nodeRun, outputOf, program, write } from "./implemented-module-programs.js";
 import { AS_BEFORE, BESIDE_SLOTS, BY_RULE, DYNAMIC, EV_DEFINED, EV_FROM_UNKNOWN, EV_GUARD, EV_IMPORT, EV_LIB, EV_MAIN, EV_SAVE, EV_TYPES, EV_TYPES_EXPORTED, GET, NB, NEAR, OTHERS, QUIET, STATIC, T, USES, WAYS } from "./phantom-field-programs.js";
 import { check, type Row } from "./two-lane-rows.js";
@@ -301,6 +301,20 @@ console.log(h.get("x"), h.tag, Object.values(N).length, B, out.join());`],
   }
 
   const ISSUE = `${T}\n${NB}\nconsole.log(f(N), f(B));`;
+  // With the phantom fields alone the first two lower to a module, which only the
+  // validator refuses.
+  test.each([
+    ["a list cast to a tuple", `const ls = ["k", "v"];\nconsole.log((ls as [string, string])[0]);`, false],
+    ["a list that a guard says is a tuple", `const isPair = (x: string[]): x is [string, string] => x.length === 2;\nconst ls = ["k", "v"];\nif (isPair(ls)) console.log(ls[1]);`, false],
+    ["nothing", "", true],
+  ])("coverage says what the build does, beside %s", async (name, use, builds) => {
+    const id = `analyzed-${name.replaceAll(" ", "-")}`;
+    const src = `${ISSUE}\n${use}`;
+    const now = await outcome(id, src);
+    expect("bytes" in now).toBe(builds);
+    const said = analyze(join(scratch, id, "main.ts"), { backend: "wasm" }).coverage.diagnostics;
+    expect(said.map((d) => [d.code, d.message, d.hint, d.loc.start])).toEqual("said" in now ? JSON.parse(now.said, (_, v) => v ?? undefined) : []);
+  }, 120_000);
   /** Each needs both forms. */
   const both: [form: Lift, use: string][] = [
     ["spread of a converted list", `${SPREAD}\nconsole.log(out.join());`],

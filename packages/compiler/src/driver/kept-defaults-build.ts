@@ -31,9 +31,10 @@
  * (the same header).
  *
  * AROUND ALL OF THAT, a program that fails every way may be built once or twice
- * more, all of it: with the lists under a tuple type compiled, if it has one (GH
- * #1318, frontend/lowering/refusal-lifts.ts says why no round of the lowering
- * does), and, if that gives nothing either, with the phantom fields
+ * more, all of it (WHOLE_BUILDS, which analyze.ts goes by too): with the lists
+ * under a tuple type compiled, if it has one (GH #1318,
+ * frontend/lowering/refusal-lifts.ts says why no round of the lowering does),
+ * and, if that gives nothing either, with the phantom fields
  * (LowerOptions.phantomFields, GH #1166), if two of its shapes differ in nothing
  * else. Both are asked for by the first of the whole builds. The lists come
  * first, as they are the older: what they build is the program it was before
@@ -42,9 +43,11 @@
  * alone, and with both on it could come out another. One that needs both stays
  * refused. A fourth build could give it, and every refused program that asks for
  * both would pay for that.
- * These are the only further whole builds: the builds without a crossing or a
- * kept default, from a later round, with the step, and without the newest lift
- * are parts of each of the three. They share nothing: each loads its program
+ * These are the only further whole builds, and the list is closed: one more is a
+ * decision for the project's lead, as every refused program that asks for it
+ * would pay for it. The builds without a crossing or a kept default, from a
+ * later round, with the step, and without the newest lift are parts of each of
+ * the three. They share nothing: each loads its program
  * anew, and what the passes remember hangs on that program (types/pass-memory.ts).
  * What the second or third gives must be a module that an engine takes, as the
  * forms can reach a mistake of the emitter's in lines that have nothing to do
@@ -52,6 +55,10 @@
  * whatever they say. So no build here ever takes the place of a program that was
  * given: each is made only after a failure of all before it, and one that fails
  * is dropped.
+ * Once a rule of the phantom fields has refused a module (lowering-rounds.ts
+ * ruledOut), the rest of that whole build gives none. So where later lifts are
+ * left out one at a time (lowering-walks.ts), one that could be left out after
+ * that stays on.
  *
  * COST: a whole build is one build from the first round, two for a crossing and
  * two for kept defaults, at most one from each round a failed module left, and
@@ -150,24 +157,43 @@ const succeeded = (end: End): boolean => "result" in end && end.result.ok;
 const broke = (end: End, rounds: RoundsBuild): boolean =>
   rounds.unloadable || "error" in end || (!end.result.ok && end.result.diagnostics.some((d) => d.code === "SC9001"));
 
-/** What a whole build has on in every lowering, and what its lowerings asked for
- * of that. */
+/** What a whole build has on in every lowering. */
+interface OnThroughout {
+  readonly lists: boolean;
+  readonly phantoms: boolean;
+}
+
+/** The whole builds of a program, in order (the header). At most three, which
+ * the type holds: DON'T ADD ONE, or widen the type for it, without the decision
+ * of the project's lead. A lift that needs a whole build shares one of these. */
+const WHOLE_BUILDS = [
+  { lists: false, phantoms: false },
+  { lists: true, phantoms: false },
+  { lists: false, phantoms: true },
+] as const satisfies readonly [OnThroughout, OnThroughout?, OnThroughout?];
+
+/** The whole builds to try, in order, after the first one failed: those with
+ * nothing on that its lowerings did not ask for. */
+export const furtherBuilds = (asked: OnThroughout): OnThroughout[] =>
+  WHOLE_BUILDS.slice(1).filter((on) => (asked.lists || !on.lists) && (asked.phantoms || !on.phantoms));
+
+/** One of them, and what its lowerings asked for. */
 type WholeBuild = Pick<AddedLowerings, "lists" | "phantoms">;
-const wholeBuild = (lists: boolean, phantoms: boolean): WholeBuild => ({ lists: { on: lists, asked: false }, phantoms: { on: phantoms, asked: false } });
+const wholeBuild = ({ lists, phantoms }: OnThroughout): WholeBuild => ({ lists: { on: lists, asked: false }, phantoms: { on: phantoms, asked: false } });
 
 /** The program, from the first whole build that gives it: the one without the
  * lists under a tuple type and the phantom fields, the one with the lists, the
  * one with the phantom fields (the header). `last`: how many rounds a walk has. */
 export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>, last = ROUNDS.length): Promise<CompileResult> {
-  const first = wholeBuild(false, false);
+  const first = wholeBuild(WHOLE_BUILDS[0]);
   const end = await buildRounds(build, first, last);
-  const others = [...(first.lists.asked ? [wholeBuild(true, false)] : []), ...(first.phantoms.asked ? [wholeBuild(false, true)] : [])];
+  const others = furtherBuilds({ lists: first.lists.asked, phantoms: first.phantoms.asked });
   if (!succeeded(end) && others.length > 0) {
     // The IR the failed build tells of, which the next ones write over.
     const irPath = "result" in end && !end.result.ok ? end.result.irPath : undefined;
     const ir = irPath === undefined ? null : await readFile(irPath);
-    for (const whole of others) {
-      const built = await buildRounds(build, whole, last);
+    for (const on of others) {
+      const built = await buildRounds(build, wholeBuild(on), last);
       if ("result" in built && built.result.ok) return built.result;
     }
     if (irPath !== undefined && ir !== null) await writeFile(irPath, ir);

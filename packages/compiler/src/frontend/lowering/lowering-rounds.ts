@@ -45,7 +45,8 @@
  * combination, would multiply what a refused program costs.
  * The second exception, the phantom fields (below), has a build of its own after
  * that one, the third and last. In one build with the lists it could change what
- * these build alone, and the other way round.
+ * these build alone, and the other way round. No lift gets another build
+ * without the decision of the project's lead (WHOLE_BUILDS there).
  *
  * WHAT THE LATER WALKS AND THE FURTHER BUILDS MAY CHANGE. In the first build no
  * later walk runs for a program that the first walk lowers, also where its module
@@ -631,11 +632,11 @@ export function lowerInRounds(
     return { built: said === undefined ? built : { ...built, refusedAs: said }, refusal: tried.refusal };
   };
 
-  const trace = walkTrace(program);
+  const trace = walkTrace(program, options.phantomFields === true ? PHANTOM : lists?.on === true ? LISTS : null);
   /** The same, with what its rounds came to. */
   const walk = (later: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void): Walked => {
     const seen: RoundSeen[] = [];
-    const told = trace?.([...later, ...(lists?.on === true ? [LISTS] : [])], first);
+    const told = trace?.([...later, ...always], first);
     const asked = new Set<Switch>();
     try {
       const walked = walkOnce(later, first, (met) => {
