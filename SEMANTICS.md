@@ -8127,10 +8127,11 @@ value, which only code reading the promise through `any` can see: a known bug (#
 difference; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
 `wasm-thenable-stops.test.ts` and `wasm-void-places.test.ts`.)
 An object spread that enters the slot of a map through a `?:`, `??`, `||` or `&&` whose type names not all its
-keys (`(c, v: object): Record<string, unknown> => c ? { ...v } : {}`) keeps only the named ones: a silent wrong
-answer, a known gap (#1323). A callable `then` is lost with them, and the object is no thenable. Only a program
-that is refused for this conversion is compiled with the keys kept, as in Node, and only where the place says
-which slot it fills (`exprs/slot-map.ts`): `m["x"] = c ? { ...v } : {}` loses them there too. A callable `then`
+keys (`(c, v: object): Record<string, unknown> => c ? { ...v } : {}`) keeps them all, as in Node, where the copy
+into the map can be made in the arms (`spread-arm-keys.ts`, #1432) or the program is refused for that copy and
+the place says which slot it fills (`exprs/slot-map.ts`). Elsewhere it keeps only the named ones: a silent wrong
+answer, a known gap (#1323), as in `m ?? { ...v }` with a typed `m`, or where a variable without a type holds the
+`?:` first. A callable `then` is lost with them there, and the object is no thenable. A callable `then`
 is kept with them, and the stop above applies. (Rows of `wasm-nullish-wider-default.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to

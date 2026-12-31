@@ -8,7 +8,8 @@
  *
  * And `c ? { ...v } : {}` and the like in the slot of a map (exprs/slot-map.ts,
  * #1323), in programs that are refused without that lift: the object keeps the
- * keys the checker's type `{}` does not name. */
+ * keys the checker's type `{}` does not name. In programs that build without it
+ * the copy into the map is made in the arms (spread-arm-keys.ts, #1432). */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -135,6 +136,50 @@ const h = (v: unknown, c: boolean): R | null => (typeof v === "object" && v !== 
 for (const v of vs) { const r = f(v); r["w"] = 2; console.log(r, f(v) === f(v), await g(v), h(v, true), h(v, false)); }
 console.log(vs);
 export {};`,
+  },
+  {
+    id: "guarded-spread-only-read",
+    src: `${SPREAD}
+const rec = (v: unknown): R => (typeof v === "object" && v !== null && !Array.isArray(v) ? { ...v } : {});
+const nest = (v: unknown, c: boolean): R => (c ? (typeof v === "object" && v ? { ...v, k: 1 } : {}) : { k: 2 });
+for (const v of vs) { const r = rec(v); console.log(r, r.b, Object.keys(r).join(), JSON.stringify(r)); for (const k in r) console.log(k); }
+for (const c of [true, false]) console.log(nest(vs[0], c));
+console.log(rec(parsed('{"b":1,"2":0,"a":null,"1":{"c":2}}')));`,
+  },
+  {
+    id: "guarded-spread-stored",
+    src: `${SPREAD}
+const on = (v: unknown): v is object => typeof v === "object" && v !== null;
+class C { r: R = on(vs[0]) ? { ...vs[0] } : {}; }
+const show = (r: R): void => console.log(r);
+const m: Record<string, R> = {};
+for (const v of vs) { m["x"] = on(v) ? { ...v } : {}; show(on(v) ? { ...v } : {}); const l: R[] = [on(v) ? { ...v } : {}]; console.log(m, l); }
+console.log(new C().r);`,
+  },
+  {
+    id: "guarded-spread-into-a-map-of-numbers",
+    src: `${SPREAD}
+const f = (v: unknown): Record<string, number> => (typeof v === "object" && v !== null ? { ...v } : {});
+console.log(f(parsed('{"x":1}')), f(4));`,
+  },
+  {
+    // One object for each evaluation, the arms run in Node's order, and an arm
+    // that is no literal is copied as it was.
+    id: "guarded-spread-beside-an-effect",
+    src: `${SPREAD}
+const log: string[] = [];
+const say = <T,>(s: string, x: T): T => { log.push(s); return x; };
+const e: {} = {};
+const f = (k: number): R => (say("c", k) === 0 ? { ...(say("v", vs[0]) as object) } : k === 1 ? say("e", e) : {});
+const g = (r: R, n: number): string => Object.keys(r).join() + n;
+console.log(g(f(0), say("n", 1)), g(f(1), 2), g(f(2), 3), log.join());`,
+  },
+  {
+    id: "guarded-spread-with-a-default",
+    src: `${SPREAD}
+const f = (v: unknown): R => (typeof v === "object" && v !== null ? { ...v } : undefined) ?? {};
+const g = (v: unknown): R => (typeof v === "object" && v !== null ? { ...v } : null) || { q: 2 };
+for (const v of vs) console.log(f(v), g(v));`,
   },
   {
     id: "defaulted-spread-in-a-map-slot",
