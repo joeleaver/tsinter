@@ -286,6 +286,15 @@ describe.each(["wasm", "wasm-native"] as const)("a default behind a tuple's cast
   }
 });
 
+/** A default of another type than its left's, in a generic function
+ * (frontend/lowering/nullish-default.ts). */
+const WIDER = (body: string): string => `const g = <X,>(b: X[]): void => { const v = b[0]; ${body} }; g<number>([]);`;
+describe.each(["wasm", "wasm-native"] as const)("a default that widens the type (%s)", (backend) => {
+  test("is kept", { timeout: 120_000 }, () => check({ id: "wider", src: WIDER('console.log(v ?? "none");') }, backend));
+  // The null would stop the program at the cast, which undefined passes.
+  test("is left out where the program could stop", { timeout: 120_000 }, () => check({ id: "wider-under-a-cast", src: WIDER("const w = v ?? null; const q = w as number; console.log(!q);") }, backend));
+});
+
 /** The program `src` built for `wasm`, under one name, as its bytes can hold it. */
 async function built(src: string): Promise<{ bytes: string }> {
   const dir = join(scratch, "program");

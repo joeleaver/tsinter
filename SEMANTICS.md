@@ -11042,8 +11042,8 @@ that holds undefined once the program has made a hole in a typed array
 that holds a real `undefined` in any dynamic array once it has made a
 typed hole anywhere: the cost of a typed array having no hole mark.
 
-(A `??` that used to lose its default keeps it now where S164 says so: a
-default with holes is then read, and stops here, where undefined went by.)
+(A `??` with a tuple on its left that used to lose its default keeps it now
+where S164 says so: a default with holes is then read, and stops here, where undefined went by.)
 
 (c) **`sort` moves a hole as `undefined`.** Node's sort leaves holes after
 the undefineds it moves to the end; here both are the element's undefined at
@@ -15959,7 +15959,8 @@ first two since this entry; before it S125 refused those programs.
   is undefined and not 5 (GH #1026), and so is `(list[0] as string |
   undefined) ?? 5` past the end of a `string[]`: wherever the cast hides an
   undefined and the default has another type than the left. With a tuple on the
-  left most such defaults are kept (below).
+  left most such defaults are kept, and with another left those of simple
+  programs (both below).
 - Deep equality matches a Map's object keys by reference and not by content:
   two Maps with the keys `{ a: 1 }` and `{ a: 1 }`, two objects, differ here
   and are equal in Node. It needs no tuple and no union. A program
@@ -16041,6 +16042,54 @@ A program that was refused without the default, for an `await` on the left of
 such a `??`, can build now. It has the known gaps of any program that builds,
 also with a value on the left: an exception from a call that has no test of its
 own (GH #1051) can surface in a later `try`, as it does with `z = d`.
+
+**A default of another type than its left is kept in a program that cannot
+stop.** In a generic function the type of a value does not say that it may be
+missing either, and without a cast:
+
+```ts
+const g = <X,>(b: X[]): void => { const v = b[0]; console.log(v ?? "none"); };
+g<number>([]); // none, as in Node
+```
+
+`v` is a number in the compiled body, and the default used to be dropped. The
+program is compiled without it as before and, where that drops such a default
+in a place that can take the wider type, once more with all of these kept. That
+is one more time at most, whatever number of `??`s there are. A place can take
+it if it is a union or dynamic slot, or only looks at the value: printing, text,
+`typeof`, a comparison with `null`, a condition.
+
+The second is used only if it cannot do worse. It has to build, by the same
+choices as the first. The emitter has to lay out values the same way. And **no
+place in the whole program may be able to stop it, or to go another way than
+Node's**, whether the value gets there or not: a default that is there now can
+reach code that undefined passed or never ran. Such places are
+
+- a cast or `!` that takes a union apart, but for undefined, unless a test of
+  the same constant stands around it. `const w = v ?? null; const q = w as
+  number; console.log(!q)` prints true in Node and here, for undefined passes
+  the cast. The `null` would stop it (S122);
+- any `try`;
+- dynamic values that are read, called or converted, `JSON.parse`,
+  `JSON.stringify` of more than a scalar, a format with `%`, `new Array(n)`,
+  `sort`, and every library call that nobody has found to be harmless.
+
+So these stay wrong, and nothing says so. Each line prints what stands behind
+it, for an empty `b: X[]` of a `<X,>` that is a number, with `v = b[0]`:
+
+```ts
+try { if ((v ?? null) === null) throw new Error("x"); console.log("no"); }
+catch { console.log("x"); }                          // no     Node: x
+const a: any = v ?? null; console.log(a === null);   // false  Node: true
+for (const q of new Array<X>(1)) console.log(q ?? "hole"); // undefined  Node: hole
+console.log("%s|", v ?? "x");                        // undefined|  Node: x|
+console.log(((v ?? "x") && 1) === 1);                // false  Node: true
+const w = v ?? { z: 1 }; console.log(w);             // undefined  Node: { z: 1 }
+```
+
+In the last three the place does not take the default, whatever else the program
+has: a format, an operand of `&&`, a record or array where the type parameter is
+a number. `??=` is not concerned: it tests its variable or member at run time.
 
 Through dynamic code it holds the same way: where S115 hands a typed slot
 the value a view stands for, the view of a tuple also fits a slot of its
