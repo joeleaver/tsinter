@@ -28,6 +28,23 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const dynPropIcPart = {
+  /** Is a read of this name the plain own-property read, covered neither by
+   * a prototype-member fence table nor by a special member's helper? */
+  plainPropName(name: string): boolean {
+    return !(
+      name === "constructor" ||
+      NUM_PROTO_METHOD_ARITY.has(name) ||
+      OBJECT_PROTO_MEMBERS.has(name) ||
+      ARRAY_PROTO_MEMBERS.has(name) ||
+      STRING_PROTO_MEMBERS.has(name) ||
+      BOOLEAN_PROTO_MEMBERS.has(name) ||
+      FUNCTION_PROTO_MEMBERS.has(name) ||
+      name === "__proto__" ||
+      name === "caller" ||
+      name === "arguments"
+    );
+  },
+
   /** The receiver is ALREADY on the stack — dispatches to the closed
    * prototype-member fence tables (protoFenceGetPropHelper) for a name
    * they cover, else the plain keyGet own-property read. Extracted from
@@ -43,17 +60,7 @@ export const dynPropIcPart = {
       code.call(this.ctorGetHelper(keepUndefined, false, loc));
       return;
     }
-    const needsProtoFence =
-      NUM_PROTO_METHOD_ARITY.has(name) ||
-      OBJECT_PROTO_MEMBERS.has(name) ||
-      ARRAY_PROTO_MEMBERS.has(name) ||
-      STRING_PROTO_MEMBERS.has(name) ||
-      BOOLEAN_PROTO_MEMBERS.has(name) ||
-      FUNCTION_PROTO_MEMBERS.has(name) ||
-      name === "__proto__" ||
-      name === "caller" ||
-      name === "arguments";
-    if (needsProtoFence) {
+    if (!this.plainPropName(name)) {
       code.call(this.protoFenceGetPropHelper(name));
       return;
     }
@@ -427,6 +434,7 @@ export const dynPropIcPart = {
 
 declare module "../../emitter.js" {
   interface Assembler {
+    plainPropName: (typeof dynPropIcPart)["plainPropName"];
     emitDynGetProp: (typeof dynPropIcPart)["emitDynGetProp"];
     newArgVec: (typeof dynPropIcPart)["newArgVec"];
     emitIcGet: (typeof dynPropIcPart)["emitIcGet"];

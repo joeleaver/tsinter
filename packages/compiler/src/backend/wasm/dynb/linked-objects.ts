@@ -434,6 +434,18 @@ export const dynLinkedObjectsPart = {
     c.end();
     c.end();
   },
+
+  /** %w.dyn.memberValue(recv, member) → what a read of memberLookup's
+   * member answers: itself, or its getter's answer (null with the getter's
+   * exception pending). */
+  memberValue(): number {
+    return this.cached("memberValue", [this.dynRef(), this.dynRef()], [this.dynRef()], (idx) => {
+      const c = new Code();
+      this.resolveCellInto(c, 0, 1, (x) => x.refNull(this.dynT()));
+      c.localGet(1);
+      this.mb.setBody(idx, [], c.bytes());
+    });
+  },
 } satisfies ThisType<DynBuilder> & PartMethods;
 
 declare module "../dyn.js" {
@@ -453,6 +465,7 @@ declare module "../dyn.js" {
     pushAccessorCell: (typeof dynLinkedObjectsPart)["pushAccessorCell"];
     protoOf: (typeof dynLinkedObjectsPart)["protoOf"];
     callGetter: (typeof dynLinkedObjectsPart)["callGetter"];
+    memberValue: (typeof dynLinkedObjectsPart)["memberValue"];
     objGetRaw: (typeof dynLinkedObjectsPart)["objGetRaw"];
     memberLookup: (typeof dynLinkedObjectsPart)["memberLookup"];
     objCreate: (typeof dynLinkedObjectsPart)["objCreate"];

@@ -554,6 +554,11 @@ export const exprCorePart = {
         // (strings unit S2: `s = c ? s + x : y + s` stays a node; walkExpr
         // has the flat twin).
         const arm = (x: WExpr): void => (this.nodesLive ? this.walkValue(x) : this.walkExpr(x));
+        const global = this.globalReadOf(e);
+        if (global !== null) {
+          this.emitGlobalRead(global, t, () => arm(e.else_));
+          return;
+        }
         this.walkCond(e.cond);
         this.openIfResult(t);
         arm(e.then);
