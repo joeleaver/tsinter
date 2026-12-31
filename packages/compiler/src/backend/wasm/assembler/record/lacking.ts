@@ -11,8 +11,9 @@
  * only used by its fields apart: `byField`, below). A store of undefined takes
  * the mark away; one of a value need not.
  *
- * Being of the subtype never means that a key is missing, and the subtype is
- * open: ask with a type test and the mark, never by comparing types.
+ * Being of the subtype never means that a key is missing, and the subtype may
+ * get subtypes of its own: ask with a type test and the mark, never by
+ * comparing types.
  *
  * A key created late comes last in Node, and here at its type's place, like
  * any other key of a record without an order of its own (SEMANTICS.md S041).
@@ -236,7 +237,10 @@ export const recordLackingPart = {
     if (made === undefined) {
       const words = Array.from({ length: markWords(shape) }, () => ({ storage: I32, mutable: true }));
       this.mb.openStruct(base);
-      made = this.mb.subStructType(`lacking:${base}`, [...this.mb.structFields(base), ...words], base, false);
+      // Final, so that asking a whole record is one comparison. Of an open type
+      // wasmtime asks a library function whenever the types differ: 3-5 ns a
+      // copy. Whoever extends it opens it (openStruct), for that shape alone.
+      made = this.mb.subStructType(`lacking:${base}`, [...this.mb.structFields(base), ...words], base);
       this.lacking.types.set(base, made);
     }
     return made;
