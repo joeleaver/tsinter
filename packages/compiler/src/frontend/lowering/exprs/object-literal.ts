@@ -355,7 +355,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
       }
     }
     // S119 (i): a spread copies keys, not values — a missing key stays
-    // missing in the copy, so its read notes no explicit undefined.
+    // missing in the copy, and a source that is undefined has no key at all.
     for (const prop of expr.properties) {
       if (!ts.isSpreadAssignment(prop)) continue;
       const at = locOf(prop);

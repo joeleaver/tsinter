@@ -79,17 +79,16 @@ const MAY_GROW: ReadonlySet<string> = new Set([
 ]);
 
 /** Is `crossed` emitted as `baseline` is, in what the emitter decides for a
- * module as a whole (LowerOptions.emitterGrowth)? The gates only `crossed`
- * has on, or null where it is not. What only a library's exports
+ * module as a whole (LowerOptions.emittedAsWhole)? What only a library's exports
  * reach is not seen here: its boundary is made after the lowering. Counting it
  * would leave out the crossing of an export that hands a typed array or a
  * structured clone to a global (the library row p5-ambient-union-kept), and no
  * library was found whose own code a gate turned on that way changes. A host
  * function its contract does not give fails the build, which falls back. */
-export function emitterGrowth(baseline: IrModule, crossed: IrModule): readonly string[] | null {
+export function emittedAsWhole(baseline: IrModule, crossed: IrModule): boolean {
   const [b, c] = [emissionGates(baseline), emissionGates(crossed)];
   const grown = [...c].filter((g) => !b.has(g));
-  return [...b].every((g) => c.has(g)) && grown.every((g) => MAY_GROW.has(g)) ? grown : null;
+  return [...b].every((g) => c.has(g)) && grown.every((g) => MAY_GROW.has(g));
 }
 
 /** Does the emitter change the module for a Map, Set, bigint or symbol that may
