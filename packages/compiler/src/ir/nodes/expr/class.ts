@@ -206,7 +206,12 @@ export type IrExprClass =
    * first thing `fn` does. (frontend/lowering/thenables/
    * dropped-arguments.ts, backend/wasm/assembler/promise/void-resolve.ts) */
   | { kind: "voidResolve"; op: "is" | "promise" | "with" | "vouched"; fn: IrExpr; executor?: IrExpr; type: IrType; loc: SrcLoc }
-  | { kind: "typedDefined"; value: IrExpr; set: number; keep: number; word?: number; guarded?: true; type: IrType; loc: SrcLoc }
+  /** The store into the presence word typedLevel's `defined` reads. With
+   * `member` (`set` 1, `keep` 0) it sets that field's mark instead, "the
+   * instance has this property", which V8's messages ask (GH #1317,
+   * backend/wasm/assembler/dyn/message-marks.ts): for a define that stores
+   * nothing, as a store into the field sets the mark by itself. */
+  | { kind: "typedDefined"; value: IrExpr; set: number; keep: number; word?: number; guarded?: true; member?: string; type: IrType; loc: SrcLoc }
   /** Array-extending interfaces (frontend/lowering/array-extras/): the
    * EXTRAS TABLE of the array or tuple `value` (borrowed), the dynamic
    * object holding its named properties, as a jsval: undefined while it

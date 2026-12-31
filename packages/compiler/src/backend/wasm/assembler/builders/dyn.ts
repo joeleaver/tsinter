@@ -217,7 +217,7 @@ export const buildersDynPart = {
             },
           }
         : {}),
-      ...(this.viewsLive ? { views: true as const } : {}),
+      ...(this.viewsLive ? { views: true as const, classViewText: () => this.classViewTextHelper() } : {}),
       ...(this.viewIntegLive ? { viewInteg: true as const } : {}),
       ...(this.viewInhLive ? { viewInh: true as const } : {}),
       ...(this.iterCursorsLive ? { iterCursors: true as const } : {}),

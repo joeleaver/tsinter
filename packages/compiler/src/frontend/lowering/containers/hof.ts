@@ -292,7 +292,7 @@ import { restPackAdapter } from "../rest-pack-adapter.js";
     }
     if (
       method === "map" &&
-      (fnRet.kind === "map" || fnRet.kind === "set" || fnRet.kind === "url" ||
+      (((fnRet.kind === "map" || fnRet.kind === "set") && L.typeCtx.listOfCollections?.() !== true) || fnRet.kind === "url" ||
         fnRet.kind === "searchParams" || fnRet.kind === "generator" || fnRet.kind === "caught" ||
         fnRet.kind === "stats" || fnRet.kind === "spawnRes" || fnRet.kind === "netSocket" ||
         fnRet.kind === "dgramSocket" || fnRet.kind === "testCtx" || fnRet.kind === "httpReq" ||

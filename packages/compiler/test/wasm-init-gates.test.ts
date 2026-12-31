@@ -14,8 +14,7 @@
  *   - a write in a branch no module here takes, in a method initAssembler
  *     calls, or in init.ts where it names a member reached elsewhere;
  *   - state only a closure or a `#private` field holds, or a WeakMap;
- *   - module-level state (setTrapHook and the like, which resetEmission in
- *     emitter.ts clears). */
+ *   - the emission's settings in codeb/state.ts (setTrapHook and the like). */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -138,7 +137,7 @@ const LIBRARY = module(
 function construct(mod: IrModule): { asm: Assembler; refused: string[] } {
   const refused: string[] = [];
   const refuse = (kind: string): void => void refused.push(kind);
-  return { asm: new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse, { bytesDyn: null, marks: null }), refused };
+  return { asm: new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse, { bytesDyn: null, marks: null, messageMarks: null }), refused };
 }
 
 /** What changed and is not listed, for a module of a kind that may also

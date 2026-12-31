@@ -55,9 +55,7 @@ import type {
   IrModule,
   SrcLoc,
 } from "../../ir/nodes.js";
-import { clearIcStats } from "./ic-stats.js";
-import { setFlatCrossing } from "./stringsb/flat.js";
-import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./codeb/state.js";
+import { resetEmissionState } from "./codeb/state.js";
 import { ModuleBuilder } from "./module.js";
 import { lowerResumableFunctions, type Refuse } from "./statemachine.js";
 import { resolveGivenPromises } from "./given-promises.js";
@@ -231,6 +229,7 @@ import { outputConsolePart } from "./assembler/output/console.js";
 import { fnEvalPatternsPart } from "./assembler/fn-eval/patterns.js";
 import { fnEvalValuesPart } from "./assembler/fn-eval/values.js";
 import { dynViewClassPart } from "./assembler/dyn/view-class.js";
+import { dynViewTextPart } from "./assembler/dyn/view-text.js";
 import { genValuesPart } from "./assembler/gen/values.js";
 import { closuresListenerIdentityPart } from "./assembler/closures/listener-identity.js";
 import { libCallIslandInspectPart } from "./assembler/expr/libcall/island-inspect.js";
@@ -294,23 +293,25 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
   fenceSourceTexts = sourceTexts ?? null;
   // Whether a dynamic value can be a byte array, and whether byte arrays
   // carry their class, is known only once the module is built
-  // (dynb/bytes-dyn.ts, codeb/bytes-marks.ts): where a first guess was wrong
+  // (dynb/bytes-dyn.ts, codeb/bytes-marks.ts), as is whether a message reads
+  // the marks of class fields (dyn/message-marks.ts): where a first guess was wrong
   // and mattered, it is built again. A `true` that came from a build stands:
   // the code it adds takes no maker away.
-  const guess: EmissionGuess = { bytesDyn: null, marks: null };
+  const guess: EmissionGuess = { bytesDyn: null, marks: null, messageMarks: null };
   try {
     for (;;) {
       const asm = assemble(mod, refuse, guess);
-      const { bytesDyn, bytesB: { marks } } = asm;
+      const { bytesDyn, messageMarks, bytesB: { marks } } = asm;
       const again = { bytesDyn: bytesDyn.misjudged && guess.bytesDyn !== true, marks: marks.misjudged && guess.marks !== true };
-      if (!again.bytesDyn && !again.marks) return asm.finish();
+      if (!again.bytesDyn && !again.marks && !messageMarks.misjudged) return asm.finish();
       if (again.bytesDyn) guess.bytesDyn = bytesDyn.made;
       if (again.marks) guess.marks = marks.needed;
-      resetEmission();
+      if (messageMarks.misjudged) guess.messageMarks = true;
+      resetEmissionState();
     }
   } finally {
     fenceSourceTexts = null;
-    resetEmission();
+    resetEmissionState();
   }
 }
 
@@ -336,16 +337,6 @@ function assemble(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assemble
   return asm;
 }
 
-/** Clears the module-level settings one emission installs. */
-function resetEmission(): void {
-  setTrapHook(null);
-  clearIcStats();
-  setCanonNaNFunc(null);
-  setFlatCrossing(null);
-  setCharsType(null);
-  resetZeroTailTypes();
-}
-
 /** The gates (init-gates.ts) that are on in an emission of `mod`, the host
  * functions it imports among them (without a library's boundary, whose imports are its
  * driver's to judge). */
@@ -353,9 +344,9 @@ export function emissionGates(mod: IrModule): Set<string> {
   const program = { ...mod };
   delete program.wasmLib;
   try {
-    return gatesOf(newAssembler(program, () => {}, { bytesDyn: null, marks: null }));
+    return gatesOf(newAssembler(program, () => {}, { bytesDyn: null, marks: null, messageMarks: null }));
   } finally {
-    resetEmission();
+    resetEmissionState();
   }
 }
 
@@ -372,18 +363,18 @@ export function emissionChoices(mod: IrModule, library: boolean): string | null 
     throw new WasmUnsupportedError(kind, loc);
   };
   try {
-    const asm = newAssembler(mod, refuse, { bytesDyn: null, marks: null });
+    const asm = newAssembler(mod, refuse, { bytesDyn: null, marks: null, messageMarks: null });
     if (!library) asm.run();
     const calls = asm.mod.functions.map((f) => [f.name, countCalls(f.body)]);
     return JSON.stringify(
-      [gatesOf(asm), asm.integrityLive, asm.extrasLive, asm.copyOriginLive, asm.mayThrow, asm.mayThrowMethods, asm.bytesDyn.made, asm.bytesB.marks.needed, calls, asm.pendingChecks],
+      [gatesOf(asm), asm.integrityLive, asm.extrasLive, asm.copyOriginLive, asm.mayThrow, asm.mayThrowMethods, asm.bytesDyn.made, asm.bytesB.marks.needed, asm.messageMarks.read, calls, asm.pendingChecks],
       (_key, v: unknown) => (v instanceof Set || v instanceof Map ? [...(v as Iterable<unknown>)].map((e) => JSON.stringify(e)).sort() : v),
     );
   } catch (e) {
     if (e instanceof WasmUnsupportedError) return null;
     throw e;
   } finally {
-    resetEmission();
+    resetEmissionState();
   }
 }
 
@@ -406,9 +397,9 @@ export function surveyWasmModule(mod: IrModule): string[] {
     seen.add(kind);
   };
   try {
-    assemble(mod, refuse, { bytesDyn: null, marks: null });
+    assemble(mod, refuse, { bytesDyn: null, marks: null, messageMarks: null });
   } finally {
-    resetEmission();
+    resetEmissionState();
   }
   return [...seen];
 }
@@ -614,6 +605,7 @@ installPart(Assembler, outputConsolePart);
 installPart(Assembler, fnEvalPatternsPart);
 installPart(Assembler, fnEvalValuesPart);
 installPart(Assembler, dynViewClassPart);
+installPart(Assembler, dynViewTextPart);
 installPart(Assembler, genValuesPart);
 installPart(Assembler, closuresListenerIdentityPart);
 installPart(Assembler, libCallIslandInspectPart);

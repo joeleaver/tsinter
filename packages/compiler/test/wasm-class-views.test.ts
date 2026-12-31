@@ -341,6 +341,53 @@ while (cur) { total += cur.v; cur = cur.next; }
 console.log(total, cur);`,
     fence: { text: /Cannot store null into a 'N' slot \(it holds only 'N' instances\)/, stdout: "" },
   },
+  {
+    id: "CV-NAME-01 C.name of a class under a quoted or number key, in a field, before ! or satisfies; its own static name wins (GH #1317)",
+    src: `const o = { "a-b": class { n = 1; }, 7: class { n = 1; }, "c-d": class { static get name() { return ""; } } };
+class H { static A = class { n = 1; }; static #B = class { n = 1; }; static b() { return H.#B.name; } }
+const C = class { n = 1; }!; const D = class { n = 1; } satisfies object;
+console.log(o["a-b"].name, o[7].name, JSON.stringify(o["c-d"].name), H.A.name, H.b(), C.name, D.name);`,
+  },
+  {
+    // class expression, generic, subclass, quoted key, static name, toString
+    // as a method, a setter and a field; one held as its base class
+    id: "CV-NAME-02 a message names an instance in a dynamic value as Node does, never by the compiler's own name (GH #1317)",
+    src: `const say = (x: any): void => { const l: any = [2, 1]; try { l.sort(x); } catch (e) { console.log((e as Error).message); } };
+class P { n = 1; } class G<T> { constructor(public v: T) {} } class Sub extends G<number> {}
+const V = class { n = 1; }; const W = class Inner { n = 1; }; const o = { "a-b": class { n = 1; } };
+class S { static name = "Q"; n = 1; } const T = class { toString() { return "t"; } };
+class Y { n = 1; set toString(v: any) {} } class F<T> { constructor(public v: T) {} toString = () => "f"; }
+say(new P()); say(new G(1)); say(new G("s")); say(new Sub(1)); say(new V()); say(new W()); say(new o["a-b"]());
+say(new S()); say(new T()); say(new Y()); say(new F(1));
+const held = (x: P): void => say(x); held(new P());
+const Late = class extends P { m = 2; }; held(new Late());`,
+  },
+  {
+    // a base's constructor names it before the field is there; undefined
+    // stored by an initializer, a pattern, a dynamic write and a parameter
+    id: "CV-NAME-03 a toString field counts in a message once it is defined, holding undefined too (GH #1317)",
+    src: `const say = (x: any): void => { const l: any = [2, 1]; try { l.sort(x); } catch (e) { console.log((e as Error).message); } };
+class B { n = 1; constructor() { say(this); } }
+class T extends B { toString = (): string => "t"; } class U extends B { toString: () => string = undefined!; }
+class N extends B { toString!: () => string; } class P extends B { constructor(public toString: () => string) { super(); say(this); } }
+class D { n = 1; declare toString: () => string; }
+const t = new T(); [t.toString] = [undefined!]; say(t); say(new U()); say(new N()); new P(undefined!);
+const d = new D(); say(d); (d as any).toString = undefined; say(d); console.log(d.n);`,
+  },
+  {
+    // a class expression, whose place gives it a name
+    id: "CV-NAME-04 a toString field holding a generic arrow stops a message by name, never answered from the class's name (GH #1317)",
+    src: `const say = (x: any): void => { const l: any = [2, 1]; try { l.sort(x); } catch (e) { console.log((e as Error).message); } };
+const X = class { n = 1; toString = <V>(...v: V[]): string => "g" + v.length; }; const x = new X(); console.log(x.toString(1, 2)); say(x);`,
+    fence: { text: /reading the method 'toString' \(compiled per call site/, stdout: "g2\n" },
+  },
+  {
+    id: "CV-NAME-05 the same for one a class expression inherits from a generic class (GH #1317)",
+    src: `const say = (x: any): void => { const l: any = [2, 1]; try { l.sort(x); } catch (e) { console.log((e as Error).message); } };
+class G<W> { constructor(public w: W) {} toString = <V>(...v: V[]): string => "g" + v.length; }
+const S = class extends G<number> { m = 1; }; const s = new S(1); console.log(s.toString(), s.w); say(s);`,
+    fence: { text: /reading the method 'toString' \(compiled per call site/, stdout: "g0 1\n" },
+  },
 ];
 
 interface Out {

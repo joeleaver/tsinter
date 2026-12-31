@@ -1,9 +1,9 @@
 /* The lifts a refused round lacked (frontend/lowering/refusal-lifts.ts
  * RefusalLifts.lacked), read off the trace of the walks (lowering/walk-trace.ts):
  * one program per lift that is refused for want of it. Not here: "type inside a
- * NoInfer" and "module implemented by a file", asked for without a place, "read
- * of a tested list", never asked for, and "list under a tuple type", whose use
- * gives invalid IR and no refusal. */
+ * NoInfer", "list of Sets or Maps" and "module implemented by a file", asked for
+ * without a place, "read of a tested list", never asked for, and "list under a
+ * tuple type", whose use gives invalid IR and no refusal. */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -386,6 +386,10 @@ export interface DynDeps {
    * index of the replaced prototype (typedarrays.ts withProto; written by
    * bytes-proto.ts, read by it and bytes-has.ts). */
   bytesProto?: number;
+  /** With `views`: `(d) -> str`, V8's text for a class instance's view, null
+   * where the view's label tells it; no function (null) where it does for
+   * every class of the module (assembler/dyn/view-text.ts). */
+  classViewText?: () => number | null;
   /** With `bytesProto`: the Object constructor held as a value, which a
    * replaced prototype's chain answers for `constructor`. */
   objectCtor?: () => number;

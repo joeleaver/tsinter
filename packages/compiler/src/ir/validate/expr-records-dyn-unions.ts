@@ -187,6 +187,9 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
           if (!Number.isInteger(v) || v < 0 || v >= 2 ** 30) err(`typedDefined ${what} ${v} out of range`, e.loc);
         }
         if (e.set === 0) err("typedDefined stores nothing", e.loc);
+        if (e.member !== undefined && e.value.type.kind === "object" && classes.get(e.value.type.className)?.fields.some((f) => f.name === e.member) !== true) {
+          err(`typedDefined marks '${e.member}', no field of class ${e.value.type.className}`, e.loc);
+        }
         if (e.word !== undefined && (!Number.isInteger(e.word) || e.word < 1)) err(`typedDefined word ${e.word}: a spill word is >= 1`, e.loc);
         break;
       }

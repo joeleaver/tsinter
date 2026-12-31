@@ -10,10 +10,11 @@
  *
  * ONLY WITH THE LIFT "keys of a spread in a map slot" (refusal-lifts.ts), that
  * is, in a program refused in every round without it. A program that builds
- * goes through the checker's type, and loses the keys silently: #1323 is open
- * for it. With them it can come to a stop where it has the right answer: at
- * `(r.b as string | undefined) ?? "d"` with a null in `b`, say. Without the lift
- * no slot is noted (`inSlot`), and nothing here changes the lowering.
+ * goes through the checker's type. Where a spread is copied into the map from
+ * that type, a pass over the finished program keeps its keys (GH #1432,
+ * spread-arm-keys.ts); what that pass leaves alone loses them silently, and
+ * #1323 is open for it. Without the lift no slot is noted (`inSlot`), and
+ * nothing here changes the lowering.
  *
  * WHERE. Only where the checker's type would end in that very map too, as a copy
  * of the keys it names (`landsIn`). What the program narrows or casts the map
