@@ -190,8 +190,11 @@ export interface IrRecordShape {
    * rest of a subclass instance copied it (frontend lowering/rest-keys.ts).
    * Never identity (the shape is still its declared fields'), last in
    * declaredOrder; diagnostics do not spell it, and a checked conversion
-   * fills it only with a value that fits. */
-  fields: { name: string; type: IrType; optional?: true; internal?: true; added?: true }[];
+   * fills it only with a value that fits.
+   * `lateOptional`: `optional` was set on a field first seen as required, so
+   * code lowered before may have stored undefined there without the record
+   * noting its key (S091 (c)): holding undefined, it may be present. */
+  fields: { name: string; type: IrType; optional?: true; lateOptional?: true; internal?: true; added?: true }[];
   /** A TUPLE shape (`[string, number]`): fields are exactly "0".."n-1" —
    * one per position, arity = fields.length. Same struct/RC/trace emission
    * as any record; the flag changes the SURFACE (literal-index access,

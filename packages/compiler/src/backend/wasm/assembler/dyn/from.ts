@@ -159,9 +159,10 @@ export const dynFromPart = {
           // literal) is no own key while it holds undefined, so it does not
           // cross; any other optional field crosses whatever it holds
           // (SEMANTICS.md S091), unless only the own keys are asked for: a
-          // record on the fast path stores no undefined under such a key.
+          // record on the fast path stores no undefined under such a key
+          // (one that turned optional late may).
           const absentWhenUndef = this.optionalUndefArmed(f) && f.type.kind === "union" &&
-            (ownKeys || this.unionDef(f.type.unionId).arms.every((a) => isUnitType(a)));
+            ((ownKeys && f.lateOptional !== true) || this.unionDef(f.type.unionId).arms.every((a) => isUnitType(a)));
           // S119 (i): a missing key is no own key on this side either.
           const plain = this.undefMarksLive && isPlainField(f.type);
           if (absentWhenUndef) {
