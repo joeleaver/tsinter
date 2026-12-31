@@ -35,12 +35,11 @@ const byDefault: <A, B = C2>(a: Ctor<A>, b: Ctor<B>) => string = ${SWAPPED} => a
 const g: Two = ${SWAPPED} => a.tag + b.tag;
 function through<P, Q>(a: Ctor<P>, b: Ctor<Q>): string { return g<P, Q>(a, b); }
 console.log(fewer<C1, C2>(1, C2), more<C1>(C2, C1), byDefault<C1>(C1, C2), through(C1, C2), through<C2, C1>(C2, C1));` },
-  { id: "TAO-04 parameters seen only in construct signatures, in unions and in a type predicate", src: `${K}type N = { n: number };
-const g: <A extends N, B extends N>(a: new () => A, b: new () => B) => string = <X extends N, Y extends N>(a: new () => Y, b: new () => X): string => new a().n + "|" + new b().n;
-const u: <A, B>(a: A | A[], b: B | B[]) => void = <X, Y>(a: Y | Y[], b: X | X[]): void => { const l: Y[] = Array.isArray(a) ? a : [a]; const m: X[] = Array.isArray(b) ? b : [b]; console.log(l, m); };
-const is: <A, B>(a: Ctor<A>, v: unknown) => v is B = <X, Y>(a: Ctor<Y>, v: unknown): v is X => a.tag === "one" && typeof v === "string";
-console.log(g<C1, C2>(C1, C2)); u<number, string>(1, ["x"]);
-const v: unknown = "s"; if (is<C1, string>(C1, v)) console.log(v.length);` },
+  { id: "TAO-04 parameters seen in a construct signature written out, in a union, in an optional parameter, and beside one of type unknown", src: `${K}const inline: <A, B>(a: { new (): A; tag: string }, b: { new (): B; tag: string }) => string = <X, Y>(a: { new (): Y; tag: string }, b: { new (): X; tag: string }): string => a.tag + b.tag;
+const union: <A, B>(a: Ctor<A>, b: Ctor<B> | undefined) => string = <X, Y>(a: Ctor<Y>, b: Ctor<X> | undefined): string => a.tag + (b === undefined ? "-" : b.tag);
+const optional: <A, B>(a: Ctor<A>, b?: Ctor<B>) => string = <X, Y>(a: Ctor<Y>, b?: Ctor<X>): string => a.tag + (b ? b.tag : "-");
+const beside: <A, B>(a: Ctor<B>, v: unknown) => string = <X, Y>(a: Ctor<X>, v: Y): string => a.tag + typeof v;
+console.log(inline<C1, C2>(C1, C2), union<C1, C2>(C1, C2), union<C1, C2>(C1, undefined), optional<C1, C2>(C1, C2), optional<C1, C2>(C1), beside<C1, C2>(C2, 5));` },
   { id: "TAO-05 casts to the type parameters, and one that no parameter mentions keeps its position", src: `const g: <A, B>(a: A, b: B) => void = <X, Y>(a: Y, b: X): void => { console.log(JSON.parse("5") as Y, JSON.parse('"s"') as X, a, b); };
 g<number, string>(1, "x");
 const free: <A, B>(a: A) => void = <X, Y>(a: Y): void => { console.log(JSON.parse("5") as X); };
