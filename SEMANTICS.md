@@ -11665,7 +11665,14 @@ module initializer) or provably cannot run while a copy handed to a
 parameter that never lets it go is alive (a function that call cannot
 reach, the call neither suspending nor calling into the runtime where program callbacks could run — an emitter, a stream, a promise). Loops, other calls and closures are not
 ordered, so it can refuse a program whose copy no run could observe (it
-never accepts one that could). A constructor's write to its own instance is
+never accepts one that could). A copy handed to a call is made once the
+later arguments have run, so it holds what they wrote (GH #1460): the
+arguments run in order, holding the originals. It is made before them, and
+misses their writes, where something in it could stop on what they wrote: a
+list, tuple or class instance inside the object, a list inside a list, a
+Record's values, a type that holds itself, an optional field both types have,
+a copy into a class, a checked value. A copy inside an argument (`f({ part: o }, g())`) is made in its place too.
+A constructor's write to its own instance is
 construction unless the constructor hands `this` away (a call, a closure
 capturing it); a write to another object is an ordinary write. A copy of a fresh value (a literal, a
 `new` whose constructor keeps `this` to itself, or — GH #118 — the result of
@@ -11727,7 +11734,17 @@ where JavaScript shares the object, and …") when the program could tell:
 - a write through the copy, or a write to the original (or anything a
   deep copy copied from it) while the copy is still held;
 - an identity test on the copy's type, or between dynamic values one of
-  which may be the copy;
+  which may be the copy; `v === null` and `v !== undefined` on a dynamic `v`
+  count as one, though no copy answers them differently, and the arguments of a
+  spread into a record with an index signature (`{ ...p }` as a `Record<string,
+  unknown>`) count as written, though it only reads them. A program refused with
+  both counted is compiled again without them (GH #1330), and that is used if
+  every operation in it is one this analysis knows to be counted or harmless
+  (`width-unseen.ts`); any other keeps the refusal, even where it stands only
+  in a generic function in an `any` slot (S165). It also stays where a value of
+  a recursive type is copied or crosses, however short the value, where a copy
+  made by a width copy is copied again, and where a part is copied without
+  being judged on its own;
 - on a dynamic side, a write counts when its receiver may be the copy
   (an in-crossing) or the value a copy was taken from (an out-crossing).
   "May be" is a unification over the program's dynamic values: bindings,

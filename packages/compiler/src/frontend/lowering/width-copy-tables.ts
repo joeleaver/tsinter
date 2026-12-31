@@ -5,11 +5,7 @@
 import { type IrExpr, type IrRecordShape, type IrType, typeKey } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 
-/** The interned width helpers: each builds a NEW value of its return type
- * from its one argument. */
-export const COPY_HELPER = /^%(rec\.width|obj\.width|cls\.width|arr\.width|tup\.arr|arr\.empty|rec\.capture)\.\d+$/;
-
-export const isCopyHelper = (name: string): boolean => COPY_HELPER.test(name);
+export { isCopyHelper } from "../../ir/copy-helpers.js";
 
 /** Lowering helpers that only move or test their arguments (re-tags,
  * narrows), the program's own lambdas, and the array HOF loops (they hand
@@ -69,6 +65,13 @@ export const PASS_THROUGH = /^%(undef\.(fence|recv|iter)|in\.undefrecv|u2\.exact
 export const PRINT_HELPER = /^%(util\.|assert\.)/;
 
 export const KEYS_HELPER = /^%(obj\.(keys|values|entries|hasOwn)\.|rec\.haskey\.|in\.)/;
+
+/** The merge a spread into a record with an index signature calls
+ * (containers/index-merge.ts): it writes none of its arguments. Its result
+ * holds their inner objects themselves, so an argument is no mere key
+ * listing (KEYS_HELPER): its use stays one that hands its parts on
+ * (width-uses.ts useOf). */
+export const MERGE_HELPER = /^%rec\.merge\.\d+$/;
 
 /** GH #132's own-key order bookkeeping (record-order/): it reads its
  * records' fields and keys to keep a record's order — part of the write
