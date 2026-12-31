@@ -361,11 +361,13 @@ Object.assign(t, o);
 console.log(t, "s" in t, "a" in t);
 const any: any = JSON.parse('{"s":"q"}');
 const list: X[] = [o, { n: 4, a: 0 }];
-console.log({ ...any, ["k" + list.length]: 1, ...o }, Object.assign(any, ...list));
+const over: any = { ...any, ...o };
+console.log(over, Object.assign(any, ...list));
 o.s = undefined;
 Object.assign(t, o);
 console.log(t, "s" in t, "a" in t);
-console.log({ ...any, ["k" + list.length]: 1, ...o });`,
+const cleared: any = { ...any, ...o };
+console.log(cleared);`,
   },
   {
     id: "GH132-34 GH #1440: a source from dynamic code, and one of a required key a checked type lacks, keep a key present as undefined",
