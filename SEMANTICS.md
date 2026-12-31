@@ -14577,24 +14577,19 @@ either a function or undefined: #<C>"), is named by V8's rule
 (`frontend/lowering/class-message-steps.ts`): `[object Object]` where it
 finds a `toString` that is not `Object.prototype`'s, else `#<C>`, `C` being
 the name of the class's declaration or place whatever a static `name` says.
-Where the text can still differ from Node's:
+A `toString` or `constructor` that is a field counts from when it is defined
+or first assigned, whatever it then holds, undefined included: each instance
+of a class with such a field records it, in a program that prints such a
+message (`backend/wasm/assembler/dyn/message-marks.ts`). Where the text can
+still differ from Node's:
 
-- JavaScript's `this.constructor = f`: Node names `f` (`#<f>`), or prints
-  `[object Object]` for a value that is no function. Here a frozen instance
-  prints the second where the field's type, or its dynamic value, says it is
-  no function, and an instance in a dynamic value where the field's type is
-  a string, an array or a record and nothing sets it to undefined. Any other
-  is named by its class;
-- a `toString` field whose slot cannot tell whether the instance has it (a
-  `declare`d one; one the constructor assigns that is no function, string,
-  array or record; any, if some write to a property `toString` in the
-  program may set undefined, `undefined!` included): an instance in a dynamic
-  value prints `[object Object]`, set or not, if the class it was held as
-  when it became dynamic has the field, and else the name of that class,
-  which can be a base of its own.
-
-Where neither rule settles the text, a class expression or a generic class
-can still show the compiler's own name for it (`#<cx10.>`).
+- JavaScript's `this.constructor = f`, once assigned: Node names `f`
+  (`#<f>`), or prints `[object Object]` for a value that is no function. Here
+  a frozen instance prints the second where the field's type, or its dynamic
+  value, says it is no function, and an instance in a dynamic value where the
+  field's type does. Any other is named by the class it is, or was held as
+  when it became dynamic, which can show the compiler's own name for a class
+  expression or a generic class (`#<cx10.>`).
 
 `C.name` of a class under a computed key is `""`, not the key, and a static
 accessor or method `name` is not what `C.name` answers. `console.log(c)` and

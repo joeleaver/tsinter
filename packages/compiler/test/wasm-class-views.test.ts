@@ -363,11 +363,16 @@ const held = (x: P): void => say(x); held(new P());
 const Late = class extends P { m = 2; }; held(new Late());`,
   },
   {
-    // the rule's look at every write of the program registers no class
-    id: "CV-NAME-03 a class with a toString field beside a generic class only code never run makes (GH #1317)",
-    src: `class T { toString = (): string => "t"; } class Box<V> { constructor(public v: V) {} get(): V { return this.v; } }
-function never(): void { const o = { b: new Box(1n) }; o.b = new Box(2n); }
-console.log(new T().toString(), new Box(1).get());`,
+    // a base's constructor names it before the field is there; undefined
+    // stored by an initializer, a pattern, a dynamic write and a parameter
+    id: "CV-NAME-03 a toString field counts in a message once it is defined, holding undefined too (GH #1317)",
+    src: `const say = (x: any): void => { const l: any = [2, 1]; try { l.sort(x); } catch (e) { console.log((e as Error).message); } };
+class B { n = 1; constructor() { say(this); } }
+class T extends B { toString = (): string => "t"; } class U extends B { toString: () => string = undefined!; }
+class N extends B { toString!: () => string; } class P extends B { constructor(public toString: () => string) { super(); say(this); } }
+class D { n = 1; declare toString: () => string; }
+const t = new T(); [t.toString] = [undefined!]; say(t); say(new U()); say(new N()); new P(undefined!);
+const d = new D(); say(d); (d as any).toString = undefined; say(d); console.log(d.n);`,
   },
 ];
 

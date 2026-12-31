@@ -22,8 +22,8 @@ export const dynViewTextPart = {
   /** `(d) -> str`: V8's text for the class instance view `d` holds, by its
    * class's steps (IrClassDef.messageSteps) and name; null for any other
    * view, for a class whose label says it right (labelMisnames), and where a
-   * step is "unsure". No such class: no function, and the module is what it
-   * would be without this part. The instance's RUN-TIME class
+   * step's text is a stand-in. No such class: no function, and the module is
+   * what it would be without this part. The instance's RUN-TIME class
    * decides, not the class whose factory made the view: that can be its
    * base's (a class expression registered after it). A class in a hierarchy
    * is told by its instance's vt, a standalone one by the view's type key,
@@ -46,11 +46,9 @@ export const dynViewTextPart = {
         c.i32Eq();
         c.ifVoid();
         const steps = meta.def.messageSteps ?? [];
-        const settled = steps.findIndex((s) => s.when !== "late");
-        for (const s of settled < 0 ? steps : steps.slice(0, settled)) this.lateMemberText(c, meta, s);
-        const last = settled < 0 ? undefined : steps[settled];
-        if (last?.when === "unsure") c.refNull(this.strType);
-        else this.pushStrLitInto(c, last?.text ?? messageText(messageClassName(meta.def)));
+        const settled = steps.findIndex((s) => s.when === "always");
+        for (const s of settled < 0 ? steps : steps.slice(0, settled)) this.definedMemberText(c, meta, s);
+        this.pushStrLitInto(c, steps[settled]?.text ?? messageText(messageClassName(meta.def)));
         c.return_();
         c.end();
       }
@@ -78,22 +76,22 @@ export const dynViewTextPart = {
     return idx;
   },
 
-  /** In that helper: answers for an instance of `meta` that something gave
-   * the step's member, read off the instance's own slot. */
-  lateMemberText(c: Code, meta: ClassMeta, { member, text }: IrMessageStep): void {
+  /** In that helper: answers for an instance of `meta` whose field, the
+   * step's member, is defined yet: its mark says so (message-marks.ts). */
+  definedMemberText(c: Code, meta: ClassMeta, { member, text, standIn }: IrMessageStep): void {
     const name = meta.def.name;
     const info = this.classes.info(name, undefined, true);
     if (info === null) return; // no emitted shape, so no instances
-    const at = info.fieldIndex.get(member);
-    const type = info.fieldType.get(member);
-    if (at === undefined || type === undefined) throw new Error(`class '${name}' has no '${member}' slot`);
+    this.messageMarks.read = true;
+    if (!this.messageMarks.live) return; // this module is built again, with marks
+    const mark = info.marks?.get(member);
+    if (mark === undefined) throw new Error(`wasm emitter bug: class '${name}' has no mark for '${member}'`);
     this.dyn.viewField(c, (x) => x.localGet(0), VIEW_TOKEN);
     c.refCast(info.struct);
-    c.structGet(info.struct, at);
-    this.emitIsUndefOnStack(type, c);
-    c.i32Eqz();
+    c.structGet(info.struct, mark);
     c.ifVoid();
-    this.pushStrLitInto(c, text);
+    if (standIn === true) c.refNull(this.strType);
+    else this.pushStrLitInto(c, text);
     c.return_();
     c.end();
   },
@@ -102,6 +100,6 @@ export const dynViewTextPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     classViewTextHelper: (typeof dynViewTextPart)["classViewTextHelper"];
-    lateMemberText: (typeof dynViewTextPart)["lateMemberText"];
+    definedMemberText: (typeof dynViewTextPart)["definedMemberText"];
   }
 }

@@ -301,33 +301,6 @@ function subclassesOf(L: Lowerer, className: string): ClassInfo[] {
   return out.sort((a, b) => b.depth - a.depth).map((x) => x.info);
 }
 
-/** Shows `write` every write of a property by name in the compiled program,
- * code never lowered included: `value` is what an `=` assigns, or null for
- * a write that can leave undefined whatever its operand is (a logical
- * assignment, a `delete`). */
-export function eachPropertyWrite(L: Lowerer, write: (name: string, value: ts.Expression | null) => void): void {
-  const nameOf = (n: ts.Node): string | null => {
-    if (ts.isPropertyAccessExpression(n)) return n.name.text;
-    if (ts.isElementAccessExpression(n) && ts.isStringLiteral(n.argumentExpression)) return n.argumentExpression.text;
-    return null;
-  };
-  const visit = (n: ts.Node): void => {
-    if (ts.isBinaryExpression(n)) {
-      const target = nameOf(n.left);
-      if (target !== null) {
-        const op = n.operatorToken.kind;
-        if (op === ts.SyntaxKind.EqualsToken) write(target, n.right);
-        else if (op === ts.SyntaxKind.QuestionQuestionEqualsToken || op === ts.SyntaxKind.BarBarEqualsToken || op === ts.SyntaxKind.AmpersandAmpersandEqualsToken) write(target, null);
-      }
-    } else if (ts.isDeleteExpression(n)) {
-      const target = nameOf(n.expression);
-      if (target !== null) write(target, null);
-    }
-    n.forEachChild(visit);
-  };
-  for (const sf of L.moduleOrder) sf.forEachChild(visit);
-}
-
 /** Property names some write in the compiled program may set to
  * `undefined` (a right-hand side whose type admits undefined or is
  * dynamic, a logical assignment, a `delete`), per Lowerer: a late
@@ -338,15 +311,35 @@ export function mayBeWrittenUndefined(L: Lowerer, name: string): boolean {
   let names = undefWritten.get(L);
   if (!names) {
     const found = new Set<string>();
+    const nameOf = (n: ts.Node): string | null => {
+      if (ts.isPropertyAccessExpression(n)) return n.name.text;
+      if (ts.isElementAccessExpression(n) && ts.isStringLiteral(n.argumentExpression)) return n.argumentExpression.text;
+      return null;
+    };
     const admitsUndef = (t: IrType | null): boolean => {
       if (t === null) return true;
       if (t.kind === "undefinedT" || t.kind === "jsval" || t.kind === "dyn" || t.kind === "void") return true;
       if (t.kind === "union") return (L.unions.get(t.unionId)?.arms ?? []).some((a) => admitsUndef(a));
       return false;
     };
-    eachPropertyWrite(L, (target, value) => {
-      if (value === null || admitsUndef(L.mapTypeOf(L.checker.getTypeAtLocation(value)))) found.add(target);
-    });
+    const visit = (n: ts.Node): void => {
+      if (ts.isBinaryExpression(n)) {
+        const target = nameOf(n.left);
+        if (target !== null) {
+          const op = n.operatorToken.kind;
+          if (op === ts.SyntaxKind.EqualsToken) {
+            if (admitsUndef(L.mapTypeOf(L.checker.getTypeAtLocation(n.right)))) found.add(target);
+          } else if (op === ts.SyntaxKind.QuestionQuestionEqualsToken || op === ts.SyntaxKind.BarBarEqualsToken || op === ts.SyntaxKind.AmpersandAmpersandEqualsToken) {
+            found.add(target);
+          }
+        }
+      } else if (ts.isDeleteExpression(n)) {
+        const target = nameOf(n.expression);
+        if (target !== null) found.add(target);
+      }
+      n.forEachChild(visit);
+    };
+    for (const sf of L.moduleOrder) sf.forEachChild(visit);
     names = found;
     undefWritten.set(L, names);
   }

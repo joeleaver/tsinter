@@ -8,12 +8,12 @@ import type { IrType, SrcLoc } from "./types.js";
  * text when the instance has it. */
 export interface IrMessageStep {
   member: "toString" | "constructor";
-  /** Which instances have it: all, on the class's or a base's "prototype" or
-   * in a field ("always"); "late": only once its assignment or initializer
-   * has run, so while its slot is not undefined; "unsure": the slot can't
-   * tell, or the text is not known. */
-  when: "prototype" | "always" | "late" | "unsure";
+  /** Which instances have it: all, on the class's or a base's prototype
+   * ("always"), or those whose field is "defined" yet. */
+  when: "always" | "defined";
   text: string;
+  /** The text is a stand-in: Node's names the function the member holds. */
+  standIn?: true;
   /** The text for a value that is no function, where only the value itself
    * tells (a dynamic `constructor`). */
   noFunction?: string;

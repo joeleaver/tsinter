@@ -93,7 +93,7 @@ function instanceName(L: Lowerer, o: IrExpr, c: ClassInfo, presence: PresenceTab
   const pick = (cond: IrExpr, then: IrExpr, else_: IrExpr): IrExpr => ({ kind: "ternary", cond, then, else_, type: STRING, loc });
   for (const { member, when, text, noFunction } of [...(c.def.messageSteps ?? [])].reverse()) {
     const type = c.fields.get(member);
-    if (when !== "prototype" && type === undefined) continue;
+    if (when === "defined" && type === undefined) continue;
     let has: IrExpr = str(text, loc);
     if (type !== undefined && noFunction !== undefined && noFunction !== text) {
       const self: IrType = { kind: "object", className: c.def.name };
@@ -102,7 +102,7 @@ function instanceName(L: Lowerer, o: IrExpr, c: ClassInfo, presence: PresenceTab
       has = pick({ kind: "dynTest", test: "function", value, type: BOOL, loc }, has, str(noFunction, loc));
     }
     if (out.kind === "strLit" && has.kind === "strLit" && out.value === has.value) continue;
-    const p = when === "prototype" ? null : presence.presenceOf(c.def.name, member);
+    const p = when === "always" ? null : presence.presenceOf(c.def.name, member);
     out = p === null ? has : pick(isProperty(o, p, loc), has, out);
   }
   return out;
