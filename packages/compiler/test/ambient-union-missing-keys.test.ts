@@ -2,8 +2,8 @@
  * every reader and every copy tells the two apart, as in Node. The AGV rows
  * do it in a program that an ambient union's crossing (S115, GH #1001) alone
  * gives a conversion from a dynamic value (GH #1042). */
-import { describe, test } from "vitest";
-import { checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { describe, expect, test } from "vitest";
+import { checkRow, type Row, runCrash, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("ambient-union-missing-keys");
 const LANES = ["wasm", "wasm-native"] as const;
@@ -12,6 +12,12 @@ const LANES = ["wasm", "wasm-native"] as const;
  * dynamic value. `g` is a use that some programs define and cross. */
 const DTS = "declare function f(x: unknown): { n: number } | number;\ndeclare const g: { n: number } | number;\n";
 const row = (id: string, body: string): Row => ({ id, files: { "g.d.ts": DTS, "main.ts": `/// <reference path="./g.d.ts" />\n${body}${CHECKS}` } });
+
+/** A program with a record that lacks its key `b`, and one that does not. */
+const plain = (id: string, body: string): Row => ({ id, files: { "main.ts": `type R = { a: string; b: string };
+const lacks = JSON.parse('{"a":"x"}') as R;
+const whole: R = { a: "1", b: "2" };
+${body}` } });
 
 /** A use whose argument alone checks a parsed record. */
 const CHECKS = `if (typeof f !== "undefined") {
@@ -98,9 +104,74 @@ console.log(s2);
 `),
   row("AGV-55 a record with an explicit undefined prints before and after a use crosses", `${DEFINE}${KEYED}${EXPLICIT}${USE}console.log(e);
 `),
+  plain("MK-1 a spread hands on that a key is missing, twice over, and with an explicit undefined elsewhere (GH #1421)", `const show = (r: R): void => {
+  const o = { ...r, z: 1 };
+  const again = { ...o };
+  console.log(o, Object.keys(again), "b" in o, JSON.stringify(again));
+};
+show(lacks);
+show(whole);
+show({ a: "1", b: undefined! });
+`),
+  plain("MK-2 a merge takes the earlier value where the later record lacks the key (GH #1429)", `const over = (d: R, o: R | undefined): void => {
+  const m = { ...d, ...o };
+  console.log(m, Object.keys(m));
+};
+over(whole, lacks);
+over(whole, undefined);
+over(lacks, lacks);
+over(lacks, { a: "1", b: undefined! });
+`),
+  plain("MK-3 a value that throws among the fields of a copy leaves nothing behind", `const boom = (on: boolean): string => {
+  if (on) throw new Error("no");
+  return "ok";
+};
+for (const on of [true, false]) {
+  try {
+    const o = { ...lacks, c: boom(on) };
+    console.log(o);
+  } catch (e) {
+    console.log((e as Error).message);
+  }
+}
+`),
+  plain("MK-4 a dynamic object made by a spread has no key the record lacks", `const d: any = { ...lacks };
+console.log(Object.keys(d), d, "b" in d);
+`),
+  plain("MK-5 a missing key created last, with a value or with undefined, is listed last", `const v = JSON.parse('{"a":"x"}') as R;
+v.b = "late";
+console.log(v, Object.keys(v));
+const u = JSON.parse('{"a":"x"}') as R;
+u.b = undefined!;
+console.log(u, Object.keys(u), "b" in { ...u });
+`),
+];
+
+/** Listing keys that were created out of the type's order. */
+const STOPS: Row[] = [
+  plain("MK-6 a key created with undefined before one that follows it in the type", `const r = JSON.parse('{"b":"x"}') as R;
+r.a = undefined!;
+console.log(Object.keys(r));
+`),
+  plain("MK-7 a key created with a value after one that follows it and holds undefined, seen through a copy", `const r = JSON.parse("{}") as R;
+r.b = undefined!;
+r.a = "v";
+console.log(Object.keys({ ...r }));
+`),
 ];
 
 describe("a missing key and a stored undefined", () => {
+  for (const r of STOPS) {
+    test(r.id, async () => {
+      for (const lane of LANES) {
+        const { node, got } = await runCrash(scratch, r, lane);
+        expect(node.exitCode, r.id).toBe(0);
+        expect(got.exitCode, r.id).not.toBe(0);
+        expect(got.stdout, r.id).toBe("");
+        expect(got.stderr, r.id).toContain("listing the keys of a record whose missing key was created later, out of its type's order");
+      }
+    });
+  }
   for (const r of AS_NODE) {
     test(r.id, async () => {
       for (const lane of LANES) await checkRow(scratch, r, lane);

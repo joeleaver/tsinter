@@ -79,7 +79,7 @@ export type AskedField =
   | { local: number; info: RecordInfo; shapeId: string; field: string; type: IrType };
 
 /** The field an IrKeyQuestion asks about: its argument is `isUndef` of the
- * field's read (the frontend's plainFieldPresent and dual-pass.ts's
+ * field's read (the frontend's plainFieldMissing and dual-pass.ts's
  * presenceHelper; key-copies.ts). */
 export function askedField(arg: WExpr): AskedField {
   const read = arg.kind === "isUndef" ? (arg.operand as WExpr) : null;

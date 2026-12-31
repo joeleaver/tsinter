@@ -26,8 +26,8 @@ import { fillsPlain, type KeyCopy, plainFieldsOf, visitCopies } from "./key-copi
 
 /** The ids of the shapes a record of which can lack the key of a plain field:
  * those told from the module, `known`, what is copied from either, and what
- * has the layout of one of them. A shape
- * without a plain field is never one. */
+ * has the layout of one of them. A shape without a plain field is never
+ * one. */
 export function shapesThatCanLackKey(mod: IrModule, known: Iterable<string> = []): ReadonlySet<string> {
   const shapes = new Map((mod.records ?? []).map((r) => [r.id, r]));
   const unions = new Map((mod.unions ?? []).map((u) => [u.id, u.arms]));
