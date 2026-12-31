@@ -87,8 +87,9 @@ const family = (name: string): string | undefined => /^%(.+)\.\d+$/.exec(name)?.
 /** What the scan asks of the lowering. */
 export type CarryFacts = Pick<Lowerer, "shapes" | "unions" | "carryCopies" | "carryAnchors" | "carryRests" | "carryLost" | "carrySites">;
 
-/** One copy the pass found: from the shapes `from` into `to`. */
-export interface CopyAt { from: string[]; to: IrType; fn?: IrFunction; lit?: CarryCopy; node?: Record<string, unknown>; gone?: true }
+/** One copy the pass found (`merged`: an Object.assign of several sources,
+ * made as a dynamic object and then checked into its type): from the shapes `from` into `to`. */
+export interface CopyAt { from: string[]; to: IrType; fn?: IrFunction; lit?: CarryCopy; node?: Record<string, unknown>; gone?: true; merged?: true }
 
 /** A helper that copies a value of a shape without fields. */
 export function helperCopy(fn: IrFunction, shapes: Shapes): CopyAt | null {
@@ -118,6 +119,7 @@ export function lossIn(L: CarryFacts, at: CopyAt, seen: (shapeId: string) => boo
   // A type with fields has no place for the other keys: only while nothing
   // reads the copy's keys does it not matter that they are missing.
   if (seen(to.id)) return "into a type with fields whose keys are read";
+  if (at.merged === true) return null;
   if (fam === "rec.width") return fits(at.to) ? null : "into a type no dynamic value converts to";
   if (fam === "obj.assign") return to.fields.every((f) => fits(f.type)) ? null : "into a type no dynamic value converts to";
   if (at.lit === undefined || !at.lit.simple) return "beside another spread";

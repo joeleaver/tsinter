@@ -115,7 +115,15 @@ export function carryingShapes(functions: readonly IrFunction[], L: CarryFacts):
       const kind = e["kind"] as string;
       const fills = (t: IrType): void => shapesIn(t, shapes, armsOf, filled, shown);
       const shows = (t: IrType): void => shapesIn(t, shapes, armsOf, shown, filled);
-      if (FILLS.has(kind)) fills(e["type"] as IrType);
+      if (FILLS.has(kind)) {
+        fills(e["type"] as IrType);
+        const v = e["value"] as IrExpr | undefined;
+        if (v?.kind === "seqExpr" && v.result.kind === "libCall" && v.result.fn === "dyn.assignAll") {
+          const from: string[] = [];
+          eachNode(v.stmts, (x) => { if (x["kind"] === "dynFrom") from.push(...shapeIds((x["value"] as IrExpr).type).filter((id) => canCarry(shapes.get(id)))); });
+          copies.push({ from, to: e["type"] as IrType, merged: true });
+        }
+      }
       else if (SHOWS.has(kind)) shows((e["value"] as IrExpr).type);
       else if (kind === "jsUnview" && e["takesNew"] !== undefined) fills(e["type"] as IrType);
       else if (kind === "genResume" && e["dropRead"] !== undefined) fills((e["dropRead"] as { valueT: IrType }).valueT);

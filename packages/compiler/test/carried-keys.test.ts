@@ -163,7 +163,7 @@ console.log("not reached");`,
     id: "GH1428-06 spread, rest and Object.assign keep them in a new object",
     entry: "main.ts",
     src: `${GET}const h = get('{"z":1,"b":{"y":1},"__proto__":3,"10":"t"}', {});
-const c = { ...h }; const { ...r } = h; const o = Object.assign({}, h); const p = Object.assign({}, { z: 0 }, h);
+const c = { ...h }; const { ...r } = h; const g = get('{"q":1,"b":2}', {}); const o = Object.assign({}, g); const p = Object.assign({}, g, get('{"r":1}', {}));
 console.log(c, r, o, p, JSON.stringify([c, o]), JSON.stringify(r));
 const box = { v: { ...h }, l: [{ ...h }] }; const any: unknown = { ...h };
 console.log(box, any, "z" in c, "no" in c);`,
