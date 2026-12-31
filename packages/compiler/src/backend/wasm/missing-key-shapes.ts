@@ -12,7 +12,11 @@
  *     or of undefined, which has no keys at all.
  *
  * Told from the module as the frontend made it, where a copied field still
- * stands in the literal it is copied into. */
+ * stands in the literal it is copied into.
+ *
+ * It is a guess made ahead of the emission, to save time: a shape it leaves
+ * out must be noticed where a key is left out or such a record is copied,
+ * never answered as if every key were there. */
 import { type IrExpr, type IrFunction, type IrModule, type IrStmt, type IrType, isUnitType } from "../../ir/nodes.js";
 import { presentLocals, provenPresent } from "../shared/may-throw.js";
 

@@ -23,22 +23,40 @@ async function lacking(id: string, main: string): Promise<string[]> {
   return [...shapesThatCanLackKey(mod)].map((shape) => names.get(shape)!).sort();
 }
 
-test("a checked value, what is nested in it, and copies of either; no other record", async () => {
-  expect(
-    await lacking(
-      "checked",
-      `interface In { m: number; s: string }
+/** `a,b,list` is checked with what it holds (`m,s`); `own` and what is
+ * copied from it are made by the program itself. */
+const checked = `interface In { m: number; s: string }
 interface Q { a: number; b: string; list: In[] }
 const q: Q = JSON.parse('{"a":1,"list":[]}');
-const copy = { ...q, z: 1 };
 const own = { x: 1, y: "s" };
 function ofOwn(): number {
   const v = { v: 1 };
   const both = { ...v, w: 2 };
   return both.w;
 }
-console.log(q.a, copy.z, own.x, ofOwn());
+`;
+
+test("a checked value, what is nested in it, and a copy of it; no other record", async () => {
+  expect(
+    await lacking(
+      "in-function",
+      `${checked}function ofChecked(): number {
+  const copy = { ...q, z: 1 };
+  return copy.z;
+}
+console.log(q.a, ofChecked(), own.x, ofOwn());
 `,
     ),
   ).toEqual(["a,b,list", "a,b,list,z", "m,s"]);
+});
+
+test("a copy that is a dynamic value, as here at module level, has no shape to be in the set", async () => {
+  expect(
+    await lacking(
+      "module-level",
+      `${checked}const copy = { ...q, z: 1 };
+console.log(q.a, copy.z, own.x, ofOwn());
+`,
+    ),
+  ).toEqual(["a,b,list", "m,s"]);
 });
