@@ -17,11 +17,12 @@ const b: Item[] = [];
 const WRITTEN = /SC1090 a '.*' value where '.*' is expected.* the slot would hold a COPY where JavaScript shares the object, and the program writes to /;
 
 defineRows("a spread push only reads its source (GH #1456)", [
-  { id: "read", entry: "main.ts", src: `${LISTS}b.push(...a);\nconsole.log(read(a[1]!), b.length);` },
+  { id: "read", entry: "main.ts", src: `${LISTS}const m = new Map<string, Item[]>();\nm.set("a", a);\nb.push(...a);\nb.push(...m.get("a")!);\nb.push(...(m.get("z") ?? []));\nconsole.log(read(a[1]!), b.length);` },
   { id: "concat", entry: "main.ts", src: `${LISTS}const c = b.concat(a);\nconsole.log(read(a[1]!), c.length);` },
   { id: "written-through-target", entry: "main.ts", src: `${LISTS}b.push(...a);\nkeep(a[0]!);\nb[0]!.n = 9;\nconsole.log(kept.n);`, refused: WRITTEN },
   { id: "written-through-concat", entry: "main.ts", src: `${LISTS}const c = b.concat(a);\nkeep(a[0]!);\nc[0]!.n = 9;\nconsole.log(kept.n);`, refused: WRITTEN },
   // The list itself was copied, and grows by the push.
   { id: "kept-list-grows", entry: "main.ts", src: `${LISTS}keepAll(b);\nb.push(...a);\nconsole.log(all.length);`, refused: WRITTEN },
-  { id: "converted", entry: "main.ts", src: `${LISTS}all.push(...(a as Base[]));\nconsole.log(all[0]!.n);`, refused: WRITTEN },
+  // The list was copied before the push: `all` holds the copies.
+  { id: "copied-list-pushed-on", entry: "main.ts", src: `${LISTS}const take = (l: Base[]): void => { all.push(...l); };\ntake(a);\na[0]!.n = 4;\nconsole.log(all[0]!.n);`, refused: WRITTEN },
 ]);

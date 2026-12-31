@@ -107,8 +107,8 @@ export interface DynAliasClasses {
 }
 
 /** Types that escaped values reach. What only the source of a spread push
- * reaches (GH #1456) counts too while its lift is off, and the first such
- * answer asks for the lift: so ask `has` last, once nothing else decides. */
+ * reaches (GH #1456) counts too while its lift is off, and an answer that rests
+ * on it asks for the lift: so ask `has` last, once nothing else decides. */
 export class ReachSet {
   /** `counts`: do those the pushed sources reach count? */
   constructor(readonly sure: Set<string>, readonly pushed: Set<string>, private readonly counts: () => boolean) {}

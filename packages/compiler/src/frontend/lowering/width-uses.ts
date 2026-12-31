@@ -70,8 +70,14 @@ export function handsOnElements(cx: WidthCx, e: IrExpr): boolean {
     case "call":
       if (PASS_THROUGH.test(e.callee)) return e.args[0] !== undefined && handsOnElements(cx, e.args[0]);
       return !isCopyHelper(e.callee) && transparentCallee(cx, e.callee);
+    case "mapIntrinsic":
+      return e.method === "get";
     case "unionNarrow":
+    case "unionWrap":
+    case "present":
       return handsOnElements(cx, e.value);
+    case "optChain":
+      return handsOnElements(cx, e.body);
     case "ternary":
       return handsOnElements(cx, e.then) && handsOnElements(cx, e.else_);
     case "logical":
