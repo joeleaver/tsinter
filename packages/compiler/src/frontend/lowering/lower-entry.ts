@@ -451,7 +451,9 @@ function lowerSetUp(
   // Only a program with such a use is compared with another lowering of it.
   const compared = settings.ambientUnions.used || settings.keptDefaults.found;
   const lowered = emit.keepsDefault ? { ...outcome.result, keptDefaults: true } : outcome.result;
-  const result = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings) } : lowered;
+  const whole = compared ? { ...lowered, wholeProgram: wholeProgramOf(outcome, generics, settings) } : lowered;
+  const misbound = settings.typeArguments.standing(emit, whole);
+  const result = misbound.length > 0 ? { ...whole, misbound } : whole;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);

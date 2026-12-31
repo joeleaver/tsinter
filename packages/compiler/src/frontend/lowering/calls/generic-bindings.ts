@@ -24,17 +24,42 @@ import type { GenericFnInfo } from "./generic-instances.js";
   }
 
 /** Type-parameter symbol → concrete IR type for one instantiation.
-   * Explicit type arguments bind first (typeArgumentSources says which goes
-   * where); the rest come from structurally matching each DECLARED param/return type (which mentions the type
+   * Explicit type arguments bind first; the rest come from structurally
+   * matching each DECLARED param/return type (which mentions the type
    * parameters) against the checker's INSTANTIATED one — the latter is the
    * former with the substitution applied, so the shapes are parallel by
    * construction. A type parameter left unbound only matters if the body
    * mentions it, where mapType fails and badType names the shape
-   * (carrying the instantiation context). */
+   * (carrying the instantiation context).
+   *
+   * Explicit type arguments bind by position, unless that is wrong
+   * (typeArgumentSources) and this lowering is to bind them rightly
+   * (type-argument-order.ts, GH #1438). */
   export function inferTypeParamBindings(L: Lowerer, expr: ts.CallExpression,
     info: GenericFnInfo,
     rsig: ts.Signature,
     tsBindings?: Map<ts.Symbol, ts.Type>,): Map<ts.Symbol, IrType> {
+    const args = expr.typeArguments;
+    const byPosition = bindTypeArguments(L, info, rsig, args, info.typeParams.map((_, i) => i), tsBindings);
+    if (args === undefined) return byPosition;
+    const from = typeArgumentSources(L, info, rsig);
+    if (from.every((j, i) => j === i || sameArgument(L, args[i], j === null ? undefined : args[j]))) return byPosition;
+    if (!L.typeArguments.bindsRightly(L, info, byPosition)) return byPosition;
+    tsBindings?.clear();
+    return bindTypeArguments(L, info, rsig, args, from, tsBindings);
+  }
+
+/** Are two type arguments of a call written, and one type? */
+  function sameArgument(L: Lowerer, a: ts.TypeNode | undefined, b: ts.TypeNode | undefined): boolean {
+    return a !== undefined && b !== undefined && L.checker.getTypeFromTypeNode(a) === L.checker.getTypeFromTypeNode(b);
+  }
+
+/** The bindings where own type parameter `i` takes the type argument
+   * `from[i]`, or none (null). */
+  function bindTypeArguments(L: Lowerer, info: GenericFnInfo, rsig: ts.Signature,
+    args: readonly ts.TypeNode[] | undefined,
+    from: readonly (number | null)[],
+    tsBindings: Map<ts.Symbol, ts.Type> | undefined,): Map<ts.Symbol, IrType> {
     const bindings = new Map<ts.Symbol, IrType>();
     const bind = (i: number, ta: ts.TypeNode | undefined): void => {
       const tp = info.typeParams[i];
@@ -46,20 +71,19 @@ import type { GenericFnInfo } from "./generic-instances.js";
         tsBindings?.set(tp, taT);
       }
     };
-    const args = expr.typeArguments;
-    const from = args === undefined ? [] : typeArgumentSources(L, info, rsig);
-    from.forEach((j, i) => {
-      if (j !== null) bind(i, args![j]);
+    if (args !== undefined) from.forEach((j, i) => {
+      if (j !== null) bind(i, args[j]);
     });
     unifySignatureBindings(L, info, rsig, bindings, tsBindings);
     // A parameter that no written argument belongs to, and that the walk above
-    // did not find: the wider walk, then its own position.
-    const open = info.typeParams.filter((tp, i) => i < from.length && !bindings.has(tp) && (from[i] === null || (from[i] !== i && args![from[i]!] === undefined)));
+    // did not find: the wider walk, then its own position. (None where each
+    // takes its position.)
+    const open = info.typeParams.filter((tp, i) => !bindings.has(tp) && (from[i] === null || (from[i] !== i && args?.[from[i]!] === undefined)));
     if (open.length > 0) {
       unifySignatureBindings(L, info, rsig, bindings, tsBindings, true);
       for (const tp of open) {
         const i = info.typeParams.indexOf(tp);
-        if (!bindings.has(tp)) bind(i, args![i]);
+        if (!bindings.has(tp)) bind(i, args?.[i]);
       }
     }
     bindDefaultTypeParams(L, info.typeParams, info.decl.typeParameters, bindings, tsBindings);

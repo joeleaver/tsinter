@@ -145,6 +145,7 @@ export function armGenericCall(L: Lowerer, expr: ts.CallExpression, info: Generi
   const loc = locOf(expr);
   const inst = widthInstance(L, armInfo, shapes, argTypes, ret, note, typeBindings);
   if (inst === null) return null;
+  L.typeArguments.calls(inst, typeBindings);
   const args = L.completeArgs(expr.arguments, inst.params, loc, expr);
   return { kind: "call", callee: inst.name, args, type: inst.returnType, loc };
 }

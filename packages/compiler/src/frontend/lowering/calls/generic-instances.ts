@@ -258,10 +258,12 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
             : "*";
         })
         .join(",");
-      return internGenericInstance(L, expr, info, params, returnType, () => bindings, {
+      const inst = internGenericInstance(L, expr, info, params, returnType, () => bindings, {
         extraKey: `@${litKey}`,
         tsBindings,
       });
+      L.typeArguments.calls(inst, bindings);
+      return inst;
     }
     return internGenericInstance(L, expr, info, params, returnType, (tsBindings) =>
       L.inferTypeParamBindings(expr, info, rsig, tsBindings),

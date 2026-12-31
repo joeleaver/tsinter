@@ -11,7 +11,11 @@
  * another module (keep-default.ts hasFallback), it is built first
  * (plainFirst), and the kept defaults are used only if it builds (GH #1387).
  *
- * Around both, a module that fails after the lowering may name a round of the
+ * Around both, a program whose explicit type arguments were put right (GH
+ * #1438, frontend/lowering/calls/type-argument-order.ts) and that fails with
+ * all of these is built again with them where they went by position.
+ *
+ * Around that, a module that fails after the lowering may name a round of the
  * lowering to go on from (frontend/lowering/lowering-rounds.ts says which do):
  * while there is such a round, the program is built again from it on. Where all
  * fail and a later lift had come on, the program is built as before there was
@@ -53,6 +57,8 @@ export interface AddedLowerings {
   readonly unions: AmbientUnionBuild;
   /** The same for the kept defaults. */
   readonly defaults: AmbientUnionBuild;
+  /** The same for the type arguments put right (GH #1438). */
+  readonly order: AmbientUnionBuild;
   readonly rounds: RoundsBuild;
   readonly lists: TupleLists;
 }
@@ -114,7 +120,7 @@ async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResu
   const buildFrom = async (rounds: RoundsBuild): Promise<End> => {
     let end: End;
     try {
-      end = { result: await buildAmbientUnions((unions) => buildAmbientUnions((defaults) => build({ unions, defaults, rounds, lists }))) };
+      end = { result: await buildAmbientUnions((order) => buildAmbientUnions((unions) => buildAmbientUnions((defaults) => build({ unions, defaults, order, rounds, lists })))) };
     } catch (error) {
       end = { error };
     }
@@ -138,17 +144,19 @@ async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResu
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; tupleLists: TupleLists; fromRound?: number; laterLifts?: number } =>
-  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, tupleLists: a.lists, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}), ...(a.rounds.laterLifts !== undefined ? { laterLifts: a.rounds.laterLifts } : {}) });
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; typeArguments: boolean; tupleLists: TupleLists; fromRound?: number; laterLifts?: number } =>
+  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, typeArguments: a.order.allowed, tupleLists: a.lists, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}), ...(a.rounds.laterLifts !== undefined ? { laterLifts: a.rounds.laterLifts } : {}) });
 
 /** Notes which of them the lowering has. */
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
   a.unions.crossed = lowered.ambientUnions === true;
   a.defaults.crossed = lowered.keptDefaults === true;
+  // For good: whatever this build goes on to, the one without it is left to try.
+  if (lowered.boundRightly === true) a.order.crossed = true;
   const next = lowered.nextRound ?? 0;
   if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
   a.rounds.refused = lowered.refusedBefore !== undefined ? { ok: false, diagnostics: lowered.refusedBefore, sourceTexts: sourceTexts() } : null;
-  a.rounds.mustLoad = lowered.lift !== undefined || a.lists.on;
+  a.rounds.mustLoad = lowered.lift !== undefined || a.lists.on || lowered.boundRightly === true;
   a.rounds.unloadable = false;
   a.rounds.driverSays = lowered.lift?.driverSays === true;
   if (lowered.lift !== undefined) a.rounds.older = Math.max(a.rounds.older ?? 0, lowered.lift.older);
