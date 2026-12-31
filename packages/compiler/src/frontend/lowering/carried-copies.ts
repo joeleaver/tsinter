@@ -82,10 +82,11 @@ export function noteArmSpread(L: Lowerer, e: ts.Expression): void {
 
 type Shapes = { get(id: string): IrRecordShape | undefined };
 const shapeOf = (t: IrType | undefined, shapes: Shapes): IrRecordShape | undefined => (t?.kind === "record" ? shapes.get(t.shapeId) : undefined);
-const family = (name: string): string | undefined => /^%(.+)\.\d+$/.exec(name)?.[1];
+/** The family of an interned helper: `rec.width` of `%rec.width.3`. */
+export const helperFamily = (name: string): string | undefined => /^%(.+)\.\d+$/.exec(name)?.[1];
 
 /** What the scan asks of the lowering. */
-export type CarryFacts = Pick<Lowerer, "shapes" | "unions" | "carryCopies" | "carryAnchors" | "carryRests" | "carryLost" | "carrySites">;
+export type CarryFacts = Pick<Lowerer, "shapes" | "unions" | "carryCopies" | "carryAnchors" | "carryRests" | "carryLost" | "carrySites" | "classes">;
 
 /** One copy the pass found (`merged`: an Object.assign of several sources,
  * made as a dynamic object and then checked into its type): from the shapes `from` into `to`. */
@@ -93,7 +94,7 @@ export interface CopyAt { from: string[]; to: IrType; fn?: IrFunction; lit?: Car
 
 /** A helper that copies a value of a shape without fields. */
 export function helperCopy(fn: IrFunction, shapes: Shapes): CopyAt | null {
-  const fam = family(fn.name);
+  const fam = helperFamily(fn.name);
   if (fam === undefined || (RECORD_COPIES[fam] ?? "carries") === "carries") return null;
   const params = fam === "obj.assign" ? fn.params.slice(1) : fn.params;
   const from = params.flatMap((p) => (p.type.kind === "record" && canCarry(shapes.get(p.type.shapeId)) ? [p.type.shapeId] : []));
@@ -106,7 +107,7 @@ export function lossIn(L: CarryFacts, at: CopyAt, seen: (shapeId: string) => boo
   if (at.gone === true) return "by a step that took the literal apart";
   if (at.to.kind === "jsval") return null;
   const to = shapeOf(at.to, L.shapes);
-  const fam = at.fn === undefined ? undefined : family(at.fn.name);
+  const fam = at.fn === undefined ? undefined : helperFamily(at.fn.name);
   const fits = (t: IrType): boolean => t.kind === "dyn" || canDynCheckTo(t, (id) => L.shapes.get(id), (id) => L.unions.get(id), true);
   if (to === undefined || to.tuple === true || (fam !== undefined && RECORD_COPIES[fam] !== "copies")) return "by a helper that reads fields only";
   if (canCarry(to)) return null;
@@ -126,36 +127,6 @@ export function lossIn(L: CarryFacts, at: CopyAt, seen: (shapeId: string) => boo
   const before = at.node!["fields"] as { name: string; value: IrExpr; drop?: true }[];
   const literal = (e: IrExpr): boolean => e.kind === "numLit" || e.kind === "strLit" || e.kind === "boolLit" || e.kind === "unitLit" || (e.kind === "unionWrap" && literal(e.value)) || pureReemittable(e);
   return to.fields.every((f) => at.lit!.sources.every((s) => s.later.has(f.name)) || fits(f.type)) && before.every((f) => literal(f.value)) ? null : "beside a value with effects";
-}
-
-/** Operations of dynamic code that add or take away a key and that S125's
- * judgement of copies does not count as writes (it refuses a program whose
- * other writes could reach a copied value: width-copy-tables.ts DYN_WRITER). */
-const KEY_CHANGES = new Set(["om.delete", "om.deleteDyn", "om.defineProperty", "om.defineProperties"]);
-
-/** Can this node change the keys of an object made earlier? Object.assign
- * onto a literal written there makes a new one, and one onto the answer of
- * another changes what that one did. */
-export function changesKeys(e: Record<string, unknown>): boolean {
-  if (e["kind"] === "libCall") return KEY_CHANGES.has(e["fn"] as string);
-  const assigns = (x: Record<string, unknown>): boolean => x["kind"] === "call" && family(x["callee"] as string) === "obj.assign";
-  if (!assigns(e)) return false;
-  const onto = (e["args"] as IrExpr[])[0]!;
-  return onto.kind !== "recordLit" && !assigns(onto as unknown as Record<string, unknown>);
-}
-
-/** Is it a copy where Node hands on the object itself? Beside a later change
- * of the object's keys the copy keeps the old ones, and a program that
- * compares the two sees it; without kept keys neither had any. */
-export function standsForSource(at: CopyAt): boolean {
-  return at.fn !== undefined && ["rec.width", "rec.capture"].includes(family(at.fn.name)!);
-}
-
-/** The same for a checked conversion: does it copy a dynamic value that
- * something else can hold into a record with a place for keys? */
-export function convertsHeld(e: Record<string, unknown>, into: Iterable<string>, shapes: Shapes): boolean {
-  const v = e["value"] as IrExpr | undefined;
-  return !(v?.kind === "libCall" && v.fn === "json.parse") && [...into].some((id) => !canCarry(shapes.get(id)));
 }
 
 const local = (id: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef", localId: id, type, loc });
