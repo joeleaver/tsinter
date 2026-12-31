@@ -352,6 +352,38 @@ aq.x = 5;
 aq.b = 6;
 console.log(o, Object.keys(aq), JSON.stringify(aq));`,
   },
+  {
+    id: "GH132-33 GH #1440: an absent key of an Object.assign or spread source leaves a parsed value's alone, one present as undefined overwrites it",
+    src: `type X = { a?: number; s?: string; n: number };
+const t: X = JSON.parse('{"s":"q","n":1}');
+const o: X = { n: 3 };
+Object.assign(t, o);
+console.log(t, "s" in t, "a" in t);
+const any: any = JSON.parse('{"s":"q"}');
+const list: X[] = [o, { n: 4, a: 0 }];
+console.log({ ...any, ["k" + list.length]: 1, ...o }, Object.assign(any, ...list));
+o.s = undefined;
+Object.assign(t, o);
+console.log(t, "s" in t, "a" in t);
+console.log({ ...any, ["k" + list.length]: 1, ...o });`,
+  },
+  {
+    id: "GH132-34 GH #1440: a source from dynamic code, and one of a required key a checked type lacks, keep a key present as undefined",
+    src: `type X = { a?: number; s?: string; n: number };
+const from = (v: unknown): X => v as X;
+const t: X = JSON.parse('{"a":1,"s":"q","n":1}');
+Object.assign(t, from({ n: 2 }));
+console.log(t);
+Object.assign(t, from({ n: 3, s: undefined }));
+console.log(t);
+type R = { w: number | undefined; b: number };
+const late = (): R => ({ w: undefined, b: 2 });
+const u: any = JSON.parse('{"w":7}');
+Object.assign(u, late());
+console.log(u);
+const read = (v: unknown): R => v as R;
+console.log(read({ w: 1, b: 5 }).b);`,
+  },
 ];
 
 function write(row: Row, backend: string): string {
