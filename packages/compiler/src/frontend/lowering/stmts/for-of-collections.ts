@@ -13,6 +13,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { BOOL, F64, type IrExpr, type IrStmt, type IrType, VOID, typeEquals } from "../../../ir/nodes.js";
 import type { SrcLoc } from "../../../ir/nodes.js";
 import { privateUseOf } from "../exprs/private-guard.js";
+import type { FnCtx } from "../fn-ctx.js";
 import type { Lowerer } from "../lowerer.js";
 import type { Lift } from "../refusal-lifts.js";
 
@@ -29,7 +30,7 @@ interface Turns {
 
 /** By the function being lowered and the symbol of the loop variable: another
  * instance of a generic function has the same symbol, but not these locals. */
-const running = new WeakMap<Lowerer["ctx"], Map<ts.Symbol, Turns>>();
+const running = new WeakMap<FnCtx, Map<ts.Symbol, Turns>>();
 
 /** The elements and the loop variable of a head this form may take, as far as
  * the syntax tells. */
