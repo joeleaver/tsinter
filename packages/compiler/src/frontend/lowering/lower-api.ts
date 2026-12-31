@@ -168,9 +168,10 @@ export interface LowerResult {
   /** GH #1438 (calls/type-argument-order.ts): the functions of the module whose
    * type parameters have the wrong type arguments. */
   misbound?: readonly string[];
-  /** Set on a module lowered again for these. One that fails after the lowering
-   * is built again without that (LowerOptions.typeArguments). */
-  boundRightly?: boolean;
+  /** Set on a module lowered again for these: the one it takes the place of,
+   * which has to build too. If either fails after the lowering, the program is
+   * built without that (LowerOptions.typeArguments). */
+  byPosition?: LowerResult;
 }
 
 /** Lists under a tuple type (refusal-lifts.ts, GH #1318), in one build. */

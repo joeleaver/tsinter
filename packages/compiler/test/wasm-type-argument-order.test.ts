@@ -55,6 +55,18 @@ const o: O = { a: "A", b: 2 };
 function p0<X extends keyof O, Y extends keyof O>(o: O, a: Y, b: X): string { const v: O[Y] = o[a]; const w: O[X] = o[b]; return typeof v + typeof w + String(v) + String(w); }
 const p: <A extends keyof O, B extends keyof O>(o: O, a: A, b: B) => string = p0;
 console.log(p0<"a", "b">(o, "b", "a"), p<"a", "b">(o, "a", "b"));` },
+  { id: "TAO-08 a parameter under a union is all of it, and one that matches in part keeps its position", src: `const show = (v: unknown): string => typeof v + String(v);
+const g: <A, B>(a: A | undefined, b: B) => void = <X, Y>(a: Y, b: X): void => { console.log(a ?? "none", show(b)); };
+g<number, number | undefined>(undefined, 5);
+const n: <A, B>(a: A | null, b: B) => void = <X, Y>(a: Y, b: X): void => { console.log(a ?? "none", show(b)); };
+n<number, number | null>(null, 5);
+const l: <A, B>(this: void, a: (A | undefined)[], b: B) => void = <X, Y>(a: Y[], b: X): void => { for (const v of a) console.log(v ?? "none", show(b)); };
+l<number, number | undefined>([undefined, 1], 5);
+const part: <A, B>(a: A | null | undefined, b: B) => void = <X, Y>(a: Y | undefined, b: X): void => { console.log(a === null, show(b)); };
+part<number, number | null>(null, 5);` },
+  { id: "TAO-09 a module put right that the emitter refuses gives way to the one before, functions of any slots and all", src: `const g: <A, B>(a: A, b: B) => string = <X, Y>(a: Y, b: X): string => { const p = new Promise<X>(() => {}); const u: any = p; return typeof u; };
+const o: { f: any } = { f: <T,>(q: T) => g<number, Uint8Array>(1, new Uint8Array(1)) };
+console.log(o.f ? "has" : "no");` },
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {

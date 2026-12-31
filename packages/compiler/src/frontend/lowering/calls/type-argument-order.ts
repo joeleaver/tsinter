@@ -19,8 +19,9 @@
  * where a function put right calls one that had been left out, that one the
  * next, and so on n times.
  *
- * The lowering put right is kept only if it is as whole (asWhole). If not, the
- * program stays what it was. A program without such a call is lowered once. */
+ * The lowering put right is kept only if it is as whole (asWhole), and in the
+ * end only if both its module and the one it replaces build
+ * (driver/kept-defaults-build.ts). If not, the program stays what it was. A program without such a call is lowered once. */
 import type { IrType } from "../../../ir/nodes.js";
 import type * as ts from "../../ts7/adapter.js";
 import { lowerAgain } from "../../lib-host.js";
@@ -90,7 +91,7 @@ export function boundRightly(first: LowerResult, order: TypeArgumentOrder, lower
       if (!asWhole(right, first)) return null;
       wrong = answer(right)?.misbound ?? [];
     }
-    return { ...right, boundRightly: true };
+    return { ...right, byPosition: answer(first)! };
   }) ?? first;
 }
 
