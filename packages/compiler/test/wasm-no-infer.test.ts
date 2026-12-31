@@ -38,8 +38,6 @@ inner.push({ n: 1 }); whole.push({ n: 2 }); put({ n: 3 });
 const hs: ((p: P) => number)[] = [(p: P) => p.n, (p: NoInfer<P>) => p.n * 10];
 console.log(all.length, inner === all, whole === inner, hs.map((h) => h(whole[2]!)).join());` },
   { id: "NI-8 an alias given one", src: `const fill = <T extends Record<string, number>>(o: Partial<NoInfer<T>>, d: T): T => ({ ...d, ...o });\nconsole.log(fill({ a: 5 }, { a: 1, b: 2 }));` },
-  // Its class is refused for more than the NoInfer (GH #1137); the message is
-  // the first lowering's.
   // Built by the new form for a class instance passed as its structure (GH #1137).
   { id: "NI-7 a class instance", src: `${A}class Box { held = 0; read(k: A): number { return this.held + k.id; } }\nconst use = <K>(o: { read(k: NoInfer<K>): number }, k: K): void => { console.log(o.read(k)); };\nuse(new Box(), a);` },
   // The first line gives a module that no engine loads (GH #1084), so the lift
