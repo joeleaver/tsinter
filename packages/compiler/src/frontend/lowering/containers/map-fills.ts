@@ -137,6 +137,15 @@ function mayHavePositions(L: Lowerer, t: ts.Type, count: number): boolean {
   return (t.flags & no) === 0 && !L.checker.isArrayType(t);
 }
 
+/** What the refusal of `cast` may name without the lift: the cast, parentheses
+ * around it, or the declaration it is the value of. */
+function placesOf(cast: ts.Node): readonly ts.Node[] {
+  const at = [cast];
+  let up = cast.parent;
+  for (; ts.isParenthesizedExpression(up); up = up.parent) at.push(up);
+  return ts.isVariableDeclaration(up) ? [...at, up] : at;
+}
+
 /** `list as <the type of target>` as the tuple the list's items fill, or null
  * where it is not one: `list` is no noted `map`, or the type is no tuple of as
  * many positions of the items' own type. */
@@ -144,7 +153,7 @@ export function mapIntoTuple(L: Lowerer, target: ts.TypeNode, list: IrExpr): IrE
   const fill = L.mapFills.noted.get(list);
   if (fill === undefined || list.type.kind !== "array") return null;
   const targetTs = L.checker.getTypeFromTypeNode(target);
-  if (!mayHavePositions(L, targetTs, fill.count) || !L.refusalLifts.takes(LIFT, target.parent)) return null;
+  if (!mayHavePositions(L, targetTs, fill.count) || !L.refusalLifts.takes(LIFT, placesOf(target.parent))) return null;
   const type = L.mapTypeOf(targetTs);
   if (type === null || !fits(L, fill.count, list.type.elem, type)) return null;
   // The calls take the place of the list.
@@ -167,7 +176,7 @@ export function castsMapToTuple(L: Lowerer, inner: ts.Expression, target: IrType
   const recv = call.expression.expression;
   const literal = plainLiteral(recv);
   if (literal !== null ? literal.elements.length !== count : !mayHavePositions(L, L.typeOf(recv), count)) return false;
-  if (!L.refusalLifts.takes(LIFT, inner.parent)) return false;
+  if (!L.refusalLifts.takes(LIFT, placesOf(inner.parent))) return false;
   const list = L.mapTypeOf(L.typeOf(call));
   return list?.kind === "array" && fits(L, count, list.elem, target);
 }

@@ -4,14 +4,18 @@
  *
  *   the walk's number (from 1 in every lowering of the program: the driver can
  *   make more than one), which whole build it is of, named by the lift that is
- *   on for it (driver/kept-defaults-build.ts), the lifts on in all of it, the
- *   outcome and the time;
+ *   on for it (driver/kept-defaults-build.ts), whether it was made for the way
+ *   that brings lifts on together or for the one by one, the lifts on in all of
+ *   it, the outcome and the time (a walk that both ways need is made once, for
+ *   the first of them; the first walk is of the first way its lowering may go);
  *   the rounds it lowered, by number, each with its refusals and its time (one
  *   that is missing was left out), and the time of what came after them, the
  *   step for the most part;
- *   the lifts it lacked (RefusalLifts.lacked) with the places, and those that
+ *   a refused round has a "+" where a refusal is not explained by a lift it
+ *   lacked;
+ *   the lifts it lacked (RefusalLifts.lacks) with the places, and those that
  *   were asked for without a refusal of a round there: not needed, or not known
- *   to be (asked for without a place, or by the step). */
+ *   to be (asked for by the step, or, marked so, without a place). */
 import type * as ts from "../ts7/adapter.js";
 import type { SrcLoc } from "../../ir/nodes.js";
 import type { Switch } from "./lowering-rounds.js";
@@ -27,15 +31,15 @@ const listed = (all: readonly string[]): string => all.join("; ") || "none";
 
 /** The trace of one lowering of the program, in the whole build with `whole` or
  * in the first one, or null where it is off: called when a walk begins, with the
- * lifts on and the first round. */
-export function walkTrace(program: ts.Program, whole: Lift | null): ((on: readonly Lift[], first: number) => EndOfWalk) | null {
+ * lifts on, the first round, and whether it is one of lifts together. */
+export function walkTrace(program: ts.Program, whole: Lift | null): ((on: readonly Lift[], first: number, together: boolean) => EndOfWalk) | null {
   if (process.env.TSINTER_TRACE_WALKS !== "1") return null;
   const placed = ({ file, start }: SrcLoc): string => {
     const at = program.getSourceFile(file)?.getLineAndCharacterOfPosition(start);
     return at === undefined ? `${file}@${start}` : `${file}:${at.line + 1}:${at.character + 1}`;
   };
   let walks = 0;
-  return (on, first) => {
+  return (on, first, together) => {
     const number = ++walks;
     const start = performance.now();
     return (seen, outcome, asked) => {
@@ -48,9 +52,10 @@ export function walkTrace(program: ts.Program, whole: Lift | null): ((on: readon
         lacked.set(lift, places);
       }
       const others = new Set([...asked, ...seen.flatMap((r) => [...r.asked])].filter((s) => !lacked.has(s)));
-      const rounds = seen.map((r) => `${r.round} ${r.end}${r.end === "refused" ? ` (${r.refusals})` : ""} ${ms(r.ms)}`);
-      process.stderr.write(`[walks] walk ${number}${first > 1 ? ` from round ${first}` : ""}: ${outcome} in ${ms(time)} | whole build: ${whole ?? "first"} | on: ${listed([...on])} | rounds: ${listed(rounds)}; after them ${ms(after)}` +
-        ` | lacked: ${listed([...lacked].map(([lift, at]) => `${lift} at ${[...at].join(", ")}`))} | asked for elsewhere: ${listed([...others])}\n`);
+      const unplaced = new Set<Switch>(seen.flatMap((r) => [...r.unplaced]));
+      const rounds = seen.map((r) => `${r.round} ${r.end}${r.end === "refused" ? ` (${r.refusals}${r.unexplained ? "+" : ""})` : ""} ${ms(r.ms)}`);
+      process.stderr.write(`[walks] walk ${number}${first > 1 ? ` from round ${first}` : ""}: ${outcome} in ${ms(time)} | whole build: ${whole ?? "first"} | ${together ? "together" : "one by one"} | on: ${listed([...on])} | rounds: ${listed(rounds)}; after them ${ms(after)}` +
+        ` | lacked: ${listed([...lacked].map(([lift, at]) => `${lift} at ${[...at].join(", ")}`))} | asked for elsewhere: ${listed([...others].map((s) => (unplaced.has(s) ? `${s} (no place)` : s)))}\n`);
     };
   };
 }

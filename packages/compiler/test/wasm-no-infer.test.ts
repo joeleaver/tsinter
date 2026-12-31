@@ -43,6 +43,12 @@ console.log(all.length, inner === all, whole === inner, hs.map((h) => h(whole[2]
   // The first line gives a module that no engine loads (GH #1084), so the lift
   // is of no use, and the refusal is the one without it.
   { id: "NI-10 beside a mistake of the emitter's", src: `const f9 = (): number => 5;\nnew Promise<void>(f9);\nconst x: NoInfer<number[]> = [1];\nx.push(2);\nconsole.log(x.length);`, refuses: /^SC2001 SC2004 SC2004$/ },
+  // The search would do for `mk()` as well, as long as that is dynamic. Then the
+  // last line of the .js file has a dynamic list too, and stops. The key has the
+  // lifts come on together (lowering/lowering-walks.ts).
+  { id: "NI-11 where the search would do too, beside a third lift", tsconfig: JSON.stringify({ compilerOptions: { strict: true, skipLibCheck: true, target: "es2022", module: "nodenext", allowJs: true, noEmit: true } }),
+    src: `import { mk } from "./j.js";\nconst L: number[][] = [];\nconst S = { s: 1 };\nconst f = (k: string): boolean => k in S;\nconsole.log(L.includes(mk()), f("s"));`,
+    files: { "package.json": `{"type":"module"}`, "j.js": `/** @returns {NoInfer<number[]>} */\nexport function mk() { return [3, 1]; }\n/** @type {NoInfer<number[]>} */\nconst M = [3, 1];\nconsole.log(M.reduce((a, b) => a + b, 0));\n` } },
 ];
 
 for (const row of ROWS) {

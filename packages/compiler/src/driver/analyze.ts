@@ -11,7 +11,9 @@
  * NOT ASKED, so that a program can be reported clean and still be refused:
  *   - What comes after the lowering, of a program that the first analysis finds
  *     clean: the validator, the emitter and the engine, and what compile() goes
- *     on to where they refuse it.
+ *     on to where they refuse it. (Asked for a module of later lifts that came on
+ *     together, lowering-walks.ts: where it fails, the first analysis is made
+ *     again with the lifts one by one, and that one goes by this rule.)
  *   - What only wasm-native refuses (its translator, its host, a target it is
  *     not ported to, a failed link), of any program. */
 
@@ -19,33 +21,47 @@ import { provenanceSources } from "../frontend/provenance-registry.js";
 import type { LowerOptions, LowerResult, TupleLists } from "../frontend/lowering/lower-api.js";
 import type { AnalyzeResult, AnalyzeOptions } from "./options.js";
 import { runStepsNow } from "./build-steps.js";
-import { type AskedBuild, compileExecutable, type ExecutableOptions } from "./compile.js";
+import { type AskedBuild, buildLowered, compileExecutable, type ExecutableOptions } from "./compile.js";
 import { frontendOrGate } from "./frontend.js";
 import { checkBackendOption } from "./backend-option.js";
-import { buildFurther } from "./kept-defaults-build.js";
+import { buildFurther, togetherHolds } from "./kept-defaults-build.js";
 
 /** Analysis without codegen: how much of the program compiles statically.
  * Unlike compile(), lowering diagnostics are data here, not failure. */
 export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeResult {
   checkBackendOption(opts.backend);
   const lists: TupleLists = { on: false, asked: false };
-  const { result, lowered, fenced } = analyzeOnce(entryPath, opts, { tupleLists: lists });
+  let { result, lowered, fenced } = analyzeOnce(entryPath, opts, { tupleLists: lists });
+  // A module of lifts that came on together may fail after the lowering. The
+  // program is then what its lifts one by one make of it, as for compile(), and
+  // what the dropped lowering asked for is forgotten.
+  if (lowered?.lift?.together === true && !together(entryPath, opts, lowered, result)) {
+    lists.asked = false;
+    ({ result, lowered, fenced } = analyzeOnce(entryPath, opts, { tupleLists: lists, liftsTogether: false }));
+  }
   if (fenced || lowered === null || lowered.module !== null) return result;
   return analyzeFurther(entryPath, opts, { lists: lists.asked, phantoms: lowered.asksPhantoms === true }) ?? result;
 }
+
+/** compile()'s options for a build that is only asked about. */
+const askedOptions = (opts: AnalyzeOptions, asked: AskedBuild): ExecutableOptions => ({
+  backend: "wasm",
+  outPath: "",
+  outDir: "",
+  asked,
+  ...(opts.dynamic !== undefined ? { dynamic: opts.dynamic } : {}),
+  ...(opts.npmStatic !== undefined ? { npmStatic: opts.npmStatic } : {}),
+});
+
+/** Does the module of the first analysis build, for one of lifts together? */
+const together = (entryPath: string, opts: AnalyzeOptions, lowered: LowerResult, { sourceTexts }: AnalyzeResult): boolean =>
+  togetherHolds((added) => buildLowered(entryPath, askedOptions(opts, { lowering: null }), added, lowered, sourceTexts));
 
 /** The analysis of the lowering by which a further whole build gives the
  * program, or null where none does. */
 function analyzeFurther(entryPath: string, opts: AnalyzeOptions, on: { lists: boolean; phantoms: boolean }): AnalyzeResult | null {
   const asked: AskedBuild = { lowering: null };
-  const build: ExecutableOptions = {
-    backend: "wasm",
-    outPath: "",
-    outDir: "",
-    asked,
-    ...(opts.dynamic !== undefined ? { dynamic: opts.dynamic } : {}),
-    ...(opts.npmStatic !== undefined ? { npmStatic: opts.npmStatic } : {}),
-  };
+  const build = askedOptions(opts, asked);
   const built = runStepsNow(buildFurther((added) => compileExecutable(entryPath, build, added), on));
   if (built === null || asked.lowering === null) return null;
   try {

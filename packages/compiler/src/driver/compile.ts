@@ -15,7 +15,7 @@ import type { CompileOptions, CompileResult } from "./options.js";
 import { runSteps, type Steps, wait } from "./build-steps.js";
 import { backendRefusalDiag, INVALID_MODULE_KIND, invalidModuleDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
-import { addedModuleRuns, addedOptions, type AddedLowerings, finishedNeverLoads, hasAdded, noteAdded, plainFirst, programSteps } from "./kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, type AddedLowerings, failsWhole, finishedNeverLoads, hasAdded, noteAdded, plainFirst, programSteps } from "./kept-defaults-build.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
 import { backendOptionRefusal } from "./backend-option.js";
 
@@ -91,11 +91,15 @@ function lowerExecutable(entryPath: string, opts: CompileOptions, added: AddedLo
 
 /** One build of the program, from its lowering on. */
 export function* compileExecutable(entryPath: string, opts: ExecutableOptions, added: AddedLowerings): Steps<CompileResult> {
-  const lowering = addedOptions(added);
-  if (opts.asked !== undefined) opts.asked.lowering = lowering;
+  if (opts.asked !== undefined) opts.asked.lowering = addedOptions(added);
   const answer = lowerExecutable(entryPath, opts, added);
   if ("refused" in answer) return answer.refused;
   const { lowered, sourceTexts } = answer;
+  return yield* buildLowered(entryPath, opts, added, lowered, sourceTexts);
+}
+
+/** The same from what the program was lowered to. */
+export function* buildLowered(entryPath: string, opts: ExecutableOptions, added: AddedLowerings, lowered: LowerResult, sourceTexts: Map<string, string>): Steps<CompileResult> {
   noteAdded(added, lowered, () => sourceTexts);
   if (lowered.module === null) return { ok: false, diagnostics: lowered.diagnostics, sourceTexts };
   // The one without its kept defaults first (plainFirst): a failure of that
@@ -112,10 +116,11 @@ export function* compileExecutable(entryPath: string, opts: ExecutableOptions, a
   // take is the program without them. One with the crossing of its ambient
   // unions, or with defaults kept, is not tried so: it goes back to the
   // program without that first.
-  if (built.ok || hasAdded(added)) return built;
+  // Nor is one of lifts that came on together.
+  if (built.ok || hasAdded(added) || failsWhole(added)) return built;
   const without = first.withoutGenericValues;
   if (without !== undefined) {
-    if (opts.asked !== undefined) opts.asked.lowering = { ...lowering, ...WITHOUT_VALUES };
+    if (opts.asked !== undefined) opts.asked.lowering = { ...opts.asked.lowering, ...WITHOUT_VALUES };
     const kept = first.lostDefaults === true ? yield* buildKeepingDefaults(entryPath, opts, without, added) : null;
     built = kept ?? (yield* buildExecutable(entryPath, opts, without, sourceTexts, added));
   }
