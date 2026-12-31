@@ -22,10 +22,10 @@
  * copy is made: a key a later argument adds or deletes is seen. It is total
  * like the read beside it, and so is what a marked literal is emitted as
  * (assembler/record/lacking-copies.ts): null and type tests that branch
- * (`br_on_null`, `ref.test`), reads of records so tested, `struct.new`, and a
- * call of `%w.lack.copy.<n>`, made of the same and calling no code of the
- * program. A copy nothing takes stops on a missing key (`runtimeFence`): it
- * is not total.
+ * (`br_on_null`, `ref.test`), casts and reads only of records so tested,
+ * `struct.new`, and calls of the compiler's own helpers for marks
+ * (`%w.lack.*`), made of the same and calling no code of the program. A copy
+ * nothing takes stops on a missing key (`runtimeFence`): it is not total.
  *
  * Runs on the module the frontend made and S125 has judged, with its copies of
  * keys marked and its missing-value checks in, and before functions that
