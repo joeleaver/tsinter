@@ -3754,6 +3754,12 @@ order, also when a spread reads the converted record. **Tested by:** corpus 3236
 `packages/compiler/test/wasm-top10-rea-spread-after-props.test.ts`, and the `rv-s9-plain-literal-order*`
 rows of `wasm-undef-observers.test.ts` (a spread literal, then a plain literal of its shape in another order).
 
+**Amendment (GH #1421): a missing required key created late.** A record from `JSON.parse` can lack a key its
+type requires (S119 (i)). Where the program creates it later (`o.b = "v"`) and the shape keeps no order of its
+own, the key is listed in its type's place, not last as in Node: with `type R = { a: string; b: string; c:
+string }`, the parsed `{"c":"y"}` lists `b,c` after `o.b = "v"`, and Node lists `c,b`. Where a key of the
+record holds `undefined`, the listing stops by name instead (S119 (i)).
+
 **Amendment (Playweft getters, PR 1; wasm and wasm-native): accessor entries take the same one order.**
 A record carrying get/set accessors (an object literal spelling them, or a record of an interface whose
 data member, or method (GH #1134), a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
