@@ -73,7 +73,7 @@ export function lowerAccessorMember(
     if (fieldTypes.has(name)) {
       // For a METHOD it can be lifted (refusal-lifts.ts). Where it is, the
       // member is dual, its literal has the slots, and nothing comes here.
-      if (L.typeCtx.dualMembers?.getterMethods.has(name) === true) L.refusalLifts.takes("getter for a method");
+      if (L.typeCtx.dualMembers?.getterMethods.has(name) === true) L.refusalLifts.takes("getter for a method", prop);
       L.unsupported(
         "SC1090",
         prop,

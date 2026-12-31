@@ -111,7 +111,7 @@ export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   // held them is judged by what they hand on. (Its dynamic crossings are
   // judged as ever.) Every push of a list that copies objects gets here: the
   // first judgement counts the push as a write to them.
-  if (refused.length > 0 && cx.spreadsLists && L.refusalLifts.takes("spread of a converted list")) {
+  if (refused.length > 0 && cx.spreadsLists && L.refusalLifts.takes("spread of a converted list", refused.map((r) => r.diag.loc))) {
     L.listsConverted = true;
     refused = judgeWidthSites(collect(true));
   }

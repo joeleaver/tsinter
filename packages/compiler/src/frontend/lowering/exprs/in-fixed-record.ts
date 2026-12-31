@@ -69,7 +69,7 @@ function isFixedRecord(L: Lowerer, t: IrType | null | undefined): t is IrType & 
  * lowers the key and the record before it can say no. (To map the receiver's
  * type leaves nothing new: lowerInExpression has mapped it.) */
 export function liftsKeyInFixedRecord(L: Lowerer, expr: ts.BinaryExpression): boolean {
-  return !isJsSourceFile(expr.getSourceFile()) && isFixedRecord(L, L.mapTypeOf(L.typeOf(expr.right))) && L.refusalLifts.takes(LIFT);
+  return !isJsSourceFile(expr.getSourceFile()) && isFixedRecord(L, L.mapTypeOf(L.typeOf(expr.right))) && L.refusalLifts.takes(LIFT, expr.left);
 }
 
 /** `k in r`: the record's fields answer (other-key.ts), after the key and

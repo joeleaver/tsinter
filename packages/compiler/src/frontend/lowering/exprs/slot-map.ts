@@ -65,7 +65,7 @@ interface Enters {
 export function inSlot(L: Lowerer, node: ts.Expression, type: IrType | (() => IrType | undefined) | undefined, lower: () => IrExpr): IrExpr {
   const value = resultOf(node);
   if (type === undefined || !(ts.isConditionalExpression(value) || isLogical(value)) || isJsSourceFile(node.getSourceFile())) return lower();
-  if ((typeof type !== "function" && !holdsAnyMap(L, armsOf(L, type))) || !answersLiteral(value) || !L.refusalLifts.takes(LIFT)) return lower();
+  if ((typeof type !== "function" && !holdsAnyMap(L, armsOf(L, type))) || !answersLiteral(value) || !L.refusalLifts.takes(LIFT, valuesOf(node))) return lower();
   const slot = typeof type === "function" ? type() : type;
   if (slot === undefined) return lower();
   const before = L.slots.get(node);
@@ -76,6 +76,15 @@ export function inSlot(L: Lowerer, node: ts.Expression, type: IrType | (() => Ir
     if (before === undefined) L.slots.delete(node);
     else L.slots.set(node, before);
   }
+}
+
+/** `node` and all whose value it may answer: without the lift the refusal names
+ * one of them, the arm that the checker's type does not hold or the operator. */
+function valuesOf(node: ts.Expression): readonly ts.Expression[] {
+  const e = resultOf(node);
+  const own = e === node ? [e] : [node, e];
+  if (ts.isConditionalExpression(e)) return [...own, ...valuesOf(e.whenTrue), ...valuesOf(e.whenFalse)];
+  return isLogical(e) ? [...own, ...valuesOf(e.left), ...valuesOf(e.right)] : own;
 }
 
 /** May the value of `node` be an object literal? */
