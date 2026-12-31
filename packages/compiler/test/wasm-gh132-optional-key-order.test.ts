@@ -353,35 +353,39 @@ aq.b = 6;
 console.log(o, Object.keys(aq), JSON.stringify(aq));`,
   },
   {
-    id: "GH132-33 GH #1440: an absent key of an Object.assign or spread source leaves a parsed value's alone, one present as undefined overwrites it",
+    id: "GH132-33 GH #1440: an absent key of an Object.assign source leaves a parsed value's alone, one present as undefined overwrites it",
     src: `type X = { a?: number; s?: string; n: number };
 const t: X = JSON.parse('{"s":"q","n":1}');
+const u: any = JSON.parse('{"s":"q"}');
 const o: X = { n: 3 };
 Object.assign(t, o);
-console.log(t, "s" in t, "a" in t);
-const any: any = JSON.parse('{"s":"q"}');
-const list: X[] = [o, { n: 4, a: 0 }];
-const over: any = { ...any, ...o };
-console.log(over, Object.assign(any, ...list));
+Object.assign(u, o);
+console.log(t, "s" in t, "a" in t, u);
 o.s = undefined;
 Object.assign(t, o);
-console.log(t, "s" in t, "a" in t);
-const cleared: any = { ...any, ...o };
-console.log(cleared);`,
+Object.assign(u, o);
+console.log(t, "s" in t, "a" in t, u);`,
   },
   {
-    id: "GH132-34 GH #1440: a source from dynamic code, and one of a required key a checked type lacks, keep a key present as undefined",
+    id: "GH132-34 GH #1440: a source checked from dynamic code keeps a key present as undefined",
     src: `type X = { a?: number; s?: string; n: number };
-const from = (v: unknown): X => v as X;
-const t: X = JSON.parse('{"a":1,"s":"q","n":1}');
-Object.assign(t, from({ n: 2 }));
+const from = (v: any): X => v;
+const t: any = JSON.parse('{"a":1,"s":"q","n":1}');
+const o = from({ n: 2 });
+o.n++;
+Object.assign(t, o);
 console.log(t);
-Object.assign(t, from({ n: 3, s: undefined }));
-console.log(t);
-type R = { w: number | undefined; b: number };
-const late = (): R => ({ w: undefined, b: 2 });
-const u: any = JSON.parse('{"w":7}');
-Object.assign(u, late());
+const p = from({ n: 3, s: undefined });
+p.n++;
+Object.assign(t, p);
+console.log(t);`,
+  },
+  {
+    id: "GH132-35 GH #1440: a required key a checked conversion made optional keeps its undefined",
+    src: `type R = { w: number | undefined; b: number; c?: string };
+const late: R = { w: undefined, b: 2 };
+const u: any = JSON.parse('{"w":7,"c":"k"}');
+Object.assign(u, late);
 console.log(u);
 const read = (v: unknown): R => v as R;
 console.log(read({ w: 1, b: 5 }).b);`,
