@@ -9,6 +9,7 @@ import type { IrType } from "../src/ir/nodes.js";
 import { compile } from "../src/index.js";
 import { ambientDtsPath, fallbackDtsPath } from "../src/frontend/program.js";
 import { Lowerer } from "../src/frontend/lowering/lowerer.js";
+import { RefusalLifts } from "../src/frontend/lowering/refusal-lifts.js";
 import { mapType, MapTypeBudgetError } from "../src/frontend/types/map-type.js";
 import { contextReadCount, forgetRememberedTypes } from "../src/frontend/types/remembered-types.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
@@ -125,6 +126,20 @@ test("a type nothing maps is asked about again", () => {
   expect(l.mapTypeOf(alias("T"))).toBeNull();
   l.fileTag.set(main, tag);
   expect(l.mapTypeOf(alias("T"))).toEqual({ kind: "object", className: "Point" });
+});
+
+test("a list of Sets is refused and noted without its lift, and mapped with it", () => {
+  const { l, alias } = load("type T = Set<number>[]; type R = { a: Map<string, T>[] }; export {};\n");
+  const LIFT = "list of Sets or Maps";
+  const lists: IrType = { kind: "array", elem: { kind: "set", elem: F64 } };
+  const lifted = new Lowerer(l.program, l.entry, l.moduleOrder, false, { sharedDynamic: true, refusalLifts: new RefusalLifts([LIFT]) });
+  for (let i = 0; i < 2; i++) {
+    for (const t of [alias("T"), alias("R")]) expect(l.mapTypeOf(t)).toBeNull();
+    expect(lifted.mapTypeOf(alias("T"))).toEqual(lists);
+    expect(lifted.mapTypeOf(alias("R"))?.kind).toBe("record");
+  }
+  expect([...l.refusalLifts.asked]).toEqual([LIFT]);
+  expect([...lifted.refusalLifts.asked]).toEqual([]);
 });
 
 test("a recursive type is remembered once its shape is known, as the same shape", () => {

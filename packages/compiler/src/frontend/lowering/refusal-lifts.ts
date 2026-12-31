@@ -67,6 +67,11 @@ export type Lift =
   /** `k in r` for a run-time key `k` and a record `r` of fixed fields (GH
    * #1317, exprs/in-fixed-record.ts). Not asked for in JavaScript. */
   | "run-time key in a record of fixed fields"
+  /** `Set<T>[]` and `Map<K, V>[]` (GH #1176). It is how a type maps, so it is
+   * asked where such a list finds no mapping (types/array-core.ts), and where
+   * `.map` makes one (containers/hof.ts). Not asked for in a program that is
+   * all JavaScript. */
+  | "list of Sets or Maps"
   /** `Object.assign(r, source)` into a record `r`, for a source that may be
    * missing, a literal, one whose fields the target's take by a wrap, and
    * several (GH #1154, calls/object-static-assign-lift.ts). Not asked for in
