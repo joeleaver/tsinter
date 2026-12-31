@@ -4,7 +4,7 @@
  * Installed on Code.prototype by installPart (code.ts). */
 import { countDynAlloc } from "../ic-stats.js";
 import type { OtherStructType } from "./bytes-struct.js";
-import { guardChars, isOwnAllocatorType, zeroTail, NULL_TAIL } from "./state.js";
+import { emission, guardChars, isOwnAllocatorType, NULL_TAIL } from "./state.js";
 import type { Code } from "../code.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -92,7 +92,7 @@ export const codeGcPart = {
    * structNew above; everything else calls structNew. */
   structNewOwn(typeIndex: number): void {
     countDynAlloc(this, typeIndex); // SCRIPTC_WASM_IC_STATS=1 only (ic-stats.ts)
-    const tail = zeroTail.get(typeIndex) ?? 0;
+    const tail = emission.zeroTail.get(typeIndex) ?? 0;
     for (let n = tail & (NULL_TAIL - 1); n > 0; n--) {
       this.w.u8(0x41); // i32.const 0 — an idh or level slot (zeroTail)
       this.w.sleb(0);
