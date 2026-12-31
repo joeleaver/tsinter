@@ -78,11 +78,28 @@ function held(L: Lowerer, value: IrExpr, loc: SrcLoc): { decl: IrStmt; read: IrE
   return { decl: { kind: "varDecl", localId: local.id, init: value, loc }, read: { kind: "varRef", localId: local.id, type: value.type, loc } };
 }
 
-/** Is the target a parsed value that the program uses as it is, at a record
- * type (dyn-arm.ts)? The sources are then copied into the value itself, as one
- * source always was, and its keys keep Node's order. */
+/** Are the target, and each source that is one, parsed values that the program
+ * uses as they are (dyn-arm.ts), and is what the sources hold copied whole? The
+ * call then writes into the value itself, as one with a single source always
+ * did, and its keys keep Node's order. A source of the program's own types goes
+ * in as a copy, so none may hold an object, which has to stay shared. */
 export function intoParsedValue(L: Lowerer, call: ts.CallExpression): boolean {
-  return L.sharedDynamic && !isJsSourceFile(call.getSourceFile()) && armRooted(L, call.arguments[0]!) && L.refusalLifts.takes(LIFT);
+  const [target, ...sources] = call.arguments;
+  if (!L.sharedDynamic || isJsSourceFile(call.getSourceFile()) || !armRooted(L, target!)) return false;
+  if (sources.some((s) => ts.isSpreadElement(s)) || !L.refusalLifts.takes(LIFT)) return false;
+  const declared = (e: ts.Expression): IrRecordShape | null => {
+    const type = L.mapTypeOf(L.checker.getTypeAtLocation(e));
+    const records = type?.kind === "union" ? (L.unions.get(type.unionId)?.arms ?? []).filter((a) => !isUnitType(a)) : [type];
+    const shape = records.length === 1 && records[0] != null ? plainShape(L, records[0]) : null;
+    return shape !== null && shape.fields.length > 0 ? shape : null;
+  };
+  const single = (t: IrType): boolean =>
+    t.kind === "f64" || t.kind === "string" || t.kind === "bool" || isUnitType(t) ||
+    (t.kind === "union" && (L.unions.get(t.unionId)?.arms ?? []).every(single));
+  return declared(target!) !== null && sources.every((s) => {
+    const shape = declared(s);
+    return shape !== null && (armRooted(L, s) || shape.fields.every((f) => single(f.type)));
+  });
 }
 
 /** `Object.assign(target, ...sources)`, the target being of the record type

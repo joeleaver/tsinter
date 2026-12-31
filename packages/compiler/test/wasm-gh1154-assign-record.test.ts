@@ -73,6 +73,17 @@ f({ z: 1, a: "a", m: true }); f({ m: true, z: 1, a: "a" }); f(undefined);`),
 const t: W = { w: 1 }; const a: W = { w: 5, s: "z" }; const same = t;
 Object.assign(t, a, same, { w: same.w }); show("t", t);
 const o: { s: string } = { s: "x" }; console.log(Object.assign(t, o).s.length); show("t", t);`),
+  row("literal-integer-keys a literal's integer keys are written first, ascending, and evaluated in the text's order", `
+type I = { b?: number; "10"?: number; "1"?: number; "01"?: number; z: number };
+const l: string[] = []; const n = (k: string, v: number): number => { l.push(k); return v; };
+const t = Object.preventExtensions({ "1": 0, "10": 0, z: 1 } as I);
+try { Object.assign(t, { z: 2 }, { b: n("b", 1), "10": n("10", 2), "1": n("1", 3) }); } catch (e) { console.log((e as Error).message); }
+try { Object.assign(t, { "01": 1, z: 9 }, { "1": 9 }); } catch (e) { console.log((e as Error).message); } console.log(t, l.join());`),
+  row("target-parsed a key that a parsed target lacked comes last, and values read off a parsed value are written", `
+type Q = { n: number; a: number; b: string }; const t: Q = JSON.parse('{"n":1,"b":"p"}');
+const f = (r: Q, a: number): void => { Object.assign(r, { a }, { n: 2 }); }; f(t, 4); show("t", t);
+const q: Q = JSON.parse('{"n":7,"b":"q","hid":1}'); const u: W = { w: 1 };
+Object.assign(u, { w: q.a, s: q.b }); console.log(u, "w" in u, q);`),
   row("target-throws a frozen target and a missing one throw Node's errors", `
 const fz = Object.freeze({ w: 1, s: "a" } as W) as W;
 try { Object.assign(fz, { w: 2 }); console.log("no"); } catch (e) { console.log((e as Error).message); }
