@@ -22,9 +22,9 @@
  * words of its own (MAY_BE_MISSING). */
 import type { IrExpr, IrStmt, IrType } from "../../ir/nodes.js";
 import { shapeHasReservedFields } from "../../ir/nodes.js";
-import { buildsObject, type CopyPlace, holds, operands } from "./copy-list.js";
+import { buildsObject, type CopyPlace, holds, operands, restSources } from "./copy-list.js";
 import { isComposite, isCopyHelper, isDynType, tkey } from "./width-copy-tables.js";
-import { deepFresh, fresh, isWritten, printDiffer, soleCopyUse, sourceIsSole } from "./width-copy-fresh.js";
+import { deepFresh, fresh, isWritten, printDiffer, soleCopyUse, sourceBinding, sourceIsSole } from "./width-copy-fresh.js";
 import type { WidthCx } from "./width-cx.js";
 import { partPairsOf } from "./width-reach.js";
 import { refsOf, rootOf } from "./width-uses.js";
@@ -47,6 +47,7 @@ export interface FactCx {
   readonly missing: Set<string>;
   readonly pairs: Map<string, Pair[]>;
   readonly plain: Map<string, string | null>;
+  readonly rests: readonly (ReadonlySet<string> | null)[];
 }
 
 /** Adds to `into` the types of everything a `t` can hold, a function's
@@ -111,7 +112,7 @@ export function newFactCx(cx: WidthCx): FactCx {
   for (const { t } of cx.mergeArgs) reachAll(cx, t, "it is merged into another record", met);
   for (const { from } of cx.recordRests) reachAll(cx, from, "the program takes a rest of it", met);
   for (const { lit } of cx.classRests) for (const e of operands(lit as unknown as Node)) reachAll(cx, e.type, "the program takes a rest of it", met);
-  const fx: FactCx = { cx, seen: new Map(), names: namesOf(cx), met, copiedFrom: new Set(), copiedTo: new Set(), missing: new Set(notes.missing.map(tkey)), pairs: new Map(), plain: new Map() };
+  const fx: FactCx = { cx, seen: new Map(), names: namesOf(cx), met, copiedFrom: new Set(), copiedTo: new Set(), missing: new Set(notes.missing.map(tkey)), pairs: new Map(), plain: new Map(), rests: restSources(cx) };
   for (const p of notes.places) {
     if (p.from !== undefined) for (const t of allNames(fx, p.from)) fx.copiedFrom.add(tkey(t));
     if (p.to !== undefined) for (const t of allNames(fx, p.to)) fx.copiedTo.add(tkey(t));
@@ -200,6 +201,7 @@ export function onlyCopyHeld(fx: FactCx, p: CopyPlace): string | null {
   const pairs = pairsIn(fx, p);
   if (pairs.some((q) => accessor(cx, q.from) || accessor(cx, q.to))) return "a getter, a setter or an iterator is on one side";
   if (s.spread === true && pairs.length === 1) return null;
+  if (copiedBefore(cx, p)) return "the original may be a copy itself";
   if (!pairs.every((q) => keepsKeys(cx, q))) return "the copy loses keys or its class";
   if (deepFresh(cx, s.arg)) return null;
   if (pairs.length > 1) return "a part is copied that something else may hold";
@@ -221,6 +223,32 @@ export function nothingCopied(fx: FactCx, p: CopyPlace): string | null {
   return `a copy of the kind '${p.kind}' is followed by no fact yet`;
 }
 
+/** May the program take a rest of a value of type `t`? By its field names: a
+ * type of the checker is not mapped to one of the IR here, which could register
+ * one. */
+function restTaken(fx: FactCx, t: IrType): boolean {
+  if (fx.rests.length === 0 || (t.kind !== "record" && t.kind !== "object")) return false;
+  const fields = t.kind === "object" ? [...(fx.cx.L.classes.get(t.className)?.fields.keys() ?? [])] : (shapeOf(fx.cx, t)?.fields ?? []).filter((f) => f.internal !== true).map((f) => f.name);
+  return fx.rests.some((names) => names === null || fields.every((f) => f.startsWith("%") || names.has(f)));
+}
+
+/** Is the original of `p` what another copy, or a function that makes one,
+ * answered? Then the first original may still be held (#313), whoever holds
+ * this one. */
+function copiedBefore(cx: WidthCx, p: CopyPlace): boolean {
+  const arg = p.site?.arg;
+  const held = arg === undefined || p.site === undefined ? undefined : sourceBinding(cx, p.site)?.assigns[0];
+  const copies = (n: unknown): boolean => {
+    if (n === null || typeof n !== "object") return false;
+    if (Array.isArray(n)) return n.some(copies);
+    const r = n as Node;
+    if (r["kind"] === "callValue" || r["kind"] === "virtualCall") return true; // which function is not asked
+    if (r["kind"] === "call" && (isCopyHelper(r["callee"] as string) || cx.copyNotes!.within.has(r["callee"] as string))) return true;
+    return Object.keys(r).some((k) => k !== "type" && k !== "loc" && copies(r[k]));
+  };
+  return copies(arg) || copies(held);
+}
+
 /** Why a value of type `t` may be seen to be another object, or null. */
 function seenAs(fx: FactCx, t: IrType): string | null {
   const known = fx.seen.get(tkey(t));
@@ -232,6 +260,7 @@ function seenAs(fx: FactCx, t: IrType): string | null {
     why = isWritten(cx, n, undefined, null) ? "the program writes to values of the type"
       : cx.identity.has(k) ? "the program compares values of the type"
       : cx.reach.has(k) || cx.foldedKeys.has(k) || cx.foldedClass.has(k) ? "the program lists the keys of, prints or lets go of values of the type"
+      : restTaken(fx, n) ? "the program may take a rest of values of the type"
       : accessor(cx, n) ? "a getter, a setter or an iterator is on one side"
       : fx.met.get(k) ?? null;
     if (why !== null) {

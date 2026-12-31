@@ -120,7 +120,8 @@ const keyed = (r: Node, cx: WidthCx): Found => {
 
 const builtHere = (r: Node, cx: WidthCx): Found =>
   !programFn(cx, cx.curFn) && !OWN_CODE.test(cx.curFn) ? null // where the helper is called
-    : literalAt(cx, r["loc"] as SrcLoc | undefined) ? null : { kind: "built in place", to: typeOf(r) };
+    // (Constants alone, as a rest parameter's list, are no one's parts.)
+    : operands(r).every((e) => /^(num|str|bool|unit)Lit$/.test(e.kind)) || literalAt(cx, r["loc"] as SrcLoc | undefined) ? null : { kind: "built in place", to: typeOf(r) };
 
 /** null: makes no copy, whatever it is given. A kind's name: a copy wherever it
  * is given or answers something that can hold an object. Or the test. */
@@ -142,7 +143,7 @@ const COPIES: Record<Kind, Entry> = {
   recordSet: null, recordKeyDelete: null, fieldSet: null, fieldIncDec: null, arraySet: null, typedIntegrity: null, typedLevel: null,
   typedDefined: null, recordProto: null, arrExtras: null, recordOrder: null, recordOrderSet: null, copyOrigin: null,
   // New where JavaScript makes a new one, holding what they are given.
-  arrayNewLen: null, dynObjLit: null, dynArrLit: null, mapNew: null, setNew: null, mapIntrinsic: null, setIntrinsic: null, arrIntrinsic: null, new: null,
+  arrayNewLen: null, dynObjLit: builtHere, dynArrLit: builtHere, mapNew: null, setNew: null, mapIntrinsic: null, setIntrinsic: null, arrIntrinsic: null, new: null,
   bytesNew: null, bytesIntrinsic: null, bytesSet: null,
   recordLit: builtHere, arrayLit: builtHere,
   // Calls hand on what they are given; a boxed function copies in its thunk,
@@ -151,7 +152,8 @@ const COPIES: Record<Kind, Entry> = {
   recordKeyGet: keyed, recordKeySet: keyed, unionKeyGet: "run-time key",
   dynFrom: crossing("into dynamic"), jsMarshal: crossing("into dynamic"), jsView: crossing("into dynamic"), jsViewOfClass: "into dynamic", caughtToDyn: "into dynamic",
   dynCheck: crossing("out of dynamic"), jsExit: crossing("out of dynamic"), jsUnview: "out of dynamic", caughtNarrow: "out of dynamic", caughtCheck: "out of dynamic",
-  jsOp: null, // dynamic operands, a dynamic answer
+  // Dynamic operands and a dynamic answer, a literal's aside.
+  jsOp: (r, cx) => (/^(objLit|arrLit|objSpread)$/.test(r["op"] as string) ? builtHere(r, cx) : null),
   jsHoldsPromise: "await", jsBridgePromise: "await",
   awaitExpr: (r, cx) => (holds(cx, typeOf(r)) ? { kind: "await", from: typeOf(r["value"]), to: typeOf(r) } : null),
   awaitUnionExpr: "await", promiseVoidWiden: "await", newPromise: "await", promiseWithResolvers: "await", voidResolve: "await",
@@ -186,6 +188,31 @@ function literalAt(cx: WidthCx, loc: SrcLoc | undefined): boolean {
   return at?.has(`${loc.start}:${loc.end}`) === true;
 }
 
+/** The property names of every object that a pattern of the program takes a
+ * rest of (`const { a, ...r } = b`), asked of the checker: the IR of a rest that
+ * takes every field shows nothing of its source (#312). null: one whose names
+ * are not known, as that of an assignment (`({ a, ...r } = b)`) always. */
+export function restSources(cx: WidthCx): (ReadonlySet<string> | null)[] {
+  const { L } = cx;
+  const out: (ReadonlySet<string> | null)[] = [];
+  const spreads = (n: ts.Node): boolean => ts.isSpreadAssignment(n) || ts.forEachChild(n, (c) => spreads(c) || undefined) === true;
+  const walk = (n: ts.Node): void => {
+    let target: ts.Node | undefined = ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken ? n.left : ts.isForOfStatement(n) ? n.initializer : undefined;
+    while (target !== undefined && ts.isParenthesizedExpression(target)) target = target.expression;
+    if (target !== undefined && (ts.isObjectLiteralExpression(target) || ts.isArrayLiteralExpression(target)) && spreads(target)) out.push(null);
+    if (ts.isObjectBindingPattern(n) && n.elements.some((e) => e.dotDotDotToken !== undefined)) {
+      const t = L.checker.getTypeAtLocation(n);
+      for (const arm of t.isUnionType() ? t.getTypes() : [t]) {
+        const known = (arm.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0;
+        out.push(known ? new Set(L.checker.getPropertiesOfType(arm).map((p) => p.name)) : null);
+      }
+    }
+    ts.forEachChild(n, walk);
+  };
+  for (const f of new Set([...L.moduleOrder, L.entry])) if (!f.isDeclarationFile) walk(f);
+  return out;
+}
+
 /** Does helper `name`'s body build an object, a list, a Map or a Set? */
 export function buildsObject(cx: WidthCx, name: string): boolean {
   const memo = cx.copyNotes!.builds;
@@ -210,6 +237,9 @@ function calledCopy(cx: WidthCx, name: string): CopyKind | null {
   if (RETAG.test(name)) return "union retag";
   if (ADAPTED.test(name)) return "adapted function";
   if (programFn(cx, name) || OWN_CODE.test(name) || PASS_THROUGH.test(name) || cx.classPrefixes.some((p) => name.startsWith(p))) return null;
+  // One that is given nothing that can hold an object has none to copy.
+  const f = cx.byName.get(name);
+  if (f !== undefined && !f.params.some((p) => holds(cx, p.type))) return null;
   // (Key order bookkeeping makes lists of numbers no program sees.)
   return ORDER_HELPER.test(name) || NODE_BUILDS.test(name) || BUILDER.test(name) || !buildsObject(cx, name) ? null : "helper";
 }

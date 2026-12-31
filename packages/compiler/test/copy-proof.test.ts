@@ -58,10 +58,6 @@ const t: [A, A] = [{ n: 1, m: 2 }, { n: 3, m: 4 }]; k.keep(t); const l: A[] = t;
   "a function that writes its own object": `type B = { n: number; up(): void }; class K { b: B | null = null; keep(b: B): void { this.b = b; } } const k = new K();
 const make = (): { n: number; up(): void; m: number } => { const s = { n: 1, m: 2, up(): void { s.n++; } }; return s; };
 const s = make(); k.keep(s); s.up(); console.log(k.b!.n);`,
-  "a getter": `let c = 1; class G { get n(): number { return c; } m = 2; } type B = { n: number };
-class K { b: B = { n: 0 }; keep(b: B): void { this.b = b; } } const k = new K(); k.keep(new G()); c = 5; console.log(k.b.n);`,
-  "a setter": `class G { v = 1; get n(): number { return this.v; } set n(x: number) { this.v = x; } } type B = { n: number };
-class K { b: B = { n: 0 }; keep(b: B): void { this.b = b; } } const k = new K(); const g = new G(); k.keep(g); g.n = 5; console.log(k.b.n);`,
   "a list changed by its element": `${LISTS} o[0] = { n: 5, m: 5 }; console.log(k.b[0]!.n);`,
   "a list pushed to": `${LISTS} o.push({ n: 5, m: 5 }); console.log(k.b.length);`,
   "an element written": `${LISTS} for (const x of o) x.n = 5; console.log(k.b[0]!.n);`,
@@ -72,6 +68,11 @@ class K { b: B = { n: 0 }; keep(b: B): void { this.b = b; } } const k = new K();
   "a Set's member": `${KEPT} const m = new Set<B>([k.b]); console.log(m.has(o));`,
   "spread": `${KEPT} const c = { ...k.b }; console.log(Object.keys(c).length);`,
   "a rest": `${KEPT} const { ...c } = k.b; console.log(JSON.stringify(c));`,
+  "a rest that takes every field": `type B = { n: number }; const o = { n: 1, name: "a" };
+const f = ({ n, ...r }: B): unknown => r; console.log(JSON.stringify(f(o)));`,
+  "a rest taken by an assignment": `type B = { n: number }; const o = { n: 1, name: "a" };
+const f = (b: B): unknown => { let n: number; let r: object; ({ n, ...r } = b); return r; }; console.log(JSON.stringify(f(o)));`,
+  "a copy of a copy": `const o = { n: 1, name: "a" }; const b: { n: number } = o; const c: { n?: number } = b; c.n = 5; console.log(o.n);`,
   "JSON": `${KEPT} console.log(JSON.stringify(k.b));`,
   "in": `${KEPT} console.log("m" in k.b);`,
   "for...in": `${KEPT} for (const x in k.b) console.log(x);`,
@@ -85,10 +86,18 @@ const p = { n: 1, m: 2 }; const a: A = { p }; k.keep(a); p.n = 5; console.log(k.
   "a part that becomes dynamic": `const p = { n: 1 }; const a = { p, m: 1 }; const r: Record<string, unknown> = a; (r["p"] as { n: number }).n = 5; console.log(p.n);`,
 };
 
+/** No copy at all: what reads or writes through an accessor is refused by name. */
+const NO_COPY: Record<string, string> = {
+  "a getter": `let c = 1; class G { get n(): number { return c; } m = 2; } type B = { n: number };
+class K { b: B = { n: 0 }; keep(b: B): void { this.b = b; } } const k = new K(); k.keep(new G()); c = 5; console.log(k.b.n);`,
+  "a setter": `class G { v = 1; get n(): number { return this.v; } set n(x: number) { this.v = x; } } type B = { n: number };
+class K { b: B = { n: 0 }; keep(b: B): void { this.b = b; } } const k = new K(); const g = new G(); k.keep(g); g.n = 5; console.log(k.b.n);`,
+};
+
 const PROVEN: Record<string, { src: string; by: "A" | "C" }> = {
   "nobody writes, compares or lists": { src: KEPT, by: "C" },
   "a new literal": { src: `type B = { n: number; o?: string }; class K { b: B = { n: 0 }; keep(b: B): void { this.b = b; } } const k = new K();
-const make = (): { n: number } => ({ n: 1 }); k.keep(make()); k.b.n = 5; console.log(k.b.n);`, by: "A" },
+function make(): { n: number } { return { n: 1 }; } k.keep(make()); k.b.n = 5; console.log(k.b.n);`, by: "A" },
 };
 
 describe("copies that could be seen are not proven", () => {
@@ -98,6 +107,14 @@ describe("copies that could be seen are not proven", () => {
     const off = await build(src, false);
     expect(off.lines).toEqual([]);
     expect(on.answer).toBe(off.answer);
+  });
+});
+
+describe("an accessor is never copied", () => {
+  test.each(Object.entries(NO_COPY))("%s", async (_, src) => {
+    const { lines, answer } = await build(src, true);
+    expect(lines.filter((l) => l.includes(" | width ("))).toEqual([]);
+    expect(answer).toContain("SC2002");
   });
 });
 
