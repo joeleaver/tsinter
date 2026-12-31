@@ -10077,13 +10077,17 @@ leaving into typed storage follows (d)). So:
   (`const { a, ...r }`); a spread of a union with such an arm into a type with
   fields; a copy into a class or another type no dynamic value converts to;
   and a copy where Node hands on the object itself (a slot of a wider type or
-  a `Record`, a cast of the value from `unknown`), if the program changes the
-  keys of an object that, by its type, can be the copied one or a copy of it:
-  by Object.assign onto anything but a literal, or, where such an object
-  enters dynamic code, by `delete`, Object.defineProperty or defineProperties
-  there. The copy would keep the old keys. A copy of a literal written in its
-  place (`won ?? {}`) is not one of these, nor is a change of an object of
-  another type.
+  a `Record`, a cast of the value from `unknown`, or what a spread or
+  Object.assign takes over inside), if the program could tell the two apart:
+  it writes to or compares a value of a type the copy converts to, at any
+  depth, or lists the keys of a record with fields inside it; it writes to or
+  compares a dynamic value that can be the copied object or a part of it
+  (`delete`, Object.defineProperty and Object.assign count as writes); or
+  Object.assign gives such keys to an object of a type that is copied. The
+  question goes by type and by alias class (S125 (c)) alone, whatever the
+  order, and a value the compiler does not follow counts as the copied one.
+  Not among these: a value fresh from JSON.parse, a literal of scalars, and a
+  write to a local such literal that is only read and written in place.
   In such a program deepStrictEqual finds `{a:1}` and `{a:2}` equal, and
   Object.isFrozen answers true after Object.preventExtensions. The compiler's
   own helpers that make a record from a record, and those that read a

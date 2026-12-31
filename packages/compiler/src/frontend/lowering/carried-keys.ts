@@ -255,8 +255,7 @@ function literalCopy(L: Lowerer, at: CopyAt, set: ReadonlySet<string>, name: str
 /** Finds the shapes, finishes the helpers and answers the shapes to mark. */
 export function carryKeysPass(L: Lowerer, functions: IrFunction[]): void {
   const siteOf = (n: object): CarrySite | undefined => L.carrySites.get(n);
-  const { set, copies, why } = carryingShapes(functions, L, (shapes, of) => missedWrite(L, functions, shapes, of));
-  if (process.env["WHY"]) console.log("  WHY", why); // TEMP
+  const { set, copies } = carryingShapes(functions, L, (shapes, of) => missedWrite(L, functions, shapes, of));
   for (const fn of functions) if (L.carryCopies.length > 0) eachNode(fn.body, (e) => delete e["carry"]);
   if (set.size === 0) return;
   for (const id of set) L.carryingShapes.add(id);

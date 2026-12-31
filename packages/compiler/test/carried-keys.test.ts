@@ -63,7 +63,7 @@ describe("the shapes that keep them", () => {
   const show = (type: IrType): unknown => ({ kind: "exprStmt", expr: { kind: "dynFrom", value: { kind: "x", type }, type: { kind: "dyn" } } });
   const facts = (more: Partial<CarryFacts>): CarryFacts =>
     ({ shapes, unions: new Map(), carryCopies: [], carryAnchors: new Map(), carryRests: new Set(), carryLost: false, carrySites: new WeakMap(), ...more }) as unknown as CarryFacts;
-  const set = (...fns: IrFunction[]): string[] => [...carryingShapes(fns, facts({})).set].sort();
+  const set = (...fns: IrFunction[]): string[] => [...carryingShapes(fns, facts({}), () => null).set].sort();
 
   test("one a conversion fills and a reader meets", () => {
     expect(set(fn("f", [], [fill(rec("none")), show(rec("none"))]))).toEqual(["none"]);
@@ -84,55 +84,17 @@ describe("the shapes that keep them", () => {
     const recv = { kind: "varRef", localId: "h.0", type: rec("none"), loc } as unknown as IrExpr;
     const note = { sources: [{ recv, later: new Set<string>() }], simple: true, at: "a", to: rec("none") };
     const lit = { kind: "exprStmt", expr: { kind: "recordLit", fields: [], carry: 0, type: rec("none") } };
-    expect([...carryingShapes([both, fn("g", [], [lit])], facts({ carryCopies: [note] })).set]).toEqual(["none"]);
-    expect([...carryingShapes([both], facts({ carryCopies: [note] })).set]).toEqual([]);
-    expect([...carryingShapes([both], facts({ carryLost: true })).set]).toEqual([]);
+    expect([...carryingShapes([both, fn("g", [], [lit])], facts({ carryCopies: [note] }), () => null).set]).toEqual(["none"]);
+    expect([...carryingShapes([both], facts({ carryCopies: [note] }), () => null).set]).toEqual([]);
+    expect([...carryingShapes([both], facts({ carryLost: true }), () => null).set]).toEqual([]);
   });
-});
-
-describe("beside a later change of an object's keys", () => {
-  const rec = (shapeId: string): IrType => ({ kind: "record", shapeId });
-  const DYN: IrType = { kind: "dyn" };
-  const shapes = new Map(([{ id: "none", fields: [] }, { id: "index", fields: [], indexValue: { kind: "f64" } }, { id: "one", fields: [{ name: "a", type: { kind: "f64" } }] }] as unknown as IrRecordShape[]).map((s) => [s.id, s]));
-  const fn = (name: string, params: IrType[], returnType: IrType, ...exprs: unknown[]): IrFunction =>
-    ({ name, params: params.map((type, i) => ({ localId: `p.${i}`, name: "p", type })), returnType, locals: [], body: exprs.map((expr) => ({ kind: "exprStmt", expr })), loc: { file: "a.ts", start: 0, end: 0 } }) as unknown as IrFunction;
-  const facts = { shapes, unions: new Map(), carryCopies: [], carryAnchors: new Map(), carryRests: new Set(), carryLost: false, carrySites: new WeakMap(), classes: new Map() } as unknown as CarryFacts;
-  const uses = [{ kind: "dynCheck", value: { kind: "libCall", fn: "json.parse", args: [] }, type: rec("none") }, { kind: "dynFrom", value: { kind: "x", type: rec("none") }, type: DYN }];
-  const set = (helpers: IrFunction[], ...exprs: unknown[]): string[] => [...carryingShapes([fn("f", [], { kind: "void" }, ...uses, ...exprs), ...helpers], facts).set];
-  const loc = { file: "a.ts", start: 7, end: 9 };
-  const assign = (target: string, onto = "none", from = "none"): unknown => ({ kind: "call", callee: "%obj.assign.1", args: [{ kind: target, type: rec(onto), fields: [] }, { kind: "varRef", type: rec(from) }], loc });
-  const remove = { kind: "libCall", fn: "om.delete", args: [], loc };
-  const capture = fn("%rec.capture.2", [rec("none")], rec("index"));
-
-  test("a copy Node does not make ends it, a new object does not", () => {
-    for (const change of [assign("varRef"), remove]) {
-      expect(set([capture], change)).toEqual([]);
-      expect(set([], change)).toEqual(["none"]);
-    }
-    expect(set([capture], assign("recordLit"))).toEqual(["none"]);
-    expect(set([capture])).toEqual(["none"]);
-  });
-  test("only a change that can meet the copied object does", () => {
-    expect(set([capture], assign("varRef", "one", "one"))).toEqual(["none"]);
-    expect(set([capture], assign("varRef", "index", "one"))).toEqual([]);
-    // (keys of a value that keeps them, given to an object with another copy)
-    const other = fn("%rec.width.3", [rec("one")], rec("index"));
-    expect(set([other], assign("varRef", "one", "one"))).toEqual(["none"]);
-    expect(set([other], assign("varRef", "one", "none"))).toEqual([]);
-  });
-  test("a copy of a literal written in its place is nobody else's", () => {
-    const copy = (kind: string): unknown => ({ kind: "call", callee: "%rec.capture.2", args: [{ kind, type: rec("none"), fields: [] }], loc });
-    expect(set([capture], copy("recordLit"), remove)).toEqual(["none"]);
-    expect(set([capture], copy("recordLit"), copy("varRef"), remove)).toEqual([]);
-  });
-  test("the reason names the change", () => {
-    expect(carryingShapes([fn("f", [], { kind: "void" }, ...uses, remove), capture], facts).why).toMatch(/change of the keys.*a\.ts:7$/);
-  });
-  test("a checked conversion of a value something else holds is such a copy", () => {
-    const held = { kind: "dynCheck", value: { kind: "varRef", type: DYN }, type: rec("index") };
-    expect(set([], held, remove)).toEqual([]);
-    expect(set([], held)).toEqual(["none"]);
-    expect(set([], { ...held, value: { kind: "libCall", fn: "json.parse", args: [] } }, remove)).toEqual(["none"]);
+  test("nor where a copy could miss a later write; the reason says where", () => {
+    const both = fn("f", [], [fill(rec("none")), show(rec("none"))]);
+    const found = carryingShapes([both], facts({}), (of) => `a write to ${[...of].join()}, at a.ts:7`);
+    expect([...found.set]).toEqual([]);
+    expect(found.why).toBe("a write to none, at a.ts:7");
+    // Nothing to ask without such a shape: no walk.
+    carryingShapes([fn("g", [], [])], facts({}), () => { throw new Error("asked"); });
   });
 });
 
@@ -285,5 +247,20 @@ console.log(Object.keys(won), JSON.stringify(s), at, JSON.stringify(faces));`,
 const x = {}; const r: Record<string, number> = x; const r2: Record<string, unknown> = r;
 Object.assign(r2, h);
 console.log(Object.keys(x).length === Object.keys(r2).length);`,
+  },
+  {
+    id: "GH1428-16 a typed write inside a copy is seen in the other copies",
+    entry: "main.ts",
+    src: `${GET}const x = get('{"l":[1,2]}', {});
+const r: { l?: number[] } = x; const s: { l?: number[] } = x; const c: { l?: number[] } = Object.assign({}, x);
+r.l?.push(3);
+console.log(r.l?.length === s.l?.length, r.l?.length === c.l?.length);`,
+  },
+  {
+    id: "GH1428-17 a write to an unrelated list leaves the keys",
+    entry: "main.ts",
+    src: `${GET}const x = get('{"l":[1,2]}', {}); const r: Record<string, number[]> = x;
+const o: number[] = []; o.push(1);
+console.log(JSON.stringify(x), Object.keys(r), o.length);`,
   },
 ]);

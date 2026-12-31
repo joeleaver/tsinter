@@ -211,6 +211,8 @@ class AsUnknown {
         const was = isDynType((from["value"] as IrExpr).type) !== isDynType(from["type"] as IrType);
         if (was && dyn(e.value) === isDynType(e.type)) return e.value;
         if (e.kind === "jsMarshal" && isScalar(e.value.type)) return cross(e.value, loc);
+        // Dynamic code's name for the same object.
+        if (e.kind === "jsMarshal" && isDynType(e.value.type)) return { kind: "dynFromJsval", value: e.value, type: e.type, loc };
         if (e.kind === "jsMarshal" || e.kind === "jsView") this.notes.views.push({ e, fn: this.fn, of: e.value.type });
         return r;
       }
