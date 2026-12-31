@@ -124,17 +124,14 @@ export const typesMapTypePart = {
         // (`Map<K, Map<K,V>>`) does, because that stays frontend-fenced
         // today (isSupportedMapValue has no map/set arm — measured, it
         // fails to type-check, never reaches this backend). An ARRAY of
-        // maps/sets (`Map<K,V>[]`) is fenced too, THE SAME WAY — measured
-        // directly (`Map<string, number>[]` hits SC2009: "elements have
-        // no array representation yet"), despite mapTypeSoft's array-elem
-        // list admitting map/set as element kinds; that admission is
-        // dormant until the frontend fence lifts, not evidence of a live
-        // path today. vecKeyFor's own map/set arms (review MAJOR-1) exist
-        // for the case that DOES become reachable first — stage B's
-        // overflow maps (`Record<string, Map<K,V>>` / `Record<string,
-        // Set<T>>`, corpus 2559), which instantiate map/set as a VALUE
-        // kind of the overflow store's own map, not of a user Map/Set —
-        // so two differently-shaped such records don't collide.
+        // maps/sets (`Map<K,V>[]`) does reach it, from a program the
+        // frontend refuses otherwise (GH #1176): mapTypeSoft's array-elem
+        // list admits both. vecKeyFor's own map/set arms (review MAJOR-1)
+        // serve those arrays, and stage B's overflow maps
+        // (`Record<string, Map<K,V>>` / `Record<string, Set<T>>`, corpus
+        // 2559), which instantiate map/set as a VALUE kind of the overflow
+        // store's own map, not of a user Map/Set — so two differently-shaped
+        // such records don't collide.
         const info = this.mapInfoFor(t, loc, false);
         return info === null ? null : this.maps.mapRef(info);
       }

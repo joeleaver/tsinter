@@ -99,6 +99,7 @@ import { dynMisfitPart } from "../src/backend/wasm/assembler/dyn/misfit.js";
 import { viewRequestPart } from "../src/backend/wasm/assembler/dyn/view-request.js";
 import { dynCoercePart } from "../src/backend/wasm/assembler/dyn/coerce.js";
 import { dynPropIcPart } from "../src/backend/wasm/assembler/dyn/prop-ic.js";
+import { dynGlobalReadPart } from "../src/backend/wasm/assembler/dyn/global-read.js";
 import { streamInitDynPart } from "../src/backend/wasm/assembler/stream/init-dyn.js";
 import { errorsSetCellPart } from "../src/backend/wasm/assembler/errors/set-cell.js";
 import { errorsFenceFatalPart } from "../src/backend/wasm/assembler/errors/fence-fatal.js";
@@ -162,6 +163,7 @@ import { outputConsolePart } from "../src/backend/wasm/assembler/output/console.
 import { fnEvalPatternsPart } from "../src/backend/wasm/assembler/fn-eval/patterns.js";
 import { fnEvalValuesPart } from "../src/backend/wasm/assembler/fn-eval/values.js";
 import { dynViewClassPart } from "../src/backend/wasm/assembler/dyn/view-class.js";
+import { dynViewTextPart } from "../src/backend/wasm/assembler/dyn/view-text.js";
 import { genValuesPart } from "../src/backend/wasm/assembler/gen/values.js";
 import { closuresListenerIdentityPart } from "../src/backend/wasm/assembler/closures/listener-identity.js";
 import { libCallIslandInspectPart } from "../src/backend/wasm/assembler/expr/libcall/island-inspect.js";
@@ -302,6 +304,7 @@ describe("the Assembler's parts", () => {
     ["dynMisfitPart", dynMisfitPart],
     ["dynCoercePart", dynCoercePart],
     ["dynPropIcPart", dynPropIcPart],
+    ["dynGlobalReadPart", dynGlobalReadPart],
     ["streamInitDynPart", streamInitDynPart],
     ["errorsSetCellPart", errorsSetCellPart],
     ["errorsFenceFatalPart", errorsFenceFatalPart],
@@ -365,6 +368,7 @@ describe("the Assembler's parts", () => {
     ["fnEvalPatternsPart", fnEvalPatternsPart],
     ["fnEvalValuesPart", fnEvalValuesPart],
     ["dynViewClassPart", dynViewClassPart],
+    ["dynViewTextPart", dynViewTextPart],
     ["genValuesPart", genValuesPart],
     ["closuresListenerIdentityPart", closuresListenerIdentityPart],
     ["libCallIslandInspectPart", libCallIslandInspectPart],
@@ -455,7 +459,7 @@ describe("an Assembler instance", () => {
     const refuse = (kind: string): never => {
       throw new Error(`unexpected refusal: ${kind}`);
     };
-    return new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse, { bytesDyn: null, marks: null });
+    return new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse, { bytesDyn: null, marks: null, messageMarks: null });
   };
 
   test("has no own property named like a method installPart put on Assembler.prototype", () => {

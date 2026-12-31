@@ -23,6 +23,7 @@ import { lowerForAwaitStdin, lowerForAwaitReadable } from "./for-await.js";
 import { lowerForOfDyn, lowerForOfIsland } from "./for-of-dynamic.js";
 import { lowerForOfStoredNumericIterator, directMatchAllCallOf, lowerForOfMatchAll, lowerForOfBytes, lowerForOfString, lowerForOfClassIterator } from "./for-of-iterators.js";
 import { arrayUnionIterable } from "./for-of-array-union.js";
+import { lowerForOfCollections } from "./for-of-collections.js";
 import { forOfVarTarget } from "./hoisting.js";
 import { finishLiveWalk, liveWalkPlaceholder } from "./live-walk.js";
 import { numericIteratorSourceOf } from "./var-statement.js";
@@ -41,6 +42,8 @@ import { numericIteratorSourceOf } from "./var-statement.js";
    * test; anything else meets the backend's named fence. */
   export function lowerForOf(L: Lowerer, stmt: ts.ForOfStatement): IrStmt {
     if (stmt.awaitModifier) return countTypedForOf(L, lowerForOfImpl(L, stmt));
+    const collections = lowerForOfCollections(L, stmt);
+    if (collections !== null) return collections;
     const mapped = L.mapTypeOf(L.typeOf(stmt.expression));
     const k = mapped?.kind;
     // Arrays, and (Step 2B) tuples, whose positions the loop walks.

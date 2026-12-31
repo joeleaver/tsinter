@@ -2,16 +2,16 @@
  * and truncations, and library mode's NaN canonicalization.
  *
  * Installed on Code.prototype by installPart (code.ts). */
-import { canonNaNFunc } from "./state.js";
+import { emission } from "./state.js";
 import type { Code } from "../code.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const codeNumericPart = {
   /** [f64] → [f64] with a NaN made canonical (library mode only). */
   canonNaN(): void {
-    if (canonNaNFunc === null) return;
+    if (emission.canonNaNFunc === null) return;
     this.w.u8(0x10);
-    this.w.uleb(canonNaNFunc);
+    this.w.uleb(emission.canonNaNFunc);
   },
 
   /** i32.trunc_sat_f64_s — saturating (never traps; NaN gives 0). */

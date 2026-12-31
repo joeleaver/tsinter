@@ -83,7 +83,7 @@
  *
  * COST: with n later lifts asked for, a refused program takes at most n + 1
  * walks of six rounds, one that builds at most 2n: 12 and 12 lowerings for one
- * lift, 42 and 72 for the six there are. A walk takes nothing over from
+ * lift, 54 and 96 for the eight there are. A walk takes nothing over from
  * another: it lowers each of its rounds itself, and stops its first one early
  * itself. Only a program that the first walk refuses pays for any of it. One
  * whose module fails after the lowering, where a later lift gave it, is built
@@ -207,7 +207,7 @@ export const ROUNDS: readonly Round[] = [
 ];
 
 /** The lifts that came after the rounds. */
-export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer", KEYS, MAP_FILL, "run-time key in a record of fixed fields", MERGES];
+export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer", KEYS, MAP_FILL, "run-time key in a record of fixed fields", "list of Sets or Maps", "loop over Sets and Maps of different types", MERGES];
 
 /** The lifts whose walks have no say in what a refused program says (the
  * header). */

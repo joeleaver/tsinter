@@ -76,6 +76,14 @@ export type Lift =
   /** `k in r` for a run-time key `k` and a record `r` of fixed fields (GH
    * #1317, exprs/in-fixed-record.ts). Not asked for in JavaScript. */
   | "run-time key in a record of fixed fields"
+  /** `Set<T>[]` and `Map<K, V>[]` (GH #1176). It is how a type maps, so it is
+   * asked where such a list finds no mapping (types/array-core.ts), and where
+   * `.map` makes one (containers/hof.ts). Not asked for in a program that is
+   * all JavaScript. */
+  | "list of Sets or Maps"
+  /** `for (const c of [aSet, aMap]) c.clear();`, the elements' types differing
+   * (GH #1176, stmts/for-of-collections.ts). Not asked for in JavaScript. */
+  | "loop over Sets and Maps of different types"
   /** `{ ...p }` into a record with an index signature, and `v === null` on a
    * dynamic `v`, in a program with a copy that S125 judges (GH #1330,
    * width-unseen.ts). Asked for after the judgement, which is of the finished

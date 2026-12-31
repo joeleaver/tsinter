@@ -8127,11 +8127,16 @@ value, which only code reading the promise through `any` can see: a known bug (#
 difference; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
 `wasm-thenable-stops.test.ts` and `wasm-void-places.test.ts`.)
 An object spread that enters the slot of a map through a `?:`, `??`, `||` or `&&` whose type names not all its
-keys (`(c, v: object): Record<string, unknown> => c ? { ...v } : {}`) keeps only the named ones: a silent wrong
-answer, a known gap (#1323). A callable `then` is lost with them, and the object is no thenable. Only a program
-that is refused for this conversion is compiled with the keys kept, as in Node, and only where the place says
-which slot it fills (`exprs/slot-map.ts`): `m["x"] = c ? { ...v } : {}` loses them there too. A callable `then`
-is kept with them, and the stop above applies. (Rows of `wasm-nullish-wider-default.test.ts`.)
+keys (`(c, v: object): Record<string, unknown> => c ? { ...v } : {}`) keeps them all, as in Node, in two cases:
+the map's values and named fields are `unknown` or scalars and the copy into it can be made in the arms
+(`spread-arm-keys.ts`, #1432), or the program is refused for that copy and the place says which slot it fills (`exprs/slot-map.ts`).
+Elsewhere it keeps only the named ones: a silent wrong answer, a known gap (#1323), as in a map of typed objects,
+lists or maps, or one with a named field of such a type (`Record<string, { n: number }>`, `{ a?: { n: number };
+[k: string]: unknown }`: keeping the keys would copy each such value, and Node shares it), in
+`m ?? { ...v }` with a typed `m`, or where a variable without a type holds the `?:` first. A callable
+`then` is lost with them there, and the object is no thenable. In the two cases it is kept with them, and the stop
+above applies. A `toJSON` or a `Symbol.for("nodejs.util.inspect.custom")` method that arrives in such a map is a key
+like any other: `JSON.stringify` and `console.log` do not call it, a silent wrong answer and a known gap. (Rows of `wasm-nullish-wider-default.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
 register the typed adoption cells. Node adopts a promise resolved with a promise through the spec's thenable
@@ -14541,7 +14546,8 @@ now keep that level, and every write to them meets it as Node's does:
 - a write to a present property of a frozen value throws "Cannot assign to
   read only property 'a' of object '#<Object>'" (a tuple names
   `'[object Array]'`, a class instance `'#<C>'` by its run-time class, an
-  anonymous class `'[object Object]'`); a sealed value takes it;
+  anonymous class or one with a `toString` of its own or inherited
+  `'[object Object]'`: V8's rule, below); a sealed value takes it;
 - a write of an absent property (an index-signature key, an absent
   optional field on a shape that keeps its GH #132 key order) on a
   non-extensible value throws "Cannot add property c, object is not
@@ -14579,6 +14585,40 @@ V8's rule that a non-extensible object with no own property is also sealed
 and frozen, and a sealed one with no data property (only accessors, or
 nothing) is frozen. A primitive answers as ES2015 has it: freeze returns
 it, and it is frozen, sealed and not extensible. A union answers per arm.
+
+*How a message names a class instance (GH #1317).* A frozen instance, and
+one in a dynamic value (`list.sort(c)`: "The comparison function must be
+either a function or undefined: #<C>"), is named by V8's rule
+(`frontend/lowering/class-message-steps.ts`): `[object Object]` where it
+finds a `toString` that is not `Object.prototype`'s, else `#<C>`, `C` being
+the name of the class's declaration or place whatever a static `name` says.
+A `toString` or `constructor` that is a field counts from when it is defined
+or first assigned, whatever it then holds, undefined included: each instance
+of a class with such a field records it, in a program that prints such a
+message (`backend/wasm/assembler/dyn/message-marks.ts`). Where the text can
+still differ from Node's:
+
+- JavaScript's `this.constructor = f`, once assigned: Node names `f`
+  (`#<f>`), or prints `[object Object]` for a value that is no function. Here
+  a frozen instance prints the second where the field's type, or its dynamic
+  value, says it is no function, and an instance in a dynamic value where the
+  field's type does. Any other is named by the class it is, or was held as
+  when it became dynamic, which can show the compiler's own name for a class
+  expression or a generic class (`#<cx10.>`).
+- A `toString` field holding a generic arrow or function (`toString =
+  <V>(...v: V[]) => "g"`), own or inherited, which is compiled per call site:
+  Node prints `[object Object]` once it is defined. Here an instance in a
+  dynamic value stops by name (reading the method `toString`), before the
+  field is defined too, and a frozen one prints `#<C>`. Where a class
+  expression has the field and the instance became dynamic as its base, which
+  has none, the text names the base; it stops by name too where that base is
+  itself a class expression or a generic class.
+
+`C.name` of a class under a computed key is `""`, not the key, and a static
+accessor or method `name` is not what `C.name` answers. `console.log(c)` and
+"Received an instance of ..." can show the compiler's own name for a class
+expression or a generic class (GH #1349).
+
 `as const` and `readonly` set no level: a value only typed read-only is
 extensible, and (on these lanes) a write to it through a suppressed
 TypeScript error lands, as in Node; so does a write to a `readonly T[]`
@@ -16784,3 +16824,48 @@ such a member (`frontend/lowering/lowering-rounds.ts`).
 
 **Tested by:** the rows `import-of-a-getter-...` of
 `packages/compiler/test/getter-methods.test.ts`. Tracked in GH #1148.
+
+## S183 — Converting a dynamic array to a string throws past 8,000 nested arrays; Node throws from about 3,046 on *(wasm and wasm-native)*
+
+```ts
+const nest = (d: number): unknown => { let l: unknown = 1; for (let i = 0; i < d; i++) l = [l]; return l; };
+const t = (d: number): void => { try { console.log(String(nest(d))); } catch (e) { console.log(String(e)); } };
+t(3000); t(5000); t(9000);
+// Node:     1, RangeError: Maximum call stack size exceeded, the same again
+// tsinter:  1, 1, RangeError: Maximum call stack size exceeded
+```
+
+The error, its message and that a `catch` gets it are Node's; the depth
+differs. Node's `join` recurses, so it throws where its stack ends: about 3,046
+levels with the default stack (v24.18), fewer when the program is already deep
+in calls, more under `--stack-size`. Here the conversion is a loop that counts
+the arrays being converted, and the limit is fixed (`MAX_JOIN_DEPTH`,
+`dynb/array-text.ts`). Between the two depths tsinter answers the text where
+Node throws.
+
+It holds wherever a dynamic array (`any`, `unknown`, or an element of an
+`unknown[]`) becomes a string: `String(x)`, a template, `+`, `x.toString()`,
+`x.join()`, `Number(x)`, the arithmetic and relational operators, a computed
+key. Arrays an element's own `toString` converts count together with those
+around it.
+
+A few places convert without running a `toString` of the program and can't
+throw from there: `o.hasOwnProperty(x)` (on an object, array, function, string
+or typed array), `o.propertyIsEnumerable(x)`, `n.toFixed(x)` on a dynamic
+number, and `arr.length = x` on a dynamic array. Past the limit they end the
+program with a named stop.
+
+An array or object used as a key on an undefined or null receiver, or on the
+left of `in` where the right side isn't an object, isn't converted, as in Node:
+the TypeError comes at every depth, for a write after its right-hand side ran,
+an `await` or `yield` in it included.
+
+A `toString` of the program's own that recurses is the program's recursion, not
+this limit: where it fills the stack, the program ends past its `catch`
+(GH #1393).
+
+**Rationale:** the conversion used to recurse, and past about 7,600 levels (wasm)
+or 19,700 (wasm-native) the program ended past every `catch`. 8,000 keeps each
+depth that worked on the wasm lane.
+
+**Tested by:** the `DEEP` rows of `packages/compiler/test/wasm-gh134-tostring.test.ts`.

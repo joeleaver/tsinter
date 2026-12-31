@@ -16,6 +16,7 @@ import * as ts from "../ts7/adapter.js";
 import { DYN, STRING, VOID, type IrExpr, type IrStmt } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import type { Lowerer } from "./lowerer.js";
+import { lateKey } from "./objmodel/keys.js";
 import { recordKeyLiteralText } from "./exprs/keyed-reads.js";
 import type { ElementWriteSite } from "./exprs/element-write.js";
 
@@ -43,5 +44,5 @@ export function dynKeyWrite(L: Lowerer, obj: IrExpr, target: ts.ElementAccessExp
       `storing '${L.fmt(value.type)}' values in a checked-dynamic object (the value cannot convert into the checked-dynamic tree)`,
     );
   }
-  return { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.keySet", args: [obj, key, value], type: VOID, loc }, loc };
+  return { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.keySet", args: [obj, lateKey(key), value], type: VOID, loc }, loc };
 }

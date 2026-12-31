@@ -24,7 +24,7 @@ function maybeMap(cond: boolean): Map<string, number> | string {
   return "none";
 }
 
-// Maps as array elements: ScrArr has no map element kind.
+// Maps as array elements compile (GH #1176): nothing is said of this line.
 const rows: Map<string, number>[] = [];
 
 // Maps are not JSON (Node stringifies them as the useless "{}" husk;
