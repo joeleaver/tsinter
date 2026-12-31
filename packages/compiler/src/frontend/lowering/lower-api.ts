@@ -9,6 +9,7 @@ import type { KeptDefaults } from "./keep-default.js";
 import type { MissingTests } from "./missing-tests.js";
 import type { RefusalLifts } from "./refusal-lifts.js";
 import type { RestKeys } from "./rest-keys.js";
+import type { TypeArgumentOrder } from "./calls/type-argument-order.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { TestedInterfaces } from "../types/sole-class.js";
@@ -164,6 +165,13 @@ export interface LowerResult {
    * newest that came on (LowerOptions.laterLifts). `driverSays`: the program
    * was refused only for a module that lacks exports. */
   lift?: { readonly older: number; readonly driverSays: boolean };
+  /** GH #1438 (calls/type-argument-order.ts): the functions of the module whose
+   * type parameters have the wrong type arguments. */
+  misbound?: readonly string[];
+  /** Set on a module lowered again for these: the one it takes the place of,
+   * which has to build too. If either fails after the lowering, the program is
+   * built without that (LowerOptions.typeArguments). */
+  byPosition?: LowerResult;
 }
 
 /** Lists under a tuple type (refusal-lifts.ts, GH #1318), in one build. */
@@ -212,6 +220,9 @@ export interface LowerOptions {
   ambientUnions?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
+  /** GH #1438: false for a module that keeps the type arguments of every call
+   * where they went by position. */
+  typeArguments?: boolean;
   /** How many of the later lifts there are (lowering-rounds.ts LATER, from its
    * start); left out, all. */
   laterLifts?: number;
@@ -285,6 +296,9 @@ export interface LowererMode {
   ownModules?: OwnModules;
   /** The refusals this lowering lifts (refusal-lifts.ts); left out, none. */
   refusalLifts?: RefusalLifts;
+  /** Which type arguments go by position though that is wrong
+   * (calls/type-argument-order.ts); left out, all. */
+  typeArguments?: TypeArgumentOrder;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

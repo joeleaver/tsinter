@@ -171,12 +171,17 @@
  * of the compiler itself is no such word: an exception, an internal error
  * (SC9001), a module that does not load.
  *
- * Within a round the lowering makes all of its own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts). */
+ * Within a round the lowering makes all of its own choices (lowering-choice.ts, keep-default.ts, calls/generic-lowering.ts).
+ * A round whose module has explicit type arguments at the wrong type parameters
+ * is lowered once more, choices and all, with these put right. Whether it gives
+ * a module, and what it asks for, is settled before that
+ * (calls/type-argument-order.ts, GH #1438). */
 import type * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { lowerAgain } from "../lib-host.js";
 import { OwnModules } from "../types/own-modules.js";
 import { startWalkMemory } from "../types/pass-memory.js";
+import { boundRightly, TypeArgumentOrder } from "./calls/type-argument-order.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { RefusedWithoutThem } from "./own-module-types.js";
 import { type Lift, RefusalLifts } from "./refusal-lifts.js";
@@ -221,6 +226,7 @@ const OLDEST = 4;
 export interface RoundSettings {
   readonly ownModules: OwnModules;
   readonly refusalLifts: RefusalLifts;
+  readonly typeArguments: TypeArgumentOrder;
 }
 
 /** A round that ran to its end: its lowering, and what that asked for and did
@@ -493,6 +499,13 @@ function refusalOf(first: () => LowerResult, others: readonly (() => LowerResult
   return said;
 }
 
+/** `lowered`, or its refusal where a lift it was made with withholds it
+ * (RefusalLifts.withhold). */
+function unlessWithheld(lowered: LowerResult, settings: RoundSettings): LowerResult {
+  const { withheld } = settings.refusalLifts;
+  return withheld === null || lowered.module === null ? lowered : { ...lowered, module: null, diagnostics: [...withheld] };
+}
+
 /** The program as its walks lower it, from LowerOptions.fromRound on. `lower`
  * lowers it afresh with all its choices, and gives a null module for a refused
  * one. `refusalsStand`: is a refusal in its code one of the build (no
@@ -505,7 +518,8 @@ export function lowerInRounds(
 ): LowerResult {
   const modules = new OwnModules(program, false);
   const lists = options.tupleLists;
-  const settingsOf = (on: readonly Switch[]): RoundSettings => ({
+  const settingsOf = (on: readonly Switch[], typeArguments = new TypeArgumentOrder()): RoundSettings => ({
+    typeArguments,
     ownModules: modules.again(on.includes(OWN_TYPES)),
     refusalLifts: new RefusalLifts([...on.filter((s) => s !== OWN_TYPES), ...(lists?.on === true ? [LISTS] : [])]),
   });
@@ -518,8 +532,14 @@ export function lowerInRounds(
     } finally {
       if (lists !== undefined && settings.refusalLifts.asked.has(LISTS)) lists.asked = true;
     }
-    const { withheld } = settings.refusalLifts;
-    const result = withheld === null || lowered.module === null ? lowered : { ...lowered, module: null, diagnostics: [...withheld] };
+    const first = unlessWithheld(lowered, settings);
+    // What the second lowering asks for is not heard: it is the same round.
+    // What it withholds is: it stands for the first only if it builds.
+    const again = (order: TypeArgumentOrder): LowerResult => {
+      const corrected = settingsOf(on, order);
+      return unlessWithheld(lower(corrected), corrected);
+    };
+    const result = options.typeArguments === false || first.module === null ? first : boundRightly(first, settings.typeArguments, again);
     return { result, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
   }, options.dynamic === true);
   // Here every round is refused, and none has run again for what to say.

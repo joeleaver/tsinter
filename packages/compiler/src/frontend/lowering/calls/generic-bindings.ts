@@ -1,9 +1,10 @@
-/* Binding a generic call's type parameters: inference from the arguments,
- * keyof constraints and defaults. */
+/* Binding a generic call's type parameters: explicit type arguments,
+ * inference from the arguments, keyof constraints and defaults. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrType } from "../../../ir/nodes.js";
 import type { GenericFnInfo } from "./generic-instances.js";
+import { typeParamOrder } from "./same-signature.js";
 
 /** The type parameters of `info` declared with a `keyof` CONSTRAINT
    * (`K extends keyof T`) — the parameters whose bound literal is semantic
@@ -30,20 +31,66 @@ import type { GenericFnInfo } from "./generic-instances.js";
    * former with the substitution applied, so the shapes are parallel by
    * construction. A type parameter left unbound only matters if the body
    * mentions it, where mapType fails and badType names the shape
-   * (carrying the instantiation context). */
+   * (carrying the instantiation context).
+   *
+   * Explicit type arguments are written for the signature the call names: an
+   * annotation's, an interface member's or an overridden method's if the
+   * function stands under one. They bind by position, unless that signature is
+   * known to have the function's own type parameters in another order
+   * (same-signature.ts) and this lowering is to bind them so
+   * (type-argument-order.ts, GH #1438). */
   export function inferTypeParamBindings(L: Lowerer, expr: ts.CallExpression,
     info: GenericFnInfo,
     rsig: ts.Signature,
     tsBindings?: Map<ts.Symbol, ts.Type>,): Map<ts.Symbol, IrType> {
+    const written = (expr.typeArguments ?? []).map((a) => L.checker.getTypeFromTypeNode(a));
+    const byPosition = bindTypeArguments(L, info, rsig, written, tsBindings);
+    const moved = inOwnOrder(L, expr, info, rsig);
+    if (moved === null || !L.typeArguments.bindsRightly(L, info, expr, byPosition)) return byPosition;
+    tsBindings?.clear();
+    return bindTypeArguments(L, info, rsig, moved, tsBindings);
+  }
+
+/** The type arguments of the call `expr` in the order of the function's own type
+   * parameters; null if they are in it, or if that isn't known. (A call that
+   * leaves some to their defaults stays as it is.) */
+  export function inOwnOrder(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo, rsig: ts.Signature): ts.Type[] | null {
+    if ((expr.typeArguments?.length ?? 0) < 2) return null;
+    const order = writtenOrder(L, expr, info, rsig);
+    if (order === null) return null;
+    const written = expr.typeArguments!.map((a) => L.checker.getTypeFromTypeNode(a));
+    const moved = order.map((j) => written[j]!);
+    return moved.every((t, i) => t === written[i]) ? null : moved;
+  }
+
+/** For each of the function's own type parameters, which of the type arguments
+   * that `expr` writes is its own; null if that isn't known. */
+  function writtenOrder(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo, rsig: ts.Signature): number[] | null {
+    const named = L.checker.signatureDeclaration(rsig) as ts.SignatureDeclaration | undefined;
+    if (named === info.decl) return info.typeParams.map((_, i) => i);
+    if (named === undefined || expr.typeArguments?.length !== info.typeParams.length) return null;
+    return typeParamOrder(L.checker, info.decl, named);
+  }
+
+/** Are the type arguments of the call `expr` known to go to the right type
+   * parameters, once inOwnOrder has moved them? (Inferred ones are.) */
+  export function orderKnown(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo, rsig: ts.Signature): boolean {
+    return expr.typeArguments === undefined || writtenOrder(L, expr, info, rsig) !== null;
+  }
+
+/** The bindings where the function's own type parameters have the type
+   * arguments `types`, by position; the others are inferred. */
+  function bindTypeArguments(L: Lowerer, info: GenericFnInfo, rsig: ts.Signature,
+    types: readonly ts.Type[],
+    tsBindings: Map<ts.Symbol, ts.Type> | undefined,): Map<ts.Symbol, IrType> {
     const bindings = new Map<ts.Symbol, IrType>();
-    expr.typeArguments?.forEach((ta, i) => {
+    types.forEach((t, i) => {
       const tp = info.typeParams[i];
       if (!tp) return;
-      const taT = L.checker.getTypeFromTypeNode(ta);
-      const mapped = L.mapTypeOf(taT);
+      const mapped = L.mapTypeOf(t);
       if (mapped && mapped.kind !== "void") {
         bindings.set(tp, mapped);
-        tsBindings?.set(tp, taT);
+        tsBindings?.set(tp, t);
       }
     });
     unifySignatureBindings(L, info, rsig, bindings, tsBindings);

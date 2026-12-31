@@ -14,7 +14,7 @@ import type { LowerOptions, LowerResult } from "../frontend/lowering/lower-api.j
 import type { CompileOptions, CompileResult } from "./options.js";
 import { backendRefusalDiag, INVALID_MODULE_KIND, invalidModuleDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
-import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, byPositionBuilds, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
 import { backendOptionRefusal } from "./backend-option.js";
 
@@ -80,6 +80,7 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, added:
   const { lowered, sourceTexts } = answer;
   noteAdded(added, lowered, () => sourceTexts);
   if (lowered.module === null) return { ok: false, diagnostics: lowered.diagnostics, sourceTexts };
+  if (!byPositionBuilds(lowered, sourceTexts)) return { ok: false, diagnostics: [], sourceTexts };
   // The one without its kept defaults first (plainFirst): a failure of that
   // one is none of the defaults', and goes on below as if there were none.
   const plain = plainFirst(lowered);
@@ -92,8 +93,8 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, added:
   }
   // GH #870: a module refused with the generic functions its `any` slots
   // take is the program without them. One with the crossing of its ambient
-  // unions, or with defaults kept, is not tried so: it goes back to the
-  // program without that first.
+  // unions, with defaults kept or with type arguments put right is not tried
+  // so: it goes back to the program without that first.
   if (built.ok || hasAdded(added)) return built;
   const without = first.withoutGenericValues;
   if (without !== undefined) {
@@ -108,10 +109,11 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, added:
  * slots would take, with the defaults kept that it loses; null where they
  * cannot be, or where either of the two does not build. The frontend that made
  * `without` is gone, so the program is lowered again, and the lowering that
- * the kept defaults were compared with must be the same module. */
+ * the kept defaults were compared with must be the same module (which has its
+ * type arguments by position: hasAdded). */
 async function buildKeepingDefaults(entryPath: string, opts: CompileOptions, without: LowerResult, added: AddedLowerings): Promise<CompileResult | null> {
   try {
-    const answer = lowerExecutable(entryPath, opts, added, { genericValues: false, ambientUnions: false });
+    const answer = lowerExecutable(entryPath, opts, added, { genericValues: false, ambientUnions: false, typeArguments: false });
     if ("refused" in answer) return null;
     const { lowered, sourceTexts } = answer;
     const plain = lowered.withoutKeptDefaults?.module ?? null;

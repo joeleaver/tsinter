@@ -11,7 +11,15 @@
  * another module (keep-default.ts hasFallback), it is built first
  * (plainFirst), and the kept defaults are used only if it builds (GH #1387).
  *
- * Around both, a module that fails after the lowering may name a round of the
+ * Explicit type arguments put right (GH #1438,
+ * frontend/lowering/calls/type-argument-order.ts) are the first thing given up,
+ * inside both: whatever fails with them is built again with those arguments
+ * where they went by position, before anything else is left out. And they are
+ * only used if the module with them there builds too (byPositionBuilds). Else
+ * the program without them would go on to another module, which may lack a
+ * function that this one has.
+ *
+ * Around all that, a module that fails after the lowering may name a round of the
  * lowering to go on from (frontend/lowering/lowering-rounds.ts says which do):
  * while there is such a round, the program is built again from it on. Where all
  * fail and a later lift had come on, the program is built as before there was
@@ -25,7 +33,7 @@
  * gives must be a module that an engine takes. If it fails too, the program
  * fails as the first did, whatever either says. */
 import { readFile, writeFile } from "node:fs/promises";
-import { emissionChoices } from "../backend/wasm/emitter.js";
+import { emissionChoices, emitWasmModule } from "../backend/wasm/emitter.js";
 import type { LowerResult, TupleLists } from "../frontend/lowering/lower-api.js";
 import { hasFallback } from "../frontend/lowering/keep-default.js";
 import { leavesRound } from "../frontend/lowering/lowering-rounds.js";
@@ -53,6 +61,8 @@ export interface AddedLowerings {
   readonly unions: AmbientUnionBuild;
   /** The same for the kept defaults. */
   readonly defaults: AmbientUnionBuild;
+  /** The same for the type arguments put right (GH #1438). */
+  readonly order: AmbientUnionBuild;
   readonly rounds: RoundsBuild;
   readonly lists: TupleLists;
 }
@@ -114,7 +124,7 @@ async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResu
   const buildFrom = async (rounds: RoundsBuild): Promise<End> => {
     let end: End;
     try {
-      end = { result: await buildAmbientUnions((unions) => buildAmbientUnions((defaults) => build({ unions, defaults, rounds, lists }))) };
+      end = { result: await buildAmbientUnions((unions) => buildAmbientUnions((defaults) => buildAmbientUnions((order) => build({ unions, defaults, order, rounds, lists })))) };
     } catch (error) {
       end = { error };
     }
@@ -138,13 +148,14 @@ async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResu
 }
 
 /** The options a lowering gets for them. */
-export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; tupleLists: TupleLists; fromRound?: number; laterLifts?: number } =>
-  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, tupleLists: a.lists, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}), ...(a.rounds.laterLifts !== undefined ? { laterLifts: a.rounds.laterLifts } : {}) });
+export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptDefaults: boolean; typeArguments: boolean; tupleLists: TupleLists; fromRound?: number; laterLifts?: number } =>
+  ({ ambientUnions: a.unions.allowed, keptDefaults: a.defaults.allowed, typeArguments: a.order.allowed, tupleLists: a.lists, ...(a.rounds.from !== undefined ? { fromRound: a.rounds.from } : {}), ...(a.rounds.laterLifts !== undefined ? { laterLifts: a.rounds.laterLifts } : {}) });
 
 /** Notes which of them the lowering has. */
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
   a.unions.crossed = lowered.ambientUnions === true;
   a.defaults.crossed = lowered.keptDefaults === true;
+  a.order.crossed = lowered.byPosition !== undefined;
   const next = lowered.nextRound ?? 0;
   if (next > 0 && (a.rounds.next === 0 || next < a.rounds.next)) a.rounds.next = next;
   a.rounds.refused = lowered.refusedBefore !== undefined ? { ok: false, diagnostics: lowered.refusedBefore, sourceTexts: sourceTexts() } : null;
@@ -163,9 +174,23 @@ export function plainFirst(lowered: LowerResult): LowerResult | null {
   return plain !== undefined && hasFallback(plain) ? plain : null;
 }
 
+/** Do the modules build that a program would come to without its type arguments
+ * put right (LowerResult.byPosition)? `prepare`: what a module needs before it
+ * is emitted; false if it is refused there. */
+export function byPositionBuilds(lowered: LowerResult, sourceTexts: Map<string, string>, prepare: (mod: IrModule) => boolean = () => true): boolean {
+  const was = lowered.byPosition;
+  if (was === undefined) return true;
+  try {
+    return [plainFirst(was), was].every((r) => r === null || (prepare(r.module!) && engineTakes(emitWasmModule(r.module!, sourceTexts))));
+  } catch {
+    // Whatever it died of, the build without them tells.
+    return false;
+  }
+}
+
 /** Has the module one of them? Then, if it fails, the next thing to try is
  * the program without it, and nothing else. */
-export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.defaults.crossed;
+export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.defaults.crossed || a.order.crossed;
 
 /** Is an engine asked about the module for what it was added (addedModuleRuns)? */
 const asksEngine = (a: AddedLowerings, trial: boolean): boolean => hasAdded(a) || (a.rounds.mustLoad && !trial);

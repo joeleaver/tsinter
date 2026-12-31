@@ -48,6 +48,7 @@ import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
 import { MissingTests } from "./missing-tests.js";
 import { RefusalLifts } from "./refusal-lifts.js";
+import { TypeArgumentOrder } from "./calls/type-argument-order.js";
 import { MapFills } from "./containers/map-fills.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
@@ -124,6 +125,8 @@ export class Lowerer extends LowererTypeState {
   readonly besideRecord = new WeakMap<object, IrType>();
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
+  /** LowererMode.typeArguments. */
+  readonly typeArguments: TypeArgumentOrder;
   /** The `map` results of a certain length (GH #1318). */
   readonly mapFills = new MapFills();
   /** LowererMode.generics, and the generic functions this pass gave an
@@ -273,6 +276,7 @@ export class Lowerer extends LowererTypeState {
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
     this.keptDefaults = mode.keptDefaults ?? new KeptDefaults(false);
     this.refusalLifts = mode.refusalLifts ?? new RefusalLifts();
+    this.typeArguments = mode.typeArguments ?? new TypeArgumentOrder();
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);
