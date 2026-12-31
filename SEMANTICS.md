@@ -11659,7 +11659,8 @@ fields first is S031's).
 The check (width-copies.ts) follows the copy through the binding it
 lands in when nothing else assigns or captures that binding, and otherwise
 judges by type: a write to any value of the type counts (every field and
-element when the copy is an array or index-signature record), unless it
+element when the copy is an array or index-signature record; `b.push(...a)`
+writes to the list `b`, and to no element of `a`: GH #1456), unless it
 provably happened before the copy (an earlier top-level statement of the
 module initializer) or provably cannot run while a copy handed to a
 parameter that never lets it go is alive (a function that call cannot
@@ -11712,7 +11713,7 @@ types; making every record field access dispatch over representations
 would slow every field read of the affected shapes, and the per-call-site
 instance covers the dominant spelling (an interface- or record-typed
 parameter) at no run-time cost. **Tested by:**
-`packages/compiler/test/wasm-width-identity.test.ts` and `wasm-width-identity-callbacks.test.ts` (exact rows against
+`packages/compiler/test/wasm-width-identity.test.ts`, `wasm-width-identity-callbacks.test.ts` and `wasm-spread-push-reads.test.ts` (exact rows against
 Node on wasm and wasm-native, and the refused rows).
 
 (c) **Dynamic crossings are copies too (GH #120, unit U0; wasm and

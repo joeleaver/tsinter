@@ -110,7 +110,7 @@ export function judgeWidthSites(cx: WidthCx): void {
       const byType = (): string | null =>
         isWritten(cx, p.to, undefined, s) ? WRITE_TO
         : cx.identity.has(tkey(p.to)) ? IDENTITY
-        : cx.reach.has(tkey(p.to)) && pd(p) ? KEYS
+        : pd(p) && cx.reach.has(tkey(p.to)) ? KEYS
         : null;
       if (isTop) {
         if (uses !== null) {
@@ -127,11 +127,11 @@ export function judgeWidthSites(cx: WidthCx): void {
           else if (!unique && uses.length > 0 && cx.identity.has(tkey(p.to))) why = IDENTITY;
         } else if (!unique) {
           why = byType();
-        } else if (cx.reach.has(tkey(p.to)) && pd(p)) {
+        } else if (pd(p) && cx.reach.has(tkey(p.to))) {
           why = KEYS;
         }
       } else if (allFresh) {
-        if (cx.reach.has(tkey(p.to)) && pd(p)) why = KEYS;
+        if (pd(p) && cx.reach.has(tkey(p.to))) why = KEYS;
       } else {
         const j = partsKnown ? judgeValue(cx, db!, top.to, p, 0) : UNKNOWN;
         why = j === UNKNOWN ? byType() : j;
@@ -171,7 +171,7 @@ export function judgeWidthSites(cx: WidthCx): void {
       ? db.uses.some((u) => u === "print" || u === "keys") ||
         db.uses.filter((u) => u === "other").length > (db.fieldWrites ?? 0) ||
         types.some((t) => cx.foldedKeys.has(tkey(t)) || cx.foldedClass.has(tkey(t)))
-      : types.some((t) => cx.reachNoSpec.has(tkey(t)) || cx.foldedKeys.has(tkey(t)));
+      : types.some((t) => cx.foldedKeys.has(tkey(t))) || types.some((t) => cx.reachNoSpec.has(tkey(t)));
     if (!observed) continue;
     const at = `${s.loc.file}:${s.loc.start}`;
     if (reported.has(at)) continue;

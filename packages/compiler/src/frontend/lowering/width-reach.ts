@@ -4,7 +4,7 @@
  * before it returns. */
 import type { IrType } from "../../ir/nodes.js";
 import { DYN_READER, isCopyHelper, PURE_LIB, RUNTIME_KINDS, tkey } from "./width-copy-tables.js";
-import type { WidthCx } from "./width-cx.js";
+import type { ReachSet, WidthCx } from "./width-cx.js";
 import { escape, rootOf } from "./width-uses.js";
 
 export function reachType(cx: WidthCx, t: IrType): void {
@@ -145,19 +145,24 @@ export function noteFoldedObservers(cx: WidthCx): void {
 
 /** Everything an escaped value can reach counts as observed; as written
  * too when the observer may write. Fills reach, reachNoSpec, reachW and
- * reachWDyn (each through `into`), and settles viewWritesLive. */
+ * reachWDyn (each through `into`), and settles viewWritesLive. The source of a
+ * spread push goes to their `pushed` side. */
 export function buildReachSets(cx: WidthCx): void {
-  for (const e of cx.escaped) reachType(cx, e.t);
-  cx.into = cx.reachNoSpec;
-  for (const e of cx.escaped) if (!e.spec) reachType(cx, e.t);
-  cx.into = cx.reachW;
+  const fill = (set: ReachSet, takes: (e: WidthCx["escaped"][number]) => boolean): void => {
+    for (const e of cx.escaped) {
+      if (!takes(e)) continue;
+      cx.into = e.pushed ? set.pushed : set.sure;
+      reachType(cx, e.t);
+    }
+  };
+  fill(cx.reach, () => true);
+  fill(cx.reachNoSpec, (e) => !e.spec);
   // A view's stores into its typed value run only for a dynamic store made
   // through it (noted as a dynamic write where it is made): a program
   // with no dynamic write anywhere writes through no view (U1b).
   cx.viewWritesLive = cx.dynWrites.length > 0;
-  for (const e of cx.escaped) if (e.w && (!e.view || cx.viewWritesLive)) reachType(cx, e.t);
-  cx.into = cx.reachWDyn;
-  for (const e of cx.escaped) if (e.w && !e.view) reachType(cx, e.t);
+  fill(cx.reachW, (e) => e.w && (!e.view || cx.viewWritesLive));
+  fill(cx.reachWDyn, (e) => e.w && !e.view);
 }
 
 /** A constructor that hands `this` to anything other than its own field
