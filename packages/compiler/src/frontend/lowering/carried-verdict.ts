@@ -23,7 +23,7 @@ import { helperFamily } from "./carried-copies.js";
 import { dynAliasClasses } from "./dyn-alias-classes.js";
 import type { Lowerer } from "./lowerer.js";
 import { collectUses } from "./width-collect.js";
-import { DYN_FRESH_LIB, isComposite, isCopyHelper, tkey } from "./width-copy-tables.js";
+import { DYN_FRESH_LIB, isComposite, isCopyHelper, isDynType, isScalar, tkey } from "./width-copy-tables.js";
 import { isWritten } from "./width-copy-fresh.js";
 import { bkey } from "./width-uses.js";
 import { newWidthCx, type WidthCx } from "./width-cx.js";
@@ -95,6 +95,14 @@ class Types {
     return k;
   }
 
+  /** Is all it is made of scalar? */
+  scalars(k: string): boolean {
+    return this.parts.get(k)!.every((p) => {
+      const t = this.all.get(p)!;
+      return t.kind === "union" ? this.scalars(p) : !isComposite(t) && t.kind !== "func" && !isDynType(t);
+    });
+  }
+
   /** The types met in a crossing, whichever class it is of. */
   readonly crossed = new Set<string>();
   reach(k: string): void {
@@ -149,6 +157,26 @@ function ownLocal(cx: WidthCx, e: IrExpr, fn: string): boolean {
     });
 }
 
+/** The same of a dynamic one, whose parts may be anything but have no hand on
+ * it: no use of the binding hands the object on, calls it or prints it (a
+ * `toJSON` would be given it), and only scalars are written to it. */
+function ownDyn(cx: WidthCx, e: IrExpr, fn: string): boolean {
+  if (e.kind !== "varRef") return false;
+  const b = cx.bindings.get(bkey(cx, fn, e.localId));
+  return b !== undefined && !b.captured && b.assigns.length === 1 && newHere(b.assigns[0]!) && b.useAt.every(({ anc }) => {
+    let i = anc.length - 1;
+    while (i >= 0 && (anc[i] as IrExpr).kind === "dynFromJsval") i--;
+    const up = anc[i] as IrExpr | undefined;
+    if (up?.kind === "dynTest") return true;
+    if (up?.kind !== "libCall") return false;
+    const holds = (x: IrExpr): boolean => (x.kind === "dynFromJsval" ? holds(x.value) : x.kind === "varRef" && x.localId === e.localId);
+    if (up.args.slice(1).some(holds)) return false;
+    if (up.fn !== "dyn.keySet") return /^dyn\.(objKeys|hasKey|typeof|arrLen)$/.test(up.fn);
+    const value = up.args[2];
+    return value === undefined || isScalar(value.kind === "dynFrom" ? value.value.type : value.type);
+  });
+}
+
 const at = (loc: SrcLoc): string => `${loc.file}:${loc.start}`;
 
 /** Why a copy could be told from its original, with a place, or null. */
@@ -161,6 +189,12 @@ export function observable(L: Lowerer, functions: IrFunction[], notes: Written):
   findCtorLeaks(cx);
   collectValueFns(cx);
   const alias = dynAliasClasses(cx);
+  // Asking for an expression the translation dropped can still join classes:
+  // ask for all once, so that the names below are final.
+  for (const { e, fn } of [...notes.kept, ...notes.views]) alias.classOf(e, fn);
+  for (const s of cx.dynSites) alias.classOf(s.dir === "in" ? (s.node as unknown as IrExpr) : s.arg!, s.where);
+  for (const w of cx.dynWrites) if (w.recv !== null) alias.classOf(w.recv, w.fn);
+  for (const o of cx.dynIdentityOps) if (o !== null) alias.classOf(o.e, o.fn);
   const UNKNOWN = alias.unknown();
 
   const types = new Types(L);
@@ -185,7 +219,9 @@ export function observable(L: Lowerer, functions: IrFunction[], notes: Written):
     if (s.dir === "in" ? literal(s.arg!) : s.arg!.kind === "libCall" && s.arg!.fn === "json.parse") continue;
     const k = types.add(s.t);
     types.reach(k);
-    crossings.set(c, [...(crossings.get(c) ?? []), () => { first ??= s.loc; types.copy(k); }]);
+    // (a spread is a new object in Node too: only its parts are shared)
+    const made = s.dir === "out" && newHere(s.arg!);
+    if (!made || !types.scalars(k)) crossings.set(c, [...(crossings.get(c) ?? []), () => { first ??= s.loc; types.copy(k, made); }]);
     if (s.dir === "in") types.when(k, () => keep(c));
   }
   for (const f of functions) {
@@ -205,7 +241,7 @@ export function observable(L: Lowerer, functions: IrFunction[], notes: Written):
 
   const copy = `of the copy at ${at(first)}`;
   for (const w of cx.dynWrites) {
-    if (w.recv === null || (!newHere(w.recv) && kept.has(alias.classOf(w.recv, w.fn)))) return `a write to a dynamic value ${copy}${w.recv === null ? "" : `, at ${at(w.recv.loc)}`}`;
+    if (w.recv === null || (!newHere(w.recv) && !ownDyn(cx, w.recv, w.fn) && kept.has(alias.classOf(w.recv, w.fn)))) return `a write to a dynamic value ${copy}${w.recv === null ? "" : `, at ${at(w.recv.loc)}`}`;
   }
   if (cx.dynIdentityOps.some((o) => o === null || kept.has(alias.classOf(o.e, o.fn)))) return `a comparison of dynamic values ${copy}`;
   // (a write through a view is one to its dynamic value)
