@@ -11730,8 +11730,9 @@ where JavaScript shares the object, and …") when the program could tell:
   every operation in it is one this analysis knows to be counted or harmless
   (`width-unseen.ts`); any other keeps the refusal, even where it stands only
   in a generic function in an `any` slot (S165). It also stays where a value of
-  a recursive type is copied or crosses, however short the value, and where a
-  copy is copied again or a part is copied without being judged on its own;
+  a recursive type is copied or crosses, however short the value, where a copy
+  made by a width copy is copied again, and where a part is copied without
+  being judged on its own;
 - on a dynamic side, a write counts when its receiver may be the copy
   (an in-crossing) or the value a copy was taken from (an out-crossing).
   "May be" is a unification over the program's dynamic values: bindings,
