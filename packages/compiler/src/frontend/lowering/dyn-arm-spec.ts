@@ -240,6 +240,7 @@ export function lowerSpecDecl(L: Lowerer, stmt: ts.Statement, stmts: readonly ts
     const loc = locOf(decl);
     const global = L.globalsBySymbol.get(sym);
     if (global !== undefined && !typeEquals(global.type, shape.target)) return null;
+    L.specCopies.push(shape.target);
     const dv = lowerInner(nkey, shape.inner);
     const tmp = L.declareHiddenLocal(`%spec.e.${decl.name.text}`, JSVAL);
     const ref = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: JSVAL, loc });

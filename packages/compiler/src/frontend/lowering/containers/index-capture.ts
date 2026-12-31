@@ -20,6 +20,7 @@ import {
 import { orderFromKeys, ownKeysHelper } from "../record-order/own-keys.js";
 import { whenHeld } from "../record-order/ir.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
+import { assignHelperName } from "../calls/assign-helper-name.js";
 import { noteSpreadRead } from "../record-order/live.js";
 import { orderedShape } from "../record-order/shape.js";
 import { afterArgs, evaluateArgsFirst } from "../exprs/operands.js";
@@ -346,7 +347,7 @@ import { WidthLift } from "../width-lift.js";
       const key = `assign:${targetIr.shapeId}:${plan.fromId}`;
       const existing = L.widthHelpers.get(key);
       if (existing) return existing;
-      const name = `%obj.assign.${L.widthHelpers.size}`;
+      const name = assignHelperName(L, L.widthHelpers);
       L.assignFlows.push({ from: { kind: "record", shapeId: plan.fromId }, to: targetIr });
       L.widthHelpers.set(key, name);
       const toT: IrType = { kind: "record", shapeId: targetIr.shapeId };

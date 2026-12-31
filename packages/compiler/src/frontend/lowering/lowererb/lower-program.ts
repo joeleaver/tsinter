@@ -23,6 +23,7 @@ import { spreadArmKeysPass } from "../spread-arm-keys.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { tupleOpenPass } from "../tuple-open-pass.js";
 import { widthCopyPass } from "../width-copies.js";
+import { refuseAssignIntoCopy } from "../calls/assign-into-copy.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
 import { lowerEmitOverrideSpec } from "../events/emit-overrides.js";
@@ -217,6 +218,7 @@ export const lwLowerProgramPart = {
       settleOtherKeys(this, functions);
       completeAddedKeys(this, functions);
       widthCopyPass(this, functions);
+      refuseAssignIntoCopy(this, functions);
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
       functions.push(...this.liftedFns.slice(liftedBefore));
     }

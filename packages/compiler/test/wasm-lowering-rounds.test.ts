@@ -13,10 +13,10 @@
  * The search for a dynamic value (GH #1321), the type inside a NoInfer (GH
  * #1136), the keys of a spread in a map slot (#1323), the map result that
  * fills a tuple (GH #1318), the run-time key in a record of fixed fields
- * (GH #1317), the list of Sets or Maps and the loop over Sets and Maps of
- * different types (GH #1176) and the merges and null tests beside a copy
- * (#1330) have no round of their own: each is on in a further walk over the
- * same rounds. */
+ * (GH #1317), the list of Sets or Maps, the loop over Sets and Maps of
+ * different types (GH #1176), the merges and null tests beside a copy (#1330)
+ * and Object.assign into a record (GH #1154) have no round of their own: each
+ * is on in a further walk over the same rounds. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,7 +41,7 @@ vi.mock("../src/frontend/lowering/lowering-rounds.js", async (original) => {
     lowered.seen.push("lowered");
     return real.lowerInRounds(program, options, refusalsStand, (round) => {
       const { ownModules, refusalLifts } = round;
-      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search", refusalLifts.lifted("type inside a NoInfer") && "noinfer", refusalLifts.lifted("keys of a spread in a map slot") && "keys", refusalLifts.lifted("map result that fills a tuple") && "fill", refusalLifts.lifted("run-time key in a record of fixed fields") && "in", refusalLifts.lifted("list of Sets or Maps") && "lists", refusalLifts.lifted("loop over Sets and Maps of different types") && "loop", refusalLifts.lifted("merges and null tests beside a copy") && "merges"].filter(Boolean).join("+") || "none";
+      const on = [ownModules.on && "types", refusalLifts.lifted("field of the records left") && "field", refusalLifts.lifted("getter for a method") && "getter", refusalLifts.lifted("search for a dynamic value") && "search", refusalLifts.lifted("type inside a NoInfer") && "noinfer", refusalLifts.lifted("keys of a spread in a map slot") && "keys", refusalLifts.lifted("map result that fills a tuple") && "fill", refusalLifts.lifted("run-time key in a record of fixed fields") && "in", refusalLifts.lifted("list of Sets or Maps") && "lists", refusalLifts.lifted("loop over Sets and Maps of different types") && "loop", refusalLifts.lifted("merges and null tests beside a copy") && "merges", refusalLifts.lifted("Object.assign into a record") && "assign"].filter(Boolean).join("+") || "none";
       if (lowered.neverStops) ownModules.mayStop = null;
       let end = "stopped";
       try {
@@ -304,6 +304,13 @@ const LISTS_PROGRAMS: typeof GETTER_PROGRAMS = [
   // The older lift is tried alone first, and is needed as well.
   [1, ["none: refused", "search: refused", "search+lists: built", "lists: refused"], [{ id: "one-lists-and-search", src: LISTS + HAS }]],
 ];
+/** GH #1154: `Object.assign` into a record. */
+const ASSIGN = `const box: { w: number; s?: string } = { w: 1 };\nObject.assign(box, { s: "x" });\nconsole.log(box);\n`;
+const ASSIGN_PROGRAMS: typeof GETTER_PROGRAMS = [
+  [1, ["none: refused", "assign: built"], [{ id: "one-assign", src: ASSIGN }]],
+  // The older lifts are tried alone first, and are needed as well.
+  [1, ["none: refused", "in: refused", "in+assign: built", "assign: refused"], [{ id: "one-assign-and-in", src: ASSIGN + IN }]],
+];
 
 /** GH #1176: a loop over a literal of Sets and Maps of different types. */
 const LOOP = `const a = new Set([1]); const b = new Map([["k", { n: 1 }]]); for (const c of [a, b]) c.clear(); console.log(a.size, b.size);\n`;
@@ -357,6 +364,18 @@ const LEFT_ALONE: Row[] = [
   { id: "loop-seven", src: OR_SEVEN + inFn(LOOP) + SEVEN },
 ];
 
+const FN_W = `type W = { w: number; s?: string }; const t0: W = { w: 0 }; const o0: W = { w: 2, s: "o" }; const maybe = (n: number): W | undefined => (n > 0 ? o0 : undefined);\n`;
+const USE_ASSIGN = `const use = (): void => { const r = fz(Object.assign(t0, { w: 4 })); if (typeof r !== "number") console.log(r.n); };\nif (typeof fz !== "undefined") use();\n`;
+/** The same for Object.assign into a record. */
+const ASSIGN_LEFT_ALONE: Row[] = [
+  thenBad("assign-maybe-if", FN_W, "Object.assign(t0, maybe(1));"),
+  thenBad("assign-literal-if", FN_W, `Object.assign(t0, { s: "x" });`),
+  thenBad("assign-two-if", FN_W, "Object.assign(t0, o0, o0);"),
+  thenBad("assign-lift-if", `${FN_W}const s0: { s: string } = { s: "x" };`, "Object.assign(t0, s0);"),
+  { id: "assign-k7", src: FN_W + OR_SEVEN + inFn("const s = Object.assign(t0, { w: 4 });") + SEVEN },
+  { id: "assign-a-kd", src: REF_G + FN_W + OR_LIST + USE_ASSIGN + LIST_OR, files: FZ },
+];
+
 /** The module of `row`, and the lowerings it took. */
 async function moduleOf(row: Row, which: string): Promise<{ bytes: Buffer; seen: string[] }> {
   const dir = join(scratch, `${row.id}-${which}`);
@@ -388,7 +407,7 @@ for (const [round, seen, rows] of PROGRAMS) {
   });
 }
 
-for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...SEARCH_PROGRAMS, ...NO_INFER_PROGRAMS, ...KEYS_PROGRAMS, ...IN_PROGRAMS, ...LISTS_PROGRAMS, ...LOOP_PROGRAMS, ...MERGE_PROGRAMS]) {
+for (const [round, seen, rows] of [...GETTER_PROGRAMS, ...SEARCH_PROGRAMS, ...NO_INFER_PROGRAMS, ...KEYS_PROGRAMS, ...IN_PROGRAMS, ...LISTS_PROGRAMS, ...LOOP_PROGRAMS, ...MERGE_PROGRAMS, ...ASSIGN_PROGRAMS]) {
   describe(`built in round ${round}, ${rows[0]!.id} and the like: ${seen.length} lowerings`, () => {
     for (const row of rows) {
       for (const backend of ["wasm", "wasm-native"] as const) {
@@ -409,6 +428,18 @@ describe("a program that was right without `k in r`, a list of Sets or a loop ov
         // (Some take a second build, for a default that is kept.)
         expect(lowered.seen).toContain("none: built");
         expect(lowered.seen.filter((s) => /\b(in|lists|loop):/.test(s))).toEqual([]);
+      }, 120_000);
+    }
+  }
+});
+
+describe("a program that was right without Object.assign into a record is built without it (GH #1154)", () => {
+  for (const row of ASSIGN_LEFT_ALONE) {
+    for (const backend of ["wasm", "wasm-native"] as const) {
+      test(`${row.id} (${backend})`, async () => {
+        await check(row, backend);
+        expect(lowered.seen).toContain("none: built");
+        expect(lowered.seen.filter((s) => /assign:/.test(s))).toEqual([]);
       }, 120_000);
     }
   }

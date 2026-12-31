@@ -89,6 +89,11 @@ export type Lift =
    * width-unseen.ts). Asked for after the judgement, which is of the finished
    * lowering. */
   | "merges and null tests beside a copy"
+  /** `Object.assign(r, source)` into a record `r`, for a source that may be
+   * missing, a literal, one whose fields the target's take by a wrap, and
+   * several (GH #1154, calls/object-static-assign-lift.ts). Not asked for in
+   * JavaScript. */
+  | "Object.assign into a record"
   /** A list under a tuple type, by a cast or a type guard, read, written or
    * measured (GH #1318, exprs/narrowing.ts listUnderTupleRecv). No round and no
    * walk has it: it is on for a whole build (the header). */
