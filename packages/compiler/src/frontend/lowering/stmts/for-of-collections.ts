@@ -27,8 +27,9 @@ interface Turns {
   readonly elements: readonly { readonly id: string; readonly type: Collection }[];
 }
 
-/** By the symbol of the loop variable. */
-const running = new WeakMap<Lowerer, Map<ts.Symbol, Turns>>();
+/** By the function being lowered and the symbol of the loop variable: another
+ * instance of a generic function has the same symbol, but not these locals. */
+const running = new WeakMap<Lowerer["ctx"], Map<ts.Symbol, Turns>>();
 
 /** The elements and the loop variable of a head this form may take, as far as
  * the syntax tells. */
@@ -105,17 +106,14 @@ export function lowerForOfCollections(L: Lowerer, stmt: ts.ForOfStatement): IrSt
   const at: IrExpr = { kind: "varRef", localId: turn, type: F64, loc };
   const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
 
-  const loops = running.get(L) ?? new Map<ts.Symbol, Turns>();
-  running.set(L, loops);
-  // The body can hold a call that lowers another instance of this function.
-  const outer = loops.get(symbol);
+  const loops = running.get(L.ctx) ?? new Map<ts.Symbol, Turns>();
+  running.set(L.ctx, loops);
   loops.set(symbol, { turn, elements });
   let body: IrStmt[];
   try {
     body = L.inCtl("loop", () => L.lowerScopedBlock(stmt.statement), labels);
   } finally {
-    if (outer === undefined) loops.delete(symbol);
-    else loops.set(symbol, outer);
+    loops.delete(symbol);
   }
   const loop: IrStmt = {
     kind: "for",
@@ -132,7 +130,7 @@ export function lowerForOfCollections(L: Lowerer, stmt: ts.ForOfStatement): IrSt
 /** The loop whose variable `access` reads `member` of. */
 function turnsOf(L: Lowerer, access: ts.Expression, member: string): Turns | undefined {
   if (!ts.isPropertyAccessExpression(access) || access.name.text !== member || !ts.isIdentifier(access.expression)) return undefined;
-  const loops = running.get(L);
+  const loops = running.get(L.ctx);
   if (loops === undefined || loops.size === 0) return undefined;
   const symbol = L.checker.getSymbolAtLocation(access.expression);
   return symbol && loops.get(symbol);
