@@ -15387,9 +15387,13 @@ have lost in a copy (S125). Unlike the accesses above, it is compiled only in
 a program that is refused without it, and never in JavaScript, where it stays
 a stop by name. Where the record is missing, Node's TypeError names the key.
 A class instance as an `any` key is named there as in the message of
-`list.sort(x)` for an `x` that is no function: for a class expression, a
-generic class or one a function makes, by the compiler's name for the class
-(`#<cx10.>`), not by Node's.
+`list.sort(x)` for an `x` that is no function, and so not always by Node's
+name for its class: a class expression, a mixin's class, a generic class, a
+class in a namespace and a default export by the compiler's name for it
+(`#<cx10.>`); an instance of a class expression that went through a slot typed
+as its base class by the base's; and one whose class declares, or whose
+instances get, a `toString` or `constructor` property of their own may get
+`#<C>` where Node writes `[object Object]`, or the reverse.
 
 **Any number indexes a tuple whose positions share one type** (GH #1174):
 `v[i]`, `v[i] = x`, `v[i] += x` and `v[i]++` on a `[number, number, number]`
