@@ -14588,9 +14588,12 @@ Where the text can still differ from Node's:
 - a `toString` field whose slot cannot tell whether the instance has it (a
   `declare`d one; one the constructor assigns that may hold undefined, or
   that is no function, string, array or record): an instance in a dynamic
-  value is named by its class, and by the compiler's own name for it
-  (`#<cx10.>`) where that is a class expression or a generic class. The same
-  goes for the `constructor` fields above.
+  value prints `[object Object]`, set or not, if the class it was held as
+  when it became dynamic has the field, and else the name of that class,
+  which can be a base of its own.
+
+Where neither rule settles the text, a class expression or a generic class
+can still show the compiler's own name for it (`#<cx10.>`).
 
 `C.name` of a class under a computed key is `""`, not the key, and a static
 accessor or method `name` is not what `C.name` answers. `console.log(c)` and
