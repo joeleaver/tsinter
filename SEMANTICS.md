@@ -11669,9 +11669,9 @@ never accepts one that could). A copy handed to a call is made once the
 later arguments have run, so it holds what they wrote (GH #1460): the
 arguments run in order, holding the originals. It is made before them, and
 misses their writes, where something in it could stop on what they wrote: a
-list, tuple or class instance inside the object, a type that holds itself,
-an optional field both types have, a copy into a class, a checked value. A
-copy inside an argument (`f({ part: o }, g())`) is made in its place too.
+list, tuple or class instance inside the object, a list inside a list, a
+Record's values, a type that holds itself, an optional field both types have,
+a copy into a class, a checked value. A copy inside an argument (`f({ part: o }, g())`) is made in its place too.
 A constructor's write to its own instance is
 construction unless the constructor hands `this` away (a call, a closure
 capturing it); a write to another object is an ordinary write. A copy of a fresh value (a literal, a
