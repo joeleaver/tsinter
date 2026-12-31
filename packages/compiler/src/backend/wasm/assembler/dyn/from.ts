@@ -123,6 +123,8 @@ export const dynFromPart = {
         const shape = this.recordShapes.get(t.shapeId);
         const info = this.recordInfo(t.shapeId, loc, false);
         if (shape === undefined || info === null) return false;
+        // The keys a checked conversion kept (GH #1428): that very object.
+        if (shape.carries === true) this.emitCarriedReturn(c, shape, loc);
         if (info.tuple) {
           // A tuple converts as the JSON ARRAY it is everywhere else.
           const a = this.wlocal(w, dyn.arrRef());

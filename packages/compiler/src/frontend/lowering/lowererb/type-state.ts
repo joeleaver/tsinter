@@ -7,6 +7,7 @@
  * exec companions, numeric iterators, big-number widening, observed
  * types, presence tests and host marshals. Every initializer is inert
  * (tools/split/lib/state-bases.mjs). */
+import type { CarrySite } from "../carried-keys.js";
 import * as ts from "../../ts7/adapter.js";
 import type { IrExpr, IrType, SrcLoc } from "../../../ir/nodes.js";
 import { ShapeRegistry, UnionRegistry } from "../../types/registries.js";
@@ -71,6 +72,10 @@ export class LowererTypeState extends LowererClassFnState {
    * name what settleOtherKeys needs to finish them. */
   readonly otherKeyHelpers = new Map<string, string>();
   readonly otherKeys = new Map<string, { shapeId: string; what: string; anyKey: boolean }>();
+  /** `in` tests answered false because the shape lacks the key, and the
+   * shapes whose values keep such keys (carried-keys.ts). */
+  readonly carrySites = new WeakMap<object, CarrySite>();
+  readonly carryingShapes = new Set<string>();
   /** Did a write of another key get lowered (its blocks: otherKeyWrite)? */
   otherKeyStores = false;
   /** The stops that took the place of such writes, and all such writes

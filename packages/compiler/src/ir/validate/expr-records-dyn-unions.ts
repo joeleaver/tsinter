@@ -208,6 +208,14 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         if (e.type.kind !== (e.set === true ? "void" : "bool")) err(`recordProto must be ${e.set === true ? "void" : "bool"}`, e.loc);
         break;
       }
+      case "recordExtras": {
+        checkExpr(e.obj);
+        const shape = records.get(e.shapeId);
+        if (shape?.carries !== true || shape.fields.length > 0 || shape.tuple || shape.indexValue !== undefined) err(`recordExtras on "${e.shapeId}", which carries no keys`, e.loc);
+        expectType(e.obj, { kind: "record", shapeId: e.shapeId }, "recordExtras receiver");
+        if (e.type.kind !== "dyn") err(`recordExtras must be dyn-typed, got ${e.type.kind}`, e.loc);
+        break;
+      }
       case "recordOvfKeys": {
         checkExpr(e.obj);
         const shape = records.get(e.shapeId);

@@ -125,6 +125,7 @@ import { streamWriteThunksPart } from "../src/backend/wasm/assembler/stream/writ
 import { opsBigintLibcallPart } from "../src/backend/wasm/assembler/ops/bigint-libcall.js";
 import { opsDynOperatorsPart } from "../src/backend/wasm/assembler/ops/dyn-operators.js";
 import { recordLayoutPart } from "../src/backend/wasm/assembler/record/layout.js";
+import { carriedPart } from "../src/backend/wasm/assembler/record/carried.js";
 import { tupleOpenPart } from "../src/backend/wasm/assembler/record/tuple-open.js";
 import { tupleViewsPart } from "../src/backend/wasm/assembler/record/tuple-views.js";
 import { tupleRegionsPart } from "../src/backend/wasm/assembler/record/tuple-regions.js";
@@ -330,6 +331,7 @@ describe("the Assembler's parts", () => {
     ["opsDynOperatorsPart", opsDynOperatorsPart],
     ["recordLayoutPart", recordLayoutPart],
     ["tupleOpenPart", tupleOpenPart],
+    ["carriedPart", carriedPart],
     ["tupleRegionsPart", tupleRegionsPart],
     ["tupleViewsPart", tupleViewsPart],
     ["recordKeyWalkPart", recordKeyWalkPart],

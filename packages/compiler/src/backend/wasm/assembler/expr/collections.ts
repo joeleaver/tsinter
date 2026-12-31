@@ -483,6 +483,14 @@ export const exprCollectionsPart = {
         return;
       }
 
+      case "recordExtras": {
+        const shape = this.recordShapes.get(e.shapeId);
+        if (shape === undefined) throw new Error(`recordExtras on unknown shape ${e.shapeId}`);
+        this.walkExpr(e.obj);
+        this.emitCarriedOrUndef(code, shape, e.loc);
+        return;
+      }
+
       case "recordOvfKeys": {
         const objT = e.obj.type;
         if (objT.kind !== "record") throw new Error("recordOvfKeys on a non-record receiver");

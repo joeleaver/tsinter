@@ -88,6 +88,7 @@ export const jsonWritePart = {
         seen.add(t.shapeId);
         const s = this.recordShapes.get(t.shapeId);
         if (s === undefined) return false;
+        if (s.carries === true) return true;
         return s.fields.some((f) => this.jsonRunsUser(f.type, seen)) || (s.indexValue !== undefined && this.jsonRunsUser(s.indexValue, seen));
       }
       case "array":
@@ -183,6 +184,8 @@ export const jsonWritePart = {
         const shape = this.recordShapes.get(t.shapeId);
         const info = this.recordInfo(t.shapeId, loc, false);
         if (shape === undefined || info === null) return false;
+        // The keys a checked conversion kept (GH #1428).
+        if (shape.carries === true) this.emitCarriedJson(c, shape, loc);
         // A cycle-capable container brackets its body with the detection
         // stack, and stamps the edge before every member whose own walk
         // could re-enter. Acyclic shapes emit none of this.

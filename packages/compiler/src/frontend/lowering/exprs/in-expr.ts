@@ -506,7 +506,10 @@ import { inPlaceOf, withTest } from "./carried-tests.js";
     // shape does not own — Node answers true; decided here, at the fence.
     if (OBJECT_PROTO_NAMES.has(key)) return protoInFenceExpr(L, inGuard, loc);
     if (recv.kind === "varRef" || recv.kind === "recordGet" || recv.kind === "fieldGet" || pureRecvNode) {
-      return guardedIn({ kind: "boolLit", value: false, type: BOOL, loc });
+      const answer = guardedIn({ kind: "boolLit", value: false, type: BOOL, loc });
+      // (a value of a shape without fields may keep the key: GH #1428)
+      if (shape.fields.length === 0) L.carrySites.set(answer, { recv: inGuard, key });
+      return answer;
     }
     L.unsupported("SC1090", expr, "statically-decided 'in' on computed receivers (bind the value to a variable first)");
   }
