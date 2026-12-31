@@ -138,7 +138,7 @@ const LIBRARY = module(
 function construct(mod: IrModule): { asm: Assembler; refused: string[] } {
   const refused: string[] = [];
   const refuse = (kind: string): void => void refused.push(kind);
-  return { asm: new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse, { bytesDyn: null, marks: null }), refused };
+  return { asm: new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse, { bytesDyn: null, marks: null, messageMarks: null }), refused };
 }
 
 /** What changed and is not listed, for a module of a kind that may also

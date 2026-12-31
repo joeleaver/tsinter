@@ -96,6 +96,7 @@ import {
 import { hasStrConcat, hasStrView } from "./string-prescan.js";
 import { NO_INTEGRITY_LIVE, typedIntegrityLive } from "./integrity/live.js";
 import { copyOriginLiveOf } from "./record/copy-origin.js";
+import { MessageMarks } from "./dyn/message-marks.js";
 import { NO_EXTRAS_LIVE, extrasLiveOf } from "./extras/live.js";
 import type { Assembler } from "../emitter.js";
 
@@ -113,7 +114,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
   "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
-  "bytesDyn",
+  "bytesDyn", "messageMarks",
   "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
   "i32Plan", "mayThrow", "mayThrowIndirect", "asyncEntry",
@@ -127,11 +128,13 @@ export type AssemblerInit = Omit<Assembler, (typeof ASSEMBLER_INIT_FIELDS)[numbe
 };
 
 /** What one emission assumes of the finished module, null where it makes its
- * own guess: whether a dynamic value can be a byte array (dynb/bytes-dyn.ts)
- * and whether byte arrays carry their class (codeb/bytes-marks.ts). */
+ * own guess: whether a dynamic value can be a byte array (dynb/bytes-dyn.ts),
+ * whether byte arrays carry their class (codeb/bytes-marks.ts), and whether
+ * class fields have the marks messages read (dyn/message-marks.ts). */
 export interface EmissionGuess {
   bytesDyn: boolean | null;
   marks: boolean | null;
+  messageMarks: boolean | null;
 }
 
 /** Sets the fields in ASSEMBLER_INIT_FIELDS on a new Assembler (its
@@ -177,6 +180,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.integrityLive = asm.undefSlots ? typedIntegrityLive(mod) : NO_INTEGRITY_LIVE;
   asm.extrasLive = asm.undefSlots ? extrasLiveOf(mod) : NO_EXTRAS_LIVE;
   asm.copyOriginLive = copyOriginLiveOf(mod);
+  asm.messageMarks = new MessageMarks(guess.messageMarks ?? false);
   asm.undefMarksLive = asm.undefSlots && moduleCanLackKey(mod as unknown as { functions: unknown });
   setFlatCrossing(asm.nodesLive ? { strType: asm.strType, flat: () => asm.ropes.flat(), flatCast: () => asm.ropes.flatCast() } : null);
   // Phase 2 E0/E1: a module that reaches the island engine carries it

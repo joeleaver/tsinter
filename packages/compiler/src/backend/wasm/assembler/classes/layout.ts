@@ -274,6 +274,7 @@ export const classesLayoutPart = {
         if (this.idKeys) c.i32Const(0); // ERR_IDH (object keys)
       }
       this.emitFieldSeed(c, f.type);
+      if (info.marks?.has(f.name) === true) c.i32Const(0); // not defined yet (dyn/message-marks.ts)
     });
     if (errRooted && info.meta.def.fields.length === ERR_IR_FIELDS) {
       c.refNull(EQ_HEAP);
