@@ -21,13 +21,14 @@ const P = "map result that fills a tuple";
 const I = "run-time key in a record of fixed fields";
 const C = "list of Sets or Maps";
 const V = "loop over Sets and Maps of different types";
+const W = "merges and null tests beside a copy";
 const R = "spread push that only reads";
-const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [K]: "K", [P]: "P", [I]: "I", [C]: "C", [V]: "V", [R]: "R", newer: "N", newest: "M" };
+const LETTER: Record<string, string> = { [T]: "T", [F]: "F", [G]: "G", [S]: "S", [K]: "K", [P]: "P", [I]: "I", [C]: "C", [V]: "V", [W]: "W", [R]: "R", newer: "N", newest: "M" };
 const nameOf = (on: readonly Switch[]): string => on.map((s) => LETTER[s]).join("") || "-";
 
 test("the rounds: none is added, and none moves", () => {
   expect(ROUNDS).toEqual([[], [F], [T], [T, F], [F, G], [T, F, G]]);
-  expect(LATER).toEqual([S, "type inside a NoInfer", K, P, I, C, V, R]);
+  expect(LATER).toEqual([S, "type inside a NoInfer", K, P, I, C, V, W, R]);
 });
 /** The list with a further lift, or two. */
 const AT = { file: "main.ts", start: 0, end: 1 };

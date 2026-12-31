@@ -60,3 +60,13 @@ export function guardDynKeyLoc(L: Lowerer, key: IrExpr): IrExpr {
   if (key.kind !== "strLit" || !(key as { value: string }).value.startsWith("\uD800@@")) return key;
   return { kind: "libCall", fn: "dyn.keyGuard", args: [key], type: STRING, loc: key.loc } as IrExpr;
 }
+
+/** `key`, the lowered key of a keyed READ, an ASSIGNMENT or Object.hasOwn on
+ * a dynamic receiver: a dynamic value's conversion is left to the operation,
+ * which in Node converts the key after it has tested the receiver, and after
+ * an assignment's right side (backend/wasm/dynb/base.ts recvKey). Not for a
+ * literal's computed key or hasOwnProperty.call, where the key converts
+ * first. */
+export function lateKey(key: IrExpr): IrExpr {
+  return key.kind === "toString" && key.operand.type.kind === "dyn" ? { ...key, lateKey: true } : key;
+}

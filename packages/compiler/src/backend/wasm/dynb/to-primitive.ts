@@ -36,7 +36,7 @@ export const dynToPrimitivePart = {
    * neither member of its own it is the TypeError.
    *
    * An array is Array.prototype.toString (its inherited valueOf answers
-   * itself), its elements' own conversions running here (toStrUser), boxed.
+   * itself), its elements' own conversions running here (arrText), boxed.
    * Every other kind is already primitive or keeps its own conversion, and
    * comes back as is. */
   toPrimitive(hint: PrimHint): number {
@@ -54,7 +54,7 @@ export const dynToPrimitivePart = {
       c.localSet(K);
       this.arm(c, K, [DK.ARR], () => {
         c.localGet(0);
-        c.call(this.toStrUser());
+        c.call(this.arrText());
         c.localTee(S);
         c.refIsNull();
         c.ifVoid();

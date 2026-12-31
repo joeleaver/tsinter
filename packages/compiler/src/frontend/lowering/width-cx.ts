@@ -99,6 +99,13 @@ export interface Binding {
   fieldWrites?: number;
 }
 
+/** What refsOf (width-uses.ts) finds in a type. */
+export interface TypeRefs {
+  refs: IrType[];
+  fns: (IrType & { kind: "func" })[];
+  cyclic: boolean;
+}
+
 /** Which dynamic values may be the same object (dynAliasClasses). */
 export interface DynAliasClasses {
   same: (a: IrExpr, fa: string, b: IrExpr, fb: string) => boolean;
@@ -143,6 +150,14 @@ export interface WidthCx {
   readonly identity: Set<string>;
   readonly escaped: { t: IrType; w: boolean; view: boolean; spec: boolean; pushed: boolean }[];
   readonly escapedKeys: Set<string>;
+  /** GH #1330 (width-unseen.ts): is the lift on that leaves two harmless uses
+   * out of the count? What the program hands to merge helpers and its dynamic
+   * tests against the constant `null` or `undefined`, which are those uses, and
+   * whether it has an operation this pass does not count. */
+  readonly lifted: boolean;
+  readonly mergeArgs: { t: IrType; view: boolean; spec: boolean }[];
+  readonly nullTests: IrExpr[][];
+  unseen: boolean;
   /** Dynamic crossings (S125 (c)): every dynFrom of a value that holds a
    * reference, every dynCheck into one, and every typed function boxed
    * into a dynamic value. */
@@ -196,7 +211,7 @@ export interface WidthCx {
    * returning and keeps no hold of it). */
   readonly closureCaptures: { fnName: string; fn: string; captures: string[]; transient: boolean }[];
   /** refsOf's memo, by type key. */
-  readonly refsMemo: Map<string, { refs: IrType[]; fns: (IrType & { kind: "func" })[] }>;
+  readonly refsMemo: Map<string, TypeRefs>;
   readonly bindings: Map<string, Binding>;
   /** The function being visited. */
   curFn: string;
@@ -287,6 +302,10 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     identity: typeKeys(),
     escaped: [],
     escapedKeys: new Set<string>(),
+    lifted: L.refusalLifts.lifted("merges and null tests beside a copy"),
+    mergeArgs: [],
+    nullTests: [],
+    unseen: false,
     dynSites: [],
     spreadExits: [],
     classRests: [],
@@ -302,7 +321,7 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     useTops: new Map<string, { fn: string; top: number }[]>(),
     typedOwnUses: new Map<string, { ok: boolean; stored?: IrExpr[] }[]>(),
     closureCaptures: [],
-    refsMemo: new Map<string, { refs: IrType[]; fns: (IrType & { kind: "func" })[] }>(),
+    refsMemo: new Map<string, TypeRefs>(),
     bindings: new Map<string, Binding>(),
     curFn: "",
     curThis: null,
