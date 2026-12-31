@@ -548,6 +548,51 @@ for (const backend of ["wasm", "wasm-native"] as const) {
   });
 }
 
+/** GH #1317: `k in r` for a key whose type names no literal, over a record without an index signature. Which programs it
+ * must leave alone: wasm-lowering-rounds.test.ts. */
+const K1317 = `const SIZES = { small: 1, large: 2 }; type Size = keyof typeof SIZES;
+const isSize = (s: string): s is Size => s in SIZES;`;
+const GH1317: Row[] = [
+  // the issue's guard, a frozen table, optional and deleted fields, number and `any` keys, accessors, a missing key
+  { id: "1317-answers", src: `${K1317}
+for (const s of ["small", "huge", "large"]) console.log(s, isSize(s) ? SIZES[s] : "-");
+const frozen = Object.freeze({ a: 1 }); console.log(["a", "b"].filter((k) => k in frozen));
+const o: { a?: number; b: number | undefined } = { b: undefined }; const ks = ["a", "b", "c"];
+console.log(ks.map((k) => k in o)); o.a = undefined; console.log(ks.map((k) => k in o)); delete o.a; console.log(ks.map((k) => k in o));
+const n = { 1: "x", "1.5": "y", "01": "z", undefined: 0, null: 0, get toString() { console.log("read"); return ""; } };
+for (const k of [1, 1.5, 2, NaN]) console.log(k, k in n);
+const none: string[] = []; const any: any[] = [1, "01", null, undefined, true, "toString", [1.5]];
+console.log(none[0]! in n, none[0]! in o, any.map((k) => k in n));` },
+  // the key, then the record, then the key's text; a missing record is Node's TypeError
+  { id: "1317-order", src: `const say = <T,>(s: string, v: T): T => { console.log(s); return v; };
+const key: any = { toString() { console.log("text"); return "a"; } };
+console.log(say("key", key) in say("record", { a: 1 }), say("key", "z") in say("record", { a: 1 }));
+let k = "a"; const move = (): { a: number } => { k = "z"; return { a: 1 }; }; console.log(k in move(), k in move());
+const gone: { a: number }[] = [];
+for (const q of ["a", "toString"]) try { console.log(q in gone[0]!); } catch (e) { console.log(String(e)); }
+class C { n = 1; } const keys: any[] = [1.5, null, undefined, key, {}, [1], new C(), new RangeError("r")];
+for (const q of keys) try { console.log(q in gone[0]!); } catch (e) { console.log(String(e)); }` },
+  { id: "1317-inherited", src: `${K1317}\nconsole.log(isSize("large"));\nconsole.log(isSize("toString"));`,
+    fence: { text: /^tsinter: unsupported: 'in' with a key naming an Object\.prototype member the record does not own \(Node answers true .* SEMANTICS\.md S015\) \[SC1090 at [^\]]*main\.ts:2\]$/, stdout: "true\n" } },
+  { id: "1317-narrower", src: `const wide = { a: 1, b: 2 }; const has = (r: { a: number }, k: string): boolean => k in r;\nconsole.log(has(wide, "a"));\nconsole.log(has(wide, "b"));`,
+    fence: { text: /^tsinter: unsupported: 'in' with a key this record may have lost in a copy \(SEMANTICS\.md S125\) \[SC1090 at [^\]]*main\.ts:1\]$/, stdout: "true\n" } },
+  // a function with properties, copied into a record type: Node still finds its `name`
+  { id: "1317-callable-copy", src: `const r: { tag: number } = Object.assign((x: number) => x, { tag: 1 }); const f = (k: string): boolean => k in r; console.log(f("tag")); console.log(f("name"));`,
+    fence: { text: /^tsinter: unsupported: 'in' with a key this record may have lost in a copy \(SEMANTICS\.md S125\) \[SC1090 at [^\]]*main\.ts:1\]$/, stdout: "true\n" } },
+];
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  describe(`GH #1317 any key in a record (${backend})`, () => {
+    for (const r of GH1317) test(r.id, () => check(r, backend), 120_000);
+  });
+}
+// A function with properties has `call`, `name` and `length` too: it stays refused, also as a union's narrowed arm.
+test("GH #1317 any key in a function with properties is refused", async () => {
+  const src = `const fn = Object.assign((x: number) => x, { tag: 1 });\nconst has = (k: string): boolean => k in fn;
+const some = (v: typeof fn | undefined, k: string): boolean => v !== undefined && k in v;\nconsole.log(has("tag"), has("call"), some(fn, "name"));`;
+  await expect(binary("1317-callable", src, "wasm")).rejects.toThrow(/^1317-callable: ('in' with computed \(non-literal\) keys [^|]*( \| )?){2}$/);
+}, 120_000);
+
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-s162-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 

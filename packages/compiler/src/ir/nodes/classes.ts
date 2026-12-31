@@ -279,6 +279,12 @@ export function isInternalField(shape: IrRecordShape, fieldName: string): boolea
   return shape.fields.some((f) => f.name === fieldName && f.internal === true);
 }
 
+/** Is a value of this shape a function that also has properties (the
+ * reserved `%call` slot, types/generic-forms.ts)? */
+export function isCallableShape(shape: IrRecordShape): boolean {
+  return isInternalField(shape, "%call");
+}
+
 /** The hidden slot naming each built-in class whose instances map to a
  * record (types.ts), and the class name a fence prints for it. */
 const NODE_CLASS_SLOTS: ReadonlyMap<string, string> = new Map([

@@ -15409,6 +15409,40 @@ the key the program really holds decides, as in Node:
 - dynamic values (patterns over `any`, `in` on `unknown`) use the key as
   it is.
 
+**`k in m` for a key whose type names no literal** (GH #1317; a string,
+number, boolean, a union of those with or without null and undefined, or
+`any` where the program does not name `Symbol`) over a record without an
+index signature answers from the record's own fields in the same way, and
+stops by name in the two cases below that apply to `in`: a name of
+`Object.prototype` the record does not own (S015), and a key the record may
+have lost in a copy (S125). A key or a record that stops elsewhere stops
+here too: a key asserted to a union that has no place for its value
+(`k as string` holding a number, which stops in a template too), and a
+program that deletes a typed record's field through `any` or adds one
+(`delete z.a`; `z.q = 1`, S115), which stops at that line beside `"a" in r`
+as well. A function with properties (`Object.assign(f, { tag: 1 })`) is no
+such record, for it has `call`, `name` and `length` too: `k in f` stays
+refused, and in a copy of `f` at the type `{ tag: number }` every key but
+`tag` stops (S125, a name of `Object.prototype` by S015). Two copies answer
+false where Node answers true, as `"b" in r` with the key written out does:
+a class at a record type (`const r: { tag: number } = C`) for a static
+member the type does not have (GH #670, S125), and a copy of `f` at a type
+with an optional `name` or `length` for that key. The program names `Symbol` where its text has the word: with the
+name spelled by an escape (`S\u0079mbol("q")`) an `any` key that holds a
+symbol throws "Cannot convert a Symbol value to a string" where Node
+answers, as `Object.hasOwn(z, k)` does. Unlike the accesses above, it is
+compiled only in a program that is refused without it, and never in
+JavaScript, where it stays a stop by name. Where the record is missing,
+Node's TypeError names the key. A class instance as an `any` key is named
+there as in the message of `list.sort(x)` for an `x` that is no function,
+and so not always by Node's name for its class: a class expression, a
+mixin's class, a generic class, a class in a namespace and a default export
+by the compiler's name for it (`#<cx10.>`); an instance of a class
+expression that went through a slot typed as its base class by the base's;
+and one whose class declares, or whose instances get, a `toString` or
+`constructor` property of their own may get `#<C>` where Node writes
+`[object Object]`, or the reverse.
+
 **Any number indexes a tuple whose positions share one type** (GH #1174):
 `v[i]`, `v[i] = x`, `v[i] += x` and `v[i]++` on a `[number, number, number]`
 or a `readonly` one. The read has the type of an element, as an array's has,
