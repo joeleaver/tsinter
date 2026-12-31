@@ -44,6 +44,11 @@ function underSharedArm(L: Lowerer, unionId: string, from: number, value: IrExpr
   return ways.length === 0 ? {} : { underSharedArm: { unionId, value, from, ways } };
 }
 
+/** Is `e` a null or an undefined with no place in its slot, whose evaluation
+ * ends the program (strandedUnitTrap, strandedCoercionTrap)? */
+export const endsOnNull = (e: IrExpr): boolean =>
+  e.kind === "call" && e.args.length === 0 && (e.callee.startsWith("%unit.strand.") || e.callee.startsWith("%union.strand."));
+
 export const lwUnionRetagPart = {
   /** Interned `%union.retag.<n>(u)` — the runtime re-tag for a value of
    * union `fromId` flowing into a slot of union `toId`: a switch on the

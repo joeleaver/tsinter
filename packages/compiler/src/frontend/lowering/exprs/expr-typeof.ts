@@ -18,6 +18,7 @@ import { typeofAnswer } from "./typeof.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { inPlaceOf, testsAhead } from "./carried-tests.js";
 import { besideNull } from "./null-stores.js";
+import { onlyEvaluated } from "./null-places.js";
 
 /** `typeof x`. Undefined for any other expression. */
 export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrExpr | undefined {
@@ -128,7 +129,9 @@ export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): I
     // operands too — but primitives here are side-effect-free varRefs/
     // literals after lowering, so folding away the value is safe only
     // when the operand is trivial; otherwise keep it simple and reject).
-    return besideNull(L.lowerExpr(expr.expression), (operand) => typeofValue(L, expr, operand, loc), { kind: "strLit", value: "object", type: STRING, loc });
+    const value = L.lowerExpr(expr.expression);
+    if (!onlyEvaluated(L, expr)) return typeofValue(L, expr, value, loc);
+    return besideNull(value, (operand) => typeofValue(L, expr, operand, loc), { kind: "strLit", value: "object", type: STRING, loc });
   }
   return undefined;
 }

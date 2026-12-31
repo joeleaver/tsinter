@@ -447,6 +447,16 @@ describe("`xs[i] ?? null` in a place that takes null (GH #1132)", () => {
 const pick = (o: { h?: string }, i: number) => { ({ h = xs[i] ?? null } = o); return h === null ? "none" : h; }; console.log(pick({ h: "z" }, 5), pick({}, 0), pick({}, 5));
 type I = { k: "i"; n: number }; type B = { k: "b"; w: string }; class M { c: I | B | null = null; go() { this.c = { k: "i", n: 1 }; this.sw(); return this.c.n === null; } sw() { this.c = { k: "b", w: "w" }; } } console.log(new M().go());
 ` },
+    { id: "a read the lowering drops runs no stop before such a null is stored", src: `const xs = ["a"]; let k: string | null = xs[0] ?? null; let cur: string | null = null; const reset = () => { cur = null; };
+const f = () => { cur = "b"; reset(); return Object.is(cur, 5); }; console.log(f(), k === null); k = xs[4] ?? null; console.log(k === null ? "none" : "some");
+` },
+    { id: "a literal whose value the lowering reads carries no answer", src: `const xs = [1]; const f = (i: number) => { const h: number | null = xs[i] ?? null; return -(h === null ? 5 : 0); }; console.log(f(0)); console.log(f(5));
+`,
+      fence: { text: /narrowed to one member of a union holds another/, stdout: "-0\n" } },
+    { id: "an object held as another member that has the field stops", src: `const xs = ["a"]; type H = { v: string | null }; type T = [H, H]; const h0: H = { v: "p" }; const t: T = [h0, h0]; const a: H[] = t;
+const isT = (x: H[] | T): x is T => x === t; const v: H[] | T = a; console.log("go"); if (isT(v)) { v[0].v = xs[3] ?? null; console.log(v[0].v === null); }
+`,
+      fence: { text: /narrowed to one member of a union holds another/, stdout: "go\n" } },
     { id: "a place without null still stops", src: `const xs = ["a"]; const s = xs[0] ?? null; console.log(s); const u = xs[1] ?? null; console.log(u);\n`,
       fence: { text: /null is not representable in a 'string' slot/, stdout: "a\n" } },
   ];

@@ -25,8 +25,10 @@
  * A null the checker does not know of (GH #1132, null-stores.ts) is carried in
  * the same way: the value is what it is without that null, and carries the
  * test for it, with what the value is where the test finds one. Such a value
- * left out or read later stops there instead, by name. */
-import type { IrExpr, IrFunction, IrStmt } from "../../../ir/nodes.js";
+ * left out or read later stops there instead, by name; but not before the
+ * program has stored such a null (NULL_STORED): until then it does what it
+ * would without the test, whatever a place made of the value. */
+import type { IrExpr, IrFunction, IrGlobal, IrStmt } from "../../../ir/nodes.js";
 import { BOOL, F64 } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 import { copyRead } from "./undef-values.js";
@@ -46,15 +48,32 @@ const testBehind = (e: object): Behind | undefined => (e as Node)[BEHIND] as Beh
 
 /** A null a value may hang on: `test` finds it, `stop` ends the program by
  * name. `answer`: what the value is then, `of` the node that carries it.
- * Without one the value is a narrowed read, whose evaluation stops itself. */
-export type StoredNull = { test: IrExpr; stop: IrStmt; answer?: { value: IrExpr; of: IrExpr } };
+ * Without one the value is a narrowed read, whose evaluation stops itself.
+ * `lost` stops where the read goes through a member its object no longer
+ * holds, and `test` cannot tell. */
+export type StoredNull = { test: IrExpr; stop: IrStmt; lost?: IrStmt; answer?: { value: IrExpr; of: IrExpr } };
+
+/** The global that is 1 once the program has put a null the checker does not
+ * know of into a slot. Without these stores the program ended there, so what
+ * runs only after one changes no program that ran to its end. */
+const NULL_STORED = "%g.nullStored";
+
+/** `stmts`, run only once such a null is stored; `otherwise` before. */
+export function onceStored(stmts: IrStmt[], otherwise: IrStmt[], loc: IrExpr["loc"]): IrStmt {
+  const stored: IrExpr = { kind: "varRef", localId: NULL_STORED, type: F64, loc };
+  return { kind: "if", cond: { kind: "toBool", operand: stored, type: BOOL, loc }, then: stmts, else_: otherwise.length === 0 ? null : otherwise, loc };
+}
+
+/** `e`, the null that is stored: evaluating it notes that. */
+export const notingStored = <T extends IrExpr>(e: T): T =>
+  withTests(e, [{ kind: "assign", localId: NULL_STORED, value: { kind: "numLit", value: 1, type: F64, loc: e.loc }, loc: e.loc }]);
 
 const nullsOf = (e: object): readonly StoredNull[] => ((e as Node)[NULLS] as readonly StoredNull[] | undefined) ?? [];
 
 /** `e`, carrying `found`: asked ahead of any it carries already. (The same node.) */
 export function withNull<T extends IrExpr>(e: T, found: Omit<StoredNull, "answer">, answer?: IrExpr): T {
-  const { test, stop } = found;
-  const own: StoredNull = { test, stop, ...(answer === undefined ? {} : { answer: { value: answer, of: { ...e } } }) };
+  const { test, stop, lost } = found;
+  const own: StoredNull = { test, stop, ...(lost === undefined ? {} : { lost }), ...(answer === undefined ? {} : { answer: { value: answer, of: { ...e } } }) };
   return Object.assign(e, { [NULLS]: [own, ...nullsOf(e)] });
 }
 
@@ -75,22 +94,20 @@ export function withoutNull<T extends IrExpr>(e: T): T {
  * (`{ ...e, value: !e.value }`)? */
 function answers(e: IrExpr, of: IrExpr): boolean {
   const [a, b] = [e, of].map((x) => (x as unknown as Node)["value"]);
-  return e.kind === of.kind && e.type === of.type && (a === b || typeof a === "object");
+  return e.kind === of.kind && e.type === of.type && (Object.is(a, b) || typeof a === "object");
 }
 
 /** That each narrowed read in `e`, inner ones first, holds the member it is
- * narrowed to (or, for `orMissing`, nothing): where one does not, a value the
- * lowering left out would stop at a check Node knows nothing of. */
-export function membersHeld(e: unknown, orMissing: boolean): IrExpr[] {
+ * narrowed to. */
+export function membersHeld(e: unknown): IrExpr[] {
   if (e === null || typeof e !== "object") return [];
-  const within = parts(e).flatMap((k) => membersHeld((e as Node)[k], orMissing));
+  const within = parts(e).flatMap((k) => membersHeld((e as Node)[k]));
   const n = e as IrExpr;
   if (n.kind !== "unionNarrow" && n.kind !== "downcast") return within;
   const { value, loc } = n;
-  const held: IrExpr = n.kind === "unionNarrow"
+  return [...within, n.kind === "unionNarrow"
     ? { kind: "unionIsTag", unionId: n.unionId, tag: n.tag, negated: false, value, type: BOOL, loc }
-    : { kind: "instanceOf", value, className: (n.type as IrExpr["type"] & { kind: "object" }).className, type: BOOL, loc };
-  return [...within, orMissing ? { kind: "logical", op: "||", left: held, right: { kind: "isUndef", operand: value, type: BOOL, loc }, type: BOOL, loc } : held];
+    : { kind: "instanceOf", value, className: (n.type as IrExpr["type"] & { kind: "object" }).className, type: BOOL, loc }];
 }
 
 /** All of `tests`, one after the other as long as they hold. */
@@ -141,8 +158,8 @@ export function testsWhere(cond: IrExpr, then: IrExpr | null, else_: IrExpr | nu
   if (!carriesTests(yes) && !carriesTests(no)) return testsOf(cond);
   const run: IrStmt = { kind: "exprStmt", expr: { kind: "ternary", cond: copied(cond), then: yes, else_: no, type: F64, loc }, loc };
   // (Only for a null is a condition evaluated whose narrowed reads nothing else checks.)
-  const held = [yes, no].every((side) => ownTests(side).every((t) => t.kind === "if")) ? membersHeld(untested(copied(cond)), true) : [];
-  return held.length === 0 ? [run] : [{ kind: "if", cond: allOf(held), then: [run], else_: null, loc }];
+  const onlyNulls = [yes, no].every((side) => ownTests(side).every((t) => t.kind === "if"));
+  return onlyNulls ? [onceStored([run], testsOf(copied(cond)), loc)] : [run];
 }
 
 /** The tests evaluating `e` runs, in their order, and nothing else of it but
@@ -278,7 +295,8 @@ export function standingFor<T extends IrExpr>(was: object, now: T): T {
 }
 
 /** Puts every test carried in `functions` into the program: ahead of its value. */
-export function placeTests(functions: readonly IrFunction[]): void {
+export function placeTests(functions: readonly IrFunction[], globals: IrGlobal[]): void {
+  let asksStored = false;
   /** What stands in a node's place. */
   const done = new Map<object, unknown>();
   const place = (n: unknown): unknown => {
@@ -294,6 +312,7 @@ export function placeTests(functions: readonly IrFunction[]): void {
       return n;
     }
     const node = n as Node;
+    asksStored ||= node["localId"] === NULL_STORED;
     const ahead = [...ownTests(n)];
     const behind = testBehind(n);
     const nulls = nullsOf(n).filter((x) => x.answer !== undefined);
@@ -304,9 +323,10 @@ export function placeTests(functions: readonly IrFunction[]): void {
     if (ahead.length === 0 && nulls.length === 0 && behind === undefined) return n;
     let result = n as IrExpr;
     const { type, loc } = result;
-    for (const { test, stop, answer } of [...nulls].reverse()) {
+    for (const { test, stop, lost, answer } of [...nulls].reverse()) {
+      if (lost !== undefined) ahead.push(copied(lost));
       if (answers(n as IrExpr, answer!.of)) result = { kind: "ternary", cond: place(test) as IrExpr, then: place(answer!.value) as IrExpr, else_: result, type, loc };
-      else ahead.push(stop);
+      else ahead.push(copied(stop));
     }
     if (ahead.length === 0 && behind === undefined) {
       done.set(n, result);
@@ -322,4 +342,5 @@ export function placeTests(functions: readonly IrFunction[]): void {
     return now;
   };
   for (const fn of functions) place(fn.body);
+  if (asksStored) globals.push({ id: NULL_STORED, name: NULL_STORED.slice(1), type: F64, mutable: true });
 }
