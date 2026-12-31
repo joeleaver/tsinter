@@ -30,7 +30,7 @@ const SHOWS = new Set(["dynFrom", "jsMarshal", "jsonStringify"]);
 
 /** The helpers that read a record's keys, by family; the record is their
  * first parameter, the inspect helper's too. */
-const READER = /^%(obj\.keys|obj\.values|obj\.entries|obj\.hasOwn|view|util\.insp|rec\.other)\.\d+$/;
+const READER = /^%(obj\.keys|obj\.values|obj\.entries|obj\.hasOwn|view|jsin\.rec|util\.insp|rec\.other)\.\d+$/;
 
 type Shapes = { get(id: string): IrRecordShape | undefined };
 
@@ -55,9 +55,11 @@ export function canCarry(s: IrRecordShape): boolean {
   return s.fields.length === 0 && s.tuple !== true && s.indexValue === undefined;
 }
 
-/** Adds to `out` the shapes a value of type `t` can hold. */
-export function shapesIn(t: IrType, shapes: Shapes, armsOf: (unionId: string) => readonly IrType[], out: Set<string>, seen = new Set<string>()): void {
-  const into = (x: IrType): void => shapesIn(x, shapes, armsOf, out, seen);
+/** Adds to `out` the shapes a value of type `t` can hold. A function takes
+ * its arguments the other way than it goes itself: theirs go to `back` (as in
+ * backend/wasm/missing-key-shapes.ts). */
+export function shapesIn(t: IrType, shapes: Shapes, armsOf: (unionId: string) => readonly IrType[], out: Set<string>, back: Set<string>, seen = new Set<string>()): void {
+  const into = (x: IrType): void => shapesIn(x, shapes, armsOf, out, back, seen);
   if (t.kind === "record") {
     if (out.has(t.shapeId)) return;
     out.add(t.shapeId);
@@ -68,8 +70,11 @@ export function shapesIn(t: IrType, shapes: Shapes, armsOf: (unionId: string) =>
     if (seen.has(t.unionId)) return;
     seen.add(t.unionId);
     armsOf(t.unionId).forEach(into);
+  } else if (t.kind === "func") {
+    for (const p of t.params) shapesIn(p, shapes, armsOf, back, out);
+    into(t.ret);
   } else {
-    // An array, a map, a function, a promise: the types it is made of.
+    // An array, a map, a promise: the types it is made of.
     for (const v of Object.values(t)) {
       if (Array.isArray(v)) v.forEach((x) => isType(x) && into(x));
       else if (isType(v)) into(v);
@@ -90,8 +95,13 @@ export function carryingShapes(functions: readonly IrFunction[], shapes: Shapes,
     if (p?.kind === "record" && READER.test(fn.name)) shown.add(p.shapeId);
     eachNode(fn.body, (e) => {
       const kind = e["kind"] as string;
-      if (FILLS.has(kind)) shapesIn(e["type"] as IrType, shapes, armsOf, filled);
-      else if (SHOWS.has(kind)) shapesIn((e["value"] as IrExpr).type, shapes, armsOf, shown);
+      const fills = (t: IrType): void => shapesIn(t, shapes, armsOf, filled, shown);
+      const shows = (t: IrType): void => shapesIn(t, shapes, armsOf, shown, filled);
+      if (FILLS.has(kind)) fills(e["type"] as IrType);
+      else if (SHOWS.has(kind)) shows((e["value"] as IrExpr).type);
+      else if (kind === "jsUnview" && e["takesNew"] !== undefined) fills(e["type"] as IrType);
+      else if (kind === "genResume" && e["dropRead"] !== undefined) fills((e["dropRead"] as { valueT: IrType }).valueT);
+      else if (kind === "libCall" && e["fn"] === "emitter.emit") for (const a of (e["args"] as IrExpr[]).slice(2)) shows(a.type);
       const at = asked(e);
       if (at !== undefined) shown.add(at);
     });
@@ -114,7 +124,8 @@ function answerOf(fn: IrFunction, c: IrExpr): IrExpr | null {
     case "obj.values": return list("dyn.objValues");
     case "obj.entries": return list("dyn.objEntries");
     case "obj.hasOwn": return lib("dyn.hasOwn", [c, param(1)], BOOL, loc);
-    case "view": return { kind: "jsMarshal", value: c, type: JSVAL, loc };
+    case "view":
+    case "jsin.rec": return { kind: "jsMarshal", value: c, type: JSVAL, loc };
     case "util.insp": return lib("insp.dyn", [c, param(1), param(2)], STRING, loc);
     // (a keyed read answers a declared field's type: none here)
     case "rec.other": return fn.returnType.kind === "bool" ? lib("dyn.hasKey", [c, param(1)], BOOL, loc) : null;
