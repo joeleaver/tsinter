@@ -47,6 +47,7 @@ import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
 import { MissingTests } from "./missing-tests.js";
 import { RefusalLifts } from "./refusal-lifts.js";
+import { MapFills } from "./containers/map-fills.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -122,6 +123,8 @@ export class Lowerer extends LowererTypeState {
   readonly besideRecord = new WeakMap<object, IrType>();
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
+  /** The `map` results of a certain length (GH #1318). */
+  readonly mapFills = new MapFills();
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;

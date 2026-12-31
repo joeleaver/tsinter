@@ -23,8 +23,9 @@ import {
 import { locOf } from "../../program.js";
 import { THIS_BINDING } from "../fn-ctx.js";
 import { dynKeyWrite } from "../dyn-key-write.js";
-import { tupleLiteralIndex } from "./element-access.js";
+import { listUnderTuple, tupleLiteralIndex } from "./element-access.js";
 import { symbolFieldTarget } from "./field-target.js";
+import { listUnderTupleRecv } from "./narrowing.js";
 import { recordKeyLiteralText, recordKeyTypeLiteralText } from "./keyed-reads.js";
 import { keyIs, keyText, lowerKeyValue, provenKey, readableAfter } from "./literal-key.js";
 import { otherKeyWrite } from "./other-key.js";
@@ -213,6 +214,11 @@ export interface ElementWriteSite {
             );
           }
           return { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.keySet", args: [obj, key, value], type: VOID, loc }, loc };
+        }
+        // A list under a tuple type (GH #1318): the list's own element.
+        const list = shape.tuple === true ? listUnderTupleRecv(L, target.expression, obj, false) : null;
+        if (list !== null) {
+          return listElementWrite(L, expr, target, list, listUnderTuple(L, target, list.type, receiverIr, shape));
         }
       }
       if (shape?.tuple) {
@@ -406,14 +412,20 @@ export interface ElementWriteSite {
       const loc = locOf(expr.at);
       return { kind: "exprStmt", expr: { kind: "jsOp", op: "setIdx", args: [arr, key, value], type: VOID, loc }, loc };
     }
+    return listElementWrite(L, expr, target, arr, receiverIr.elem);
+  }
+
+/** `arr[i] = v`, `arr` the lowered receiver of `target` and `elem` its element
+   * type. */
+  function listElementWrite(L: Lowerer, expr: ElementWriteSite, target: ts.ElementAccessExpression, arr: IrExpr, elem: IrType): IrStmt {
     const index = wideIndex(L, L.lowerExpr(target.argumentExpression));
     if (index.type.kind !== "f64") {
       L.unsupported("SC1090", target.argumentExpression, "indexing with non-number keys");
     }
     // The value flows into the element slot like an assignment: union
     // elements wrap plain arm values.
-    const value = L.lowerExprExpecting(expr.right, receiverIr.elem);
-    if (!typeEquals(value.type, receiverIr.elem)) {
+    const value = L.lowerExprExpecting(expr.right, elem);
+    if (!typeEquals(value.type, elem)) {
       L.badType(expr.right, L.typeOf(expr.right));
     }
     return { kind: "arraySet", arr, index, value, loc: locOf(expr.at) };
