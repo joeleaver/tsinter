@@ -28,8 +28,6 @@ export const ISLAND_DYN_THROWS = {
   // GH #91: `k in obj` with a runtime key: Node's TypeError on a primitive receiver, the named
   // refusals
   "dyn.hasKey": THROWS_COPIED,
-  "dyn.earlyKey": THROWS,
-  "dyn.inKey": THROWS,
   // GH #86 review: Node's ERR_INVALID_ARG_TYPE at a builtin's parameter.
   "dyn.argStr": THROWS_COPIED,
   "dyn.defineProps": THROWS,

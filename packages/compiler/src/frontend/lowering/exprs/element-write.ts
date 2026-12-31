@@ -4,7 +4,7 @@ import { lowerTupleUnionWrite, tupleIndexRefusal, tupleNumberIndices, tupleUnion
 import { lowerRecordUnionWrite, recordUnionKeys } from "./record-union-key.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
-import { lateKey, symbolKeyOf } from "../objmodel/keys.js";
+import { symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNoteKeyedWrite, orderNoteWrite } from "../record-order/writes.js";
 import type { IrRecordShape, SrcLoc } from "../../../ir/nodes.js";
@@ -116,7 +116,7 @@ export interface ElementWriteSite {
         }
         return {
           kind: "exprStmt",
-          expr: { kind: "libCall", fn: "dyn.keySet", args: [obj, lateKey(key), value], type: VOID, loc },
+          expr: { kind: "libCall", fn: "dyn.keySet", args: [obj, key, value], type: VOID, loc },
           loc,
         };
       }

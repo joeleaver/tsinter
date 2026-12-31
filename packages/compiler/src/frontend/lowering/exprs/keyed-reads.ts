@@ -2,7 +2,7 @@
  * dynamic gets, and the inherited-key helper. */
 import { refuseAddedKeyedAccess } from "../rest-keys.js";
 import * as ts from "../../ts7/adapter.js";
-import { guardDynKeyLoc, lateKey } from "../objmodel/keys.js";
+import { guardDynKeyLoc } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
 import {
   BOOL,
@@ -73,7 +73,7 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
       if (dk.type.kind !== "string") {
         L.unsupported("SC1090", keyNode, "indexing records with non-string or non-number keys");
       }
-      return L.maybeNarrow(checkedDynKeyGet(L, { kind: "dynKeyGet", key: lateKey(dk), value: obj, type: DYN, loc }), expr);
+      return L.maybeNarrow(checkedDynKeyGet(L, { kind: "dynKeyGet", key: dk, value: obj, type: DYN, loc }), expr);
     }
     if (litKey !== null) {
       // A record with no declared field reads the run-time key it is.

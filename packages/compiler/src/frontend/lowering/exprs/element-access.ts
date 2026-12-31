@@ -5,7 +5,7 @@ import { wideIndex } from "../big-widen.js";
 import { listUnderTupleRecv } from "./narrowing.js";
 import * as ts from "../../ts7/adapter.js";
 import { isGlobalBox } from "../objmodel/builtin-box.js";
-import { lateKey, symbolKeyOf } from "../objmodel/keys.js";
+import { symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
 import {
   DYN,
@@ -212,7 +212,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
       if (key) {
         const opt = chainPending(L, expr.expression);
         return L.maybeNarrow(
-          checkedDynKeyGet(L, { kind: "dynKeyGet", ...(opt ? { key, optional: true as const } : { key: lateKey(key) }), value: recv, type: DYN, loc: locOf(expr) }),
+          checkedDynKeyGet(L, { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: recv, type: DYN, loc: locOf(expr) }),
           expr,
         );
       }
@@ -331,7 +331,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
         if (key) {
           const opt = chainPending(L, expr.expression);
           return L.maybeNarrow(
-            checkedDynKeyGet(L, { kind: "dynKeyGet", ...(opt ? { key, optional: true as const } : { key: lateKey(key) }), value: obj, type: DYN, loc: locOf(expr) }),
+            checkedDynKeyGet(L, { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: obj, type: DYN, loc: locOf(expr) }),
             expr,
           );
         }

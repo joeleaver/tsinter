@@ -381,7 +381,7 @@ export const smbHoistPart = {
       } else if (i < last) {
         // Something after this one suspends, so its value has to be taken
         // before the suspension — unless taking it twice is the same thing.
-        op.set(this.holdOperand(rewritten, out));
+        op.set(isStable(rewritten) ? rewritten : this.toTemp(rewritten, out));
       } else {
         // The last suspended operand. Still suspended after the rewrite
         // means it IS a root suspension, which only a statement can host.
@@ -398,16 +398,6 @@ export const smbHoistPart = {
     }
     if (anyNode(copy, (rec) => rec === VOID_DONE)) this.decline("fn:async:hoist-void");
     return copy as unknown as T;
-  },
-
-  /** What stands for the operand `e` after a suspension behind it. A
-   * `lateKey` conversion is the keyed operation's own last step, not part
-   * of evaluating the operand (assembler/walk/expr-entry.ts emitRecvKey):
-   * the temp takes the key as it is, and the marked node stays. */
-  holdOperand(this: FunctionLowering, e: IrExpr, out: IrStmt[]): IrExpr {
-    if (isStable(e)) return e;
-    if (e.kind === "toString" && e.lateKey === true) return { ...e, operand: this.holdOperand(e.operand, out) };
-    return this.toTemp(e, out);
   },
 
   /** An array literal's spread that a later element suspends after. JS reads
@@ -477,7 +467,6 @@ declare module "./function-lowering.js" {
     hoistRoot: (typeof smbHoistPart)["hoistRoot"];
     hoistValue: (typeof smbHoistPart)["hoistValue"];
     hoistParts: (typeof smbHoistPart)["hoistParts"];
-    holdOperand: (typeof smbHoistPart)["holdOperand"];
     spreadToTemp: (typeof smbHoistPart)["spreadToTemp"];
     splitDynCallee: (typeof smbHoistPart)["splitDynCallee"];
     toTemp: (typeof smbHoistPart)["toTemp"];

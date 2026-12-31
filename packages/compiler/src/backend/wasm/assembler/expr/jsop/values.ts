@@ -145,12 +145,12 @@ export const jsOpValuesPart = {
               return;
             }
             // The index is a full jsval (validate.ts: every jsOp arg is
-            // jsval-typed) — emitRecvKey reduces it to the
+            // jsval-typed) — emitJsvalIndexKeyString reduces it to the
             // strRef keyGet wants; keyGet's OWN canonIdx call handles the
             // ARR-vs-OBJ dispatch, so no numeric special-case belongs
             // here.
             this.walkExpr(e.args[0]!);
-            this.emitRecvKey(e.args[1]!, "read");
+            this.emitJsvalIndexKeyString(e.args[1]!);
             code.i32Const(0);
             code.call(this.dyn.keyGet());
             this.emitPendingCheck();
@@ -163,7 +163,8 @@ export const jsOpValuesPart = {
               return;
             }
             this.walkExpr(e.args[0]!);
-            this.emitRecvKey(e.args[1]!, "set", e.args[2]!);
+            this.emitJsvalIndexKeyString(e.args[1]!);
+            this.walkExpr(e.args[2]!);
             code.call(sloppyWrite ? this.dyn.sloppySet() : this.dyn.keySet());
             this.emitPendingCheck();
             return;

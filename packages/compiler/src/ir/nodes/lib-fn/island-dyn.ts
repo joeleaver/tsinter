@@ -108,16 +108,6 @@ export type IrLibFnIslandDyn =
    * own-member presence, ARR answers 'length'/a valid index — exactly
    * the compile-time dynHasKey fold, per value. Never throws. */
   | "dyn.hasKey"
-  /** The key of `k in v` as it stands on the left, dynamic: an object or
-   * an array unchanged, because dyn.inKey converts it once `v` has run and
-   * is known to be an object; a function or a symbol converted to a string
-   * here (dynb/base.ts earlyKey). May throw what the conversion throws. */
-  | "dyn.earlyKey"
-  /** The string key of `k in v`, both dynamic (args: v, dyn.earlyKey's
-   * value, both evaluated). An object or an array on a primitive `v` isn't
-   * converted: the result is the text V8 names it by in the TypeError that
-   * dyn.hasKey then throws. */
-  | "dyn.inKey"
   /** A dynamic value reaching a builtin's string parameter (WasmGC lanes,
    * GH #86 review): a string passes; anything else throws Node's
    * ERR_INVALID_ARG_TYPE for that parameter. Args: the value, the parameter
