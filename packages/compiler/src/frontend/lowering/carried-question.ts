@@ -30,7 +30,7 @@ import { shapesIn } from "./carried-shapes.js";
 import { RECORD_COPIES, RECORD_READERS } from "./carried-helpers.js";
 import type { Lowerer } from "./lowerer.js";
 import { observable, type Written } from "./carried-verdict.js";
-import { isCopyHelper, isDynType, tkey } from "./width-copy-tables.js";
+import { isCopyHelper, isDynType, isScalar, tkey } from "./width-copy-tables.js";
 import { pairsOf } from "./width-reach.js";
 
 /** Operations of dynamic code that change an object's keys and that S125 does
@@ -198,6 +198,9 @@ class AsUnknown {
       case "slotUndef":
         // No value yet.
         return isDynType(e.type) && r !== from ? { kind: "dynObjLit", fields: [], type: DYN, loc } : r;
+      case "assignExpr":
+        // The alias classes follow the statement, not its value.
+        return dyn(e) ? { kind: "seqExpr", stmts: [{ kind: "assign", localId: e.localId, value: e.value, loc }], result: { kind: "varRef", localId: e.localId, type: e.type, loc }, type: e.type, loc } : r;
       case "dynFrom":
       case "jsMarshal":
       case "jsView":
@@ -207,6 +210,7 @@ class AsUnknown {
         // One of the set is its dynamic object: nothing crosses.
         const was = isDynType((from["value"] as IrExpr).type) !== isDynType(from["type"] as IrType);
         if (was && dyn(e.value) === isDynType(e.type)) return e.value;
+        if (e.kind === "jsMarshal" && isScalar(e.value.type)) return cross(e.value, loc);
         if (e.kind === "jsMarshal" || e.kind === "jsView") this.notes.views.push({ e, fn: this.fn, of: e.value.type });
         return r;
       }

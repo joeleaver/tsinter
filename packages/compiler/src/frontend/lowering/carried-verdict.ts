@@ -161,6 +161,7 @@ export function observable(L: Lowerer, functions: IrFunction[], notes: Written):
   findCtorLeaks(cx);
   collectValueFns(cx);
   const alias = dynAliasClasses(cx);
+  const UNKNOWN = alias.unknown();
 
   const types = new Types(L);
   const kept = new Set<string>();
@@ -197,6 +198,8 @@ export function observable(L: Lowerer, functions: IrFunction[], notes: Written):
     const has = (t: IrType): boolean => tkey(t) === k || (t.kind === "union" && (L.unions.get(t.unionId)?.arms.some(has) ?? false));
     if (functions.some((f) => isCopyHelper(f.name) && (has(f.returnType) || f.params.some((p) => has(p.type)))) || types.crossed.has(k)) return `keys given to an object of a type that is copied, at ${at(loc)}`;
   }
+  // What is not followed may be a kept value.
+  holds.push(UNKNOWN);
   holds.forEach(keep);
   if (first === null) return null;
 
