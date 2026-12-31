@@ -31,6 +31,7 @@ import { hasFallback } from "../frontend/lowering/keep-default.js";
 import { leavesRound } from "../frontend/lowering/lowering-rounds.js";
 import { type AmbientUnionBuild, buildAmbientUnions, engineTakes } from "./ambient-union-build.js";
 import type { IrModule } from "../ir/nodes.js";
+import { neverLoads } from "./module-loads.js";
 import type { CompileResult } from "./options.js";
 
 /** Does the emitter decide the same for `kept` as for the module without the
@@ -166,6 +167,9 @@ export function plainFirst(lowered: LowerResult): LowerResult | null {
  * the program without it, and nothing else. */
 export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.defaults.crossed;
 
+/** Is an engine asked about the module for what it was added (addedModuleRuns)? */
+const asksEngine = (a: AddedLowerings, trial: boolean): boolean => hasAdded(a) || (a.rounds.mustLoad && !trial);
+
 /** May the module go out? One with the crossing, with kept defaults, or that
  * only a later lift (lowering-rounds.ts) or the build with the lists under a
  * tuple type gave, must be one that an engine takes: where it is not, that is a
@@ -173,7 +177,15 @@ export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.de
  * only built because another is to take its place (plainFirst). That one is asked
  * about itself, so for the lift or the lists this one need not load. */
 export function addedModuleRuns(a: AddedLowerings, bytes: Uint8Array, trial = false): boolean {
-  const runs = !(hasAdded(a) || (a.rounds.mustLoad && !trial)) || engineTakes(bytes);
+  const runs = !asksEngine(a, trial) || engineTakes(bytes);
   a.rounds.unloadable = !runs;
   return runs;
 }
+
+/** Is a module that addedModuleRuns let through, for the `wasm` lane, one that
+ * no engine loads (module-loads.ts, GH #1399)? Then it is refused, like one the
+ * emitter refuses: what is left to try is tried, as on wasm-native. One asked
+ * about above has loaded and is not asked about again. A trial is not asked
+ * about: it never goes out, and the module that takes its place may load. */
+export const finishedNeverLoads = (a: AddedLowerings, bytes: Uint8Array, trial = false): boolean =>
+  !trial && !asksEngine(a, false) && neverLoads(bytes);

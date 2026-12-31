@@ -5,8 +5,10 @@
  * second time for it, and stays as it was where the second is not as whole.
  * Where the build has a further module to go on to, beside a generic function
  * in an `any` slot or an ambient union that crosses, the first lowering is
- * built before the second (GH #1387). */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+ * built before the second (GH #1387).
+ *
+ * The last test has a finished module that does not validate (GH #1399). */
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
@@ -21,11 +23,20 @@ const build = vi.hoisted(() => ({
   /** Keep no default, as if there were no such lowering. */
   never: false,
   /** What the module emitted as number `failAt` ends in. */
-  fails: null as null | "refused" | "dies" | "no module",
+  fails: null as null | "refused" | "dies" | "no module" | "over a limit",
   failAt: 1,
   /** Do this to the functions of the second lowering. */
   alter: null as null | ((functions: IrFunction[]) => void),
 }));
+
+/** A function with an array.new_fixed of 10001 operands: V8 takes 10000, and
+ * wasmtime 47 loads it. */
+const OVER_A_LIMIT = new Uint8Array([
+  ...[0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 7, 2, 0x60, 0, 0, 0x5e, 0x7f, 1, 3, 2, 1, 0],
+  ...[10, 0xae, 0x9c, 1, 1, 0xaa, 0x9c, 1, 0], // 20014 bytes: one body of 20010, no locals
+  ...Array.from({ length: 20002 }, (_, i) => (i % 2 === 0 ? 0x41 : 0)), // i32.const 0
+  ...[0xfb, 8, 1, 0x91, 0x4e, 0x1a, 0x0b],
+]);
 
 vi.mock("../src/frontend/lowering/keep-default.js", async (original) => {
   const real = await original<typeof import("../src/frontend/lowering/keep-default.js")>();
@@ -45,6 +56,7 @@ vi.mock("../src/backend/wasm/emitter.js", async (original) => {
     if (++build.emitted === build.failAt && build.fails !== null) {
       if (build.fails === "refused") throw new real.WasmUnsupportedError("a test's");
       if (build.fails === "dies") throw new Error("in the emitter");
+      if (build.fails === "over a limit") return OVER_A_LIMIT;
       return new Uint8Array([1, 2, 3]);
     }
     return real.emitWasmModule(...args);
@@ -446,5 +458,30 @@ export function size(c: boolean): number { const z: number[] = (m[c ? "x" : "y"]
     const { size } = await library("later");
     expect(size!(1)).toBe(2);
     expect([build.lowerings, build.emitted]).toEqual([5, 2]);
+  });
+});
+
+describe("a finished module that does not validate", () => {
+  const entry = join(scratch, "finished.ts");
+  const out = join(scratch, "finished.wasm");
+  const compiled = async (fails: typeof build.fails, library: boolean): Promise<string> => {
+    writeFileSync(entry, "export function one(): number { return 1; }\n");
+    rmSync(out, { force: true }); // a refusal would leave an earlier build's
+    Object.assign(build, { fails, emitted: 0 });
+    const res = await compile(entry, { backend: "wasm", outPath: out, outDir: scratch, ...(library ? { library: {} } : {}) });
+    expect([res.ok, build.emitted]).toEqual([existsSync(out), 1]);
+    return res.ok ? "built" : res.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n");
+  };
+  test.each([["an executable", false], ["a library", true]] as const)("is refused, unless the no may be only this engine's: %s", async (_name, library) => {
+    expect(await compiled("no module", library)).toBe("SC3001 the wasm lane cannot run this module yet: the module does not validate (wasm:the module does not validate)");
+    expect(WebAssembly.validate(OVER_A_LIMIT)).toBe(false);
+    expect(await compiled("over a limit", library)).toBe("built");
+    // An engine without WasmGC takes none of the emitter's modules.
+    const validate = vi.spyOn(WebAssembly, "validate").mockReturnValue(false);
+    try {
+      expect(await compiled(null, library)).toBe("built");
+    } finally {
+      validate.mockRestore();
+    }
   });
 });
