@@ -11,7 +11,7 @@
  * (emitCopyAskedFirst). No path hands the ordinary record to a call: V8 would
  * forget what it knows of its fields (measured, GH #1421).
  *
- * Three kinds of copy are filled field by field instead, as if every key were
+ * Four kinds of copy are filled field by field instead, as if every key were
  * there, and get their marks in place where a source is not whole:
  *   - a record used by its fields (`byField`), with no call at all: V8 leaves
  *     such a copy out, but not beside a call that takes a source, even one that
@@ -19,7 +19,9 @@
  *   - one with a value after a copied key that is more than a read: it could
  *     change the source, whose keys are read before it, so the source is asked
  *     before it;
- *   - one of a shape with an index signature, whose map fills up in between.
+ *   - one of a shape with an index signature, whose map fills up in between;
+ *   - one that would hand the helper more values than a function may take
+ *     (MAX_PARAMS).
  *
  * A copy whose question is not beside a plain read of a record in a local (a
  * computed source, a value an async function kept across an await, a tuple)
