@@ -16847,7 +16847,8 @@ program with a named stop.
 
 An array or object used as a key on an undefined or null receiver, or on the
 left of `in` where the right side isn't an object, isn't converted, as in Node:
-the TypeError comes at every depth.
+the TypeError comes at every depth, for a write after its right-hand side ran,
+an `await` or `yield` in it included.
 
 A `toString` of the program's own that recurses is the program's recursion, not
 this limit: where it fills the stack, the program ends past its `catch`

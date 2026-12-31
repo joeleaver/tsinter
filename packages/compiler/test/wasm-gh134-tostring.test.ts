@@ -582,6 +582,22 @@ console.log(log.join());`,
 try { z[k] = console.log("rhs"); } catch (e) { console.log((e as Error).message); }`,
     fence: { text: /S019/, stdout: "before\n" },
   },
+  {
+    id: "KEY-05 an await on the right of a keyed write runs before the key converts; the read of `+=` converts before it",
+    entry: "main.js",
+    src: `/** @param {number} n @returns {any} */ function nest(n) { /** @type {any} */ let l = JSON.parse("1"); for (let i = 0; i < n; i++) { const a = JSON.parse("[]"); a.push(l); l = a; } return l; }
+/** @type {string[]} */ let log = []; /** @type {any} */ let k = null;
+/** @returns {Promise<any>} */ async function send() { log.push("send"); await null; if (Array.isArray(k)) k.push(7); k = "other"; log.push("sent"); return 5; }
+/** @returns {any} */ function counts() { const o = JSON.parse("{}"); o.toString = () => { log.push("conv"); return "k"; }; return o; }
+/** @param {any} o */ async function set(o) { o[k] = await send(); }
+/** @param {any} o */ async function add(o) { o[k] += await send(); }
+for (const f of [set, add]) for (const key of [counts, () => JSON.parse("[1,2]"), () => nest(9000)]) for (const text of ["null", '{"k":1}']) {
+  log = []; k = key(); const o = JSON.parse(text);
+  try { await f(o); } catch (e) { log.push(e instanceof TypeError ? "TypeError" : String(e)); }
+  console.log(log.join(), JSON.stringify(o));
+}
+export {};`,
+  },
 ];
 
 function write(row: Row, backend: string): string {

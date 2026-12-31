@@ -86,7 +86,9 @@ export type IrExprOperator =
    * lateKey): the key of the keyed read, write or Object.hasOwn this node is
    * the key operand of, which converts it itself, after its receiver's test
    * and a write's right side. Without it a key converts where it stands, as
-   * a literal's computed key does; so does one that is no such operand. */
+   * a literal's computed key does; so does one that is no such operand, so a
+   * pass that takes operands into temps takes this node's operand and leaves
+   * the node (smb/hoist.ts holdOperand). */
   | { kind: "toString"; operand: IrExpr; hint?: "default" | "message"; stringCall?: true; lateKey?: true; type: IrType; loc: SrcLoc }
   /** Lazily-branched conditional: exactly one arm evaluates. */
   | { kind: "ternary"; cond: IrExpr; then: IrExpr; else_: IrExpr; type: IrType; loc: SrcLoc }
