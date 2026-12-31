@@ -322,8 +322,8 @@ const LISTS_PROGRAMS: typeof GETTER_PROGRAMS = [
     { id: "one-lists-in-js", src: `import { ok, sizes } from "./l.js";\nok();\nsizes();`, files: LISTS_JS, fence: { text: /holding 'Set<number>' values in a dynamic .*l\.js:2/, stdout: "ok\n" } },
     { id: "one-lists-only-js", entry: "main.js", src: `import { ok, sizes } from "./l.js";\nok();\nsizes();`, files: LISTS_JS, fence: { text: /holding 'Set<number>' values in a dynamic .*l\.js:2/, stdout: "ok\n" } },
   ]],
-  // The older lift is tried alone first, and is needed as well.
-  [1, ["none: refused", "search: refused", "search+lists: built", "lists: refused"], [{ id: "one-lists-and-search", src: LISTS + SEARCHES }]],
+  // Both come on together, and each is needed.
+  [1, ["none: refused", "search+lists: built", "search: refused", "lists: refused"], [{ id: "one-lists-and-search", src: LISTS + SEARCHES }]],
 ];
 
 /** Programs that the form, compiled without its lift, made stop or answer
