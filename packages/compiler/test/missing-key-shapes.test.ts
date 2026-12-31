@@ -32,7 +32,12 @@ interface Q { a: number; b: string; list: In[] }
 const q: Q = JSON.parse('{"a":1,"list":[]}');
 const copy = { ...q, z: 1 };
 const own = { x: 1, y: "s" };
-console.log(q.a, copy.z, own.x, { ...{ v: 1 }, w: 2 }.w);
+function ofOwn(): number {
+  const v = { v: 1 };
+  const both = { ...v, w: 2 };
+  return both.w;
+}
+console.log(q.a, copy.z, own.x, ofOwn());
 `,
     ),
   ).toEqual(["a,b,list", "a,b,list,z", "m,s"]);
