@@ -20,6 +20,7 @@ import { noteAssignedOrder } from "../exprs/object-literal-order.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
+import { lowerAssignIntoRecord } from "./object-static-assign-lift.js";
 import { recordAssignHelper, lowerObjectAssignHybrid, assignSourceDyn } from "./object-static-helpers.js";
 import { v8Source } from "./call-printer.js";
 import { losesGenericMember } from "../exprs/object-literal-generic.js";
@@ -68,8 +69,9 @@ export function lowerObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr |
   // not-undefined guard (an omitted optional field holds the
   // undefined arm and must not erase the target's value — Node
   // copies own keys only; an EXPLICIT `k: undefined` source diverges,
-  // the explicit-undefined-is-absent stance). Everything else keeps
-  // the spread hint.
+  // the explicit-undefined-is-absent stance). A source that may be
+  // missing, a literal, fields that enter by a wrap and several sources
+  // are the last form below; everything else keeps the spread hint.
   if (call.arguments.length === 2 && !call.arguments.some((a) => ts.isSpreadElement(a))) {
     const tProbe = probeLower(L, call.arguments[0]!);
     const sProbe = probeLower(L, call.arguments[1]!);
@@ -254,6 +256,8 @@ export function lowerObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr |
         }
       }
     }
+    // The other sources of a record, behind a refusal lift.
+    if (tProbe?.type.kind === "record") return lowerAssignIntoRecord(L, call, tProbe.type);
   }
   return null;
 }

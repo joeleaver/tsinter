@@ -18,6 +18,7 @@ import {
   accessorSlotProp,
   arrayOf,
   shapeHasAccessorSlots,
+  typeEquals,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
@@ -143,13 +144,16 @@ import { afterStmts, runTests } from "../exprs/carried-tests.js";
   }
 
   /** Interned `%obj.assign.<n>(t, s)` — Object.assign's per-field copy
-   * over signature-free records (every source field lands on a same-named,
-   * same-typed target field — the caller's gate): undefined-armed source
+   * over signature-free records (every source field lands on a same-named
+   * target field, of the same type or of one that takes the value as it is —
+   * the caller's gate): undefined-armed source
    * fields copy behind the not-undefined guard, everything else straight,
    * and the TARGET returns (JS's aliasing). A missing source copies
-   * nothing. */
-  export function recordAssignHelper(L: Lowerer, targetShapeId: string, srcShapeId: string, loc: SrcLoc): string {
-    const key = `obj.assign:${targetShapeId}:${srcShapeId}`;
+   * nothing. `inOrder`: the fields in the order the source's type declares
+   * them, also where its records carry no order; a key that is new to the
+   * target takes its place by it. */
+  export function recordAssignHelper(L: Lowerer, targetShapeId: string, srcShapeId: string, loc: SrcLoc, inOrder = false): string {
+    const key = `obj.assign${inOrder ? ".in-order" : ""}:${targetShapeId}:${srcShapeId}`;
     const existing = L.arrHofHelpers.get(key);
     if (existing) return existing;
     const helper = `%obj.assign.${L.arrHofHelpers.size}`;
@@ -167,11 +171,28 @@ import { afterStmts, runTests } from "../exprs/carried-tests.js";
     // (declared order on the fast path), each write keeping the target's
     // own order Node's.
     const srcOrdered = orderedShape(L, srcShapeId) !== null;
+    const tShape = L.shapes.get(targetShapeId)!;
     const copyOf = (f: { name: string; type: IrType }): IrStmt => {
       const get: IrExpr = { kind: "recordGet", obj: sRef, shapeId: srcShapeId, field: f.name, spreadCopy: true, type: f.type, loc };
+      const slotType = tShape.fields.find((x) => x.name === f.name)!.type;
+      if (!typeEquals(slotType, f.type)) {
+        const lift = L.widthLiftPlan(f.type, slotType);
+        if (lift === null) throw new Error(`lowerer bug: Object.assign's field '${f.name}' does not enter its target's`);
+        const local: IrLocal = { id: `x${extra.length}.0`, name: `x${extra.length}`, type: slotType, mutable: false };
+        extra.push(local);
+        const value: IrExpr = { kind: "varRef", localId: local.id, type: slotType, loc };
+        return {
+          kind: "block",
+          body: [
+            { kind: "varDecl", localId: local.id, init: L.applyWidthLift(lift, get, slotType, loc), loc },
+            orderedRecordWrite(L, { kind: "recordSet", obj: tRef, shapeId: targetShapeId, field: f.name, value, loc }, false),
+          ],
+          loc,
+        };
+      }
       return orderedRecordWrite(L, { kind: "recordSet", obj: tRef, shapeId: targetShapeId, field: f.name, value: get, loc }, false);
     };
-    for (const f of srcOrdered ? declaredFields(sShape) : sShape.fields) {
+    for (const f of srcOrdered || inOrder ? declaredFields(sShape) : sShape.fields) {
       const get: IrExpr = { kind: "recordGet", obj: sRef, shapeId: srcShapeId, field: f.name, spreadCopy: true, type: f.type, loc };
       const set: IrStmt = copyOf(f);
       const utag = f.type.kind === "union" ? L.armTag(f.type.unionId, UNDEFINED_T) : -1;

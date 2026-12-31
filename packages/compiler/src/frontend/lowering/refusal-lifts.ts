@@ -67,6 +67,11 @@ export type Lift =
   /** `k in r` for a run-time key `k` and a record `r` of fixed fields (GH
    * #1317, exprs/in-fixed-record.ts). Not asked for in JavaScript. */
   | "run-time key in a record of fixed fields"
+  /** `Object.assign(r, source)` into a record `r`, for a source that may be
+   * missing, a literal, one whose fields the target's take by a wrap, and
+   * several (GH #1154, calls/object-static-assign-lift.ts). Not asked for in
+   * JavaScript. */
+  | "Object.assign into a record"
   /** A list under a tuple type, by a cast or a type guard, read, written or
    * measured (GH #1318, exprs/narrowing.ts listUnderTupleRecv). No round and no
    * walk has it: it is on for a whole build (the header). */
