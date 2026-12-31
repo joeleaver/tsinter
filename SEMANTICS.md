@@ -11665,7 +11665,14 @@ module initializer) or provably cannot run while a copy handed to a
 parameter that never lets it go is alive (a function that call cannot
 reach, the call neither suspending nor calling into the runtime where program callbacks could run — an emitter, a stream, a promise). Loops, other calls and closures are not
 ordered, so it can refuse a program whose copy no run could observe (it
-never accepts one that could). A constructor's write to its own instance is
+never accepts one that could). A copy handed to a call is made once the
+later arguments have run, so it holds what they wrote (GH #1460): the
+arguments run in order, holding the originals. It is made before them, and
+misses their writes, where something in it could stop on what they wrote: a
+list, tuple or class instance inside the object, a type that holds itself,
+an optional field both types have, a copy into a class, a checked value. A
+copy inside an argument (`f({ part: o }, g())`) is made in its place too.
+A constructor's write to its own instance is
 construction unless the constructor hands `this` away (a call, a closure
 capturing it); a write to another object is an ordinary write. A copy of a fresh value (a literal, a
 `new` whose constructor keeps `this` to itself, or — GH #118 — the result of
