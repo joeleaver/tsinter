@@ -1,0 +1,53 @@
+/* GH #1438: explicit type arguments belong to the type parameters of the
+ * signature the call names. A function under an annotation may name them in
+ * another order, and got them by position: it read, wrote and called the
+ * statics of the wrong class (calls/generic-bindings.ts, typeArgumentSources).
+ *
+ * Each row runs on both lanes against Node. */
+import { describe, test } from "vitest";
+import { check, type Row } from "./two-lane-rows.js";
+
+const K = `class C1 { static tag = "one"; static hi(): string { return "hi1"; } n = 1; }
+class C2 { static tag = "two"; static hi(): string { return "hi2"; } n = 2; }
+type Ctor<I> = { new (): I; tag: string; hi(): string };
+type Two = <A, B>(a: Ctor<A>, b: Ctor<B>) => string;
+`;
+const SWAPPED = "<X, Y>(a: Ctor<Y>, b: Ctor<X>): string";
+
+const ROWS: Row[] = [
+  { id: "TAO-01 statics read, called and written, with and without type arguments", src: `${K}const g: Two = ${SWAPPED} => { a.tag += "A"; b.tag += "B"; return a.tag + b.tag + a.hi() + b.hi(); };
+console.log(g<C1, C2>(C1, C2), C1.tag, C2.tag);
+console.log(g<C2, C1>(C2, C1), g(C1, C2), g<C1, C1>(C1, C1));` },
+  { id: "TAO-02 under a method, a field, a call signature, an alias, an overridden method and a generic interface", src: `${K}interface G { m<A, B>(a: Ctor<A>, b: Ctor<B>): string; f: <A, B>(a: Ctor<A>, b: Ctor<B>) => string }
+const o: G = { m${SWAPPED} { return a.tag + b.tag; }, f: ${SWAPPED} => a.hi() + b.hi() };
+interface Call { <A, B>(a: Ctor<A>, b: Ctor<B>): string }
+const c: Call = ${SWAPPED} => a.tag + b.tag;
+function g0${SWAPPED} { return a.tag + b.tag; }
+const g: Two = g0;
+class Base { m<A, B>(a: Ctor<A>, b: Ctor<B>): string { return "base"; } }
+class Sub extends Base { override m${SWAPPED} { return a.tag + b.tag; } }
+const s: Base = new Sub();
+interface H<Z> { f: <A, B>(z: Z, a: Ctor<A>, b: Ctor<B>) => string }
+const h: H<number> = { f: <X, Y>(z: number, a: Ctor<Y>, b: Ctor<X>): string => z + a.tag + b.tag };
+console.log(o.m<C1, C2>(C1, C2), o.f<C1, C2>(C1, C2), c<C1, C2>(C1, C2), g<C1, C2>(C1, C2), g0<C1, C2>(C2, C1), s.m<C1, C2>(C1, C2), h.f<C1, C2>(1, C1, C2));` },
+  { id: "TAO-03 another number of type parameters, a default, and a call with the function's own", src: `${K}const fewer: <A, B>(a: number, b: Ctor<B>) => string = <X,>(a: number, b: Ctor<X>): string => b.tag;
+const more: <A>(p: Ctor<C2>, a: Ctor<A>) => string = <X, Y>(p: Ctor<X>, a: Ctor<Y>): string => p.tag + a.tag;
+const byDefault: <A, B = C2>(a: Ctor<A>, b: Ctor<B>) => string = <X, Y>(a: Ctor<Y>, b: Ctor<X>): string => a.tag + b.tag;
+const g: Two = ${SWAPPED} => a.tag + b.tag;
+function through<P, Q>(a: Ctor<P>, b: Ctor<Q>): string { return g<P, Q>(a, b); }
+console.log(fewer<C1, C2>(1, C2), more<C1>(C2, C1), byDefault<C1>(C1, C2), through(C1, C2), through<C2, C1>(C2, C1));` },
+  { id: "TAO-04 parameters seen only in construct signatures and unions", src: `${K}type N = { n: number };
+const g: <A extends N, B extends N>(a: new () => A, b: new () => B) => string = <X extends N, Y extends N>(a: new () => Y, b: new () => X): string => new a().n + "|" + new b().n;
+const u: <A, B>(a: Ctor<A> | string, b: Ctor<B> | string) => string = <X, Y>(a: Ctor<Y> | string, b: Ctor<X> | string): string => (typeof a === "string" ? a : a.tag) + (typeof b === "string" ? b : b.tag);
+console.log(g<C1, C2>(C1, C2), u<C1, C2>(C1, C2), u<C1, C2>("s", C2));` },
+  { id: "TAO-05 casts to the type parameters, and one that no parameter mentions keeps its position", src: `const g: <A, B>(a: A, b: B) => void = <X, Y>(a: Y, b: X): void => { console.log(JSON.parse("5") as Y, JSON.parse('"s"') as X, a, b); };
+g<number, string>(1, "x");
+const free: <A, B>(a: A) => void = <X, Y>(a: Y): void => { console.log(JSON.parse("5") as X); };
+free<number, string>(1);` },
+];
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  describe(`GH #1438 the order of explicit type arguments: ${backend}`, () => {
+    for (const row of ROWS) test.concurrent(row.id, () => check(row, backend), 240_000);
+  });
+}
