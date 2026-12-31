@@ -41,6 +41,12 @@ const t: P = { p: [1, 1], l: [1], m: "a", a: null }; const u = t;
 Object.assign(t, { p: [2, 3], l: [], m: null, a: { b: {} } }); u.l.push(4); console.log(t);
 Object.assign(t, { a: { b: { w: 2 }, c: "c" }, m: "z" }); console.log(u);
 const l = [7]; Object.assign(t, { l, m: null }); l.push(8); console.log(u, u.l === l);`),
+  row("helper-names copies into index signatures and into records in one program", `
+const m: Record<string, number> = { q: 1 }; const a = { x: 1 }, b = { x: 2, y: 3 }, c = { y: 4, x: 5, z: 6 };
+Object.assign(m, a); Object.assign(m, b); Object.assign(m, c); console.log(m);
+const t: { x: number; y?: number; z?: number } = { x: 0 };
+Object.assign(t, a); Object.assign(t, b); Object.assign(t, c); console.log(t);
+Object.assign(t, { z: 7 }); Object.assign(t, { x: 8, y: 9 }); Object.assign(t, { y: 1, z: 2 }); console.log(t, m);`),
   row("literal-order every value is evaluated before the first write", `
 const t: { a: number; b: number } = { a: 1, b: 2 }; Object.assign(t, { a: t.b, b: t.a }); console.log(t);
 const l: string[] = []; const n = (k: string, v: number): number => { l.push(k); return v; };

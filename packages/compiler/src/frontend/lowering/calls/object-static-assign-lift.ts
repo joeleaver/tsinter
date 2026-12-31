@@ -40,6 +40,7 @@ import type { Lowerer } from "../lowerer.js";
 import { noteSpreadRead } from "../record-order/live.js";
 import type { Lift } from "../refusal-lifts.js";
 import { entersWhole, keepsValue, listLiteralInto, typeOfValue } from "./assign-field-types.js";
+import { assignHelperName } from "./assign-helper-name.js";
 import { recordAssignHelper } from "./object-static-helpers.js";
 
 const LIFT: Lift = "Object.assign into a record";
@@ -190,7 +191,7 @@ function literalHelper(L: Lowerer, targetType: RecordType, fields: readonly { na
   const key = `obj.assign.literal:${targetType.shapeId}:${JSON.stringify(fields.map((f) => f.name))}`;
   const existing = L.arrHofHelpers.get(key);
   if (existing !== undefined) return existing;
-  const helper = `%obj.assign.${L.arrHofHelpers.size}`;
+  const helper = assignHelperName(L, L.arrHofHelpers);
   L.arrHofHelpers.set(key, helper);
   const params: IrLocal[] = [
     { id: "t.0", name: "t", type: targetType, mutable: false },

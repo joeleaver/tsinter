@@ -29,6 +29,7 @@ import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { plainFieldPresent } from "../exprs/holes.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
 import { droppableStatic } from "../exprs/operands.js";
+import { assignHelperName } from "./assign-helper-name.js";
 import { accessorMemberOrder } from "../accessor-members.js";
 import { afterStmts, runTests } from "../exprs/carried-tests.js";
 
@@ -156,7 +157,7 @@ import { afterStmts, runTests } from "../exprs/carried-tests.js";
     const key = `obj.assign${inOrder ? ".in-order" : ""}:${targetShapeId}:${srcShapeId}`;
     const existing = L.arrHofHelpers.get(key);
     if (existing) return existing;
-    const helper = `%obj.assign.${L.arrHofHelpers.size}`;
+    const helper = assignHelperName(L, L.arrHofHelpers);
     L.arrHofHelpers.set(key, helper);
     L.assignFlows.push({ from: { kind: "record", shapeId: srcShapeId }, to: { kind: "record", shapeId: targetShapeId } });
     const sShape = L.shapes.get(srcShapeId)!;
