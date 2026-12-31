@@ -10670,7 +10670,11 @@ it.
 (i) **The translator trusts a valid module.** `wasm2c` assumes the
 module's types and stack discipline hold; the lane validates every module
 with the engine's own `WebAssembly.validate` before translating, and an
-invalid one refuses (`wasm2c:the module does not validate`).
+invalid one refuses (`wasm2c:the module does not validate`). The wasm lane
+refuses it too (`wasm:the module does not validate`), unless the "no" may be
+only that of the engine the compiler runs on: one that lacks a feature the
+module uses, or V8's limits on `array.new_fixed` and `br_table`, which
+wasmtime does not have (`driver/module-loads.ts`).
 
 **Tested by:** `tests/harness/wasmnative-differential.test.ts` (the whole
 corpus against Node; `SCRIPTC_WASMNATIVE_GC_STRESS=n` runs it with the

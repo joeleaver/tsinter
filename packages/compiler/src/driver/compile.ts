@@ -12,9 +12,9 @@ import { serializeModule } from "../ir/serialize.js";
 import { validateModule } from "../ir/validate/module.js";
 import type { LowerOptions, LowerResult } from "../frontend/lowering/lower-api.js";
 import type { CompileOptions, CompileResult } from "./options.js";
-import { backendRefusalDiag } from "./backend-refusals.js";
+import { backendRefusalDiag, INVALID_MODULE_KIND, invalidModuleDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
-import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
 import { backendOptionRefusal } from "./backend-option.js";
 
@@ -192,6 +192,14 @@ async function buildExecutable(entryPath: string, opts: CompileOptions, lowered:
     // What is built or refused in its place does not leave this one's IR.
     if (wasmIrPath !== undefined) await rm(wasmIrPath);
     return { ok: false, diagnostics: [], sourceTexts };
+  }
+  if (opts.backend === "wasm") {
+    if (finishedNeverLoads(added, bytes, !link)) {
+      return { ok: false, diagnostics: [invalidModuleDiag(entryPath)], sourceTexts, wasmSurvey: [INVALID_MODULE_KIND], ...irField };
+    }
+    // One that is only asked about is not written: what takes its place may
+    // yet be refused, and a refusal leaves no module.
+    if (!link) return { ok: true, binaryPath: wasmPath, cPath: wasmPath, backend: "wasm", ...irField };
   }
   await mkdir(dirname(wasmPath), { recursive: true });
   await writeFile(wasmPath, bytes);

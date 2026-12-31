@@ -108,8 +108,8 @@
  * program is refused as it was before there was the lift. A lift compiles a
  * refused program whole, so it can reach a mistake of the emitter's in lines
  * that have nothing to do with the lift. A module of the first walk is
- * asked about only for its crossing or its kept defaults, as ever: without
- * these it goes out, also where no engine loads it.
+ * asked about for its crossing or its kept defaults; without these it is asked
+ * about last (GH #1399), and a "no" is its refusal, as one of the emitter's.
  *
  * WHAT IT SAYS WHERE SUCH A MODULE FAILS and nothing else builds, for whatever
  * reason: the program is built once more from the start with LATER ending before
