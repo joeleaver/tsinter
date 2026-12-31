@@ -73,6 +73,9 @@ export type Lift =
   /** `t.map(f) as T`, T a tuple type of as many positions as `t` has items (GH
    * #1318, containers/map-fills.ts). */
   | "map result that fills a tuple"
+  /** `k in r` for a run-time key `k` and a record `r` of fixed fields (GH
+   * #1317, exprs/in-fixed-record.ts). Not asked for in JavaScript. */
+  | "run-time key in a record of fixed fields"
   /** `{ ...p }` into a record with an index signature, and `v === null` on a
    * dynamic `v`, in a program with a copy that S125 judges (GH #1330,
    * width-unseen.ts). Asked for after the judgement, which is of the finished
