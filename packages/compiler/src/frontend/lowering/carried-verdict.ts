@@ -23,7 +23,7 @@ import { helperFamily } from "./carried-copies.js";
 import { dynAliasClasses } from "./dyn-alias-classes.js";
 import type { Lowerer } from "./lowerer.js";
 import { collectUses } from "./width-collect.js";
-import { DYN_FRESH_LIB, isComposite, isCopyHelper, isDynType, isScalar, tkey } from "./width-copy-tables.js";
+import { DYN_FRESH_LIB, isComposite, isCopyHelper, isScalar, tkey } from "./width-copy-tables.js";
 import { isWritten } from "./width-copy-fresh.js";
 import { bkey } from "./width-uses.js";
 import { newWidthCx, type WidthCx } from "./width-cx.js";
@@ -97,11 +97,12 @@ class Types {
     return k;
   }
 
-  /** Is all it is made of scalar? */
-  scalars(k: string): boolean {
+  /** Does a conversion of its parts make nothing new? A dynamic part is
+   * handed on as it is. */
+  sharesParts(k: string): boolean {
     return this.parts.get(k)!.every((p) => {
       const t = this.all.get(p)!;
-      return t.kind === "union" ? this.scalars(p) : !isComposite(t) && t.kind !== "func" && !isDynType(t);
+      return t.kind === "union" ? this.sharesParts(p) : !isComposite(t) && t.kind !== "func";
     });
   }
 
@@ -221,9 +222,10 @@ export function observable(L: Lowerer, functions: IrFunction[], notes: Written):
     if (s.dir === "in" ? literal(s.arg!) : s.arg!.kind === "libCall" && s.arg!.fn === "json.parse") continue;
     const k = types.add(s.t);
     types.reach(k);
-    // (a spread is a new object in Node too: only its parts are shared)
-    const made = s.dir === "out" && newHere(s.arg!);
-    if (!made || !types.scalars(k)) crossings.set(c, [...(crossings.get(c) ?? []), () => { first ??= s.loc; types.copy(k, made); }]);
+    // (a spread is a new object in Node too: only its parts are shared; and a
+    // function is wrapped, which converts what its calls take and answer)
+    const made = s.t.kind === "func" || (s.dir === "out" && newHere(s.arg!));
+    if (!made || !types.sharesParts(k)) crossings.set(c, [...(crossings.get(c) ?? []), () => { first ??= s.loc; types.copy(k, made); }]);
     if (s.dir === "in") types.when(k, () => keep(c));
   }
   for (const f of functions) {
