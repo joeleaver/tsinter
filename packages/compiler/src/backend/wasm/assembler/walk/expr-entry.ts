@@ -1,10 +1,10 @@
 /* Assembler part: the expression walk's entries (a condition, an
  * expression, a value) and its shared helpers: the reserved-key guard,
- * JSON's re-indenter, keyed reads that keep their receiver, a jsval
- * index's string key, and the isFinite check.
+ * JSON's re-indenter, keyed reads that keep their receiver, a keyed
+ * operation's key, and the isFinite check.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrExpr, keyedReadRecv } from "../../../../ir/nodes.js";
+import { keyedReadRecv } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { icCacheableKey } from "../../ic-read.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
@@ -19,7 +19,7 @@ import type { PartMethods } from "../../../../partial-class/install-part.js";
 export const walkExprEntryPart = {
   /** After the key `k` was walked (top of stack): the reserved-prefix
    * check, unless the key is a literal or a symbol's own key. */
-  guardDynKeyTop(this: Assembler, k: IrExpr, code: Code = this.fn.code): void {
+  guardDynKeyTop(this: Assembler, k: WExpr, code: Code = this.fn.code): void {
     if (!this.reservedKeysLive || k.kind === "strLit") return;
     if (k.kind === "libCall" && k.fn === "sym.keyStr") return;
     code.call(this.dyn.keyGuard());
@@ -122,7 +122,7 @@ export const walkExprEntryPart = {
       }
       this.walkExpr(read.args[0]!);
       code.localTee(recv);
-      this.emitJsvalIndexKeyString(key);
+      this.emitRecvKey(key, "read");
       code.i32Const(0);
       code.call(this.dyn.keyGet());
       this.emitPendingCheck();
@@ -143,7 +143,8 @@ export const walkExprEntryPart = {
         this.emitPendingCheck();
         return;
       }
-      this.walkExpr(read.key);
+      if (read.key.kind === "toString" && read.key.operand.type.kind === "dyn") this.emitRecvKey(read.key, "read");
+      else this.walkExpr(read.key);
       code.i32Const(0);
       code.call(this.dyn.keyGet());
       this.emitPendingCheck();
@@ -166,40 +167,51 @@ export const walkExprEntryPart = {
     throw new Error(`emitter bug: recvThis over a ${read.kind} callee`);
   },
 
-  /** jsOp getIdx/setIdx's index operand, as the raw string key keyGet/
-   * keySet want (both take `strRef`, never a dyn box — canonIdx runs
-   * INSIDE them for the ARR/BYTES arms). Every jsOp arg is jsval-typed
-   * (validate.ts), so the index is a full dyn box that may hold ANY
-   * kind at runtime — JS's `o[k]` ToPropertyKey's it. Stage A's bounded
-   * need is STR (used verbatim) and NUM (JS's ToString-of-number, which
-   * is exactly dyn.toStr()'s NUM arm); anything else falls through to
-   * dyn.toStr() too, which is spec-honest for the "ToPrimitive already
-   * ran" object/array/etc. cases dyn.toStr() itself renders — untested
-   * by any stage-A target program, flagged rather than silently trusted. */
-  emitJsvalIndexKeyString(indexExpr: WExpr): void {
+  /** A keyed operation's operands after its receiver, which is on the stack:
+   * the key's string, then `rhs`. keyGet/keySet want the raw string key
+   * (canonIdx runs INSIDE them for the ARR/BYTES arms). A key that is a
+   * dynamic value (a jsval, or the frontend's plain `toString` of one) may
+   * run user code when it converts, so it does that in Node's place: after
+   * `rhs`, and after the receiver's nullish check (dynb/base.ts recvKey).
+   * With `op` null any key converts where it stands. */
+  emitRecvKey(key: WExpr, op: "read" | "set" | "own" | null, rhs?: WExpr): void {
     const code = this.fn.code;
-    const dynT = this.dyn.dynT();
+    const plain = key.kind === "toString" && key.operand.type.kind === "dyn" && key.hint === undefined && key.stringCall !== true;
+    if (op === null || (!plain && key.type.kind !== "jsval")) {
+      this.walkExpr(key);
+      this.guardDynKeyTop(key);
+      if (rhs !== undefined) this.walkExpr(rhs);
+      return;
+    }
     const dynRef = this.dyn.dynRef();
-    const d = this.acquireScratch(dynRef);
-    this.walkExpr(indexExpr);
-    code.localSet(d);
-    code.localGet(d);
-    code.structGet(dynT, DYN_KIND);
-    code.i32Const(DK.STR);
-    code.i32Eq();
-    this.openIfResult(this.strRef);
-    code.localGet(d);
-    code.structGet(dynT, DYN_REF);
-    emitFlatCast(code, this.strType);
-    code.else_();
-    // ToPropertyKey: an object key's own toString runs (GH #134); a
-    // symbol is its reserved key (SEMANTICS.md S016), never ToString's
-    // TypeError.
-    code.localGet(d);
-    code.call(this.dyn.toPropertyKey());
-    this.close();
-    this.releaseScratch(dynRef, d);
+    const [recv, k, v] = [this.acquireScratch(dynRef), this.acquireScratch(dynRef), this.acquireScratch(dynRef)];
+    code.localTee(recv);
+    this.walkExpr(plain ? (key.operand as WExpr) : key);
+    code.localSet(k);
+    if (rhs !== undefined) {
+      this.walkExpr(rhs);
+      code.localSet(v);
+    }
+    if (!plain) {
+      // A string is its own key: the hot path, nothing to check or convert.
+      code.localGet(k);
+      code.structGet(this.dyn.dynT(), DYN_KIND);
+      code.i32Const(DK.STR);
+      code.i32Eq();
+      this.openIfResult(this.strRef);
+      code.localGet(k);
+      code.structGet(this.dyn.dynT(), DYN_REF);
+      emitFlatCast(code, this.strType);
+      code.else_();
+    }
+    code.localGet(recv);
+    code.localGet(k);
+    code.call(this.dyn.recvKey(op, plain ? "toStrUser" : "toPropertyKey"));
+    if (!plain) this.close();
     this.emitPendingCheck();
+    if (plain) this.guardDynKeyTop(key);
+    if (rhs !== undefined) code.localGet(v);
+    for (const l of [v, k, recv]) this.releaseScratch(dynRef, l);
   },
 
   /** `isFinite(x)` with `x` already snapshotted into the scratch local
@@ -227,7 +239,7 @@ declare module "../../emitter.js" {
     walkValue: (typeof walkExprEntryPart)["walkValue"];
     emitJsonIndent: (typeof walkExprEntryPart)["emitJsonIndent"];
     emitKeyedReadKeepRecv: (typeof walkExprEntryPart)["emitKeyedReadKeepRecv"];
-    emitJsvalIndexKeyString: (typeof walkExprEntryPart)["emitJsvalIndexKeyString"];
+    emitRecvKey: (typeof walkExprEntryPart)["emitRecvKey"];
     emitIsFiniteCheck: (typeof walkExprEntryPart)["emitIsFiniteCheck"];
   }
 }

@@ -86,6 +86,64 @@ export const dynBasePart = {
     });
   },
 
+  /** `%w.dyn.recvKey(recv, key)` → `key`'s string through `conv`. On an
+   * undefined or null `recv` Node throws the receiver's TypeError and never
+   * converts the key: an object key throws it here (any other converts
+   * unseen, and the operation itself throws). The message names the key only
+   * where V8 has a text without running code: `#<Object>`, but nothing for
+   * an array or an object with its own `toString`. Null: error pending. */
+  recvKey(op: "read" | "set" | "own", conv: "toPropertyKey" | "toStrUser"): number {
+    return this.cached(`recvKey.${op}.${conv}`, [this.dynRef(), this.dynRef()], [this.deps.strRef()], (idx) => {
+      const c = new Code();
+      const K = 2;
+      const T = 3;
+      const kindIs = (param: number, kinds: number[], body: () => void): void => {
+        c.localGet(param);
+        c.structGet(this.dynT(), DYN_KIND);
+        c.localSet(K);
+        this.arm(c, K, kinds, body);
+      };
+      const convert = (): void => {
+        c.localGet(1);
+        c.call(this[conv]());
+      };
+      for (const [kind, unit] of [[DK.UNDEF, "undefined"], [DK.NULL, "null"]] as const) {
+        kindIs(0, [kind], () => {
+          kindIs(1, [DK.BOOL, DK.NUM, DK.STR, DK.UNDEF, DK.NULL, DK.BIGINT, DK.SYMBOL], convert);
+          if (op === "own") {
+            this.pushToObjectFail(c);
+          } else {
+            const said = `Cannot ${op} properties of ${unit}`;
+            const named = `${said} (${op === "read" ? "reading" : "setting"} '`;
+            kindIs(1, [DK.OBJ], () => {
+              this.deps.lit(c, named);
+              c.localGet(1);
+              c.call(this.v8ObjStr());
+              c.call(this.deps.concat());
+              this.deps.lit(c, "')");
+              c.call(this.deps.concat());
+              c.localTee(T);
+              c.i32Const(named.length);
+              c.arrayGetU(this.deps.strType());
+              c.i32Const("[".charCodeAt(0)); // `[object Tag]`: V8 has no text
+              c.i32Eq();
+              c.ifVoid();
+              this.deps.lit(c, said);
+              c.localSet(T);
+              c.end();
+              this.deps.throwTypeError(c, (x) => x.localGet(T));
+              c.refNull(this.deps.strType());
+            });
+            this.deps.throwTypeError(c, (x) => this.deps.lit(x, said));
+          }
+          c.refNull(this.deps.strType());
+        });
+      }
+      convert();
+      this.mb.setBody(idx, [I32, this.deps.strRef()], c.bytes());
+    });
+  },
+
   /** `$dyn` — { kind, num, ref }, all const. Keyed by MEANING rather
    * than interned by shape: identity here is a representation decision,
    * not a coincidence of field types, and a later `ref.cast` must be able
@@ -211,6 +269,7 @@ declare module "../dyn.js" {
     omKit: (typeof dynBasePart)["omKit"];
     arrKit: (typeof dynBasePart)["arrKit"];
     toPropertyKey: (typeof dynBasePart)["toPropertyKey"];
+    recvKey: (typeof dynBasePart)["recvKey"];
     dynT: (typeof dynBasePart)["dynT"];
     dynRef: (typeof dynBasePart)["dynRef"];
     pathT: (typeof dynBasePart)["pathT"];

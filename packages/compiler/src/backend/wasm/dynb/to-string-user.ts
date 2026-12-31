@@ -213,7 +213,8 @@ export const dynToStringUserPart = {
    * the object itself when its inherited toString answers — renders
    * through toStr. An array is Array.prototype.toString — join(",") — over
    * this same conversion of each element (arrText: a loop over nested
-   * arrays, a RangeError past MAX_JOIN_DEPTH of them). Every other kind runs no user code and is toStr. */
+   * arrays, a RangeError past MAX_JOIN_DEPTH of them). Every other kind runs
+   * no user code and is toStr. */
   toStrUser(): number {
     return this.cached("toStrUser", [this.dynRef()], [this.deps.strRef()], (idx) => {
       const dynT = this.dynT();

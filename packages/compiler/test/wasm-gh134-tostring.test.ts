@@ -525,6 +525,28 @@ const sh: any = [1, [2, 3, 4], 5];
 sh[1][0] = { toString() { sh[1].length = 1; sh.push(6); return "s"; } };
 console.log(String(sh), String(sh));`,
   },
+  {
+    id: "KEY-01 a key's toString runs after the receiver's nullish check and after a write's right-hand side",
+    src: `const log: string[] = [];
+const key: any = { toString() { log.push("conv"); return "k"; } };
+const k = (): any => { log.push("key"); return key; };
+const rhs = (): any => { log.push("rhs"); return 1; };
+const t = (n: string, f: () => unknown): void => {
+  log.length = 0;
+  try { f(); log.push("ran"); } catch (e) { log.push(String(e)); }
+  console.log(n, log.join());
+};
+for (const o of [null, undefined, {}] as any[]) {
+  t("read", () => o[k()]);
+  t("write", () => { o[k()] = rhs(); });
+  t("+=", () => { o[k()] += rhs(); });
+  t("++", () => { o[k()]++; });
+  t("hasOwn", () => Object.hasOwn(o, k()));
+  t("defineProperty", () => Object.defineProperty(o, k(), { value: 1, writable: true, configurable: true }));
+  if (o == null) t("call", () => o[k()](rhs()));
+  if (o == null) t("plain keys", () => { try { o[{} as any]; } catch (e) { log.push(String(e)); } o[[1] as any] = 1; });
+}`,
+  },
 ];
 
 function write(row: Row, backend: string): string {

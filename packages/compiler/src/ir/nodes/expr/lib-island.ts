@@ -56,7 +56,7 @@ export type IrExprLibIsland =
    * Uint8Array, or an internal value. */
   /** `checked` (set by backend/shared/missing/add-presence.ts, on a bigint
    * operator): the operands that may be missing, tested once all have run. */
-  | { kind: "libCall"; fn: IrLibFn; args: IrExpr[]; checked?: number[]; fmtS?: true; inherited?: true; bytesKind?: IrBytesKind; type: IrType; loc: SrcLoc }
+  | { kind: "libCall"; fn: IrLibFn; args: IrExpr[]; checked?: number[]; fmtS?: true; inherited?: true; recvFirst?: true; bytesKind?: IrBytesKind; type: IrType; loc: SrcLoc }
   /** `JSON.stringify(v)` — type-DIRECTED serialization: `value`'s static IR
    * type must be JSON-safe (f64/string/bool/record/array/union of those,
    * recursively — validated), and backends emit one serializer per type used

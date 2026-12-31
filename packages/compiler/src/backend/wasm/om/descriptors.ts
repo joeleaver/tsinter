@@ -136,14 +136,6 @@ export const omDescriptorsPart = {
     return this.fn("defineProperty", [this.d.dynRef(), this.d.dynRef(), this.d.dynRef()], [this.d.dynRef()], [this.strRef()], (c) => {
         this.tplFence(c, "Object.defineProperty", (x) => x.globalGet(this.d.undefinedGlobal()));
       const KS = 3;
-      c.localGet(1);
-      c.call(this.d.toPropertyKey());
-      c.localTee(KS);
-      c.refIsNull();
-      c.ifVoid();
-      c.refNull(this.d.dynT());
-      c.return_();
-      c.end();
       c.localGet(0);
       c.structGet(this.d.dynT(), DYN_KIND);
       c.i32Const(DK.OBJ);
@@ -160,6 +152,14 @@ export const omDescriptorsPart = {
       c.i32And();
       c.ifVoid();
       this.throwType(c, (x) => this.lit(x, "Object.defineProperty called on non-object"));
+      c.refNull(this.d.dynT());
+      c.return_();
+      c.end();
+      c.localGet(1);
+      c.call(this.d.toPropertyKey());
+      c.localTee(KS);
+      c.refIsNull();
+      c.ifVoid();
       c.refNull(this.d.dynT());
       c.return_();
       c.end();
@@ -433,8 +433,15 @@ export const omDescriptorsPart = {
 
   /** %w.om.getOwnPropertyDescriptor(target, key box) → desc or undefined. */
   getOwnPropertyDescriptor(): number {
-    return this.fn("gopd", [this.d.dynRef(), this.d.dynRef()], [this.d.dynRef()], [this.strRef()], (c) => {
+    return this.fn("gopd", [this.d.dynRef(), this.d.dynRef()], [this.d.dynRef()], [this.strRef(), I32], (c) => {
       this.d.globalReflectGuard(c, (x) => x.localGet(0));
+      c.localGet(0);
+      c.structGet(this.d.dynT(), DYN_KIND);
+      c.localSet(3);
+      this.k.arm(c, 3, [DK.UNDEF, DK.NULL], () => {
+        this.throwType(c, (x) => this.lit(x, "Cannot convert undefined or null to object"));
+        c.refNull(this.d.dynT());
+      });
       c.localGet(1);
       c.call(this.d.toPropertyKey());
       c.localTee(2);

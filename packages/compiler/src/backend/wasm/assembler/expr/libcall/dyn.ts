@@ -45,12 +45,10 @@ export const libCallDynPart = {
             const v = this.acquireScratch(dynRef);
             const er = this.acquireScratch(errRef);
             this.walkExpr(e.args[0]!);
-            code.localSet(d);
-            this.walkExpr(e.args[1]!);
-            this.guardDynKeyTop(e.args[1]!);
-            code.localSet(k);
-            this.walkExpr(e.args[2]!);
+            this.emitRecvKey(e.args[1]!, "set", e.args[2]!);
             code.localSet(v);
+            code.localSet(k);
+            code.localSet(d);
             code.localGet(d);
             code.call(this.dyn.toError());
             code.localTee(er);
@@ -90,17 +88,14 @@ export const libCallDynPart = {
             return;
           }
           this.walkExpr(e.args[0]!);
-          this.walkExpr(e.args[1]!);
-          this.guardDynKeyTop(e.args[1]!);
-          this.walkExpr(e.args[2]!);
+          this.emitRecvKey(k1, "set", e.args[2]!);
           code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet() : this.dyn.keySet());
           this.emitPendingCheck();
           return;
         }
         if (e.fn === "dyn.hasOwn") {
           this.walkExpr(e.args[0]!);
-          this.walkExpr(e.args[1]!);
-          this.guardDynKeyTop(e.args[1]!);
+          this.emitRecvKey(e.args[1]!, e.recvFirst === true ? "own" : null);
           code.call(this.dyn.hasOwn());
           this.emitPendingCheck();
           return;

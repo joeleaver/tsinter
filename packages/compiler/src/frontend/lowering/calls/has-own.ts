@@ -345,7 +345,10 @@ export function lowerHasOwnCall(L: Lowerer, call: ts.CallExpression, recvNode: t
         key = { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) };
       }
       if (key.type.kind !== "string") return null;
-      return { kind: "libCall", fn: "dyn.hasOwn", args: [receiver, key], type: BOOL, loc };
+      // Object.hasOwn checks the receiver, then converts the key;
+      // hasOwnProperty.call converts first (Node, by run).
+      const own = ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === "hasOwn";
+      return { kind: "libCall", fn: "dyn.hasOwn", args: [receiver, key], ...(own ? { recvFirst: true as const } : {}), type: BOOL, loc };
     }
     if (probed?.type.kind !== "record") return null;
     fenceNodeClassKeyWalk(L, probed.type, recvNode, "Object.hasOwn");
