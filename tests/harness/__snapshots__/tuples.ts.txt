@@ -33,10 +33,10 @@ tuples.ts:31:13 - error SC1090: '.join()' on arrays of this element type (number
      |             ^~~~~~~~~~~~~~~~
   32 | 
 
-tuples.ts:35:7 - error SC2009: values of type 'Map<string, number>[]' cannot be compiled: the array shape is supported, but 'Map<string, number>' elements have no array representation yet
+tuples.ts:35:7 - error SC2009: values of type 'URL[]' cannot be compiled: the array shape is supported, but 'URL' elements have no array representation yet
 
-  34 | // element kind).
-  35 | const maps: Map<string, number>[] = [];
+  34 | // the REF element kind).
+  35 | const urls: URL[] = [];
      |       ^~~~
   36 | 
 

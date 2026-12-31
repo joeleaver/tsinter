@@ -73,10 +73,10 @@ component-fences.ts:14:13 - error SC2004: uses of 'flags' inherit the blocker on
 
   hint: the declaration of 'flags' did not compile — fix the diagnostic reported there and these sites clear with it
 
-component-fences.ts:17:7 - error SC2009: values of type 'Map<string, number>[]' cannot be compiled: the array shape is supported, but 'Map<string, number>' elements have no array representation yet
+component-fences.ts:17:7 - error SC2009: values of type 'URL[]' cannot be compiled: the array shape is supported, but 'URL' elements have no array representation yet
 
-  16 | // Arrays cannot hold Map elements yet.
-  17 | const rows: Map<string, number>[] = [];
+  16 | // Arrays cannot hold URL elements yet (Maps and Sets they can: GH #1176).
+  17 | const rows: URL[] = [];
      |       ^~~~
   18 | console.log(rows);
 
@@ -84,7 +84,7 @@ component-fences.ts:17:7 - error SC2009: values of type 'Map<string, number>[]' 
 
 component-fences.ts:18:13 - error SC2004: uses of 'rows' inherit the blocker on its declaration
 
-  17 | const rows: Map<string, number>[] = [];
+  17 | const rows: URL[] = [];
   18 | console.log(rows);
      |             ^~~~
   19 | 
@@ -109,46 +109,46 @@ component-fences.ts:25:13 - error SC2004: uses of 'report' inherit the blocker o
 
   hint: the declaration of 'report' did not compile — fix the diagnostic reported there and these sites clear with it
 
-component-fences.ts:28:7 - error SC2009: values of type '(...ms: Map<string, number>[]) => number' cannot be compiled: the function shape is supported, but its rest parameter 'ms' has type 'Map<string, number>[]', which has no compiled calling convention (a rest parameter compiles as an array or a tuple of compilable elements)
+component-fences.ts:28:7 - error SC2009: values of type '(...us: URL[]) => number' cannot be compiled: the function shape is supported, but its rest parameter 'us' has type 'URL[]', which has no compiled calling convention (a rest parameter compiles as an array or a tuple of compilable elements)
 
   27 | // A rest parameter of uncompilable elements has no calling convention.
-  28 | const countMaps = (...ms: Map<string, number>[]): number => ms.length;
+  28 | const countUrls = (...us: URL[]): number => us.length;
      |       ^~~~~~~~~
-  29 | const storedCount = countMaps;
+  29 | const storedCount = countUrls;
 
   hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
 
-component-fences.ts:28:23 - error SC2009: values of type 'Map<string, number>[]' cannot be compiled: the array shape is supported, but 'Map<string, number>' elements have no array representation yet
+component-fences.ts:28:23 - error SC2009: values of type 'URL[]' cannot be compiled: the array shape is supported, but 'URL' elements have no array representation yet
 
   27 | // A rest parameter of uncompilable elements has no calling convention.
-  28 | const countMaps = (...ms: Map<string, number>[]): number => ms.length;
+  28 | const countUrls = (...us: URL[]): number => us.length;
      |                       ^~
-  29 | const storedCount = countMaps;
+  29 | const storedCount = countUrls;
 
   hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
 
-component-fences.ts:29:7 - error SC2009: values of type '(...ms: Map<string, number>[]) => number' cannot be compiled: the function shape is supported, but its rest parameter 'ms' has type 'Map<string, number>[]', which has no compiled calling convention (a rest parameter compiles as an array or a tuple of compilable elements)
+component-fences.ts:29:7 - error SC2009: values of type '(...us: URL[]) => number' cannot be compiled: the function shape is supported, but its rest parameter 'us' has type 'URL[]', which has no compiled calling convention (a rest parameter compiles as an array or a tuple of compilable elements)
 
-  28 | const countMaps = (...ms: Map<string, number>[]): number => ms.length;
-  29 | const storedCount = countMaps;
+  28 | const countUrls = (...us: URL[]): number => us.length;
+  29 | const storedCount = countUrls;
      |       ^~~~~~~~~~~
-  30 | console.log(storedCount(new Map()));
+  30 | console.log(storedCount(new URL("http://a.test/")));
 
   hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
 
-component-fences.ts:29:21 - error SC2004: uses of 'countMaps' inherit the blocker on its declaration
+component-fences.ts:29:21 - error SC2004: uses of 'countUrls' inherit the blocker on its declaration
 
-  28 | const countMaps = (...ms: Map<string, number>[]): number => ms.length;
-  29 | const storedCount = countMaps;
+  28 | const countUrls = (...us: URL[]): number => us.length;
+  29 | const storedCount = countUrls;
      |                     ^~~~~~~~~
-  30 | console.log(storedCount(new Map()));
+  30 | console.log(storedCount(new URL("http://a.test/")));
 
-  hint: the declaration of 'countMaps' did not compile — fix the diagnostic reported there and these sites clear with it
+  hint: the declaration of 'countUrls' did not compile — fix the diagnostic reported there and these sites clear with it
 
 component-fences.ts:30:13 - error SC2004: uses of 'storedCount' inherit the blocker on its declaration
 
-  29 | const storedCount = countMaps;
-  30 | console.log(storedCount(new Map()));
+  29 | const storedCount = countUrls;
+  30 | console.log(storedCount(new URL("http://a.test/")));
      |             ^~~~~~~~~~~
   31 | 
 
