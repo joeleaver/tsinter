@@ -330,9 +330,10 @@ export function assignSourceDyn(L: Lowerer, src: IrExpr, node: ts.Node): IrExpr 
   return ownKeysOnly(L, L.coerceToExpected(src, DYN));
 }
 
-/** `copy`, the source of an Object.assign as a dynamic value, without the optional keys the source does not have (GH #1440): copied as
- * undefined, they would overwrite the target's. Only for records that know a
- * key stored as undefined from an absent one (record-order/shape.ts). */
+/** `copy`, the source of an Object.assign as a dynamic value, without the
+ * optional keys the source does not have (GH #1440): copied as undefined,
+ * they would overwrite the target's. Only for records that know a key stored
+ * as undefined from an absent one (record-order/shape.ts). */
 function ownKeysOnly(L: Lowerer, copy: IrExpr): IrExpr {
   if (copy.kind !== "dynFrom") return copy;
   const shapes: IrRecordShape[] = [];
