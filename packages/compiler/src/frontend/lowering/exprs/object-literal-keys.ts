@@ -53,8 +53,13 @@ import type { Lowerer } from "../lowerer.js";
     return foldedStringKeyOf(L, name.expression);
   }
 
-  export function foldedStringKeyOf(L: Lowerer, expr: ts.Expression): string | null {
-    if (ts.isParenthesizedExpression(expr)) return foldedStringKeyOf(L, expr.expression);
+  /** How a key's fold asks for a node's type. L.typeOf's answer can map
+   * types, which registers classes: a caller that must leave the lowering
+   * as it is passes the checker's own look. */
+  type TypeLook = (node: ts.Node) => ts.Type;
+
+  export function foldedStringKeyOf(L: Lowerer, expr: ts.Expression, typeOf: TypeLook = (n) => L.typeOf(n)): string | null {
+    if (ts.isParenthesizedExpression(expr)) return foldedStringKeyOf(L, expr.expression, typeOf);
     if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text;
     if (ts.isTemplateExpression(expr)) {
       // Structural fold first — exact even where the checker widened the
@@ -63,7 +68,7 @@ import type { Lowerer } from "../lowerer.js";
       let out = expr.head.text;
       let folded = true;
       for (const span of expr.templateSpans) {
-        const part = foldedStringKeyOf(L, span.expression);
+        const part = foldedStringKeyOf(L, span.expression, typeOf);
         if (part === null) {
           folded = false;
           break;
@@ -78,11 +83,11 @@ import type { Lowerer } from "../lowerer.js";
     // stay one name (the standard trust-the-checker bet); a cast that
     // WIDENS to string un-late-binds the property, its type is no literal,
     // and the fence stays.
-    if (!pureKeyExpr(L, expr)) return null;
+    if (!pureKeyExpr(L, expr, typeOf)) return null;
     // (A checker literal type's value crosses the tsgo bridge as UTF-8, so
     // a lone surrogate arrives as U+FFFD: such a spelling is not the
     // program's string — the runtime key path answers instead.)
-    const spelled = literalKeySpellingOf(L.typeOf(expr));
+    const spelled = literalKeySpellingOf(typeOf(expr));
     return spelled !== null && spelled.includes("�") ? null : spelled;
   }
 
@@ -114,9 +119,9 @@ import type { Lowerer } from "../lowerer.js";
    * with a getter (types/dual-members.ts) passes: like any member read that
    * is not a constant, it is never a proven key (provenKey, literal-key.ts),
    * so whatever takes the fold evaluates it, once, in its place. */
-  function pureKeyExpr(L: Lowerer, expr: ts.Expression): boolean {
-    if (ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr)) return pureKeyExpr(L, expr.expression);
-    if (ts.isAsExpression(expr) || ts.isTypeAssertion(expr)) return pureKeyExpr(L, expr.expression);
+  function pureKeyExpr(L: Lowerer, expr: ts.Expression, typeOf: TypeLook): boolean {
+    if (ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr)) return pureKeyExpr(L, expr.expression, typeOf);
+    if (ts.isAsExpression(expr) || ts.isTypeAssertion(expr)) return pureKeyExpr(L, expr.expression, typeOf);
     if (ts.isIdentifier(expr)) return true;
     if (ts.isStringLiteralLike(expr) || ts.isNumericLiteral(expr)) return true;
     if (expr.kind === ts.SyntaxKind.TrueKeyword || expr.kind === ts.SyntaxKind.FalseKeyword ||
@@ -125,15 +130,15 @@ import type { Lowerer } from "../lowerer.js";
       // A member of an `any`/`unknown` receiver (a Proxy, an accessor the
       // checker cannot see) or one with no symbol proves nothing: a cast
       // to a literal type (`p.k as "a"`) would otherwise fold its read away.
-      if ((L.typeOf(expr.expression).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return false;
+      if ((typeOf(expr.expression).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return false;
       const sym = L.checker.getSymbolAtLocation(expr.name);
       if (!sym || sym.flags & (ts.SymbolFlags.GetAccessor | ts.SymbolFlags.SetAccessor)) return false;
-      return pureKeyExpr(L, expr.expression);
+      return pureKeyExpr(L, expr.expression, typeOf);
     }
     if (ts.isPrefixUnaryExpression(expr) &&
         (expr.operator === ts.SyntaxKind.MinusToken || expr.operator === ts.SyntaxKind.PlusToken ||
          expr.operator === ts.SyntaxKind.ExclamationToken || expr.operator === ts.SyntaxKind.TildeToken)) {
-      return pureKeyExpr(L, expr.operand);
+      return pureKeyExpr(L, expr.operand, typeOf);
     }
     if (ts.isBinaryExpression(expr)) {
       const op = expr.operatorToken.kind;
@@ -142,12 +147,12 @@ import type { Lowerer } from "../lowerer.js";
         op === ts.SyntaxKind.QuestionQuestionToken ||
         (op >= ts.SyntaxKind.LessThanToken && op <= ts.SyntaxKind.CaretToken &&
           op !== ts.SyntaxKind.InstanceOfKeyword && op !== ts.SyntaxKind.InKeyword);
-      return pureOp && pureKeyExpr(L, expr.left) && pureKeyExpr(L, expr.right);
+      return pureOp && pureKeyExpr(L, expr.left, typeOf) && pureKeyExpr(L, expr.right, typeOf);
     }
     if (ts.isConditionalExpression(expr)) {
-      return pureKeyExpr(L, expr.condition) && pureKeyExpr(L, expr.whenTrue) && pureKeyExpr(L, expr.whenFalse);
+      return pureKeyExpr(L, expr.condition, typeOf) && pureKeyExpr(L, expr.whenTrue, typeOf) && pureKeyExpr(L, expr.whenFalse, typeOf);
     }
-    if (ts.isTemplateExpression(expr)) return expr.templateSpans.every((s) => pureKeyExpr(L, s.expression));
+    if (ts.isTemplateExpression(expr)) return expr.templateSpans.every((s) => pureKeyExpr(L, s.expression, typeOf));
     return false;
   }
 
