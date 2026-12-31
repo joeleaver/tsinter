@@ -320,6 +320,8 @@ export class AssemblerDynamicState extends AssemblerHostState {
   ctorGetFns = new Map<string, number>();
   /** instanceCtorHelper's function (objmodel/constructor-read.ts). */
   instanceCtorFn: number | null = null;
+  /** classViewTextHelper's function (dyn/view-text.ts). */
+  classViewTextFn: number | null = null;
   ctorPlaceholderFns = new Map<string, number>();
   /** The built-in constructors among them (SIG -2), by name. */
   builtinCtorBoxes = new Map<string, number>();

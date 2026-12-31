@@ -125,7 +125,8 @@ function instanceInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, befo
     if (info.decl !== null) {
       // SEMANTICS.md S156: a parameter property is a field too, defined
       // (undefined) before the declared ones; the constructor body assigns
-      // it later. Only its define's check remains, as for an
+      // it later. Of its define only the check and the mark a message
+      // reads (class-message-steps.ts) can remain, as for an
       // initializer-less field.
       const loc = locOf(info.decl);
       for (const pp of info.paramProps ?? []) {
@@ -139,7 +140,8 @@ function instanceInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, befo
       const define = f.name.startsWith("#") ? {} : { define: f.redeclared ? "redefine" as const : "add" as const };
       if (!f.initializer) {
         // An initializer-less declared field: the allocation seeded it, so
-        // only the define's check remains (WasmGC lanes, which run the pass).
+        // only the define's check and mark can remain (WasmGC lanes, which
+        // run the pass).
         if ("define" in define && declaresField(info, f.name)) {
           const loc = locOf(info.decl!);
           out.push({ kind: "fieldSet", obj: { kind: "varRef", localId: thisLocal.id, type: thisType, loc }, className: info.def.name, field: f.name, value: { kind: "slotUndef", type: f.type, loc }, ...define, seedOnly: true, loc });
