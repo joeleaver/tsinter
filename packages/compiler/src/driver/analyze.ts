@@ -1,31 +1,28 @@
 /* analyze(): the frontend's verdict on a program, without a build.
  *
- * A program that the lowering refuses is analyzed as compile() builds it: with
- * what each further whole build has on that it asks for, in the same order
- * (kept-defaults-build.ts furtherBuilds). A further analysis is the answer only
- * where its build could give the program: the validator, which compile() asks
- * after the lowering, must take the module, or the one without generic values
- * that is built in its place, or that of a round it leaves to go on from.
+ * A program that the lowering refuses may still build: compile() goes on to the
+ * further whole builds it asks for (kept-defaults-build.ts). Whether one of them
+ * gives the program is not worked out here but asked of compile()'s own code,
+ * with every step it has for a `wasm` module: the lowerings with and without
+ * what they add, the validator, the emitter, the engine. Only the files are left
+ * out. If one does, the analysis is that of the lowering that gave it, made once
+ * more to count what a build leaves out; if none does, the first analysis is.
  *
- * NOT ASKED HERE, so that a program can be reported clean and still be refused:
- * what the emitter refuses, whether an engine takes the module, and what
- * wasm-native's translator and host can't take. Nor is the validator asked about
- * the first analysis: a module of it that is not valid is reported as it was
- * lowered, though compile() goes on or refuses it.
- * The other way round, a further build that gives the program only when lowered
- * again without the crossing of its ambient unions, with a last step that had to
- * wait, or without its newest lift, is not found, and the first analysis is the
- * answer. */
+ * NOT ASKED, so that a program can be reported clean and still be refused:
+ *   - What comes after the lowering, of a program that the first analysis finds
+ *     clean: the validator, the emitter and the engine, and what compile() goes
+ *     on to where they refuse it.
+ *   - What only wasm-native refuses (its translator, its host, a target it is
+ *     not ported to, a failed link), of any program. */
 
 import { provenanceSources } from "../frontend/provenance-registry.js";
 import type { LowerOptions, LowerResult, TupleLists } from "../frontend/lowering/lower-api.js";
-import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
-import { leavesRound } from "../frontend/lowering/lowering-walks.js";
-import { validateModule } from "../ir/validate/module.js";
 import type { AnalyzeResult, AnalyzeOptions } from "./options.js";
+import { runStepsNow } from "./build-steps.js";
+import { type AskedBuild, compileExecutable, type ExecutableOptions } from "./compile.js";
 import { frontendOrGate } from "./frontend.js";
 import { checkBackendOption } from "./backend-option.js";
-import { furtherBuilds } from "./kept-defaults-build.js";
+import { buildFurther } from "./kept-defaults-build.js";
 
 /** Analysis without codegen: how much of the program compiles statically.
  * Unlike compile(), lowering diagnostics are data here, not failure. */
@@ -34,26 +31,28 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
   const lists: TupleLists = { on: false, asked: false };
   const { result, lowered, fenced } = analyzeOnce(entryPath, opts, { tupleLists: lists });
   if (fenced || lowered === null || lowered.module !== null) return result;
-  for (const on of furtherBuilds({ lists: lists.asked, phantoms: lowered.asksPhantoms === true })) {
-    const further = analyzeFurther(entryPath, opts, { tupleLists: { on: on.lists, asked: false }, phantomFields: on.phantoms });
-    if (further !== null) return further;
-  }
-  return result;
+  return analyzeFurther(entryPath, opts, { lists: lists.asked, phantoms: lowered.asksPhantoms === true }) ?? result;
 }
 
-/** The analysis for a further whole build with `on`, or null where the build
- * gives no program (the header). */
-function analyzeFurther(entryPath: string, opts: AnalyzeOptions, on: LowerOptions): AnalyzeResult | null {
+/** The analysis of the lowering by which a further whole build gives the
+ * program, or null where none does. */
+function analyzeFurther(entryPath: string, opts: AnalyzeOptions, on: { lists: boolean; phantoms: boolean }): AnalyzeResult | null {
+  const asked: AskedBuild = { lowering: null };
+  const build: ExecutableOptions = {
+    backend: "wasm",
+    outPath: "",
+    outDir: "",
+    asked,
+    ...(opts.dynamic !== undefined ? { dynamic: opts.dynamic } : {}),
+    ...(opts.npmStatic !== undefined ? { npmStatic: opts.npmStatic } : {}),
+  };
+  const built = runStepsNow(buildFurther((added) => compileExecutable(entryPath, build, added), on));
+  if (built === null || asked.lowering === null) return null;
   try {
-    let fromRound: number | undefined;
-    for (;;) {
-      const { result, lowered } = analyzeOnce(entryPath, opts, { ...on, ...(fromRound !== undefined ? { fromRound } : {}) });
-      if (lowered === null || lowered.module === null) return null;
-      if ([lowered, lowered.withoutGenericValues].some((l) => l !== undefined && l.module !== null && validateModule(l.module).length === 0)) return result;
-      fromRound = lowered.nextRound;
-      if (fromRound === undefined || !leavesRound(fromRound, ROUNDS.length)) return null;
-    }
+    const { result, lowered } = analyzeOnce(entryPath, opts, asked.lowering);
+    return lowered !== null && lowered.module !== null ? result : null;
   } catch {
+    // Of what only the analysis lowers: the first one stands.
     return null;
   }
 }

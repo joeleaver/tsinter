@@ -301,14 +301,19 @@ console.log(h.get("x"), h.tag, Object.values(N).length, B, out.join());`],
   }
 
   const ISSUE = `${T}\n${NB}\nconsole.log(f(N), f(B));`;
-  // With the phantom fields alone the first two lower to a module, which only the
-  // validator refuses.
+  // With the phantom fields alone the first two lower to a module that only the
+  // validator refuses, and the third to one that only the emitter does. The
+  // fourth's module is not valid either, and is built without the crossing.
   test.each([
     ["a list cast to a tuple", `const ls = ["k", "v"];\nconsole.log((ls as [string, string])[0]);`, false],
     ["a list that a guard says is a tuple", `const isPair = (x: string[]): x is [string, string] => x.length === 2;\nconst ls = ["k", "v"];\nif (isPair(ls)) console.log(ls[1]);`, false],
+    ["a loop variable that a generator's closure takes", `function* g(): Generator<number> { for (let i = 0; i < 2; i++) { const f = () => i; yield f(); } }
+for (const x of g()) console.log(x);`, false],
+    ["an ambient union that must not cross", `declare function amb(x: unknown): { n: number } | number;
+try { const r = amb(JSON.stringify(null)); console.log(typeof r); } catch (e) { console.log((e as Error).name); }`, true],
     ["nothing", "", true],
   ])("coverage says what the build does, beside %s", async (name, use, builds) => {
-    const id = `analyzed-${name.replaceAll(" ", "-")}`;
+    const id = `analyzed-${name.replaceAll(/\W/g, "-")}`;
     const src = `${ISSUE}\n${use}`;
     const now = await outcome(id, src);
     expect("bytes" in now).toBe(builds);

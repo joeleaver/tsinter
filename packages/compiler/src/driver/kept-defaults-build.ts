@@ -31,8 +31,8 @@
  * (the same header).
  *
  * AROUND ALL OF THAT, a program that fails every way may be built once or twice
- * more, all of it (WHOLE_BUILDS, which analyze.ts goes by too): with the lists
- * under a tuple type compiled, if it has one (GH #1318,
+ * more, all of it (WHOLE_BUILDS; analyze() asks the same code, buildFurther):
+ * with the lists under a tuple type compiled, if it has one (GH #1318,
  * frontend/lowering/refusal-lifts.ts says why no round of the lowering does),
  * and, if that gives nothing either, with the phantom fields
  * (LowerOptions.phantomFields, GH #1166), if two of its shapes differ in nothing
@@ -73,6 +73,7 @@ import { hasFallback } from "../frontend/lowering/keep-default.js";
 import { ROUNDS } from "../frontend/lowering/lowering-rounds.js";
 import { leavesRound } from "../frontend/lowering/lowering-walks.js";
 import { type AmbientUnionBuild, buildAmbientUnions, engineTakes } from "./ambient-union-build.js";
+import { runSteps, type Steps, wait } from "./build-steps.js";
 import type { IrModule } from "../ir/nodes.js";
 import { neverLoads } from "./module-loads.js";
 import type { CompileResult } from "./options.js";
@@ -100,6 +101,9 @@ export interface AddedLowerings {
   readonly lists: TupleLists;
   readonly phantoms: PhantomBuild;
 }
+
+/** One build of the program, with what it may add. */
+type Build = (added: AddedLowerings) => Steps<CompileResult>;
 
 /** The phantom fields in one whole build (the header). */
 export interface PhantomBuild {
@@ -174,7 +178,7 @@ const WHOLE_BUILDS = [
 
 /** The whole builds to try, in order, after the first one failed: those with
  * nothing on that its lowerings did not ask for. */
-export const furtherBuilds = (asked: OnThroughout): OnThroughout[] =>
+const furtherBuilds = (asked: OnThroughout): OnThroughout[] =>
   WHOLE_BUILDS.slice(1).filter((on) => (asked.lists || !on.lists) && (asked.phantoms || !on.phantoms));
 
 /** One of them, and what its lowerings asked for. */
@@ -184,32 +188,44 @@ const wholeBuild = ({ lists, phantoms }: OnThroughout): WholeBuild => ({ lists: 
 /** The program, from the first whole build that gives it: the one without the
  * lists under a tuple type and the phantom fields, the one with the lists, the
  * one with the phantom fields (the header). `last`: how many rounds a walk has. */
-export async function buildProgram(build: (added: AddedLowerings) => Promise<CompileResult>, last = ROUNDS.length): Promise<CompileResult> {
+export const buildProgram = (build: (added: AddedLowerings) => Promise<CompileResult>, last = ROUNDS.length): Promise<CompileResult> =>
+  runSteps(programSteps((added) => wait(build(added)), last));
+
+/** buildProgram, in steps. */
+export function* programSteps(build: Build, last = ROUNDS.length): Steps<CompileResult> {
   const first = wholeBuild(WHOLE_BUILDS[0]);
-  const end = await buildRounds(build, first, last);
-  const others = furtherBuilds({ lists: first.lists.asked, phantoms: first.phantoms.asked });
-  if (!succeeded(end) && others.length > 0) {
+  const end = yield* buildRounds(build, first, last);
+  const asked: OnThroughout = { lists: first.lists.asked, phantoms: first.phantoms.asked };
+  if (!succeeded(end) && furtherBuilds(asked).length > 0) {
     // The IR the failed build tells of, which the next ones write over.
     const irPath = "result" in end && !end.result.ok ? end.result.irPath : undefined;
-    const ir = irPath === undefined ? null : await readFile(irPath);
-    for (const on of others) {
-      const built = await buildRounds(build, wholeBuild(on), last);
-      if ("result" in built && built.result.ok) return built.result;
-    }
-    if (irPath !== undefined && ir !== null) await writeFile(irPath, ir);
+    const ir = irPath === undefined ? null : yield* wait(readFile(irPath));
+    const built = yield* buildFurther(build, asked, last);
+    if (built !== null) return built;
+    if (irPath !== undefined && ir !== null) yield* wait(writeFile(irPath, ir));
   }
   if ("error" in end) throw end.error;
   return end.result;
 }
 
+/** The program from the further whole builds, for one whose first gave nothing
+ * and asked for `asked`; null where they give nothing either. */
+export function* buildFurther(build: Build, asked: OnThroughout, last = ROUNDS.length): Steps<CompileResult | null> {
+  for (const on of furtherBuilds(asked)) {
+    const built = yield* buildRounds(build, wholeBuild(on), last);
+    if ("result" in built && built.result.ok) return built.result;
+  }
+  return null;
+}
+
 /** The program built from its first lowering that gives a module, and from the
  * rounds that one leaves to try. `laterLifts`: LowerOptions.laterLifts, for the
  * build without the newest. */
-async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResult>, whole: WholeBuild, last: number, laterLifts?: number): Promise<End> {
-  const buildFrom = async (rounds: RoundsBuild): Promise<End> => {
+function* buildRounds(build: Build, whole: WholeBuild, last: number, laterLifts?: number): Steps<End> {
+  const buildFrom = function* (rounds: RoundsBuild): Steps<End> {
     let end: End;
     try {
-      end = { result: await buildAmbientUnions((unions) => buildAmbientUnions((defaults) => build({ unions, defaults, rounds, ...whole }))) };
+      end = { result: yield* buildAmbientUnions((unions) => buildAmbientUnions((defaults) => build({ unions, defaults, rounds, ...whole }))) };
     } catch (error) {
       end = { error };
     }
@@ -219,31 +235,31 @@ async function buildRounds(build: (added: AddedLowerings) => Promise<CompileResu
   const starting = (from?: number, stepNow = false): RoundsBuild =>
     ({ laterLifts, from, next: 0, beforeForms: false, refused: null, stepNow, stepLeft: false, last, mustLoad: false, unloadable: false, driverSays: false, older: null });
   /** `end`, or where that failed what the rounds come to that it left. */
-  const goOn = async (begun: RoundsBuild, end: End): Promise<End> => {
+  const goOn = function* (begun: RoundsBuild, end: End): Steps<End> {
     let rounds = begun;
     let now = end;
     while (!succeeded(now) && rounds.next > 0 && leavesRound(rounds.next, last)) {
       rounds = starting(rounds.next);
-      now = await buildFrom(rounds);
+      now = yield* buildFrom(rounds);
     }
     return now;
   };
   /** The build whose failure is the program's. */
   let begun = starting();
-  let first = await buildFrom(begun);
-  let end = await goOn(begun, first);
+  let first = yield* buildFrom(begun);
+  let end = yield* goOn(begun, first);
   // It goes as the first build did, and then has the step and the further walks.
   // Refused there too, the program says the same, with the step's hint.
   if (!succeeded(end) && begun.stepLeft) {
     const again = starting(undefined, true);
-    const withStep = await buildFrom(again);
-    end = await goOn(again, withStep);
+    const withStep = yield* buildFrom(again);
+    end = yield* goOn(again, withStep);
     if ("result" in withStep) [begun, first] = [again, withStep];
   }
   if (succeeded(end)) return end;
   // Failed every way: as the program without the newest lift, if one came on
   // (a round to go on from is of the same walk); else as the first build did.
-  return begun.older !== null && !begun.driverSays ? buildRounds(build, whole, last, begun.older) : first;
+  return begun.older !== null && !begun.driverSays ? yield* buildRounds(build, whole, last, begun.older) : first;
 }
 
 /** The options a lowering gets for them. */
