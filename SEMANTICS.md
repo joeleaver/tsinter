@@ -11108,8 +11108,11 @@ One thing still stops by name (S122): a missing key copied to a place that
 has no way to say so ("copying the key … is not supported here yet"); no
 program of the tests has such a place. Where a missing key is created later,
 the order in which it is listed can differ from Node's (S041's GH #1421
-amendment); which keys there are never does.
-**Tested by:** AGV-40, 41, 43, 48..55 and MK-1..7
+amendment); which keys the record has never does. A `structuredClone` of it
+still leaves out an OPTIONAL key holding `undefined`, as one of any record
+does (S091): with `x?: string`, after `o.x = undefined; o.b = "v"` the clone
+lists `b,c` where Node lists `c,x,b`, and `o` itself keeps `x`.
+**Tested by:** AGV-40, 41, 43, 48..55 and MK-1..8
 (`packages/compiler/test/ambient-union-missing-keys.test.ts`).
 
 (j) **`fs.existsSync` of a non-path** answers `false`, as Node does (a slot

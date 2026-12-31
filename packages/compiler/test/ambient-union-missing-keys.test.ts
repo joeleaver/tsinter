@@ -145,6 +145,13 @@ const u = JSON.parse('{"a":"x"}') as R;
 u.b = undefined!;
 console.log(u, Object.keys(u), "b" in { ...u });
 `),
+  plain("MK-8 a run-time key names a missing key of a record that keeps an order for its index signature", `type H = { a: string; b: string; [k: string]: string };
+const names: string[] = ["a", "n"];
+const h = JSON.parse('{"b":"x"}') as H;
+h["7"] = "1";
+for (const n of names) h[n] = "v";
+console.log(Object.keys(h), JSON.stringify(h));
+`),
 ];
 
 /** A key created later than one that follows it in the type is listed in the

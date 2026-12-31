@@ -3,15 +3,15 @@
  *
  * Installed on Code.prototype by installPart (code.ts). */
 import type { ValType } from "../module.js";
-import { trapHook } from "./state.js";
+import { emission } from "./state.js";
 import type { Code } from "../code.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const codeControlPart = {
   unreachable(): void {
-    if (trapHook !== null && !this.noTrapHook) {
+    if (emission.trapHook !== null && !this.noTrapHook) {
       this.w.u8(0x10);
-      this.w.uleb(trapHook);
+      this.w.uleb(emission.trapHook);
     }
     this.w.u8(0x00);
   },

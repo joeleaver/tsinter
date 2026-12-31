@@ -3,13 +3,14 @@
  * the Assembler, and emitFlat, emitFlatInline, emitIfFlat and
  * emitFlatCast, which every reader of code units goes through. */
 import { Code } from "../code.js";
+import { emission } from "../codeb/state.js";
 import type { ValType } from "../module.js";
 
 /** The module being emitted's flatten crossing (strings unit S2): the
  * flat array type and the rope-aware helpers (ropes.ts) behind emitFlat
  * and emitFlatCast. Set by the Assembler as it starts a module — one
  * module is emitted at a time, synchronously from construction to
- * finish (codeb/state.ts's `ourMem` has the same lifetime) — and cleared when
+ * finish (a field of codeb/state.ts's EmissionState) — and cleared when
  * it ends. A body built while a DIFFERENT string type's crossing is live
  * fails loudly instead of calling the wrong helper.
  *
@@ -23,13 +24,13 @@ export interface FlatCrossing {
   flat(): number;
   flatCast(): number;
 }
-export let crossing: FlatCrossing | null = null;
 
 export function setFlatCrossing(x: FlatCrossing | null): void {
-  crossing = x;
+  emission.flatCrossing = x;
 }
 
 export function crossingFor(strType: number): FlatCrossing | null {
+  const crossing = emission.flatCrossing;
   if (crossing !== null && crossing.strType !== strType) {
     throw new Error(`wasm emitter bug: string flatten for $chars type ${strType} while type ${crossing.strType}'s module is being emitted`);
   }

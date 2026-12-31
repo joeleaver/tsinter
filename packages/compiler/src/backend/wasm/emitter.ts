@@ -55,9 +55,7 @@ import type {
   IrModule,
   SrcLoc,
 } from "../../ir/nodes.js";
-import { clearIcStats } from "./ic-stats.js";
-import { setFlatCrossing } from "./stringsb/flat.js";
-import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./codeb/state.js";
+import { resetEmissionState } from "./codeb/state.js";
 import { ModuleBuilder } from "./module.js";
 import { lowerResumableFunctions, type Refuse } from "./statemachine.js";
 import { resolveGivenPromises } from "./given-promises.js";
@@ -319,11 +317,11 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
       if (again.marks) guess.marks = marks.needed;
       if (messageMarks.misjudged) guess.messageMarks = true;
       guess.lacking = [...guess.lacking, ...lacking];
-      resetEmission();
+      resetEmissionState();
     }
   } finally {
     fenceSourceTexts = null;
-    resetEmission();
+    resetEmissionState();
   }
 }
 
@@ -355,16 +353,6 @@ function assemble(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assemble
   return asm;
 }
 
-/** Clears the module-level settings one emission installs. */
-function resetEmission(): void {
-  setTrapHook(null);
-  clearIcStats();
-  setCanonNaNFunc(null);
-  setFlatCrossing(null);
-  setCharsType(null);
-  resetZeroTailTypes();
-}
-
 /** The gates (init-gates.ts) that are on in an emission of `mod`, the host
  * functions it imports among them (without a library's boundary, whose imports are its
  * driver's to judge). */
@@ -374,7 +362,7 @@ export function emissionGates(mod: IrModule): Set<string> {
   try {
     return gatesOf(newAssembler(program, () => {}, { bytesDyn: null, marks: null, messageMarks: null, lacking: [] }));
   } finally {
-    resetEmission();
+    resetEmissionState();
   }
 }
 
@@ -402,7 +390,7 @@ export function emissionChoices(mod: IrModule, library: boolean): string | null 
     if (e instanceof WasmUnsupportedError) return null;
     throw e;
   } finally {
-    resetEmission();
+    resetEmissionState();
   }
 }
 
@@ -427,7 +415,7 @@ export function surveyWasmModule(mod: IrModule): string[] {
   try {
     assemble(mod, refuse, { bytesDyn: null, marks: null, messageMarks: null, lacking: [] });
   } finally {
-    resetEmission();
+    resetEmissionState();
   }
   return [...seen];
 }
