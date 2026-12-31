@@ -336,9 +336,12 @@ export const dynCheckPart = {
           // The checked record keeps its source's key order where its shape's
           // records keep their own (index signatures, GH #227; GH #235 and
           // GH #633's shapes); a shape with the slot only for its optional
-          // fields takes the declared order (SEMANTICS.md S041).
-          if (info.order !== null && (shape.indexValue !== undefined || shape.literalKeys === true)) {
-            if (!emitCheckedOrder(this, w, shape, { ...info, order: info.order }, o, r, loc)) return false;
+          // fields takes the declared order (SEMANTICS.md S041), but for a
+          // key present as undefined where a source's own keys are asked for
+          // (`dynFrom`'s ownKeys): without its order it would read as absent.
+          const keepsOrder = shape.indexValue !== undefined || shape.literalKeys === true;
+          if (info.order !== null && (keepsOrder || this.ownKeysLive)) {
+            if (!emitCheckedOrder(this, w, shape, { ...info, order: info.order }, o, r, loc, !keepsOrder)) return false;
           }
           c.localGet(r);
         }

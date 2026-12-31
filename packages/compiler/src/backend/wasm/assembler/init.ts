@@ -103,7 +103,7 @@ import type { Assembler } from "../emitter.js";
 /** The fields initAssembler sets, in the order it first sets them. */
 export const ASSEMBLER_INIT_FIELDS = [
   "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "mayMiss", "classUnions", "idKeys",
-  "integrityLive", "extrasLive", "copyOriginLive", "undefMarksLive", "engineLive", "lib", "libRandomFunc",
+  "integrityLive", "extrasLive", "copyOriginLive", "undefMarksLive", "ownKeysLive", "engineLive", "lib", "libRandomFunc",
   "libWriteFunc", "writeFunc", "hevSignals", "hevWatch", "fhLive", "hevStdin", "hevModule",
   "nowFunc", "seedFunc", "wallClockFunc", "hostStrFunc", "hostNumFunc", "exitFunc", "killFunc",
   "chdirFunc", "umaskFunc", "fsCallFunc", "cpCallFunc", "cpEventModule", "netModule",
@@ -182,6 +182,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.copyOriginLive = copyOriginLiveOf(mod);
   asm.messageMarks = new MessageMarks(guess.messageMarks ?? false);
   asm.undefMarksLive = asm.undefSlots && moduleCanLackKey(mod as unknown as { functions: unknown });
+  asm.ownKeysLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "dynFrom" && rec["ownKeys"] === true);
   setFlatCrossing(asm.nodesLive ? { strType: asm.strType, flat: () => asm.ropes.flat(), flatCast: () => asm.ropes.flatCast() } : null);
   // Phase 2 E0/E1: a module that reaches the island engine carries it
   // (engine.ts), and the engine's code owns memory 0 — so the decision
