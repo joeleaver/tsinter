@@ -20,6 +20,7 @@ import { jsLiteralBuildsDynamic, lowerDynObjectLiteral } from "./dyn-object-lite
 import { literalComputedKey } from "./object-literal-keys.js";
 import { isIteratorLiteralMember, lowerIteratorLiteralMember } from "./object-literal-iterator.js";
 import { conditionalSpreadOf, rejectThisInObjectAccessor } from "./object-literal-members.js";
+import { noteLiteralSpreads } from "../carried-copies.js";
 import type { ObjectLiteralBuild } from "./object-literal-build.js";
 import { lowerAccessorMember, lowerPlainMember } from "./object-literal-build.js";
 import { lowerCjsExportTableLiteral } from "./object-literal-cjs.js";
@@ -298,6 +299,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
       conditionalNames,
       droppedNames,
       shapeMismatch,
+      carried: new Map(),
     };
     for (const prop of expr.properties) {
       if (ts.isSpreadAssignment(prop)) {
@@ -366,5 +368,6 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
     const spreads = expr.properties.some((p) => ts.isSpreadAssignment(p));
     const written: IrExpr = { kind: "recordLit", fields, ...(spreads ? { spreadKeys: spreadLiteralKeyOrder(L, expr) } : {}), type, loc };
     L.writtenRecords.add(written);
+    noteLiteralSpreads(L, expr, written, cx.carried);
     return written;
   }

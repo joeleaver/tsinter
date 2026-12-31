@@ -150,7 +150,7 @@ export const dynCheckPart = {
           c.end();
         }
         // A shape without fields that keeps the value's keys (GH #1428).
-        if (shape.carries === true) return this.emitCarriedCheck(w, shape, val, loc);
+        if (shape.carries === true) return this.emitCarriedCheck(w, shape, loc);
         {
           const o = this.wlocal(w, dyn.objRef());
           const m = this.wlocal(w, dyn.dynRef());

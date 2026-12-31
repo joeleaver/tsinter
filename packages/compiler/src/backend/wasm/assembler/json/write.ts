@@ -185,7 +185,7 @@ export const jsonWritePart = {
         const info = this.recordInfo(t.shapeId, loc, false);
         if (shape === undefined || info === null) return false;
         // The keys a checked conversion kept (GH #1428).
-        if (shape.carries === true) this.emitCarriedJson(c, shape, loc);
+        if (shape.carries === true) this.emitCarriedJson(w, shape, loc);
         // A cycle-capable container brackets its body with the detection
         // stack, and stamps the edge before every member whose own walk
         // could re-enter. Acyclic shapes emit none of this.

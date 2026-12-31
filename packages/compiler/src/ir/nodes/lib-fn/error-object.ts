@@ -133,6 +133,7 @@ export type IrLibFnErrorObject =
    * (array-extras/inspect.ts). */
   | "dyn.objEntriesSym"
   | "dyn.hasOwn"
+  | "dyn.deepEqual"
   | "dyn.assign"
   /** The object REST copy over a dynamic source (`const { a, ...rest } =
    * src`): (target, src, keys) copies src's own enumerable members onto

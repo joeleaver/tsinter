@@ -105,6 +105,13 @@ export const libCallDynPart = {
           this.emitPendingCheck();
           return;
         }
+        if (e.fn === "dyn.deepEqual") {
+          this.walkExpr(e.args[0]!);
+          this.walkExpr(e.args[1]!);
+          code.call(this.dyn.deepEqDyn());
+          this.emitPendingCheck();
+          return;
+        }
         if (e.fn === "dyn.argStr") {
           this.walkExpr(e.args[0]!);
           this.walkExpr(e.args[1]!);

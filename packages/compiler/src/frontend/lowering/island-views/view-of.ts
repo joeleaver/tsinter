@@ -90,7 +90,9 @@ export function viewOf(L: Lowerer, value: IrExpr, loc: SrcLoc, frozen = false): 
       if (isLeftOut(L, f.value)) continue;
       members.push({ name: f.name, value: liftMember(L, f, loc) });
     }
-    return objLitInKeyOrder(L, members, e.spreadKeys ?? null, loc);
+    const made = objLitInKeyOrder(L, members, e.spreadKeys ?? null, loc);
+    // (the note of a literal that only copies: carried-copies.ts)
+    return e.carry !== undefined && members.length === 0 && made.kind === "jsOp" ? { ...made, carry: e.carry } : made;
   }
   // A record with accessors — at the top or anywhere inside (a field, an
   // element, a union arm) — has no view. In a JavaScript source it crosses

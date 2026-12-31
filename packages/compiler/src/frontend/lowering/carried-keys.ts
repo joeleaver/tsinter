@@ -12,15 +12,23 @@
  *   const c = recordExtras(r);
  *   if (c !== undefined) return <the same walk over the dynamic object>;
  *
+ * and does the same to every copy of such a value (carried-copies.ts). Where a
+ * copy or a reader cannot keep the keys, no shape is marked: a value whose
+ * readers see keys that its copies lack would be worse than one without.
+ *
  * With no such shape it changes nothing, so that program's module is what it
  * was. It registers and reports no types (lowering-rounds.ts): a type it
  * needs is one the program has.
  *
- * What makes a record out of another: carried-helpers.ts. */
+ * What makes a record out of another, and what reads one: carried-helpers.ts. */
 import {
   BOOL, DYN, F64, JSVAL, STRING,
   type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
+import {
+  canCarry, checked, copyOnto, emptyDyn, helperCopy, lossIn, writeAll, writeNamed, type CarryCopy, type CarryFacts, type CopyAt,
+} from "./carried-copies.js";
+import { RECORD_COPIES, RECORD_READERS } from "./carried-helpers.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** The IR kinds that turn a dynamic value into a typed one, and those that
@@ -30,7 +38,7 @@ const SHOWS = new Set(["dynFrom", "jsMarshal", "jsonStringify"]);
 
 /** The helpers that read a record's keys, by family; the record is their
  * first parameter, the inspect helper's too. */
-const READER = /^%(obj\.keys|obj\.values|obj\.entries|obj\.hasOwn|view|jsin\.rec|util\.insp|rec\.other)\.\d+$/;
+const READER = new RegExp(`^%(${[...RECORD_READERS, ...Object.keys(RECORD_COPIES).filter((f) => RECORD_COPIES[f] === "carries")].join("|").replaceAll(".", "\\.")})\\.\\d+$`);
 
 type Shapes = { get(id: string): IrRecordShape | undefined };
 
@@ -47,12 +55,6 @@ function eachNode(n: unknown, visit: (e: Record<string, unknown>) => void): void
   const r = n as Record<string, unknown>;
   for (const key of Object.keys(r)) if (key !== "type" && key !== "loc") eachNode(r[key], visit);
   if (typeof r["kind"] === "string") visit(r);
-}
-
-/** Can a value of this shape keep other keys? Not a shape that means
- * something else than its fields say. */
-export function canCarry(s: IrRecordShape): boolean {
-  return s.fields.length === 0 && s.tuple !== true && s.indexValue === undefined;
 }
 
 /** Adds to `out` the shapes a value of type `t` can hold. A function takes
@@ -86,13 +88,29 @@ function isType(v: unknown): v is IrType {
   return v !== null && typeof v === "object" && typeof (v as { kind?: unknown }).kind === "string";
 }
 
-/** The shapes to mark. */
-export function carryingShapes(functions: readonly IrFunction[], shapes: Shapes, armsOf: (unionId: string) => readonly IrType[], asked: (node: object) => string | undefined): Set<string> {
+/** The shapes to mark, and the copies to finish; no shape where one of the
+ * copies or readers cannot keep the keys. */
+export function carryingShapes(functions: readonly IrFunction[], L: CarryFacts): { set: Set<string>; copies: CopyAt[] } {
+  const { shapes } = L;
+  const armsOf = (id: string): readonly IrType[] => L.unions.get(id)?.arms ?? [];
   const filled = new Set<string>();
   const shown = new Set<string>();
+  const copied = new Set(L.carryRests);
+  const copies: CopyAt[] = [];
+  const lists: IrFunction[] = [];
+  const shapeIds = (t: IrType): string[] =>
+    t.kind === "record" ? [t.shapeId] : t.kind === "union" ? armsOf(t.unionId).flatMap(shapeIds) : [];
+  const found = new Set<string>();
+  const sourcesOf = (lit: CarryCopy): string[] => lit.sources.flatMap((s) => shapeIds(s.recv.type)).filter((id) => canCarry(shapes.get(id)));
   for (const fn of functions) {
     const p = fn.params[0]?.type;
-    if (p?.kind === "record" && READER.test(fn.name)) shown.add(p.shapeId);
+    if (p?.kind === "record" && READER.test(fn.name)) {
+      shown.add(p.shapeId);
+      if (/^%obj\.(values|entries)\./.test(fn.name) && canCarry(shapes.get(p.shapeId)) && !holdsAny(fn, shapes)) lists.push(fn);
+    }
+    if (/^%([a-z]+\.)*(width|capture|merge|declmerge|assign)\.\d+$/.test(fn.name)) for (const q of fn.params) shapeIds(q.type).forEach((id) => copied.add(id));
+    const copy = helperCopy(fn, shapes);
+    if (copy !== null) copies.push(copy);
     eachNode(fn.body, (e) => {
       const kind = e["kind"] as string;
       const fills = (t: IrType): void => shapesIn(t, shapes, armsOf, filled, shown);
@@ -102,11 +120,41 @@ export function carryingShapes(functions: readonly IrFunction[], shapes: Shapes,
       else if (kind === "jsUnview" && e["takesNew"] !== undefined) fills(e["type"] as IrType);
       else if (kind === "genResume" && e["dropRead"] !== undefined) fills((e["dropRead"] as { valueT: IrType }).valueT);
       else if (kind === "libCall" && e["fn"] === "emitter.emit") for (const a of (e["args"] as IrExpr[]).slice(2)) shows(a.type);
-      const at = asked(e);
-      if (at !== undefined) shown.add(at);
+      else if (kind === "recordGet" && e["spreadCopy"] === true) copied.add(e["shapeId"] as string);
+      else if (e["carry"] !== undefined) {
+        const lit = L.carryCopies[e["carry"] as number]!;
+        found.add(lit.at);
+        copies.push({ from: sourcesOf(lit), to: e["type"] as IrType, lit, node: e });
+      }
+      const at = L.carrySites.get(e)?.recv.type;
+      if (at?.kind === "record") shown.add(at.shapeId);
     });
   }
-  return new Set([...filled].filter((id) => shown.has(id) && canCarry(shapes.get(id)!)));
+  for (const lit of L.carryCopies) if (!found.has(lit.at)) copies.push({ from: sourcesOf(lit), to: lit.to, gone: true });
+  // A copy of a filled value is filled too, and shows its source's keys where
+  // its own are read or its type names some.
+  for (let size = -1; size !== filled.size + shown.size;) {
+    size = filled.size + shown.size;
+    for (const c of copies) {
+      if (c.from.some((id) => filled.has(id))) shapesIn(c.to, shapes, armsOf, filled, shown);
+      if (c.to.kind !== "record" || !canCarry(shapes.get(c.to.shapeId)) || shown.has(c.to.shapeId)) c.from.forEach((id) => shown.add(id));
+    }
+  }
+  const set = new Set([...filled].filter((id) => shown.has(id) && canCarry(shapes.get(id))));
+  const mine = copies.filter((c) => c.from.some((id) => set.has(id)));
+  const lost = L.carryLost || lists.some((fn) => set.has((fn.params[0]!.type as { shapeId: string }).shapeId)) ||
+    mine.some((c) => lossIn(L, c, (id) => shown.has(id) || copied.has(id)) !== null);
+  return lost ? { set: new Set(), copies: [] } : { set, copies: mine };
+}
+
+/** Can the list `fn` (Object.values or entries) answers hold any value? For
+ * a type without fields TypeScript can infer `never` for them, which has no
+ * slot of its own (a number's). */
+function holdsAny(fn: IrFunction, shapes: Shapes): boolean {
+  if (fn.returnType.kind !== "array") return false;
+  const { elem } = fn.returnType;
+  const held = fn.name.startsWith("%obj.values") ? elem : elem.kind === "record" ? shapes.get(elem.shapeId)?.fields.find((f) => f.name === "1")?.type : undefined;
+  return held?.kind === "dyn" || held?.kind === "jsval";
 }
 
 const local = (id: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef", localId: id, type, loc });
@@ -124,6 +172,7 @@ function answerOf(fn: IrFunction, c: IrExpr): IrExpr | null {
     case "obj.keys": return list("dyn.objKeys");
     case "obj.values": return list("dyn.objValues");
     case "obj.entries": return list("dyn.objEntries");
+    case "assert.deq": return lib("dyn.deepEqual", [c, { kind: "recordExtras", obj: param(1), shapeId: (fn.params[1]!.type as { shapeId: string }).shapeId, type: DYN, loc }], BOOL, loc);
     case "obj.hasOwn": return lib("dyn.hasOwn", [c, param(1)], BOOL, loc);
     case "view":
     case "jsin.rec": return { kind: "jsMarshal", value: c, type: JSVAL, loc };
@@ -134,46 +183,92 @@ function answerOf(fn: IrFunction, c: IrExpr): IrExpr | null {
   }
 }
 
-/** The statement that answers for a value with such keys, or null. For a type
- * without fields TypeScript can infer `never` for the values of
- * Object.values and entries, which has no slot of its own (a number's). A list
- * that does not fit it is not answered here: the helper's own body gives the
- * empty one it always gave. */
-function answerStmt(fn: IrFunction, c: IrExpr, shapes: Shapes): IrStmt | null {
+/** The statement that answers for a value with such keys, or null. */
+function answerStmt(fn: IrFunction, c: IrExpr): IrStmt | null {
   const { loc } = fn;
   const value = answerOf(fn, c);
   if (value === null) return null;
   const give: IrStmt = { kind: "return", value, loc };
-  if (!/^%obj\.(values|entries)\./.test(fn.name) || fn.returnType.kind !== "array" || value.kind !== "dynCheck") return give;
-  const elem = fn.returnType.elem;
-  const held = fn.name.startsWith("%obj.values") ? elem : elem.kind === "record" ? shapes.get(elem.shapeId)?.fields.find((f) => f.name === "1")?.type : undefined;
-  if (held?.kind === "dyn" || held?.kind === "jsval") return give;
-  const list = value.value;
-  return { kind: "if", cond: { kind: "jsFits", value: { kind: "jsMarshal", value: list, type: JSVAL, loc }, target: fn.returnType, type: BOOL, loc }, then: [give], else_: null, loc };
+  // A key it lacks: the helper's own body asks for the prototype's names.
+  return fn.name.startsWith("%rec.other") ? { kind: "if", cond: value, then: [{ kind: "return", value: { kind: "boolLit", value: true, type: BOOL, loc }, loc }], else_: null, loc } : give;
 }
 
-/** `const c = recordExtras(r); if (c !== undefined) <then>` in front of the
- * function's body. */
-function askFirst(fn: IrFunction, shapeId: string, then: (c: IrExpr) => IrStmt): void {
+/** `const c = recordExtras(<parameter i>); if (c !== undefined) <then>`. */
+function asked(fn: IrFunction, i: number, shapeId: string, then: (c: IrExpr) => IrStmt[], obj?: IrExpr): IrStmt[] {
   const { loc } = fn;
-  const id = "carried.0";
+  const id = `carried${fn.locals.length}.0`;
   const c = local(id, DYN, loc);
-  const r = local(fn.params[0]!.localId, fn.params[0]!.type, loc);
-  fn.locals.push({ id, name: "carried", type: DYN, mutable: false });
-  fn.body.unshift(
-    { kind: "varDecl", localId: id, init: { kind: "recordExtras", obj: r, shapeId, type: DYN, loc }, loc },
-    { kind: "if", cond: { kind: "dynTest", test: "undefined", negated: true, value: c, type: BOOL, loc }, then: [then(c)], else_: null, loc },
-  );
+  fn.locals.push({ id, name: id.slice(0, -2), type: DYN, mutable: false });
+  return [
+    { kind: "varDecl", localId: id, init: { kind: "recordExtras", obj: obj ?? local(fn.params[i]!.localId, fn.params[i]!.type, loc), shapeId, type: DYN, loc }, loc },
+    { kind: "if", cond: { kind: "dynTest", test: "undefined", negated: true, value: c, type: BOOL, loc }, then: then(c), else_: null, loc },
+  ];
+}
+
+/** The question in front of the function's body. */
+function askFirst(fn: IrFunction, shapeId: string, then: (c: IrExpr) => IrStmt): void {
+  fn.body.unshift(...asked(fn, 0, shapeId, (c) => [then(c)]));
+}
+
+/** The copy's own part of a helper that copies. */
+function finishHelper(L: Lowerer, fn: IrFunction, set: ReadonlySet<string>): void {
+  const { loc } = fn;
+  const to = L.shapes.get((fn.returnType as { shapeId: string }).shapeId)!;
+  if (/^%rec\.(width|capture)\./.test(fn.name)) {
+    askFirst(fn, (fn.params[0]!.type as { shapeId: string }).shapeId, (c) => ({ kind: "return", value: checked(c, fn.returnType, loc), loc }));
+    return;
+  }
+  const merge = fn.name.startsWith("%rec.merge.");
+  fn.params.forEach((p, i) => {
+    if (p.type.kind !== "record" || !set.has(p.type.shapeId) || (!merge && i === 0)) return;
+    const t = merge ? local("out.0", fn.returnType, loc) : local(fn.params[0]!.localId, fn.returnType, loc);
+    const copy = asked(fn, i, p.type.shapeId, (c) => {
+      if (to.indexValue !== undefined) return writeAll(fn, i, t, to, c, loc);
+      if (to.fields.length > 0) return writeNamed(t, to, c, new Set(), loc);
+      return [{ kind: "exprStmt", expr: lib("dyn.assign", [{ kind: "recordExtras", obj: t, shapeId: to.id, type: DYN, loc }, c], DYN, loc), loc }];
+    });
+    const at = merge ? fn.body.indexOf(L.carryAnchors.get(`${fn.name} ${p.localId}`)!) + 1 : 0;
+    fn.body.splice(at, 0, ...copy);
+  });
+}
+
+/** A function that makes the literal's copy: its parameters are the sources,
+ * then, for a type with fields, the literal itself. */
+function literalCopy(L: Lowerer, at: CopyAt, set: ReadonlySet<string>, name: string, loc: SrcLoc): IrFunction {
+  const to = at.to.kind === "record" ? L.shapes.get(at.to.shapeId) : undefined;
+  const named = to !== undefined && to.fields.length > 0;
+  const ps = [...at.lit!.sources.map((s, i) => ({ localId: `s${i}.0`, name: `s${i}`, type: s.recv.type })), ...(named ? [{ localId: "t.0", name: "t", type: at.to }] : [])];
+  const fn: IrFunction = { name, returnType: at.to, loc, params: ps, locals: ps.map((p) => ({ id: p.localId, name: p.name, type: p.type, mutable: false })), body: [] };
+  const t = named ? local("t.0", at.to, loc) : local("o.0", DYN, loc);
+  if (!named) {
+    fn.locals.push({ id: "o.0", name: "o", type: DYN, mutable: false });
+    fn.body.push({ kind: "varDecl", localId: "o.0", init: emptyDyn(loc), loc });
+  }
+  at.lit!.sources.forEach((s, i) => {
+    const copy = (shapeId: string, obj?: IrExpr): IrStmt[] =>
+      asked(fn, i, shapeId, (c) => (named ? writeNamed(t, to, c, s.later, loc) : [{ kind: "exprStmt", expr: copyOnto(t, c, loc), loc }]), obj);
+    const type = s.recv.type;
+    if (type.kind === "record") fn.body.push(...copy(type.shapeId));
+    else if (type.kind === "union") {
+      const u = local(ps[i]!.localId, type, loc);
+      L.unions.get(type.unionId)!.arms.forEach((arm, tag) => {
+        if (arm.kind !== "record" || !set.has(arm.shapeId)) return;
+        fn.body.push({
+          kind: "if", cond: { kind: "unionIsTag", unionId: type.unionId, tag, negated: false, value: u, type: BOOL, loc },
+          then: copy(arm.shapeId, { kind: "unionNarrow", unionId: type.unionId, tag, value: u, type: arm, loc }), else_: null, loc,
+        });
+      });
+    }
+  });
+  fn.body.push({ kind: "return", value: named ? t : at.to.kind === "jsval" ? { kind: "jsMarshal", value: t, type: JSVAL, loc } : checked(t, at.to, loc), loc });
+  return fn;
 }
 
 /** Finds the shapes, finishes the helpers and answers the shapes to mark. */
 export function carryKeysPass(L: Lowerer, functions: IrFunction[]): void {
-  const shapes = L.shapes;
   const siteOf = (n: object): CarrySite | undefined => L.carrySites.get(n);
-  const set = carryingShapes(functions, shapes, (id) => L.unions.get(id)?.arms ?? [], (n) => {
-    const t = siteOf(n)?.recv.type;
-    return t?.kind === "record" ? t.shapeId : undefined;
-  });
+  const { set, copies } = carryingShapes(functions, L);
+  for (const fn of functions) if (L.carryCopies.length > 0) eachNode(fn.body, (e) => delete e["carry"]);
   if (set.size === 0) return;
   for (const id of set) L.carryingShapes.add(id);
   const made = new Map<string, string>();
@@ -200,8 +295,33 @@ export function carryKeysPass(L: Lowerer, functions: IrFunction[]): void {
     for (const k of Object.keys(e)) delete e[k];
     Object.assign(e, by);
   };
+  const copyHelper = (at: CopyAt, loc: SrcLoc): string => {
+    const make = literalCopy(L, at, set, `%carried.copy.${made.size}`, loc);
+    made.set(make.name, make.name);
+    added.push(make);
+    return make.name;
+  };
+  const literals = new Map(copies.flatMap((c) => (c.node === undefined ? [] : [[c.node, c] as const])));
   for (const fn of functions) {
     eachNode(fn.body, (e) => {
+      const copy = literals.get(e);
+      if (e["kind"] === "jsOp" && copy !== undefined) {
+        replace(e, { kind: "call", callee: copyHelper(copy, e["loc"] as SrcLoc), args: copy.lit!.sources.map((s) => s.recv), type: JSVAL, loc: e["loc"] as SrcLoc });
+      } else if (e["kind"] === "recordLit") {
+        // Every value of the shape is made with its dynamic object, so that
+        // Object.assign and dynamic code can add to one written `{}`.
+        const node = e as unknown as IrExpr & { kind: "recordLit" };
+        const { loc, type } = node;
+        const named = node.fields.some((f) => f.drop !== true);
+        if (copy === undefined && (named || type.kind !== "record" || !set.has(type.shapeId))) return;
+        let value: IrExpr = named ? { ...node } : checked(emptyDyn(loc), type, loc);
+        if (copy !== undefined) {
+          value = { kind: "call", callee: copyHelper(copy, loc), args: [...copy.lit!.sources.map((s) => s.recv), ...(named ? [value] : [])], type, loc };
+        }
+        const first = named ? [] : node.fields.map((f): IrStmt => ({ kind: "exprStmt", expr: f.value, loc }));
+        replace(e, first.length === 0 ? value : { kind: "seqExpr", stmts: first, result: value, type, loc });
+        return;
+      }
       const site = siteOf(e);
       if (site !== undefined && site.recv.type.kind === "record" && set.has(site.recv.type.shapeId)) {
         const loc = e["loc"] as SrcLoc;
@@ -237,11 +357,11 @@ export function carryKeysPass(L: Lowerer, functions: IrFunction[]): void {
     });
     const p = fn.params[0]?.type;
     if (p?.kind !== "record" || !set.has(p.shapeId)) continue;
-    const answer = answerStmt(fn, local("carried.0", DYN, fn.loc), shapes);
-    if (answer !== null) askFirst(fn, p.shapeId, () => answer);
+    if (READER.test(fn.name)) askFirst(fn, p.shapeId, (c) => answerStmt(fn, c) ?? { kind: "block", body: [], loc: fn.loc });
     // What isSealed and isFrozen ask besides the level: 2, a writable property.
     if (L.retagHelpers.get(`ti.p:${p.shapeId}`) === fn.name) askFirst(fn, p.shapeId, () => ({ kind: "return", value: num(2, fn.loc), loc: fn.loc }));
   }
+  for (const c of copies) if (c.fn !== undefined) finishHelper(L, c.fn, set);
   functions.push(...added);
 }
 

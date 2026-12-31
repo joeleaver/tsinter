@@ -6,6 +6,7 @@
  * which has a place for the declared fields only. Where such a shape's keys
  * can be read, a value with keys becomes $S_extra instead: a WasmGC subtype
  * of $S with one more slot, the last. Every use typed $S takes it as it is.
+ * (So does one without keys, and one written `{}`: keys can be added later.)
  *
  * The slot holds the dynamic object the conversion read. So far only shapes
  * without fields are marked: none of that object's keys is declared, so it is
@@ -19,7 +20,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrRecordShape, SrcLoc } from "../../../../ir/nodes.js";
 import type { Code } from "../../code.js";
-import { OBJ_LEN } from "../../dynb/layout.js";
+import { DK, DYN_KIND } from "../../dynb/layout.js";
 import type { ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
 import type { WalkerCtx } from "../state.js";
@@ -38,22 +39,16 @@ export const carriedPart = {
   },
 
   /** The checked conversion's end for such a shape: local 0 is a dynamic
-   * object. One without keys is the plain record it always was. */
-  emitCarriedCheck(w: WalkerCtx, shape: IrRecordShape, val: ValType, loc: SrcLoc | undefined): boolean {
+   * object. */
+  emitCarriedCheck(w: WalkerCtx, shape: IrRecordShape, loc: SrcLoc | undefined): boolean {
     const c = w.c;
-    const { struct, slot, plain } = this.carriedStruct(shape, loc);
+    const { struct, slot } = this.carriedStruct(shape, loc);
     const r = this.wlocal(w, { kind: "ref", nullable: true, typeIndex: struct });
-    this.dyn.objPayload(c, (x) => x.localGet(0));
-    c.structGet(this.dyn.objT(), OBJ_LEN);
-    c.ifResult(val);
     c.structNewDefault(struct);
     c.localTee(r);
     c.localGet(0);
     c.structSet(struct, slot);
     c.localGet(r);
-    c.else_();
-    c.structNewDefault(plain);
-    c.end();
     return true;
   },
 
@@ -76,20 +71,47 @@ export const carriedPart = {
     c.end();
   },
 
-  /** The JSON writer hands such a value to the dynamic one, which runs its
-   * toJSON. One that answers undefined is null here, as an array element. */
-  emitCarriedJson(c: Code, shape: IrRecordShape, loc: SrcLoc | undefined): void {
-    this.pushStrLitInto(c, "");
-    c.globalSet(this.json.jbToJsonKey());
-    c.i32Const(0);
-    c.globalSet(this.json.jbSkipToJson());
-    this.emitIfCarried(c, shape, loc);
-    c.call(this.json.putDyn());
+  /** The JSON writer hands such a value to the dynamic one. Its callers have
+   * written the key and the comma by now, and have not kept the key: a value
+   * whose toJSON would ask for it, or answer undefined, stops by name. */
+  emitCarriedJson(w: WalkerCtx, shape: IrRecordShape, loc: SrcLoc | undefined): void {
+    const c = w.c;
+    const { struct, slot } = this.carriedStruct(shape, loc);
+    const dyn = this.dyn;
+    const object = (): void => {
+      c.localGet(0);
+      c.refCast(struct);
+      c.structGet(struct, slot);
+    };
+    const member = this.wlocal(w, dyn.dynRef());
+    c.localGet(0);
+    c.refTest(struct);
+    c.ifVoid();
+    dyn.objPayload(c, object);
+    this.pushStrLitInto(c, "toJSON");
+    c.call(dyn.memberLookup());
+    c.localTee(member);
+    c.refIsNull();
     c.i32Eqz();
     c.ifVoid();
-    this.pushStrLitInto(c, "null");
-    c.call(this.json.jbPuts());
+    c.localGet(member);
+    c.structGet(dyn.dynT(), DYN_KIND);
+    c.i32Const(DK.FUNC);
+    c.i32Eq();
+    c.localGet(member);
+    dyn.isAccessorCell(c);
+    c.i32Or();
+    c.ifVoid();
+    this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, "JSON.stringify of a value with a toJSON method whose type names no keys is not supported yet (SEMANTICS.md S115)"), null);
     c.end();
+    c.end();
+    this.pushStrLitInto(c, "");
+    c.globalSet(this.json.jbToJsonKey());
+    c.i32Const(1);
+    c.globalSet(this.json.jbSkipToJson());
+    object();
+    c.call(this.json.putDyn());
+    c.drop();
     c.return_();
     c.end();
   },

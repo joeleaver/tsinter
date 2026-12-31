@@ -10054,17 +10054,27 @@ leaving into typed storage follows (d)). So:
   values and entries, `for…in`, `in`, Object.hasOwn, Object.freeze and
   Object.isFrozen act on it. A later cast of the value to a type that names
   such a key checks it as a cast of the object itself does: a value of
-  another kind stops by name. NOT kept yet, and missing without a word:
-  a spread, Object.assign where the result is a record type, an object rest
-  and a width copy into another record type read the declared fields only; an object that has no key at
-  the conversion becomes a plain record, which does not see keys the object
-  gets later; and where TypeScript gives Object.values or Object.entries of
-  such a type the element type `never`, values that are not numbers leave the
-  list empty. The
-  compiler's own helpers that make a record from a record are a closed list
-  (`frontend/lowering/carried-helpers.ts`), each marked as keeping the keys or
-  reading fields only; a helper missing from it reads fields only, the older
-  behavior, and stops nothing.
+  another kind stops by name. deepStrictEqual and
+  isDeepStrictEqual compare them. Every copy agrees with the readers: a spread,
+  an object rest and Object.assign into a type without fields, or into a
+  Record, make a new object with every key in Node's order, a getter read
+  once; a copy into a type with declared fields converts the keys that type
+  names, as a cast of the object itself to that type does (a value of another
+  kind stops by name). JSON.stringify of such a value with a callable or
+  accessor `toJSON` stops by name, and so does `k in h` for a run-time `k`
+  that is a name of Object.prototype. One copy or reader that cannot agree
+  switches all of this off for the whole program, which then loses the keys
+  without a word everywhere, as before the issue: a copy into a type with
+  declared fields (`{ ...h, v: 2 }`, `const w: { a?: number } = h`) where the
+  program reads that type's keys (a print, a serialization, a listing, a test,
+  a comparison, a further copy); Object.values or Object.entries where
+  TypeScript gives the elements the type `never`; a rest beside other names
+  (`const { a, ...r }`); a spread of a union with such an arm into a type with
+  fields; a copy into a class or another type no dynamic value converts to.
+  In such a program deepStrictEqual finds `{a:1}` and `{a:2}` equal, and
+  Object.isFrozen answers true after Object.preventExtensions. The compiler's
+  own helpers that make a record from a record, and those that read a
+  record's keys, are closed lists (`frontend/lowering/carried-helpers.ts`).
 - **Class instances (one dynamic world on wasm and wasm-native, 2026-11-11
   with S133).** A typed class instance entering a dynamic slot (an `any[]`
   push, a null-initialized JavaScript field, a callback's argument, `fn.apply
@@ -12105,8 +12115,8 @@ not build:
   judged by (c).
 - **A copy into a type without fields (GH #1428).** It keeps every key of a
   dynamic object, for the readers S115 (d)'s amendment lists, so none of the
-  rules here about a key the copy lost concerns them. A width copy, spread or
-  rest made from it in turn has the declared fields only.
+  rules here about a key the copy lost concerns them. S115 (d) says what a
+  width copy, spread or rest made from it in turn keeps.
 - **A width copy that is printed (GH #222).** A dynamic value checked into
   a closed record type (or an array of one) keeps only the type's declared
   fields, where the JavaScript object keeps every key. (c) now counts a

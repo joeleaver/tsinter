@@ -110,6 +110,8 @@ export type IrExprLibIsland =
    * may-throw analyses must seed on every jsOp like a `throw`. */
   | {
       kind: "jsOp";
+      /** (an object literal's, only while lowering: as a recordLit's) */
+      carry?: number;
       op: IrJsOp;
       name?: string;
       /** callMethod, callFn, construct and callSpread's function form:

@@ -4,17 +4,19 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { RECORD_COPIES } from "../src/frontend/lowering/carried-helpers.js";
+import { RECORD_COPIES, RECORD_READERS } from "../src/frontend/lowering/carried-helpers.js";
 import { carryingShapes } from "../src/frontend/lowering/carried-keys.js";
-import type { IrFunction, IrRecordShape, IrType } from "../src/ir/nodes.js";
+import type { CarryFacts } from "../src/frontend/lowering/carried-copies.js";
+import type { IrExpr, IrFunction, IrRecordShape, IrType } from "../src/ir/nodes.js";
 import { defineRows } from "./u3u4-rows.js";
 
 describe("the helpers that make a record from a record", () => {
-  /** Every other helper family: it makes no record from a record's fields. A
-   * new family goes here, or, if it does, into carried-helpers.ts. */
+  /** Every other helper family: it neither makes a record from a record's
+   * fields nor reads a record's keys. A new family goes here, or, if it does,
+   * into carried-helpers.ts. */
   const OTHERS = `
 arr arr.at arr.concat arr.dyn arr.empty arr.filterNarrow arr.flatMap arr.fromLen arr.fromMap arr.idxOr
-arr.indexOf arr.sortBadCmp arr.sortCmpStr arr.width arrunion assert assert.deq assert.iferr buffer.alloc
+arr.indexOf arr.sortBadCmp arr.sortCmpStr arr.width arrunion assert assert.iferr buffer.alloc
 builtin bytes carried cexit.err cexit.union cfbox citer cname console copy cp.stdioMode cpopts.encPresent
 cpopts.execFile cpopts.execSync cpopts.spawn crypto.randomInt cview deferred.read dual dyn.filter dyn.flatinto
 dyn.flatmap dyn.inrecv dyn.lcmp dynns emitter emitter.emitDispatch emitter.emitGen emitter.nameOf env.snapshot
@@ -23,8 +25,8 @@ fn.width fnval.spawnres fs.modeChk fs.modeMsg fs.openSyncMode g g.dec g.json g.l
 gensame headers.snapshot idx.inherited in.protofence in.protomiss in.undefrecv in.undefrecv.any init it iter
 iter.drain iter.proto iter.values jsin.arr jsin.elems jsin.union json.load key.proto key.stop map map.forEach
 map.groupBy map.seed map.seedDyn math mfn narrow.owed nullish.retag obj obj.forInLive obj.fromEntries
-obj.fromEntries.dyn obj.hasOwn obj.hopShadow obj.keys obj.tostr object.groupBy ordsnap privguard privin.guard
-proc.exitCodeMsg process promise.try proto rec.haskey rec.other regex regex.groups server.endcb server.opts
+obj.fromEntries.dyn obj.hopShadow obj.tostr object.groupBy ordsnap privguard privin.guard
+proc.exitCodeMsg process promise.try proto rec.haskey regex regex.groups server.endcb server.opts
 server.recvret server.setHeaderU server.voidcb set set.forEach shallow sopt sp.forEach spec.d spec.e spec.ok
 spec.t strdec swtdz tdz tdzv then thisas thrown.lift thrown.opaque thrown.union ti timer.argsthunk
 timer.droparg timer.dropret tup.arr tuple.void typed.from undef undef.fence undef.iter undef.recv undef.set
@@ -39,7 +41,7 @@ weakset.seed write.cbthunk xdg xkeys xvals`.trim().split(/\s+/);
       if (!f.endsWith(".ts")) continue;
       for (const m of readFileSync(join(dir, f), "utf8").matchAll(/`%([a-zA-Z]+(?:\.[a-zA-Z]+)*)\.\$\{/g)) found.add(m[1]!);
     }
-    expect([...found].sort()).toEqual([...OTHERS, ...Object.keys(RECORD_COPIES)].sort());
+    expect([...found].sort()).toEqual([...OTHERS, ...Object.keys(RECORD_COPIES), ...RECORD_READERS].sort());
   });
 });
 
@@ -57,7 +59,9 @@ describe("the shapes that keep them", () => {
     ({ name, params: params.map((type, i) => ({ localId: `p.${i}`, name: "p", type })), returnType: { kind: "void" }, locals: [], body, loc }) as unknown as IrFunction;
   const fill = (type: IrType): unknown => ({ kind: "exprStmt", expr: { kind: "dynCheck", value: { kind: "x" }, type } });
   const show = (type: IrType): unknown => ({ kind: "exprStmt", expr: { kind: "dynFrom", value: { kind: "x", type }, type: { kind: "dyn" } } });
-  const set = (...fns: IrFunction[]): string[] => [...carryingShapes(fns, shapes, () => [], () => undefined)].sort();
+  const facts = (more: Partial<CarryFacts>): CarryFacts =>
+    ({ shapes, unions: new Map(), carryCopies: [], carryAnchors: new Map(), carryRests: new Set(), carryLost: false, carrySites: new WeakMap(), ...more }) as unknown as CarryFacts;
+  const set = (...fns: IrFunction[]): string[] => [...carryingShapes(fns, facts({})).set].sort();
 
   test("one a conversion fills and a reader meets", () => {
     expect(set(fn("f", [], [fill(rec("none")), show(rec("none"))]))).toEqual(["none"]);
@@ -71,6 +75,16 @@ describe("the shapes that keep them", () => {
     expect(set(fn("f", [], [fill(rec("none"))]))).toEqual([]);
     expect(set(fn("f", [], [show(rec("none"))]), fn("%rec.width.3", [rec("none")], []))).toEqual([]);
     for (const id of ["one", "index", "tuple"]) expect(set(fn("f", [], [fill(rec(id)), show(rec(id))]))).toEqual([]);
+  });
+  test("none at all where a copy cannot keep them, or its note is gone", () => {
+    const both = fn("f", [], [fill(rec("none")), show(rec("none"))]);
+    expect(set(both, fn("%cls.width.3", [rec("none")], []))).toEqual([]);
+    const recv = { kind: "varRef", localId: "h.0", type: rec("none"), loc } as unknown as IrExpr;
+    const note = { sources: [{ recv, later: new Set<string>() }], simple: true, at: "a", to: rec("none") };
+    const lit = { kind: "exprStmt", expr: { kind: "recordLit", fields: [], carry: 0, type: rec("none") } };
+    expect([...carryingShapes([both, fn("g", [], [lit])], facts({ carryCopies: [note] })).set]).toEqual(["none"]);
+    expect([...carryingShapes([both], facts({ carryCopies: [note] })).set]).toEqual([]);
+    expect([...carryingShapes([both], facts({ carryLost: true })).set]).toEqual([]);
   });
 });
 
@@ -106,8 +120,6 @@ const k: string = "z";
 console.log(Object.keys(h).join(), JSON.stringify([h]), JSON.stringify({ h }, null, 1));
 for (const x in h) console.log(x);
 console.log(h, [h], "z" in h, "no" in h, k in h, Object.hasOwn(h, k), "b" in h ? "b" : "none");
-const n = get('{"p":1,"o":2}', {});
-console.log(JSON.stringify(Object.values(n)), Object.entries(n).length);
 const e = get("{}", {});
 console.log(e, JSON.stringify(e), Object.keys(e).length);`,
   },
@@ -144,5 +156,44 @@ const xs: { laps?: number }[] = [];
 xs.push(u as { laps?: number });
 console.log("not reached");`,
     fence: { text: /expected number \| undefined at \$\.laps, got string/, stdout: "" },
+  },
+  {
+    id: "GH1428-06 spread, rest and Object.assign keep them in a new object",
+    entry: "main.ts",
+    src: `${GET}const h = get('{"z":1,"b":{"y":1},"__proto__":3,"10":"t"}', {});
+const c = { ...h }; const { ...r } = h; const o = Object.assign({}, h); const p = Object.assign({}, { z: 0 }, h);
+console.log(c, r, o, p, JSON.stringify([c, r, o]));
+const u: any = c; u.b.y = 2; u.late = 1;
+console.log(c, h, "late" in c, "late" in h);
+const box = { v: { ...h }, l: [{ ...h }] }; const any: unknown = { ...h };
+console.log(box, any);
+let t = {}; t = { ...get('{"q":1}', {}) }; Object.assign(t, h); console.log(t);`,
+  },
+  {
+    id: "GH1428-07 into a Record, and into a type with fields whose keys nothing reads",
+    entry: "main.ts",
+    src: `${GET}const h = get('{"laps":3,"name":"x","10":[1]}', {});
+const rec: Record<string, unknown> = { first: 0, ...h, laps: 4 };
+console.log(rec, JSON.stringify(rec));
+function start(o: { laps?: number; name?: string }): string { return (o.name ?? "none") + (o.laps ?? 0); }
+console.log(start(h), start({ ...h }), JSON.stringify(h));`,
+  },
+  {
+    id: "GH1428-08 load, migrate with a spread, write, load again",
+    entry: "main.ts",
+    src: `const disk = new Map<string, string>([["s", '{"laps":3,"name":"x","old":true}']]);
+function load<T>(k: string, d: T): T { const t = disk.get(k); return t === undefined ? d : (JSON.parse(t) as T); }
+const rec: Record<string, unknown> = { ...load("none", {}), ...load("s", {}), version: 2 };
+delete rec["old"]; disk.set("s", JSON.stringify(rec));
+const { ...copy } = load("s", {}); disk.set("t", JSON.stringify(copy));
+console.log(disk.get("t") === disk.get("s"), copy, load("t", {}));`,
+  },
+  {
+    id: "GH1428-09 a callable toJSON stops by name",
+    entry: "main.ts",
+    src: `${GET}const h = get('{"a":1}', {}); const u: any = h;
+u.toJSON = () => 5;
+console.log("before"); console.log(JSON.stringify(h));`,
+    fence: { text: /toJSON/, stdout: "before\n" },
   },
 ]);
