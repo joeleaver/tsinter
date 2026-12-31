@@ -24,7 +24,8 @@ const [first, ...rest] = m;
 console.log(first!.get("a"), rest.length);
 const none: Set<string>[] = [];
 console.log(none.pop(), none.shift(), none[0], none.map((s) => s.size), none);
-const weak: WeakSet<Set<number>>[] = [new WeakSet([last]), new WeakSet()];
+const weak: WeakSet<Set<number>>[] = [new WeakSet(), new WeakSet()];
+weak[0]!.add(last);
 console.log(weak[0]!.has(last), weak[1]!.has(last));
 
 function count(...sets: ReadonlySet<number>[]): number { return sets.reduce((n, s) => n + s.size, 0); }
