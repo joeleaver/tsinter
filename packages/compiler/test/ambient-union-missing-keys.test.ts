@@ -14,9 +14,11 @@ const DTS = "declare function f(x: unknown): { n: number } | number;\ndeclare co
 const row = (id: string, body: string): Row => ({ id, files: { "g.d.ts": DTS, "main.ts": `/// <reference path="./g.d.ts" />\n${body}${CHECKS}` } });
 
 /** A program with a record that lacks its key `b`, and one that does not. */
+// (`parsed` makes a record: a const holding `JSON.parse` keeps the dynamic object.)
 const plain = (id: string, body: string): Row => ({ id, files: { "main.ts": `type R = { a: string; b: string };
 const lacks = JSON.parse('{"a":"x"}') as R;
 const whole: R = { a: "1", b: "2" };
+const parsed = (text: string): R => JSON.parse(text) as R;
 ${body}` } });
 
 /** A use whose argument alone checks a parsed record. */
@@ -138,19 +140,22 @@ for (const on of [true, false]) {
   plain("MK-4 a dynamic object made by a spread has no key the record lacks", `const d: any = { ...lacks };
 console.log(Object.keys(d), d, "b" in d);
 `),
-  plain("MK-5 a missing key created last, with a value or with undefined, is listed last", `const v = JSON.parse('{"a":"x"}') as R;
+  plain("MK-5 a missing key created last, with a value or with undefined, is listed last", `const v = parsed('{"a":"x"}');
 v.b = "late";
 console.log(v, Object.keys(v));
-const u = JSON.parse('{"a":"x"}') as R;
+const u = parsed('{"a":"x"}');
 u.b = undefined!;
-console.log(u, Object.keys(u), "b" in { ...u });
+const c = { ...u };
+console.log(u, Object.keys(u), "b" in c);
 `),
   plain("MK-8 a run-time key names a missing key of a record that keeps an order for its index signature", `type H = { a: string; b: string; [k: string]: string };
 const names: string[] = ["a", "n"];
-const h = JSON.parse('{"b":"x"}') as H;
-h["7"] = "1";
-for (const n of names) h[n] = "v";
-console.log(Object.keys(h), JSON.stringify(h));
+const fill = (h: H): void => {
+  h["7"] = "1";
+  for (const n of names) h[n] = "v";
+  console.log(Object.keys(h), JSON.stringify(h));
+};
+fill(JSON.parse('{"b":"x"}') as H);
 `),
 ];
 
@@ -158,7 +163,7 @@ console.log(Object.keys(h), JSON.stringify(h));
  * type's place (SEMANTICS.md S041): Node's output, and ours. */
 const DIFFER: { row: Row; node: string; ours: string }[] = [
   {
-    row: plain("MK-6 a key created with undefined before one that follows it in the type", `const r = JSON.parse('{"b":"x"}') as R;
+    row: plain("MK-6 a key created with undefined before one that follows it in the type", `const r = parsed('{"b":"x"}');
 r.a = undefined!;
 console.log(Object.keys(r), r);
 `),
@@ -166,7 +171,7 @@ console.log(Object.keys(r), r);
     ours: "[ 'a', 'b' ] { a: undefined, b: 'x' }\n",
   },
   {
-    row: plain("MK-7 a key created with a value after one that follows it and holds undefined, seen through a copy", `const r = JSON.parse("{}") as R;
+    row: plain("MK-7 a key created with a value after one that follows it and holds undefined, seen through a copy", `const r = parsed("{}");
 r.b = undefined!;
 r.a = "v";
 console.log(Object.keys({ ...r }));
