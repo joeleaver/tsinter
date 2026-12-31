@@ -30,6 +30,12 @@ export const HOF_HELPER = /^%arr\.(map|filter|forEach|reduce|reduceRight|find|fi
  * writes construct it (no one else holds it yet). */
 export const BUILDER = /^%(object\.groupBy|map\.groupBy|obj\.(fromEntries|keys|values|entries))\./;
 
+/** The array helpers that fill a new array of their own and return it. */
+const ARRAY_FILLER = /^%arr\.(map|filter|flatMap|filterNarrow|concat)\./;
+
+/** Is a write `fn` makes only to a value it is still building? */
+export const fillsItsOwn = (fn: string): boolean => BUILDER.test(fn) || ARRAY_FILLER.test(fn);
+
 /** The guard around a spread's source ("x is not iterable"): it answers the
  * array it is given. */
 const ITERABLE_GUARD = /^%undef\.iter\.\d+$/;

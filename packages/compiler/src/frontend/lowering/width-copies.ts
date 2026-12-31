@@ -72,6 +72,7 @@
  * width-copy-tables.ts holds the fixed helper and node-kind tables. */
 import type { IrFunction } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
+import { withoutAdapterCopies } from "./adapter-copy-judge.js";
 import { judgeRecordsAcross } from "./across-records.js";
 import { hasWidenedRest, judgeClassRests } from "./class-rest-judge.js";
 import { judgeDynSites } from "./judge-dyn-sites.js";
@@ -84,8 +85,13 @@ import { buildReachSets, collectValueFns, findCtorLeaks, noteFoldedObservers } f
 export { isCopyHelper } from "./width-copy-tables.js";
 
 /** Finds every width copy and dynamic crossing in the finished function
- * list and refuses by name (SC1090) each one the program could observe. */
+ * list and refuses by name (SC1090) each one the program could observe. (The
+ * function adapters that copy were judged before: adapter-copy-judge.ts.) */
 export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
+  withoutAdapterCopies(L, functions, (seen) => judgeCopies(L, seen));
+}
+
+function judgeCopies(L: Lowerer, functions: IrFunction[]): void {
   judgeRecordsAcross(L, functions);
   const byName = new Map<string, IrFunction>();
   for (const f of functions) byName.set(f.name, f);
