@@ -72,6 +72,9 @@ export type Lift =
    * `.map` makes one (containers/hof.ts). Not asked for in a program that is
    * all JavaScript. */
   | "list of Sets or Maps"
+  /** `for (const c of [aSet, aMap]) c.clear();`, the elements' types differing
+   * (GH #1176, stmts/for-of-collections.ts). Not asked for in JavaScript. */
+  | "loop over Sets and Maps of different types"
   /** `Object.assign(r, source)` into a record `r`, for a source that may be
    * missing, a literal, one whose fields the target's take by a wrap, and
    * several (GH #1154, calls/object-static-assign-lift.ts). Not asked for in
