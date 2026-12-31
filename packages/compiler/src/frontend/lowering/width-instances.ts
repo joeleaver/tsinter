@@ -243,6 +243,7 @@ export function widthInstance(L: Lowerer, info: GenericFnInfo, shapes: ParamShap
     implicitState: "lowering",
     widthInstance: true,
   };
+  L.instanceCount.add();
   info.instances.set(key, inst);
   const savedSink = L.diagSink;
   const captured: ScrDiagnostic[] = [];

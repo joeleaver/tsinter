@@ -357,6 +357,7 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
         typeArgsText,
         ...(opts?.emptyLiterals ? { emptyLiterals: opts.emptyLiterals } : {}),
       };
+      L.instanceCount.add();
       info.instances.set(key, inst);
       L.instantiationQueue.push({ info, inst });
     }

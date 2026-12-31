@@ -9,7 +9,8 @@
  * number of places there are and of corrections: what cannot be put right is
  * told beforehand, by the place, and left out. Where the second is not used the
  * first is the answer, with its wrong answers, and LowerResult.droppedDefaults
- * says why.
+ * says why. It has a bound of its own on generic instances (instance-count.ts),
+ * since it lowers defaults the first did not.
  *
  * Both have to build too. The driver sees to that, and else builds the first
  * (LowerResult.uncorrected, driver/corrected-build.ts).
@@ -24,22 +25,25 @@
  * anew, each against its own baseline, and have to end with the same ones. */
 import { lowerAgain } from "../lib-host.js";
 import { hostNames } from "./ambient-union-rounds.js";
+import { InstanceCount } from "./instance-count.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { differs } from "./stands-for.js";
 
 /** Has `r` a module with something that another lowering puts right? */
 const wantsCorrection = (r: LowerResult): boolean => r.module !== null && r.droppedDefaults?.some((d) => d.curable) === true;
 
-/** `first`, or the same round lowered by `lower` with the corrections on. */
-export function corrected(options: LowerOptions, first: LowerResult, lower: () => LowerResult): LowerResult {
+/** `first`, which made `instances`, or the same round lowered by `lower` with
+ * the corrections on. */
+export function corrected(options: LowerOptions, first: LowerResult, instances: InstanceCount, lower: (count: InstanceCount) => LowerResult): LowerResult {
   // (Coverage only reports what is refused, and nothing is refused for this.)
   if (options.coverage === true || !wantsCorrection(first)) return first;
   let why: string | null = null;
   const names = hostNames();
+  const count = InstanceCount.after(instances);
   const second = lowerAgain(() => {
     try {
-      const result = lower();
-      why = hostNames() === names ? differs(options, first, result) : "it imports another host function";
+      const result = lower(count);
+      why = count.exceeded ? count.why : hostNames() === names ? differs(options, first, result) : "it imports another host function";
       return why === null ? result : null;
     } catch (e) {
       // Whatever it died of, the program has its first lowering.

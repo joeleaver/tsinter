@@ -180,6 +180,7 @@ import { lowerAgain } from "../lib-host.js";
 import { OwnModules } from "../types/own-modules.js";
 import { startWalkMemory } from "../types/pass-memory.js";
 import { corrected } from "./correct-lowering.js";
+import { InstanceCount } from "./instance-count.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { RefusedWithoutThem } from "./own-module-types.js";
 import { type Lift, RefusalLifts } from "./refusal-lifts.js";
@@ -225,6 +226,7 @@ export interface RoundSettings {
   readonly refusalLifts: RefusalLifts;
   /** Is this the round lowered once more (correct-lowering.ts)? */
   readonly wideDefaults: boolean;
+  readonly instanceCount: InstanceCount;
 }
 
 /** A round that ran to its end: its lowering, and what that asked for and did
@@ -509,15 +511,16 @@ export function lowerInRounds(
 ): LowerResult {
   const modules = new OwnModules(program, false);
   const lists = options.tupleLists;
-  /** The switches each module was lowered with. */
-  const roundOf = new Map<IrModule, readonly Switch[]>();
-  const settingsOf = (on: readonly Switch[], wideDefaults = false): RoundSettings => ({
+  /** The switches each module was lowered with, and the instances made. */
+  const roundOf = new Map<IrModule, { readonly on: readonly Switch[]; readonly instances: InstanceCount }>();
+  const settingsOf = (on: readonly Switch[], instanceCount: InstanceCount, wideDefaults = false): RoundSettings => ({
     wideDefaults,
+    instanceCount,
     ownModules: modules.again(on.includes(OWN_TYPES)),
     refusalLifts: new RefusalLifts([...on.filter((s) => s !== OWN_TYPES), ...(lists?.on === true ? [LISTS] : [])]),
   });
   const tried = tryWalks(ROUNDS, LATER.slice(0, options.laterLifts), options.fromRound ?? 1, (on, mayStop) => {
-    const settings = settingsOf(on);
+    const settings = settingsOf(on, InstanceCount.unbounded());
     if (mayStop) settings.ownModules.mayStop = refusalsStand;
     let result: LowerResult;
     try {
@@ -525,10 +528,12 @@ export function lowerInRounds(
     } finally {
       if (lists !== undefined && settings.refusalLifts.asked.has(LISTS)) lists.asked = true;
     }
-    if (result.module !== null) roundOf.set(result.module, on);
+    if (result.module !== null) roundOf.set(result.module, { on, instances: settings.instanceCount });
     return { result, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
   }, options.dynamic === true);
   const { built } = tried;
   // Without it, every round is refused, and none has run again for what to say.
-  return built === null ? tried.refusal() : corrected(options, built, () => lower(settingsOf(roundOf.get(built.module!)!, true)));
+  if (built === null) return tried.refusal();
+  const { on, instances } = roundOf.get(built.module!)!;
+  return corrected(options, built, instances, (count) => lower(settingsOf(on, count, true)));
 }

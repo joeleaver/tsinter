@@ -187,6 +187,7 @@ function adapterInstance(L: Lowerer, info: GenericFnInfo, inst: GenericInstance)
       typeArgsText: "<any>",
       adapts: inst,
     };
+    L.instanceCount.add();
     info.instances.set(key, adapter);
     L.instantiationQueue.push({ info, inst: adapter });
   }

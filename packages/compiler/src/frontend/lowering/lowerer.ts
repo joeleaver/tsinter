@@ -49,6 +49,7 @@ import { KeptDefaults } from "./keep-default.js";
 import type { DroppedDefaults } from "./nullish-default.js";
 import { MissingTests } from "./missing-tests.js";
 import { RefusalLifts } from "./refusal-lifts.js";
+import { InstanceCount } from "./instance-count.js";
 import { MapFills } from "./containers/map-fills.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
@@ -120,6 +121,8 @@ export class Lowerer extends LowererTypeState {
   /** LowererMode.wideDefaults, and the defaults this pass dropped. */
   readonly wideDefaults: boolean;
   readonly droppedDefaults: DroppedDefaults = new Map();
+  /** LowererMode.instanceCount. */
+  readonly instanceCount: InstanceCount;
   /** The slots being filled, by the expression whose value goes in; none in a
    * lowering without the lift (exprs/slot-map.ts). */
   readonly slots = new Map<ts.Expression, Slot>();
@@ -277,6 +280,7 @@ export class Lowerer extends LowererTypeState {
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
     this.keptDefaults = mode.keptDefaults ?? new KeptDefaults(false);
     this.wideDefaults = mode.wideDefaults ?? false;
+    this.instanceCount = mode.instanceCount ?? InstanceCount.unbounded();
     this.refusalLifts = mode.refusalLifts ?? new RefusalLifts();
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();

@@ -398,6 +398,7 @@ import { iterableParamSymbolsOf, iterableSlotBinding, refuseIterableFnValue } fr
       implicitState: "lowering",
       ...(declared === null ? { implicitInferReturn: true as const } : {}),
     };
+    L.instanceCount.add();
     info.instances.set(key, inst);
     // EAGER lowering (nested, the lambda discipline): the call site needs
     // the settled return type NOW. A body-level poison (a fenced parameter

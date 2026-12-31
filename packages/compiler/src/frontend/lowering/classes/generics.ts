@@ -84,6 +84,7 @@ import { genericOverrideBelow, exactInstanceClassOf, findGenericMethodOn, isSubc
     const ordinal = gci.instances.size;
     const name = `${gci.family.def.name}%${ordinal}`;
     const entry: { name: string; info: ClassInfo | null; poisoned?: boolean } = { name, info: null };
+    L.instanceCount.add();
     gci.instances.set(key, entry);
     const bindings = new Map<ts.Symbol, IrType>();
     gci.typeParams.forEach((tp, i) => bindings.set(tp, mapped[i]!));
