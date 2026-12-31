@@ -10,6 +10,7 @@
 import { emissionGates } from "../backend/wasm/emitter.js";
 import { addPresence } from "../backend/shared/missing/add-presence.js";
 import type { IrModule } from "../ir/nodes.js";
+import type { Steps } from "./build-steps.js";
 import type { CompileResult } from "./options.js";
 
 /** What a build says of itself while it runs. */
@@ -23,15 +24,15 @@ export interface AmbientUnionBuild {
 /** The build with the crossing if it succeeds, else the one without. A
  * program whose lowering has no crossing is built once, and the outcome is
  * its own, an exception included. */
-export async function buildAmbientUnions(build: (unions: AmbientUnionBuild) => Promise<CompileResult>): Promise<CompileResult> {
+export function* buildAmbientUnions(build: (unions: AmbientUnionBuild) => Steps<CompileResult>): Steps<CompileResult> {
   const unions: AmbientUnionBuild = { allowed: true, crossed: false };
   try {
-    const built = await build(unions);
+    const built = yield* build(unions);
     if (built.ok || !unions.crossed) return built;
   } catch (e) {
     if (!unions.crossed) throw e;
   }
-  return build({ allowed: false, crossed: false });
+  return yield* build({ allowed: false, crossed: false });
 }
 
 /** The emitter's gates (assembler/init-gates.ts) a module with the crossing

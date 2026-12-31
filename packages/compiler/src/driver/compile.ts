@@ -12,9 +12,10 @@ import { serializeModule } from "../ir/serialize.js";
 import { validateModule } from "../ir/validate/module.js";
 import type { LowerOptions, LowerResult } from "../frontend/lowering/lower-api.js";
 import type { CompileOptions, CompileResult } from "./options.js";
+import { runSteps, type Steps, wait } from "./build-steps.js";
 import { backendRefusalDiag, INVALID_MODULE_KIND, invalidModuleDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
-import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, type AddedLowerings, finishedNeverLoads, hasAdded, noteAdded, plainFirst, programSteps } from "./kept-defaults-build.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
 import { backendOptionRefusal } from "./backend-option.js";
 
@@ -33,7 +34,21 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
   // library build is the WasmGC library mode's, which emits for `wasm`.
   const opts: CompileOptions = { ...options, backend: options.backend ?? (options.library !== undefined ? "wasm" : "wasm-native") };
   if (opts.library !== undefined) return compileWasmLibrary(entryPath, opts, opts.library);
-  return buildProgram((added) => compileExecutable(entryPath, opts, added));
+  return runSteps(programSteps((added) => compileExecutable(entryPath, opts, added)));
+}
+
+/** The options of a build, and whether it is only asked about. */
+export interface ExecutableOptions extends CompileOptions {
+  /** For analyze(): everything is done for a `wasm` module but writing it, so
+   * the build waits for nothing. */
+  readonly asked?: AskedBuild;
+}
+
+/** What such a build tells beside its result. */
+export interface AskedBuild {
+  /** The options of the lowering whose module it built last: for a program
+   * that builds, the one that gave it. */
+  lowering: LowerOptions | null;
 }
 
 /** What the program lowers to, or why it has no lowering. `also`: options for
@@ -74,7 +89,10 @@ function lowerExecutable(entryPath: string, opts: CompileOptions, added: AddedLo
   }
 }
 
-async function compileExecutable(entryPath: string, opts: CompileOptions, added: AddedLowerings): Promise<CompileResult> {
+/** One build of the program, from its lowering on. */
+export function* compileExecutable(entryPath: string, opts: ExecutableOptions, added: AddedLowerings): Steps<CompileResult> {
+  const lowering = addedOptions(added);
+  if (opts.asked !== undefined) opts.asked.lowering = lowering;
   const answer = lowerExecutable(entryPath, opts, added);
   if ("refused" in answer) return answer.refused;
   const { lowered, sourceTexts } = answer;
@@ -85,10 +103,10 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, added:
   const plain = plainFirst(lowered);
   if (plain !== null) added.defaults.crossed = false;
   const first = plain ?? lowered;
-  let built = await buildExecutable(entryPath, opts, first, sourceTexts, added, plain === null);
+  let built = yield* buildExecutable(entryPath, opts, first, sourceTexts, added, plain === null);
   if (plain !== null && built.ok) {
     added.defaults.crossed = true;
-    return buildExecutable(entryPath, opts, lowered, sourceTexts, added);
+    return yield* buildExecutable(entryPath, opts, lowered, sourceTexts, added);
   }
   // GH #870: a module refused with the generic functions its `any` slots
   // take is the program without them. One with the crossing of its ambient
@@ -97,29 +115,33 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, added:
   if (built.ok || hasAdded(added)) return built;
   const without = first.withoutGenericValues;
   if (without !== undefined) {
-    const kept = first.lostDefaults === true ? await buildKeepingDefaults(entryPath, opts, without, added) : null;
-    built = kept ?? (await buildExecutable(entryPath, opts, without, sourceTexts, added));
+    if (opts.asked !== undefined) opts.asked.lowering = { ...lowering, ...WITHOUT_VALUES };
+    const kept = first.lostDefaults === true ? yield* buildKeepingDefaults(entryPath, opts, without, added) : null;
+    built = kept ?? (yield* buildExecutable(entryPath, opts, without, sourceTexts, added));
   }
   // A refused program that was lowered again and is refused here: refused
   // as it was the first time (LowerResult.refusedAs).
   return !built.ok && first.refusedAs !== undefined ? { ok: false, diagnostics: first.refusedAs, sourceTexts } : built;
 }
 
+/** The options that lower a program to the one without generic values. */
+const WITHOUT_VALUES = { genericValues: false, ambientUnions: false } as const;
+
 /** The build of `without`, the program without the generic functions its `any`
  * slots would take, with the defaults kept that it loses; null where they
  * cannot be, or where either of the two does not build. The frontend that made
  * `without` is gone, so the program is lowered again, and the lowering that
  * the kept defaults were compared with must be the same module. */
-async function buildKeepingDefaults(entryPath: string, opts: CompileOptions, without: LowerResult, added: AddedLowerings): Promise<CompileResult | null> {
+function* buildKeepingDefaults(entryPath: string, opts: ExecutableOptions, without: LowerResult, added: AddedLowerings): Steps<CompileResult | null> {
   try {
-    const answer = lowerExecutable(entryPath, opts, added, { genericValues: false, ambientUnions: false });
+    const answer = lowerExecutable(entryPath, opts, added, WITHOUT_VALUES);
     if ("refused" in answer) return null;
     const { lowered, sourceTexts } = answer;
     const plain = lowered.withoutKeptDefaults?.module ?? null;
     if (plain === null || without.module === null || serializeModule(plain) !== serializeModule(without.module)) return null;
-    if (!(await buildExecutable(entryPath, opts, without, sourceTexts, added, false)).ok) return null;
+    if (!(yield* buildExecutable(entryPath, opts, without, sourceTexts, added, false)).ok) return null;
     added.defaults.crossed = true;
-    const built = await buildExecutable(entryPath, opts, lowered, sourceTexts, added);
+    const built = yield* buildExecutable(entryPath, opts, lowered, sourceTexts, added);
     return built.ok ? built : null;
   } catch {
     // Whatever it died of, the build of `without` alone answers.
@@ -132,12 +154,12 @@ async function buildKeepingDefaults(entryPath: string, opts: CompileOptions, wit
 /** The rest of the pipeline, over what the program lowered to. `link` false
  * only asks whether the module builds: everything is done but the C compiler's
  * part, and the result names the module. */
-async function buildExecutable(entryPath: string, opts: CompileOptions, lowered: LowerResult, sourceTexts: Map<string, string>, added: AddedLowerings, link = true): Promise<CompileResult> {
+function* buildExecutable(entryPath: string, opts: ExecutableOptions, lowered: LowerResult, sourceTexts: Map<string, string>, added: AddedLowerings, link = true): Steps<CompileResult> {
   if (lowered.module === null) return { ok: false, diagnostics: lowered.diagnostics, sourceTexts };
   const validation = validateModule(lowered.module);
   if (validation.length > 0) return { ok: false, diagnostics: validation.map((v) => iceDiag(v.message, v.loc)), sourceTexts };
 
-  await mkdir(opts.outDir, { recursive: true });
+  if (opts.asked === undefined) yield* wait(mkdir(opts.outDir, { recursive: true }));
   const stem = basename(entryPath).replace(/\.(ts|js|mjs|cjs)$/, "");
 
   // The artifact is a WebAssembly module (wasm-native then translates and
@@ -162,7 +184,7 @@ async function buildExecutable(entryPath: string, opts: CompileOptions, lowered:
   let wasmIrPath: string | undefined;
   if (opts.emitIr) {
     wasmIrPath = join(opts.outDir, `${stem}.ir.json`);
-    await writeFile(wasmIrPath, serializeModule(lowered.module));
+    yield* wait(writeFile(wasmIrPath, serializeModule(lowered.module)));
   }
   const irField = wasmIrPath !== undefined ? { irPath: wasmIrPath } : {};
   let bytes: Uint8Array;
@@ -191,20 +213,20 @@ async function buildExecutable(entryPath: string, opts: CompileOptions, lowered:
   }
   if (!addedModuleRuns(added, bytes, !link)) {
     // What is built or refused in its place does not leave this one's IR.
-    if (wasmIrPath !== undefined) await rm(wasmIrPath);
+    if (wasmIrPath !== undefined) yield* wait(rm(wasmIrPath));
     return { ok: false, diagnostics: [], sourceTexts };
   }
   if (opts.backend === "wasm") {
     if (finishedNeverLoads(added, bytes, !link)) {
       return { ok: false, diagnostics: [invalidModuleDiag(entryPath)], sourceTexts, wasmSurvey: [INVALID_MODULE_KIND], ...irField };
     }
-    // One that is only asked about is not written: what takes its place may
-    // yet be refused, and a refusal writes no module (one that an earlier
-    // build left at this path stays).
-    if (!link) return { ok: true, binaryPath: wasmPath, cPath: wasmPath, backend: "wasm", ...irField };
+    // One that is only asked about is not written. For analyze() none is, and
+    // of a trial what takes its place may yet be refused, and a refusal writes
+    // no module (one that an earlier build left at this path stays).
+    if (!link || opts.asked !== undefined) return { ok: true, binaryPath: wasmPath, cPath: wasmPath, backend: "wasm", ...irField };
   }
-  await mkdir(dirname(wasmPath), { recursive: true });
-  await writeFile(wasmPath, bytes);
+  yield* wait(mkdir(dirname(wasmPath), { recursive: true }));
+  yield* wait(writeFile(wasmPath, bytes));
   if (opts.backend === "wasm-native") {
     // The module, made native: translate it, then link the translation
     // with the runner. What the translator or the runner's host cannot
@@ -252,9 +274,9 @@ async function buildExecutable(entryPath: string, opts: CompileOptions, lowered:
     }
     if (!link) return { ok: true, binaryPath: wasmPath, cPath: wasmPath, backend: "wasm-native", ...irField };
     const nativeC = join(opts.outDir, `${stem}.c`);
-    await writeFile(nativeC, c);
-    await mkdir(dirname(opts.outPath), { recursive: true });
-    await compileWasmNative({ cPath: nativeC, outPath: opts.outPath, sanitize: opts.sanitize ?? false });
+    yield* wait(writeFile(nativeC, c));
+    yield* wait(mkdir(dirname(opts.outPath), { recursive: true }));
+    yield* wait(compileWasmNative({ cPath: nativeC, outPath: opts.outPath, sanitize: opts.sanitize ?? false }));
     return {
       ok: true,
       binaryPath: opts.outPath,

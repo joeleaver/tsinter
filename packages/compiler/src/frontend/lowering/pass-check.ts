@@ -118,7 +118,8 @@ export function describePass({ emit, result }: LoweredPass): Map<string, string>
     indexTargets: notedIndexTargets(emit),
     foundPairs: emit.recordFamilies.found,
     sharedTuples: [emit.tupleArms.found, emit.tupleArms.lost, emit.tupleArms.acted, emit.tupleArms.places],
-    liftedRefusals: [emit.refusalLifts.asked, emit.refusalLifts.used],
+    // (ruledOut ends the build with the phantom fields: phantom-lift.ts.)
+    liftedRefusals: [emit.refusalLifts.asked, emit.refusalLifts.used, emit.refusalLifts.ruledOut],
     ownModules: [emit.typeCtx.ownModules?.found, emit.typeCtx.ownModules?.foundFile],
     leftOutMembers: [emit.generics.losesAny(), emit.generics.leftOut],
     droppedVoid: emit.closedSlots?.voidParameters.found,

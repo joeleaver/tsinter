@@ -11718,6 +11718,58 @@ without is compiled exactly as before
 function or an argument in a JavaScript file is as before, so such a call
 there still stops when it runs.
 
+Instantiations that differ in a phantom field (amendment, GH #1166): an
+optional field typed by a type parameter, whose name nothing in the program
+writes (`interface Tag<V> { readonly kind: string; readonly ghost?: V }`),
+holds only `undefined`, in a program that is refused otherwise: only where
+everything else comes to nothing is it built once more with this
+(driver/kept-defaults-build.ts). All instantiations of its type are then one
+shape, and nothing is copied: values, identity, keys, JSON and printing are
+Node's, unless the program puts a property of that name on `Object.prototype`:
+the field then reads `undefined` and not the inherited value, as an optional
+field does in every program (GH #277). The name counts, not the type: a literal,
+an assignment, a class field, an exported variable, any type with a member of
+that name that is not such a field (`ghost: number`, `Record<keyof Tag, number>`), a name every object inherits
+(`toString`, `__proto__`, `__defineGetter__`),
+or a write by a key known at run time on an object that has the field, and the
+program is refused as before
+(frontend/types/phantom-fields.ts). So it is, with the messages it had, where a
+dynamic value could bring the key (frontend/types/phantom-crossings.ts):
+- the program can make a dynamic object with a key that its source does not
+  spell (JSON.parse, `o[k] = v`, `o.__proto__ = p`, `Object.setPrototypeOf`,
+  an index-signature record), and reads a dynamic value back as a type with such a record in it;
+- it can write such a key on a dynamic object that is there, and such a record
+  has gone into an `any` or `unknown`. One that is only the argument of `add`,
+  `has` or `delete` of a Set (the key of a Map's `get`, `set`, `has`, `delete`)
+  has not gone in, if the collection is a `const` made by `new Set` or `new Map`
+  and every mention of it is the receiver of such a call. The receiver has to
+  be that variable: the Set in `m.get("a")!.add(t)` may be handed out elsewhere.
+
+This asks whether the program can do so anywhere, not whether the value gets
+there, so it refuses some programs that would be right. Built with `--dynamic`,
+a program is refused as before too if some literal of it gives a declared member
+by a getter: such a record comes out empty through a dynamic `import()` (S178).
+
+A read of the field answers `undefined` at the type TypeScript declares. A
+finished program in which the field's own slot is met at a place that is not on
+the compiler's lists is refused as before too (frontend/lowering/phantom-slots.ts):
+`Object.entries` and `Object.values` of such a record, or a read by a key known
+at run time through a union of such records. So is `!` on the field
+(`t.ghost!.length`), where Node throws S119's TypeError.
+Where a type the field is declared as cannot be compiled
+(`number | Map<string, number>`), no read can answer at it. Such a field can be
+compared with `undefined` or `null`, asked for its `typeof`, made a text,
+printed, tested for truth, or given to an `any` or `unknown`. It can be the left
+side of `&&`, whose value can then be used like any other, if the type of the
+whole has a place for `undefined` and for each falsy value that another arm of a
+union can give there. It can be compared by `===` with a value, if both sides
+fit the type they are compared at. Where a cast takes
+an `||`, an `&&` or a sequence with it as a `string` or a `boolean`, as in
+`(t.ghost || other) as string`, it is a value of that type from there on; if the
+cast was wrong, `undefined` is held in that slot, as in every program (S119). A
+conditional or `||` that may give the field's value is held to the same uses.
+With any other use the program is refused as before.
+
 (b) **Every other flow copies, and a copy the program could observe is
 refused at compile time** (SC1090, "the slot would hold a COPY where
 JavaScript shares the object"): a write to a copied field through the copy

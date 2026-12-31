@@ -2,6 +2,7 @@
  * binding patterns and their targets, and jsval destructuring-assignment
  * chains. */
 import { unprovenName } from "../exprs/literal-key.js";
+import { phantomRead } from "../exprs/phantom-read.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING } from "../../../ir/nodes.js";
@@ -315,9 +316,10 @@ import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
   }
 
   export function bindPatternTarget(L: Lowerer, name: ts.BindingName,
-    value: IrExpr,
+    read: IrExpr,
     isLet: boolean,
     out: IrStmt[],): void {
+    const value = ts.isIdentifier(name) ? phantomRead(L, read, name.parent) : read;
     const loc = value.loc;
     if (ts.isIdentifier(name)) {
       // S125 / (K): a for-of loop binding or a `const` pattern's name on

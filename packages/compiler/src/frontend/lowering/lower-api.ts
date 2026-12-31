@@ -169,6 +169,10 @@ export interface LowerResult {
   /** Set on a module of the new forms' pair of rounds or of a later one
    * (lowering-rounds.ts). */
   newForms?: true;
+  /** A lowering of the program was refused and asked for the phantom fields: if
+   * the whole build comes to nothing, it is worth one with them
+   * (LowerOptions.phantomFields). */
+  asksPhantoms?: true;
   /** Set on a module that only a later lift gave (lowering-walks.ts), which an
    * engine must take. `older`: how many later lifts there were before the
    * newest that came on (LowerOptions.laterLifts). `driverSays`: the program
@@ -238,6 +242,9 @@ export interface LowerOptions {
    * added: the crossing, the kept defaults or a library's generic values
    * (lowering-rounds.ts). */
   newForms?: boolean;
+  /** Every lowering has the phantom fields on: the last whole build of a program
+   * that comes to nothing without them (lowering-rounds.ts). */
+  phantomFields?: boolean;
   /** Left out, lists under a tuple type are not compiled. */
   tupleLists?: TupleLists;
   /** GH #1001: does the backend make the same choices for both modules, of

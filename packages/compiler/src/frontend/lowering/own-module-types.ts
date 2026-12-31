@@ -41,7 +41,11 @@
  *    Nor does "read of a tested list" give a type a form: it lowers a read in
  *    a body, or in the literal's own members, off the list a name already
  *    holds (isarray-static-read.ts), and maps no type but the index's and the
- *    slot's.
+ *    slot's. "phantom field" gives a field of a record another slot, inside the
+ *    walk over the record's members (types/record-type.ts): the refusal of a
+ *    foreign type literal is made before that walk. It is on in all rounds of a
+ *    build or in none; and what asks for it is a lowering refused at its end, so
+ *    where the first stops, a later round with the types on asks.
  *    Closed slots and record families (last-step.ts) have none either: a slot
  *    is for a member of an interface the program owns (types/sole-member.ts),
  *    a family joins records that have a form, and both leave the form of any

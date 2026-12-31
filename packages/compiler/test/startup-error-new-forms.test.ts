@@ -30,6 +30,10 @@ console.log(g().a);`, /^SC2002 .*'a' is not a declared field of the source/m],
   ["class instance as its structure", `class Host { get(f: string): number { return f.length; } }
 const use = (o: { get(f: string): number }): number => o.get("abc");
 console.log(use(new Host()));`, /^SC2002 .*got 'Host'/m],
+  ["phantom field", `interface Tag<V = unknown> { readonly kind: string; readonly ghost?: V }
+const N: Tag<number> = { kind: "n" }, B: Tag<boolean> = { kind: "b" };
+const f = (g: Tag<number | boolean>): boolean => g === N || g === B;
+console.log(f(N), f(B));`, /^SC(1043|1090|2002) /m],
   // Never asked for: it is on only where another form is.
   ["read of a tested list", `interface A { n: number }
 interface B { s: string }

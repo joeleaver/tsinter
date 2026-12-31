@@ -17,6 +17,7 @@ import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { lowerBigBinary } from "../lower-bigint.js";
 import { lowerLooseNullCompare } from "./comparisons.js";
 import { evaluateArgsFirst, afterArgs } from "./operands.js";
+import { slotOfAnswer } from "./phantom-read.js";
 import { ensureConcatString } from "./to-string.js";
 import { undefPlusGuard } from "./undef-values.js";
 import { lowerUnionEquality } from "./union-equality.js";
@@ -152,6 +153,8 @@ export function lowerStaticBinary(
         // JS strict equality of the ARM values (union-equality.ts).
         const equal = lowerUnionEquality(L, [expr.left, left], [expr.right, right], negated, loc);
         if (equal !== null) return equal;
+        const [l, r] = [slotOfAnswer(left), slotOfAnswer(right)];
+        if (l !== null || r !== null) return lowerStaticBinary(L, expr, op, loc, l ?? left, r ?? right);
         L.unsupported(
           "SC1090",
           expr,

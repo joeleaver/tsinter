@@ -32,6 +32,7 @@ import { recordKeyResultOk, checkedDynKeyGet } from "./keyed-reads.js";
 import { arrayUnionAt, arrayUnionLength } from "./array-union.js";
 import { chainPending } from "./optional-chain.js";
 import { assertedRecvGuardFor } from "./narrowing.js";
+import { phantomArmRead, phantomDeclared, type PhantomDeclared } from "./phantom-read.js";
 
 /** `this.<m>` as the whole initializer of a field of a class in a compiled
  * npm package's JavaScript (drizzle's `$default = this.$defaultFn`). */
@@ -318,6 +319,12 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
    * `null` alone is stored as the null/undefined union — unionArmReads).
    * An arm of `ruledOut` (armsRuledOut) is not asked: a value of one that
    * reaches the read stops by name (unionArmReads).
+   * A phantom field's arm answers what the checker declares there, and not
+   * its slot, which has no more than undefined (phantom-read.ts); each arm's
+   * read then gives undefined at the join (unionArmReads). Where that has no
+   * representation, or none beside the other arms' answers, the arm answers
+   * undefined alone, and its read is marked: what may be done with the value
+   * is for the search of the finished module (../phantom-slots.ts).
    * Returns null when any arm cannot answer — the caller owns the fence
    * message. The caller (the property/element dispatch) maybeNarrows. */
   export function lowerUnionKeyedRead(L: Lowerer, expr: ts.Expression,
@@ -326,9 +333,21 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     key: IrExpr,
     literalField: string | null,
     ruledOut: ReadonlySet<IrType> | null = null,): IrExpr | null {
-    const def = L.unions.get(unionId);
-    if (!def) return null;
+    if (!L.unions.get(unionId)) return null;
+    const phantom: PhantomDeclared = literalField === null ? { kind: "no phantom" } : phantomDeclared(L, expr, [literalField]);
+    if (phantom.kind === "types") {
+      const read = joinedKeyedRead(L, expr, unionId, value, key, literalField, ruledOut, phantom);
+      if (read !== null) return read;
+    }
+    return joinedKeyedRead(L, expr, unionId, value, key, literalField, ruledOut, phantom.kind === "types" ? { kind: "no type" } : phantom);
+  }
+
+/** lowerUnionKeyedRead, with the arms of a phantom field answering what
+ * `phantom` says. */
+function joinedKeyedRead(L: Lowerer, expr: ts.Expression, unionId: string, value: IrExpr, key: IrExpr, literalField: string | null, ruledOut: ReadonlySet<IrType> | null, phantom: PhantomDeclared): IrExpr | null {
+    const def = L.unions.get(unionId)!;
     const arms = ruledOut === null ? def.arms : def.arms.filter((a) => !ruledOut.has(a));
+    const phantoms = phantom.kind === "no phantom" ? null : phantom.kind === "types" ? [UNDEFINED_T, ...phantom.types] : [UNDEFINED_T];
     // Pass 1: per-arm declared answers, joined into the result type.
     const joinArms: IrType[] = [];
     const seen = new Set<string>();
@@ -361,7 +380,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       const declared =
         literalField !== null ? shape.fields.find((f) => f.name === literalField)?.type : undefined;
       if (declared) {
-        if (!pushAnswer(declared)) return null;
+        if (!(phantoms ?? [declared]).every(pushAnswer)) return null;
         continue;
       }
       // Runtime keys can reach the declared fields through the keyed-read
@@ -419,6 +438,10 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       const declared =
         literalField !== null ? shape.fields.find((f) => f.name === literalField)?.type : undefined;
       if (declared) {
+        if (phantoms !== null) {
+          retags = true;
+          continue;
+        }
         if (!surfaces(declared)) {
           if (declared.kind !== "union" || type.kind !== "union") return null;
           retags = true;
@@ -431,9 +454,9 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     if (ruledOut !== null) {
       if (literalField === null || !ts.isPropertyAccessExpression(expr)) return null;
       const checked = { ref: expr.expression.getText(), assumed: L.checker.typeToString(L.typeOf(expr.expression)) };
-      return unionArmReads(L, unionId, value, literalField, type, locOf(expr), { ruledOut, checked });
+      return unionArmReads(L, unionId, value, literalField, type, phantom, locOf(expr), { ruledOut, checked });
     }
-    if (retags && literalField !== null) return unionArmReads(L, unionId, value, literalField, type, locOf(expr));
+    if (retags && literalField !== null) return unionArmReads(L, unionId, value, literalField, type, phantom, locOf(expr));
     return { kind: "unionKeyGet", unionId, key, value, type, loc: locOf(expr) };
   }
 
@@ -486,13 +509,15 @@ function memberMayBeUndefined(L: Lowerer, expr: ts.Expression, arms: readonly Ir
  * keyed read. With `narrowed`, only the arms the checker left are read, and
  * the last of them through a checked bridge (ir/checked-narrowing.ts): the
  * checker can be wrong (a cast, a write inside a called function), and a
- * value of an arm it ruled out stops the program by name there. */
+ * value of an arm it ruled out stops the program by name there. `phantom`:
+ * what the field is declared as where it is a phantom. */
 function unionArmReads(
   L: Lowerer,
   unionId: string,
   value: IrExpr,
   field: string,
   type: IrType,
+  phantom: PhantomDeclared,
   loc: SrcLoc,
   narrowed: { ruledOut: ReadonlySet<IrType>; checked: CheckedNarrowing } | null = null,
 ): IrExpr | null {
@@ -508,7 +533,7 @@ function unionArmReads(
       const read: IrExpr = declared
         ? { kind: "recordGet", obj, shapeId, field, type: declared, loc }
         : { kind: "recordKeyGet", obj, shapeId, key: { kind: "strLit", value: field, type: STRING, loc }, overflowOnly: true, type, loc };
-      const answer = L.coerceToExpected(read, type);
+      const answer = L.coerceToExpected(declared ? phantomArmRead(L, read, phantom, type) : read, type);
       if (!typeEquals(answer.type, type)) return null;
       result = result === null ? answer : {
         kind: "ternary",

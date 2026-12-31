@@ -369,10 +369,11 @@ f([{ name: "a", seats: new Map() }]);` },
   hear("its-field-used", `if (typeof e !== "string" && e !== null && e !== undefined) names.push(e.tones === undefined ? "none" : "some");`, `tried(() => hear([a, b]));`, { read: "dynamic" }),
   hear("passed-on", `if (typeof e !== "string" && e !== null && e !== undefined) names.push(((t: Talk): string => t.event)(e));`, `tried(() => hear([a, b]));`, { refuses: /SC1090/ }),
 ]);
-/* With a type of its own for each definition the form is not enough: the list
- * of them is still refused, for the types it joins (GH #1166). */
-rows("definitions of several types are refused as before", [
-  { id: "definitions-of-several-types", refuses: /SC1043/, refusesText: /comparing non-number, non-string values/, src: crops("several") },
+/* With a type of its own for each definition this form is not enough: the list
+ * joins types that differ in a field nothing writes, which takes the form for
+ * those too (GH #1166). Beside another reason to refuse, it stays refused. */
+rows("definitions of several types", [
+  { id: "definitions-of-several-types", read: "typed", src: crops("several") },
   { id: "definitions-beside-a-record-family", refuses: /SC1090/, refusesText: /the slot would hold a COPY where JavaScript shares the object/, src: `interface Small { w: number }
 interface Large { w: number; s?: string }
 const small: Small = { w: 1 };

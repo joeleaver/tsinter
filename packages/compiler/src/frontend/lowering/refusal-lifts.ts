@@ -14,8 +14,8 @@
  * rounds and why they are in that order). A program that meets no such use is
  * lowered as if there were no lifts.
  *
- * ONE LIFT IS ON FOR A WHOLE BUILD OR NOT AT ALL: "list under a tuple type"
- * (GH #1318). Without it such a use is not always refused. `list[0]` lowers to
+ * TWO LIFTS ARE ON FOR A WHOLE BUILD OR NOT AT ALL. "phantom field" is one (the
+ * list below). The other is "list under a tuple type" (GH #1318). Without it such a use is not always refused. `list[0]` lowers to
  * IR that is not valid, which only the validator finds, after the lowering;
  * `list.length` is compiled, to the type's length (GH #1385). So the lowering
  * goes on as if the use were fine: a walk of the rounds that meets one can still
@@ -52,6 +52,7 @@
  *
  * Where a refusal in JavaScript stops only the statement that runs it, the
  * module builds, and so nothing is lifted there. */
+import type { PhantomScan } from "../types/phantom-fields.js";
 
 import { locOf } from "../program.js";
 import type * as ts from "../ts7/adapter.js";
@@ -100,6 +101,12 @@ export type Lift =
    * `Array.isArray(xs)`: read off the typed list, not off its dynamic view
    * (isarray-static-read.ts). Never asked for (see above). */
   | "read of a tested list"
+  /** An optional field typed by a type parameter that nothing writes (GH
+   * #1166, ../types/phantom-fields.ts): one slot in every instantiation of its
+   * type. Asked for by a refused lowering with two shapes that differ in
+   * nothing else (phantom-lift.ts), and on only in one more build of a program
+   * that has none without it (driver/kept-defaults-build.ts). */
+  | "phantom field"
   /** `list.includes(x)` and `indexOf(x)` for a dynamic `x` (GH #1321,
    * containers/dyn-needle-search.ts). It has the items cross into dynamic
    * code and compares them there, which S125 judges the whole program by. */
@@ -132,8 +139,13 @@ export class RefusalLifts {
    * program in memory. */
   private readonly places = new Map<Lift, Map<string, SrcLoc>>();
 
-  /** `on`: the refusals lifted. */
-  constructor(private readonly on: readonly Lift[] = []) {}
+  /** A module of this lowering was refused for its phantom fields
+   * (phantom-lift.ts). */
+  ruledOut = false;
+
+  /** `on`: the refusals lifted. `phantoms`: the program's phantom fields; the
+   * lift for them is neither made nor asked for without. */
+  constructor(private readonly on: readonly Lift[] = [], readonly phantoms: PhantomScan | null = null) {}
 
   /** Is the use to be compiled? If not, it is to be refused as ever. `at`: what
    * the refusal will name, or all that it may; left out where there is none (the
