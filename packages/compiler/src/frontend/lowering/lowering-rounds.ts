@@ -47,9 +47,11 @@
  *
  * COST: with n later lifts asked for, a refused program takes at most n + 1
  * walks of six rounds, one that builds at most 2n: 12 and 12 lowerings for one
- * lift, 24 and 36 for three, 36 and 60 for five. A walk takes nothing over from
+ * lift, 30 and 48 for the four there are. A walk takes nothing over from
  * another: it lowers each of its rounds itself, and stops its first one early
- * itself. Only a program that the first walk refuses pays for any of it.
+ * itself. Only a program that the first walk refuses pays for any of it. That
+ * is one build: where the module of a later lift fails, the program is built
+ * again with at least one of them fewer (below).
  *
  * WHAT A ROUND LEAVES FOR THE NEXT. The passes keep some answers in module-level
  * tables (types/pass-memory.ts WalkTable), such as the types too large to map.
