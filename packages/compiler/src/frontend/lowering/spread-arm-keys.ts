@@ -37,7 +37,8 @@ function isSpread(e: IrExpr): boolean {
   return built.kind === "jsOp" && built.op === "objSpread";
 }
 
-/** The exit of a spread literal into a record type. */
+/** The exit of a spread literal into a record type, or into a union with one:
+ * an object takes the record's place in it. */
 const isSpreadExit = (e: IrExpr): e is IrExpr & { kind: "jsExit" | "dynCheck" } => (e.kind === "jsExit" || e.kind === "dynCheck") && isSpread(e.value);
 
 /** Is a value `e` may answer a spread literal's exit? */
@@ -45,13 +46,15 @@ function answersSpread(e: IrExpr): boolean {
   if (e.kind === "ternary") return answersSpread(e.then) || answersSpread(e.else_);
   if (e.kind === "seqExpr") return answersSpread(e.result);
   if (e.kind === "nullish" || e.kind === "orDefault") return unitArms(e.left) === 1 && (answersSpread(e.left) || answersSpread(e.right));
-  return isSpreadExit(e.kind === "unionWrap" ? e.value : e);
+  return isSpreadExit(e);
 }
 
 /** How many arms of the `?:` `e` are null or undefined, where each of its arms
- * is a unit or a record put into the union there; NaN where one is not. */
+ * is a unit, a record put into the union there, or a spread's exit into it; NaN
+ * where one is not. */
 function unitArms(e: IrExpr): number {
   if (e.kind === "ternary") return unitArms(e.then) + unitArms(e.else_);
+  if (isSpreadExit(e)) return 0;
   if (e.kind !== "unionWrap") return NaN;
   return e.value.kind === "unitLit" ? 1 : e.value.type.kind === "record" ? 0 : NaN;
 }
@@ -71,7 +74,7 @@ function intoArms(copy: Copy, e: IrExpr): IrExpr {
 
 function withDefault(left: IrExpr, put: Put, right: IrExpr, type: IrType): IrExpr {
   if (left.kind === "ternary") return { ...left, then: withDefault(left.then, put, right, type), else_: withDefault(left.else_, put, right, type), type };
-  const { value } = left as IrExpr & { kind: "unionWrap" };
+  const value = left.kind === "unionWrap" ? left.value : left;
   return put(value.kind === "unitLit" ? right : value);
 }
 
