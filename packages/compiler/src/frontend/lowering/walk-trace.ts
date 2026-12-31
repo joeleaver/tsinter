@@ -15,16 +15,31 @@
  *   lacked;
  *   the lifts it lacked (RefusalLifts.lacks) with the places, and those that
  *   were asked for without a refusal of a round there: not needed, or not known
- *   to be (asked for by the step, or, marked so, without a place). */
+ *   to be (asked for by the step, or, marked so, without a place).
+ *
+ * TSINTER_CHECK_WALKS=1: each walk that is not made because the lift it would
+ * leave out has shown that it is needed (lift-evidence.ts) is made all the same,
+ * and dropped. If the program builds without the lift, so that another set of
+ * lifts would have won, a line "[walks-check]" on stderr says so. The program
+ * that is built stays the same. With the trace on too, those walks have lines. */
 import type * as ts from "../ts7/adapter.js";
 import type { SrcLoc } from "../../ir/nodes.js";
 import type { Switch } from "./lowering-rounds.js";
-import type { RoundSeen } from "./lowering-walks.js";
+import type { RoundSeen, WalksOptions } from "./lowering-walks.js";
 import type { Lift } from "./refusal-lifts.js";
 
 /** Told when a walk ends, how, with all that its lowerings asked for, those of
  * the step included. */
 type EndOfWalk = (seen: readonly RoundSeen[], outcome: "built" | "refused" | "threw", asked: ReadonlySet<Switch>) => void;
+
+/** The check (above), told of a lift that stayed on, the lifts on with it, and
+ * whether the program builds without it; null where it is off. */
+export function walkCheck(): NonNullable<WalksOptions["check"]> | null {
+  if (process.env.TSINTER_CHECK_WALKS !== "1") return null;
+  return (lift, on, builds) => {
+    if (builds) process.stderr.write(`[walks-check] builds without a lift that was held to be needed: ${lift}; on: ${listed([...on])}\n`);
+  };
+}
 
 const ms = (n: number): string => `${Math.round(n)} ms`;
 const listed = (all: readonly string[]): string => all.join("; ") || "none";

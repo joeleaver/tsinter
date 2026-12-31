@@ -24,6 +24,7 @@ import { type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, F6
 import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { locOf } from "../../program.js";
 import type { Lowerer } from "../lowerer.js";
+import { compiledBy } from "../lift-evidence.js";
 import type { Lift } from "../refusal-lifts.js";
 import { isBuiltinCallback } from "../builtins/builtin-callbacks.js";
 import { bodyReadsArguments } from "../calls/lambdas.js";
@@ -156,6 +157,7 @@ export function mapIntoTuple(L: Lowerer, target: ts.TypeNode, list: IrExpr): IrE
   if (!mayHavePositions(L, targetTs, fill.count) || !L.refusalLifts.takes(LIFT, placesOf(target.parent))) return null;
   const type = L.mapTypeOf(targetTs);
   if (type === null || !fits(L, fill.count, list.type.elem, type)) return null;
+  compiledBy(L, LIFT, placesOf(target.parent));
   // The calls take the place of the list.
   const at = L.ctx.locals.findIndex((l) => l.id === fill.list);
   if (at >= 0) L.ctx.locals.splice(at, 1);

@@ -8,6 +8,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, type IrExpr, type IrStmt, type IrType, STRING, type SrcLoc, UNDEFINED_T, isCallableShape, isUnitType } from "../../../ir/nodes.js";
 import { programUsesSymbols } from "../objmodel/keys.js";
 import { orderedPresence } from "../record-order/key-walk.js";
+import { compiledBy } from "../lift-evidence.js";
 import type { Lift } from "../refusal-lifts.js";
 import { plainFieldPresent } from "./holes.js";
 import { keyText } from "./literal-key.js";
@@ -83,6 +84,7 @@ export function lowerKeyInFixedRecord(L: Lowerer, expr: ts.BinaryExpression, loc
   if (!isFixedRecord(L, recv.type)) return null;
   const thrower = key.type.kind === "dyn" && mayHoldSlotUndef(recv);
   const shape = L.shapes.get(recv.type.shapeId)!;
+  compiledBy(L, LIFT, [expr.left]);
   const has = (r: IrExpr, k: IrExpr): IrExpr => otherKeyIn(L, r, shape, keyText(L, k, expr.left, loc), (read) => fieldPresent(L, read, loc), loc, true);
   return heldFirst(L, key, [recv], "%rkk", loc, (k) => {
     if (!thrower) return has(recv, k);

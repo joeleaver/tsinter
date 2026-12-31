@@ -243,8 +243,9 @@ export const lwProgramPart = {
       const shape = this.shapes.get(shapeId);
       return shape !== undefined && isDualMember(shape, field);
     };
-    const r = withGetterFields(this.typeCtx.dualMembers?.any === true ? isGetter : null, spellsGetter(this.moduleOrder.length > 0 ? this.moduleOrder : [this.entry]), () =>
+    const lowered = withGetterFields(this.typeCtx.dualMembers?.any === true ? isGetter : null, spellsGetter(this.moduleOrder.length > 0 ? this.moduleOrder : [this.entry]), () =>
       withCheckedNarrowings(this.classUnionChecks ? (id) => this.unions.get(id)?.arms : null, () => this.lowerProgram()));
+    const r = this.lifted.size === 0 ? lowered : { ...lowered, lifted: this.lifted };
     // Assert mode's counts (the instance that marks); the overlay alone
     // reports its own (LowerResult.narrowingOverlay).
     const na = this.narrowingAssert;

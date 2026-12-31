@@ -26,6 +26,7 @@ import type {
   IrExpr,
   IrLocal,
   IrType,
+  SrcLoc,
 } from "../../ir/nodes.js";
 import {
   type StartupCrash,
@@ -50,7 +51,7 @@ import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
 import { KeptDefaults } from "./keep-default.js";
 import { MissingTests } from "./missing-tests.js";
-import { RefusalLifts } from "./refusal-lifts.js";
+import { type Lift, RefusalLifts } from "./refusal-lifts.js";
 import { MapFills } from "./containers/map-fills.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
@@ -129,6 +130,8 @@ export class Lowerer extends LowererTypeState {
   readonly besideRecord = new WeakMap<object, IrType>();
   /** LowererMode.refusalLifts. */
   readonly refusalLifts: RefusalLifts;
+  /** Where this pass compiled a use through one (lift-evidence.ts). */
+  readonly lifted = new Map<Lift, readonly SrcLoc[]>();
   /** A spread of a converted list was lifted (width-copies.ts). */
   listsConverted = false;
   /** The `map` results of a certain length (GH #1318). */

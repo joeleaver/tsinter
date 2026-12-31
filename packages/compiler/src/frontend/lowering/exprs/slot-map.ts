@@ -39,6 +39,7 @@ import { type IrExpr, type IrType, type SrcLoc, BOOL, JSVAL, isUnitType, typeEqu
 import { isJsSourceFile } from "../../program.js";
 import { isConstAssertionTypeNode } from "../../types/const-assertion.js";
 import type { Lowerer } from "../lowerer.js";
+import { compiledBy } from "../lift-evidence.js";
 import type { Lift } from "../refusal-lifts.js";
 import { spreadsIn } from "../width-copy-tables.js";
 import { bindOnce } from "./operands.js";
@@ -112,6 +113,12 @@ export interface SlotValue {
  * map: `own` with the map in place of its records, or the dynamic type. Null
  * when `own` stands. The caller converts the values to it. */
 export function slotMapType(L: Lowerer, expr: ts.Expression, own: IrType | null, values: readonly SlotValue[]): IrType | null {
+  const type = mapInPlace(L, expr, own, values);
+  if (type !== null) compiledBy(L, LIFT, valuesOf(expr));
+  return type;
+}
+
+function mapInPlace(L: Lowerer, expr: ts.Expression, own: IrType | null, values: readonly SlotValue[]): IrType | null {
   if ((own?.kind !== "record" && own?.kind !== "union") || L.slots.size === 0) return null;
   const filled = slotOf(L, expr);
   if (filled === null) return null;

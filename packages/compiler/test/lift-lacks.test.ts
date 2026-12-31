@@ -3,7 +3,8 @@
  * one program per lift that is refused for want of it. Not here: "type inside a
  * NoInfer", "list of Sets or Maps" and "module implemented by a file", asked for
  * without a place, "read of a tested list", never asked for, and "list under a
- * tuple type", whose use gives invalid IR and no refusal. */
+ * tuple type", whose use gives invalid IR and no refusal. And which lifts are not
+ * left out to see whether they are needed (lowering/lift-evidence.ts). */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -71,4 +72,19 @@ test("one that is asked for where nothing is refused is not lacked, and a walk h
 
 test("off, nothing is printed", () => {
   expect(traced(KEY, "")).toEqual([]);
+}, 60_000);
+
+/** The lifts each walk had on, by their first words. */
+const walks = (src: string): string[] => traced(src).map((l) => part(l, "on").split("; ").map((lift) => lift.split(" ")[0]).join(" "));
+const SEARCH = `const L = ["a", "b"];\nconst has = (x: any): boolean => L.includes(x);\nconsole.log(has("a"));\n`;
+const FILL = `type P2 = [number, number];\nconst t: P2 = [1, 2];\nconst u = t.map((x) => x * 2) as P2;\nconsole.log(u);\n`;
+
+test("lifts that compiled what was refused without them are not left out", () => {
+  expect(walks(KEY + SEARCH + KEYS + FILL)).toEqual(["none", "search keys map run-time"]);
+  // Two instances of a generic function: the one that needs the lift tells.
+  expect(walks(`const has = <T extends object>(r: T, k: string): boolean => k in r;\nconst m: Record<string, number> = { z: 1 };\nconsole.log(has({ a: 1 }, "a"), has(m, "z"));\n${FILL}`)).toEqual(["none", "map run-time"]);
+}, 60_000);
+
+test("one with no such place is", () => {
+  expect(walks(`const xs: NoInfer<number[]> = [1];\nxs.push(2);\nconsole.log(xs.length);\n${KEY}${FILL}`)).toEqual(["none", "type map run-time", "map run-time"]);
 }, 60_000);

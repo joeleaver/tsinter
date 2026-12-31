@@ -80,7 +80,8 @@
  * takes at most n + 1 walks one by one, one that builds at most 2n: 24 rounds for
  * one lift, 48 and 72 for three, 72 and 120 for five, against 12 without. All that
  * a walk lacks come on together first: a program whose first walk names all n
- * takes n + 2, and one that this way refuses the walks it took more. Rounds that
+ * takes 2 where each has shown that it is needed (lift-evidence.ts), and one more
+ * for each that has not. One that this way refuses takes the walks it took more. Rounds that
  * would repeat an earlier one are left out (below), so most programs take far
  * fewer. A walk takes nothing over from another. Building again is the
  * driver's, and multiplies this (driver/kept-defaults-build.ts).
@@ -289,7 +290,7 @@ import { type Lift, RefusalLifts } from "./refusal-lifts.js";
 import { broken, type Ended, repeats } from "./round-outcome.js";
 import { type AllSteps, stepAfter, type StepLowerings, type StepsMade, toldOf } from "./round-steps.js";
 import { programStdlibFiles } from "./stdlib-files.js";
-import { walkTrace } from "./walk-trace.js";
+import { walkCheck, walkTrace } from "./walk-trace.js";
 
 const OWN_TYPES = "types of own modules";
 const FILE_TYPES = "types of modules that a file implements";
@@ -605,7 +606,7 @@ export function lowerInRounds(
       settingsBy.set(result, settings);
       const says = noted(on, settings);
       const refused = result.module === null;
-      saw({ end: refused ? "refused" : "built", refusals: refused ? result.diagnostics.length : 0, asked: says.asked, ...(refused ? settings.refusalLifts.lacks(result.diagnostics) : nothingLacked()) });
+      saw({ end: refused ? "refused" : "built", refusals: refused ? result.diagnostics.length : 0, asked: says.asked, ...(refused ? settings.refusalLifts.lacks(result.diagnostics) : nothingLacked()), evidence: settings.refusalLifts.evidenceOf(result) });
       return { result, ...says };
     }, options.dynamic === true, options.newForms === false || (options.startupCrash ?? null) !== null, noFiles);
     // Below every round is refused, and none has run again for what to say.
@@ -664,10 +665,12 @@ export function lowerInRounds(
     }
   };
 
+  const check = walkCheck();
   // (Where the step has to wait, the walks after it do.)
   const { built, refusal } = tryWalks(rounds.length, LATER.slice(0, options.laterLifts), from, walk, {
     further: mayStep,
     together: options.liftsTogether !== false,
+    ...(check !== null ? { check } : {}),
     heard: (asked) => {
       if (lists !== undefined && asked.has(LISTS)) lists.asked = true;
       asksPhantoms ||= asked.has(PHANTOM);

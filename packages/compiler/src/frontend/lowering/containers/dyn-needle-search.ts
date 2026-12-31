@@ -13,6 +13,7 @@ import { holeFenceStmt } from "../exprs/holes.js";
 import { undefinedAsAbsent } from "../exprs/undef-values.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { countedForLoop } from "./loop-builders.js";
+import { compiledBy } from "../lift-evidence.js";
 import type { Lift } from "../refusal-lifts.js";
 import { BOOL, DYN, F64, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, typeEquals, typeKey } from "../../../ir/nodes.js";
 
@@ -152,5 +153,6 @@ export function lowerDynNeedleSearch(L: Lowerer, call: ts.CallExpression, name: 
   }
   const found = x.type.kind === "dyn" ? dynNeedleSearch(L, name, receiver, elem, x, from, typed, call, loc) : null;
   if (found === null && from !== null) refuseFromIndex(L, call, name);
+  if (found !== null && (fromNode !== undefined || elem.kind !== "union")) compiledBy(L, LIFT, [fromNode === undefined ? call.arguments[0]! : call]);
   return found;
 }
