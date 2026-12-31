@@ -15,7 +15,12 @@
  *     together, lowering-walks.ts: where it fails, the first analysis is made
  *     again with the lifts one by one, and that one goes by this rule.)
  *   - What only wasm-native refuses (its translator, its host, a target it is
- *     not ported to, a failed link), of any program. */
+ *     not ported to, a failed link), of any program.
+ *
+ * ASKED FOR MORE than compile() does: a form that only code no one reaches has
+ * makes the analysis of a refused program go on to a further whole build that
+ * compile() does not make. It costs time, and should it give the program, that
+ * is reported clean though compile() refuses it (none is known). */
 
 import { provenanceSources } from "../frontend/provenance-registry.js";
 import type { LowerOptions, LowerResult, TupleLists } from "../frontend/lowering/lower-api.js";
