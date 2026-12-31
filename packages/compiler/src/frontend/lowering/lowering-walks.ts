@@ -35,6 +35,10 @@
  * Where a module of a. fails after the lowering, the driver has the program
  * built again one by one (LowerOptions.liftsTogether), and that is the answer:
  * so no text is ever of a module that a. alone gave.
+ * A rule of the phantom fields that refuses a module (lowering-rounds.ts) ends the
+ * way whose walk it was: no walk comes after that one. One by one, the program
+ * gets no module then, or keeps the one it has. Together, whatever a. and b. had
+ * is dropped, and 2 and 3 run: only their own walks end them.
  * What a. can change is which lifts stay on. A lift that only code asks for that
  * refuses nothing does not come on. One by one it does: it stays on where two such
  * can only go together, and the program stays refused where it does harm.
@@ -95,6 +99,7 @@ import { startWalkMemory } from "../types/pass-memory.js";
 import { lowerAgain } from "../lib-host.js";
 import type { LowerResult } from "./lower-api.js";
 import type { Switch } from "./lowering-rounds.js";
+import { PhantomsRuledOut } from "./phantom-lift.js";
 import type { Lift, LiftPlaces } from "./refusal-lifts.js";
 
 /** The lifts whose walks have no say in what a refused program says (the
@@ -140,11 +145,15 @@ export interface Walked {
   /** What a program refused in all of it says; it can throw. The first round may
    * have to run once more for it. */
   readonly refusal: () => LowerResult;
+  /** Has a rule refused a module in it, after which no walk is to come (the
+   * header)? To be asked once `refusal` has been. */
+  readonly ruledOut?: () => boolean;
 }
 
 /** One walk from round number `first` on, with the later lifts `on` in every
- * lowering. It tells `note` what each lowering asked for. */
-export type RunWalk = (on: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void) => Walked;
+ * lowering. It tells `note` what each lowering asked for. `together`: it is made
+ * for the way that brings lifts on together (for the trace). */
+export type RunWalk = (on: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void, together: boolean) => Walked;
 
 /** Does a number that says where to go on (LowerResult.nextRound) name a round,
  * and not the end of a walk? `rounds`: how many a walk has. */
@@ -200,6 +209,8 @@ interface Made {
   readonly asked: ReadonlySet<Switch>;
   /** What it says, if it is refused and has a say (UNHEARD). */
   readonly says: (() => LowerResult) | null;
+  /** Walked.ruledOut. */
+  readonly ends: boolean;
 }
 
 /** What is given: a walk that built, and the later lifts that had come on before
@@ -228,46 +239,49 @@ export function tryWalks(rounds: number, later: readonly Lift[], from: number, r
   const perWalk = rounds + 1;
   const bitsOf = (met: ReadonlySet<Switch>): number => later.reduce((bits, lift, i) => (met.has(lift) ? bits | (1 << i) : bits), 0);
 
-  const walk = (lifts: number, first: number, note: (met: ReadonlySet<Switch>) => void): Walked => {
+  const walk = (lifts: number, first: number, note: (met: ReadonlySet<Switch>) => void, joint: boolean): Walked => {
     if (lifts !== 0) startWalkMemory();
-    const tried = run(later.filter((_, i) => within(1 << i, lifts)), first, note);
+    const tried = run(later.filter((_, i) => within(1 << i, lifts)), first, note, joint);
     if (tried.built === null || lifts === 0) return tried;
     const next = tried.built.nextRound;
     return { ...tried, built: { ...tried.built, lift: { older: newest(lifts), driverSays: false }, ...(next !== undefined ? { nextRound: lifts * perWalk + next } : {}) } };
   };
-  if (from > 1) return walk(Math.floor(from / perWalk), from % perWalk, heard);
+  if (from > 1) return walk(Math.floor(from / perWalk), from % perWalk, heard, false);
 
   const askedFirst = new Set<Switch>();
   const first = walk(0, 1, (met) => {
     for (const s of met) askedFirst.add(s);
     heard(met);
-  });
+  }, together);
   if (first.built !== null || bitsOf(askedFirst) === 0 || !further) return first;
   const refusal = settledNow(first.refusal);
 
   /** The walks made from the first round on, by their lifts: all that are
    * refused, and the one that may be given. Nothing but its lifts tells one from
    * another (the header). */
-  const made = new Map<number, Made>([[0, { tried: first, asked: askedFirst, says: refusal }]]);
-  const walkWith = (lifts: number): Made => {
+  const made = new Map<number, Made>([[0, { tried: first, asked: askedFirst, says: refusal, ends: first.ruledOut?.() === true }]]);
+  const walkWith = (lifts: number, joint: boolean): Made => {
     const before = made.get(lifts);
     if (before !== undefined) return before;
     const asked = new Set<Switch>();
     let tried: Walked | null = null;
+    let threwByRule = false;
     // Null: the host imports stay those of the module there is.
     lowerAgain(() => {
       try {
         tried = walk(lifts, 1, (met) => {
           for (const s of met) asked.add(s);
-        });
+        }, joint);
         return tried.built;
-      } catch {
+      } catch (error) {
+        threwByRule = error instanceof PhantomsRuledOut;
         return null;
       }
     });
     const ended = tried as Walked | null;
     const unheard = later.some((lift, i) => within(1 << i, lifts) && UNHEARD.includes(lift));
-    const one: Made = { tried: ended, asked, says: ended === null || ended.built !== null || unheard ? null : settledNow(ended.refusal) };
+    const says = ended === null || ended.built !== null || unheard ? null : settledNow(ended.refusal);
+    const one: Made = { tried: ended, asked, says, ends: threwByRule || ended?.ruledOut?.() === true };
     made.set(lifts, one);
     return one;
   };
@@ -276,14 +290,18 @@ export function tryWalks(rounds: number, later: readonly Lift[], from: number, r
   /** `best`, which has `came` on, in the order they came on, without the lifts
    * that it builds without: all but the last one, the oldest first. If not
    * `keepsLast`, that one is the last that has to stay, and those after it go
-   * before the others are tried. `each` is told of the walks. */
-  const leaveOut = (best: Given["walk"], came: readonly number[], keepsLast: boolean, each: (one: Made) => void = () => {}): Given => {
+   * before the others are tried. `each` is told of the walks. After one that
+   * ends the way (Made.ends) there is none, and the lifts left stay on. */
+  const leaveOut = (best: Given["walk"], came: readonly number[], keepsLast: boolean, each: (one: Made) => void): Given => {
     const cameOn = came.reduce((bits, lift) => bits | lift, 0);
     let on = cameOn;
     let given = best;
+    let over = made.get(on)!.ends;
     const goes = (lift: number): boolean => {
-      const one = walkWith(on & ~lift);
+      if (over) return false;
+      const one = walkWith(on & ~lift, !keepsLast);
       each(one);
+      over = one.ends;
       const without = builtBy(one);
       if (without === null) return false;
       // (Its module is not needed any more.)
@@ -300,25 +318,33 @@ export function tryWalks(rounds: number, later: readonly Lift[], from: number, r
     return { walk: given, cameOn };
   };
 
-  /** The way of a. and b. Null where it builds nothing, and where it is the way
-   * of 2. */
+  /** The way of a. and b. Null where it builds nothing, where it is the way of 2,
+   * and where a rule ended it. */
   const allLacked = (): Given | null => {
     let one = made.get(0)!;
     let asked = bitsOf(one.asked);
     let on = 0;
     const came: number[] = [];
     let differs = false;
-    for (let missing = asked; missing !== 0; missing = asked & ~on) {
+    let over = one.ends;
+    for (let missing = asked; missing !== 0 && !over; missing = asked & ~on) {
       const oldest = missing & -missing;
       const wanted = one.tried === null ? 0 : bitsOf(wantedBy(one.tried)) & ~on;
       if (wanted !== 0 && wanted !== oldest) differs = true;
       const next = wanted || oldest;
       for (let lift = 1; lift <= next; lift <<= 1) if (within(lift, next)) came.push(lift);
       on |= next;
-      one = walkWith(on);
+      one = walkWith(on, true);
+      over = one.ends;
       asked |= bitsOf(one.asked);
       const built = builtBy(one);
-      if (built !== null) return differs ? leaveOut(built, came, false) : null;
+      if (built === null) continue;
+      if (!differs) return null;
+      const left = leaveOut(built, came, false, (tried) => (over ||= tried.ends));
+      if (!over) return left;
+      // (The host imports go with the last module made: one that the way of 2
+      // comes to is made again.)
+      for (const [lifts, one] of made) if (builtBy(one) !== null) made.delete(lifts);
     }
     return null;
   };
@@ -330,12 +356,14 @@ export function tryWalks(rounds: number, later: readonly Lift[], from: number, r
     let asked = bitsOf(askedFirst);
     let on = 0;
     const came: number[] = [];
-    for (let missing = asked; missing !== 0; missing = asked & ~on) {
+    let over = made.get(0)!.ends;
+    for (let missing = asked; missing !== 0 && !over; missing = asked & ~on) {
       // The lowest bit: the oldest.
       const oldest = missing & -missing;
       came.push(oldest);
       on |= oldest;
-      const one = walkWith(on);
+      const one = walkWith(on, false);
+      over = one.ends;
       heard(one.asked);
       asked |= bitsOf(one.asked);
       const built = builtBy(one);

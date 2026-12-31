@@ -151,6 +151,9 @@ export interface TypeMapperCtx {
   /** Does a value of type `from` convert into a `to` (coercibleValue)? Asked
    * of a given member's parameters (sole-member.ts). */
   converts?: (from: IrType, to: IrType) => boolean;
+  /** The names of the program's phantom fields (phantom-fields.ts), in a
+   * lowering that gives them one slot in every instantiation. */
+  phantoms?: ReadonlySet<string>;
   /** Unit U2 (dyn-arm.ts): the dynamic type a function literal's result
    * takes on the dynamic arm (its signature's declaration), or null. Every
    * mapping of the literal's function type agrees with its lowered ABI. */

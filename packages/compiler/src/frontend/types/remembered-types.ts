@@ -113,6 +113,7 @@ const CTX_READS: Record<keyof TypeMapperCtx, Reads> = {
   // alone (the type asked for, and the parameters inside it), so the question
   // that was not remembered has told it, and the list lasts for the lowering.
   droppedVoid: "fixed",
+  phantoms: "fixed",
   // The arms are the pass's; a literal method's own result reports.
   dynArmResultType: "reports",
   dynArmParamType: "fixed",

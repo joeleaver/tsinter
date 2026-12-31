@@ -32,7 +32,7 @@
  * refused (refusal-lifts.ts). Never add a round, and lower no program again from
  * outside this file and lowering-walks.ts for it.
  *
- * THE ONE EXCEPTION: lists under a tuple type (GH #1318, LISTS). Without the
+ * THE TWO EXCEPTIONS. The first: lists under a tuple type (GH #1318, LISTS). Without the
  * lift such a use lowers to invalid IR, or to an answer, so a walk that meets it
  * can end in a module, and the next would never be tried. The lift is in no
  * round and no walk. The driver builds the whole program without it, and once
@@ -40,22 +40,27 @@
  * for it (LowerOptions.tupleLists, driver/kept-defaults-build.ts buildProgram,
  * which says how that goes with the other ways it builds a program again). If
  * both fail, the program says what the first build says.
- * There is at most ONE second whole build. A further lift that needs one goes on
- * in it together with this one, all that were asked for at once: a build for
- * each, or for each combination, would multiply what a refused program costs.
+ * A further lift that needs a second whole build goes on in it together with this
+ * one, all that were asked for at once: a build for each, or for each
+ * combination, would multiply what a refused program costs.
+ * The second exception, the phantom fields (below), has a build of its own after
+ * that one, the third and last. In one build with the lists it could change what
+ * these build alone, and the other way round. No lift gets another build
+ * without the decision of the project's lead (WHOLE_BUILDS there).
  *
- * WHAT THE LATER WALKS AND THE SECOND BUILD MAY CHANGE. In the first build no
+ * WHAT THE LATER WALKS AND THE FURTHER BUILDS MAY CHANGE. In the first build no
  * later walk runs for a program that the first walk lowers, also where its module
  * fails afterwards: the driver goes on in the same walk. Where a later walk is
  * refused as well, it can at most choose what the program says, and all it leaves
- * is TupleLists.asked, which can only start the second build. That one runs only
- * where the first gave no program at all, so none that is given is ever replaced.
- * A module that no engine loads is not given: it is refused (GH #1399). In the
- * second build a later walk can run also where the first build's first walk had a
- * module.
+ * is TupleLists.asked and LowerResult.asksPhantoms, which can only start a
+ * further build. (One of lifts together that is dropped leaves not even these.) That one runs only where those before it gave no program at all,
+ * so none that is given is ever replaced.
+ * A module that no engine loads is not given: it is refused (GH #1399). In a
+ * further build a later walk can run also where the first build's first walk had
+ * a module.
  *
  * THE RULE FOR ANY NEW FORM: one that was refused, or lowered to invalid IR, is
- * compiled only behind a lift or in such a second build after a failure. With
+ * compiled only behind a lift or in such a further build after a failure. With
  * the lift off, the lowering is to the byte what it was before there was the
  * lift. A refusal and invalid IR are not interchangeable: the choices around the
  * place (lowering-choice.ts, arm-rounds.ts, calls/generic-lowering.ts, the rounds
@@ -113,6 +118,21 @@
  * A program that asks for one lift only gets the others of its round: a use of
  * theirs that its other rounds leave out silently is compiled there, and can
  * come to a stop of its own at run time (S122).
+ *
+ * THE PHANTOM FIELDS (GH #1166) are a lift, but no form: no round and no walk has
+ * them. The driver first builds the program without them, by all of this file,
+ * the last step, the later walks and every build again after a failed module
+ * included, and then with the lists, if they were asked for. Only a program that
+ * has no module then, and asked for the fields in the first build, is built once
+ * more from the start with them on in every lowering, and without the lists
+ * (LowerOptions.phantomFields, driver/kept-defaults-build.ts buildProgram): the
+ * same rounds, step and walks in the same order. LIST is on in all of these too, as it is where any new form is.
+ * So a program that builds without the fields never meets them, and one
+ * refused both ways says what it says without them. Once one of the three rules
+ * of phantom-lift.ts has refused a module, no later lowering of that walk gives
+ * one, and no walk comes after it on its way: one by one the program gets none
+ * then, or keeps the module it has; together, the lifts come on one by one
+ * instead (lowering-walks.ts).
  *
  * TO TAKE A FORM OUT: its name leaves NEW_FORMS and Lift, and its `takes` and
  * `lifted` calls go. With no name left the pair is not there. It comes back
@@ -201,7 +221,7 @@
  * EVERY MODULE MUST LOAD, whatever round, step or walk gave it. One of the first
  * walk is asked about for its crossing or its kept defaults, and without these
  * last, in the `wasm` lane (GH #1399, driver/module-loads.ts); in the native one
- * the translation refuses it. One that only a later lift gave, or the second
+ * the translation refuses it. One that only a later lift gave, or a further
  * whole build, is asked about in every lane (kept-defaults-build.ts
  * addedModuleRuns). A "no" is a failure like any other: the ways that are left
  * are tried. A lift compiles a refused program whole, so it can reach a mistake
@@ -262,6 +282,8 @@ import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { withHint } from "./last-step.js";
 import { type RoundSeen, tryWalks, type Walked } from "./lowering-walks.js";
 import { RefusedWithoutThem } from "./own-module-types.js";
+import { PhantomScan } from "../types/phantom-fields.js";
+import { PhantomsRuledOut } from "./phantom-lift.js";
 import { type Lift, RefusalLifts } from "./refusal-lifts.js";
 import { broken, type Ended, repeats } from "./round-outcome.js";
 import { type AllSteps, stepAfter, type StepLowerings, type StepsMade, toldOf } from "./round-steps.js";
@@ -278,8 +300,9 @@ const IN: Lift = "in beside a primitive";
 const IMPLEMENTED: Lift = "module implemented by a file";
 const STRUCTURE: Lift = "class instance as its structure";
 const LIST: Lift = "read of a tested list";
-/** On for a whole build, in no round and no walk (the header). */
+/** Each on for a whole build, in no round and no walk (the header). */
 const LISTS: Lift = "list under a tuple type";
+const PHANTOM: Lift = "phantom field";
 
 export type Switch = typeof OWN_TYPES | typeof FILE_TYPES | Lift;
 
@@ -518,13 +541,24 @@ export function lowerInRounds(
     return (files = options.dynamic === true ? new Map() : modules.linkable((sf) => isProgramOwnedDtsFile(sf, stdlib)));
   };
 
+  const phantoms = new PhantomScan(program);
+  // Without a name the lowerings would only repeat those without the fields.
+  if (options.phantomFields === true && phantoms.names.size === 0) throw new PhantomsRuledOut();
+  /** What every lowering of the build has on (the header). */
+  const always: readonly Lift[] = [...(lists?.on === true ? [LISTS] : []), ...(options.phantomFields === true ? [PHANTOM, LIST] : [])];
+  /** Did a lowering of a walk that decides (`heard`) ask for the phantom fields? */
+  let asksPhantoms = false;
+
   /** One walk, from round `first` on, with the later lifts `later`. */
   const walkOnce = (later: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void, seen: RoundSeen[]): Walked => {
+    /** Has a rule of phantom-lift.ts refused a module? (tryWalks ends the
+     * walks that come after this one on its way.) */
+    let ruledOut = false;
     // (Each walk its own: what the ones before met is not known to it.)
     const modules = new OwnModules(program, false);
     const settingsOf = (on: Round): RoundSettings => ({
       ownModules: modules.again(on.includes(OWN_TYPES), on.includes(FILE_TYPES), on.includes(IMPLEMENTED) ? implemented(modules) : undefined),
-      refusalLifts: new RefusalLifts([...on.filter((s): s is Lift => s !== OWN_TYPES && s !== FILE_TYPES), ...later, ...(lists?.on === true ? [LISTS] : [])]),
+      refusalLifts: new RefusalLifts([...on.filter((s): s is Lift => s !== OWN_TYPES && s !== FILE_TYPES), ...later, ...always], phantoms),
     });
     /** What a lowering with `settings`, those of `on`, says of its switches. */
     const noted = (on: Round, { ownModules, refusalLifts }: RoundSettings): Pick<Ended, "asked" | "idle"> => {
@@ -532,14 +566,22 @@ export function lowerInRounds(
       note(asked);
       return { asked, idle: new Set(on.filter((s) => isForm(s) && (s === IMPLEMENTED ? ownModules.links.size === 0 : !refusalLifts.used.has(s as Lift)))) };
     };
-    /** Runs a lowering with `settings`: the links are there only inside. */
+    /** Runs lowerings with `settings`: the links are there only inside. One of
+     * several may have been given up for another, so the rules are asked here. */
     const linked = <T>({ ownModules, refusalLifts }: RoundSettings, run: () => T): T => {
+      if (ruledOut) throw new PhantomsRuledOut();
       try {
-        return withExportLinks(program, ownModules.links, run);
+        const made = withExportLinks(program, ownModules.links, run);
+        if (!refusalLifts.ruledOut) return made;
+      } catch (error) {
+        if (!refusalLifts.ruledOut) throw error;
       } finally {
         // (Also where it threw: `noted` is not asked then.)
-        if (refusalLifts.asked.has(LISTS)) note(new Set([LISTS]));
+        const further = [LISTS, PHANTOM].filter((lift) => refusalLifts.asked.has(lift));
+        if (further.length > 0) note(new Set(further));
       }
+      ruledOut = true;
+      throw new PhantomsRuledOut();
     };
     const settingsBy = new Map<LowerResult, RoundSettings>();
     // (A build that failed names one of their rounds only where it met one.)
@@ -566,7 +608,7 @@ export function lowerInRounds(
       return { result, ...says };
     }, options.dynamic === true, options.newForms === false || (options.startupCrash ?? null) !== null, noFiles);
     // Below every round is refused, and none has run again for what to say.
-    if (tried.built !== null || step === undefined || !mayStep) return tried;
+    if (tried.built !== null || step === undefined || !mayStep) return { ...tried, ruledOut: () => ruledOut };
     /** The settings for `on`, and those of the round `as` refused. */
     const inStep = (on: Round, as: Ended): [RoundSettings, RoundSettings] => {
       const own = settingsBy.get(as.result)!;
@@ -586,6 +628,7 @@ export function lowerInRounds(
     if (built === null) {
       return {
         built,
+        ruledOut: () => ruledOut,
         refusal: () => {
           const refused = tried.refusal();
           // (A module that lacks exports is the driver's to word.)
@@ -596,14 +639,14 @@ export function lowerInRounds(
     }
     // The refusal its own round gave will do where there is no other.
     const said = diagnosticsOf(tried.refusal) ?? built.refusedAs;
-    return { built: said === undefined ? built : { ...built, refusedAs: said }, refusal: tried.refusal };
+    return { built: said === undefined ? built : { ...built, refusedAs: said }, refusal: tried.refusal, ruledOut: () => ruledOut };
   };
 
-  const trace = walkTrace(program);
+  const trace = walkTrace(program, options.phantomFields === true ? PHANTOM : lists?.on === true ? LISTS : null);
   /** The same, with what its rounds came to. */
-  const walk = (later: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void): Walked => {
+  const walk = (later: readonly Lift[], first: number, note: (asked: ReadonlySet<Switch>) => void, together: boolean): Walked => {
     const seen: RoundSeen[] = [];
-    const told = trace?.([...later, ...(lists?.on === true ? [LISTS] : [])], first);
+    const told = trace?.([...later, ...always], first, together);
     const asked = new Set<Switch>();
     try {
       const walked = walkOnce(later, first, (met) => {
@@ -626,7 +669,9 @@ export function lowerInRounds(
     together: options.liftsTogether !== false,
     heard: (asked) => {
       if (lists !== undefined && asked.has(LISTS)) lists.asked = true;
+      asksPhantoms ||= asked.has(PHANTOM);
     },
   });
-  return built ?? refusal();
+  const answer = built ?? refusal();
+  return asksPhantoms && (options.startupCrash ?? null) === null ? { ...answer, asksPhantoms } : answer;
 }

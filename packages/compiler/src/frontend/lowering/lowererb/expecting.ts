@@ -43,6 +43,7 @@ import { captureValue } from "../exprs/assign-capture.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { emptyLiteralAs } from "../exprs/empty-literal.js";
 import { maybeNarrow } from "../exprs/narrowing.js";
+import { slotOfAnswer } from "../exprs/phantom-read.js";
 import { inSlot } from "../exprs/slot-map.js";
 import { intoNullSlot } from "../exprs/non-null.js";
 import { lowerUnitComparison } from "../exprs/comparisons.js";
@@ -71,6 +72,8 @@ export const lwExpectingPart = {
     let e = (expected.kind === "jsval" || expected.kind === "dyn") && ts.isExpression(node)
       ? matchCrossing(this, node, expr, () => this.coerceToExpected(expr, expected))
       : this.coerceToExpected(expr, expected);
+    const slot = e === expr && (expected.kind === "jsval" || expected.kind === "dyn") && expr.type.kind !== expected.kind ? slotOfAnswer(expr) : null;
+    if (slot !== null) return this.coerceInto(node, slot, expected);
     // Unit H (SEMANTICS.md S115): an island value leaving into typed
     // storage is a COPY — allowed only when the value is FRESH (built right
     // here, held by nothing else); everything else refuses by name.

@@ -41,6 +41,30 @@ describe("a build that fails after the lowering", () => {
     expect(crossing.tried).toEqual([undefined, undefined, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12]);
   });
 
+  test("has the phantom fields only after everything without them, if a lowering asked for them", async () => {
+    const through = async (asks: boolean, works: string | null): Promise<{ seen: string[]; says: string }> => {
+      const seen: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const { fromRound, ambientUnions, phantomFields, lastStep } = addedOptions(added);
+        const at = `${phantomFields === true ? "with " : ""}${ambientUnions ? "crossed" : (fromRound ?? 1)}${lastStep === false ? ", no step" : ""}`;
+        seen.push(at);
+        // The crossing's module fails and leaves the last round; the rest is refused.
+        const fails = ambientUnions && fromRound === undefined;
+        noteAdded(added, { module: fails ? fibModule : null, ambientUnions, ...(fails ? { nextRound: ROUNDS.length } : {}), ...(asks ? { asksPhantoms: true } : {}) } as unknown as LowerResult, () => new Map());
+        return says(at === works, at);
+      });
+      return { seen, says: (result as unknown as { what: string }).what };
+    };
+    const all = ["crossed", "1, no step", "crossed", String(ROUNDS.length), "crossed", "1"];
+    expect(await through(false, "with 1")).toMatchObject({ seen: all });
+    const tried = await through(true, "with 1, no step");
+    expect(tried).toEqual({ seen: [...all, "with crossed", "with 1, no step"], says: "with 1, no step" });
+    // Refused both ways: as without them.
+    const refused = await through(true, null);
+    expect(refused).toEqual({ seen: [...all, ...all.map((s) => `with ${s}`)], says: (await through(false, null)).says });
+    expect(await through(true, "1")).toEqual({ seen: all, says: "1" });
+  });
+
   /** The same through the lowering's rounds, with new forms, for a program
    * whose lowerings ask for everything. `modules`: the rounds that give one;
    * `crossed`: those that give one with the crossing; `dies`: the round whose
@@ -204,6 +228,29 @@ describe("a build that fails after the lowering", () => {
     expect(await run({ met: true, throws: true })).toEqual({ tried: ["off 1", ...on], result: "failed off" });
   });
 
+  test("lists and phantom fields, both asked for: the lists' build, then one with the phantom fields alone", async () => {
+    const loads = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
+    /** `works`: the build whose module loads; the others' does not. `asks`: by the
+     * first build, or only by the one with the lists. */
+    const run = async (works: string | null, asks: "none" | "lists" = "none") => {
+      const tried: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const { phantomFields, tupleLists } = addedOptions(added);
+        const at = [tupleLists.on && "lists", phantomFields === true && "phantoms"].filter(Boolean).join("+") || "none";
+        tried.push(at);
+        tupleLists.asked = true;
+        noteAdded(added, (at === asks ? { asksPhantoms: true } : {}) as unknown as LowerResult, () => new Map());
+        return says(at !== "none" && addedModuleRuns(added, at === works ? loads : Uint8Array.of(1)), at);
+      });
+      return { tried, result };
+    };
+    const all = ["none", "lists", "phantoms"];
+    expect(await run("lists")).toEqual({ tried: ["none", "lists"], result: says(true, "lists") });
+    expect(await run("phantoms")).toEqual({ tried: all, result: says(true, "phantoms") });
+    expect(await run(null)).toEqual({ tried: all, result: says(false, "none") });
+    expect(await run(null, "lists")).toEqual({ tried: ["none", "lists"], result: says(false, "none") });
+  });
+
   test("the build with the lists: what it gives must load, and it comes after the one without the newest lift", async () => {
     const loads = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
     /** Without the lists a later lift gives a module that no engine takes, and
@@ -260,6 +307,26 @@ describe("a build that fails after the lowering", () => {
     };
     expect(await run(true, true)).toEqual({ tried: ["together"], result: says(true, "together") });
     for (const uncrossed of [true, false]) expect(await run(false, uncrossed)).toEqual({ tried: ["together", "together uncrossed", "single"], result: says(true, "single") });
+  });
+
+  test("in each whole build the lifts come on one by one after a failed module of lifts together, and what only that one asked for starts no build", async () => {
+    /** `asks`: the lowerings that ask for the lists and the phantom fields. */
+    const run = async (asks: "together uncrossed" | "single") => {
+      const tried: string[] = [];
+      const result = await buildProgram(async (added) => {
+        const o = addedOptions(added);
+        const single = o.liftsTogether === false;
+        const way = `${single ? "single" : "together"}${o.ambientUnions ? "" : " uncrossed"}`;
+        tried.push(`${o.tupleLists.on ? "lists " : o.phantomFields === true ? "phantoms " : ""}${way}`);
+        if (way === asks) o.tupleLists.asked = true;
+        noteAdded(added, { module: single ? null : fibModule, ...(single ? {} : { lift: { older: 2, driverSays: false, together: true } }), ambientUnions: o.ambientUnions && !single, ...(way === asks ? { asksPhantoms: true } : {}) } as unknown as LowerResult, () => new Map());
+        return says(false, tried.at(-1)!);
+      });
+      return { tried, result };
+    };
+    const whole = ["together", "together uncrossed", "single"];
+    expect(await run("together uncrossed")).toEqual({ tried: whole, result: says(false, "single") });
+    expect(await run("single")).toEqual({ tried: ["", "lists ", "phantoms "].flatMap((on) => whole.map((way) => on + way)), result: says(false, "single") });
   });
 
   test("where the step had to wait, the walks come with it", async () => {

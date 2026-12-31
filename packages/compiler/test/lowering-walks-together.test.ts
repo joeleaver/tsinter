@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import { LATER, type Switch } from "../src/frontend/lowering/lowering-rounds.js";
 import { type RoundSeen, tryWalks } from "../src/frontend/lowering/lowering-walks.js";
+import { PhantomsRuledOut } from "../src/frontend/lowering/phantom-lift.js";
 import type { Lift } from "../src/frontend/lowering/refusal-lifts.js";
 import { fibModule } from "./fixtures/fib-ir.js";
 
@@ -162,4 +163,32 @@ test("where they build, no program is lost, and another set of lifts stays on on
   }
   expect(wrong.slice(0, 5)).toEqual([]);
   expect(Object.values(met).every((n) => n > 0), JSON.stringify(met)).toBe(true);
+});
+
+test("a rule that refuses a module in a walk of lifts together ends only that way", () => {
+  /** The first walk lacks the first and the third lift; both, or all three, build.
+   * `rules`: the sets of lifts whose walk the rule ends, by throwing or not. */
+  const run = (rules: readonly number[], throws: boolean, together = true) => {
+    const walks: number[] = [];
+    const got = tryWalks(1, LIFTS, 1, (later, _first, note) => {
+      const on = later.reduce((bits, l) => bits + (1 << LIFTS.indexOf(l)), 0);
+      walks.push(on);
+      note(new Set(LIFTS.filter((l) => !later.includes(l))));
+      if (throws && rules.includes(on)) throw new PhantomsRuledOut();
+      const built = [5, 7].includes(on) && !rules.includes(on) ? ({ module: fibModule, diagnostics: [], on } as unknown as LowerResult) : null;
+      const seen: RoundSeen = { round: 1, end: built === null ? "refused" : "built", refusals: 1, asked: new Set(), lacked: new Map(on === 0 ? [[LIFTS[0]!, []], [LIFTS[2]!, []]] : []), unexplained: false, unplaced: new Set(), ms: 0 };
+      return { seen: [seen], built, refusal: () => ({ module: null, diagnostics: [] }) as unknown as LowerResult, ruledOut: () => rules.includes(on) };
+    }, { together });
+    return { on: (got.built as unknown as { on: number } | null)?.on ?? null, together: got.built?.lift?.together === true, walks };
+  };
+  for (const throws of [false, true]) {
+    expect(run([], throws)).toEqual({ on: 5, together: true, walks: [0, 5, 1, 4] });
+    // Refused together, or while a lift is left out: the way one by one, complete.
+    expect(run([5], throws)).toEqual({ on: 7, together: false, walks: [0, 5, 1, 3, 7, 6] });
+    expect(run([4], throws)).toEqual({ on: 5, together: false, walks: [0, 5, 1, 4, 3, 7, 6, 5] });
+    // One by one it ends them all, or leaves the lifts on that were left.
+    expect(run([3], throws)).toMatchObject({ on: 5, together: true });
+    expect(run([3], throws, false)).toEqual({ on: null, together: false, walks: [0, 1, 3] });
+    expect(run([6], throws, false)).toEqual({ on: 7, together: false, walks: [0, 1, 3, 7, 6] });
+  }
 });
