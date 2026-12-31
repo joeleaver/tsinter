@@ -7,7 +7,7 @@
  * inert (tools/split/lib/state-bases.mjs). */
 import * as ts from "../../ts7/adapter.js";
 import type { ThisAs } from "../this-uses.js";
-import type { IrExpr, IrFunction, IrLocal, IrStmt, IrType } from "../../../ir/nodes.js";
+import type { IrExpr, IrFunction, IrLocal, IrStmt, IrType, SrcLoc } from "../../../ir/nodes.js";
 import type { ClassRest } from "../class-rest.js";
 import type { RestKeyWant } from "../rest-keys.js";
 import type { CtorInits } from "../class-construction.js";
@@ -164,6 +164,10 @@ export class LowererClassFnState extends LowererModuleState {
   specDepth = 0;
   readonly specKeys = new Set<string>();
   readonly specRetry = new Set<string>();
+  /** The types of the bindings bound eagerly, and where the lifted
+   * Object.assign calls write (calls/assign-into-copy.ts). */
+  readonly specCopies: IrType[] = [];
+  readonly assignTargets: { shapeId: string; loc: SrcLoc }[] = [];
   /** Parameters forced to the checked-dynamic type (DYN) regardless of
    * their checker type: on the one-world lanes, an `unknown`/`any`-typed
    * callback parameter of a checked-dynamic receiver's HOF, whose helper

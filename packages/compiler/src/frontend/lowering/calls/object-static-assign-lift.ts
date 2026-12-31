@@ -29,6 +29,7 @@ import {
   type IrType,
   type SrcLoc,
   BOOL,
+  isArrayIndexKey,
   isUnitType,
   shapeHasAccessorSlots,
   typeEquals,
@@ -36,10 +37,12 @@ import {
 import { isJsSourceFile, locOf } from "../../program.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
+import { armRooted } from "../dyn-arm-rooted.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteSpreadRead } from "../record-order/live.js";
 import type { Lift } from "../refusal-lifts.js";
 import { entersWhole, keepsValue, listLiteralInto, typeOfValue } from "./assign-field-types.js";
+import { noteAssignTarget } from "./assign-into-copy.js";
 import { assignHelperName } from "./assign-helper-name.js";
 import { recordAssignHelper } from "./object-static-helpers.js";
 
@@ -75,6 +78,13 @@ function held(L: Lowerer, value: IrExpr, loc: SrcLoc): { decl: IrStmt; read: IrE
   return { decl: { kind: "varDecl", localId: local.id, init: value, loc }, read: { kind: "varRef", localId: local.id, type: value.type, loc } };
 }
 
+/** Is the target a parsed value that the program uses as it is, at a record
+ * type (dyn-arm.ts)? The sources are then copied into the value itself, as one
+ * source always was, and its keys keep Node's order. */
+export function intoParsedValue(L: Lowerer, call: ts.CallExpression): boolean {
+  return L.sharedDynamic && !isJsSourceFile(call.getSourceFile()) && armRooted(L, call.arguments[0]!) && L.refusalLifts.takes(LIFT);
+}
+
 /** `Object.assign(target, ...sources)`, the target being of the record type
  * `targetType`; null where it stays refused. */
 export function lowerAssignIntoRecord(L: Lowerer, call: ts.CallExpression, targetType: RecordType): IrExpr | null {
@@ -93,6 +103,7 @@ export function lowerAssignIntoRecord(L: Lowerer, call: ts.CallExpression, targe
     sources.push(source);
   }
   if (!resultFits(L, call, targetType, into, sources)) return null;
+  noteAssignTarget(L, call, targetType.shapeId);
   const guarded = undefToObjectGuard(L, target.read, loc);
   return {
     kind: "seqExpr",
@@ -147,7 +158,8 @@ function recordSource(L: Lowerer, node: ts.Expression, targetType: RecordType, i
 }
 
 /** An object literal as a source. Its values are lowered as those of
- * `target.key = value` are, and written once every source is evaluated. */
+ * `target.key = value` are, in the order of the text, and written once every
+ * source is evaluated, in the order of the literal's keys. */
 function literalSource(L: Lowerer, node: ts.ObjectLiteralExpression, targetType: RecordType, into: IrRecordShape): Source | null {
   const loc = locOf(node);
   const members: { name: string; prop: ts.PropertyAssignment | ts.ShorthandPropertyAssignment | ts.MethodDeclaration; type: IrType }[] = [];
@@ -174,12 +186,15 @@ function literalSource(L: Lowerer, node: ts.ObjectLiteralExpression, targetType:
     return held(L, L.coerceInto(prop, value, type), locOf(prop));
   });
   if (values.some((v, i) => !typeEquals(v.read.type, members[i]!.type))) return null;
+  // Node lists an object's integer keys first, ascending, whatever the text.
+  const rank = (i: number): number => (isArrayIndexKey(members[i]!.name) ? Number(members[i]!.name) : Infinity);
+  const order = members.map((_, i) => i).sort((a, b) => (rank(a) === rank(b) ? a - b : rank(a) - rank(b)));
   return {
     decls: values.map((v) => v.decl),
     fields,
     sure: true,
     copyInto: (target) =>
-      members.length === 0 ? [] : [callOf(literalHelper(L, targetType, members, loc), [target, ...values.map((v) => v.read)], targetType, loc)],
+      members.length === 0 ? [] : [callOf(literalHelper(L, targetType, order.map((i) => members[i]!), loc), [target, ...order.map((i) => values[i]!.read)], targetType, loc)],
   };
 }
 

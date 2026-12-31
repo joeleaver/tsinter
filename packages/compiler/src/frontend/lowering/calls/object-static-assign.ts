@@ -20,7 +20,7 @@ import { noteAssignedOrder } from "../exprs/object-literal-order.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
-import { lowerAssignIntoRecord } from "./object-static-assign-lift.js";
+import { intoParsedValue, lowerAssignIntoRecord } from "./object-static-assign-lift.js";
 import { recordAssignHelper, lowerObjectAssignHybrid, assignSourceDyn } from "./object-static-helpers.js";
 import { v8Source } from "./call-printer.js";
 import { losesGenericMember } from "../exprs/object-literal-generic.js";
@@ -137,9 +137,9 @@ export function lowerObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr |
     const freshLiteralTarget = ts.isObjectLiteralExpression(targetNode);
     const tProbe = freshLiteralTarget ? null : probeLower(L, call.arguments[0]!);
     const tKind = tProbe?.type.kind;
-    if (freshLiteralTarget || tKind === "dyn" || tKind === "nullT" || tKind === "undefinedT") {
+    if (freshLiteralTarget || tKind === "dyn" || (tKind === "jsval" && intoParsedValue(L, call)) || tKind === "nullT" || tKind === "undefinedT") {
       const loc = locOf(call);
-      const target = L.lowerExprExpecting(call.arguments[0]!, DYN);
+      const target = tKind === "jsval" ? asDynOperand(L.lowerExpr(call.arguments[0]!)) : L.lowerExprExpecting(call.arguments[0]!, DYN);
       if (target.type.kind === "dyn") {
         const t = L.declareHiddenLocal("%oat", DYN);
         const p = L.declareHiddenLocal("%oap", DYN);

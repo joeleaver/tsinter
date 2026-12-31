@@ -5,12 +5,15 @@
  * time and stop where Node goes on. */
 import * as ts from "../../ts7/adapter.js";
 import { NULL_T, UNDEFINED_T, type IrType, isUnitType, pureArityDrop, typeEquals } from "../../../ir/nodes.js";
+import { armRooted } from "../dyn-arm-rooted.js";
 import type { Lowerer } from "../lowerer.js";
 
 /** The type of the values of `node`; `undefined` and `null` have their own.
- * Null: one that has no mapping of its own (`[]`). */
+ * Null: one that has no mapping of its own (`[]`). What is read off a parsed
+ * value that the program uses as it is (dyn-arm.ts) has its declared type: it is
+ * checked where it is stored, as in `target.key = value`. */
 export function typeOfValue(L: Lowerer, node: ts.Expression): IrType | null {
-  const t = L.typeOf(node);
+  const t = armRooted(L, node) ? L.checker.getTypeAtLocation(node) : L.typeOf(node);
   if ((t.flags & ts.TypeFlags.Undefined) !== 0) return UNDEFINED_T;
   return (t.flags & ts.TypeFlags.Null) !== 0 ? NULL_T : L.mapTypeOf(t);
 }
