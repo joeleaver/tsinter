@@ -17,7 +17,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { Code } from "../src/backend/wasm/code.js";
-import { addZeroTailType, swapZeroTailTypes } from "../src/backend/wasm/codeb/state.js";
+import { addZeroTailType, resetZeroTailTypes } from "../src/backend/wasm/codeb/state.js";
 import { BytesMarkState } from "../src/backend/wasm/codeb/bytes-marks.js";
 import type { BytesKind } from "../src/backend/wasm/codeb/bytes-struct.js";
 import { I32, ModuleBuilder } from "../src/backend/wasm/module.js";
@@ -43,13 +43,8 @@ function linesMatching(re: RegExp, except: readonly string[]): string[] {
   return hits;
 }
 
-let program: Map<number, number>;
-beforeEach(() => {
-  program = swapZeroTailTypes(new Map());
-});
-afterEach(() => {
-  swapZeroTailTypes(program);
-});
+beforeEach(resetZeroTailTypes);
+afterEach(resetZeroTailTypes);
 
 const builder = (): BytesBuilder => new BytesBuilder(new ModuleBuilder(), {} as BytesDeps);
 
@@ -59,7 +54,7 @@ test("Code.structNew refuses $bytes; alloc makes it, with the instruction struct
   expect(() => new Code().structNew(t as number)).toThrow(/direct struct\.new of \$bytes/);
   const made = new Code();
   b.alloc(made, "Buffer");
-  swapZeroTailTypes(new Map());
+  resetZeroTailTypes();
   const plain = new Code();
   plain.structNew(t as number);
   expect(made.bytes()).toEqual(plain.bytes());
@@ -123,7 +118,7 @@ test("a module is judged by what it asked for: a mark matters where one is made 
 test("Code.structNewDefault refuses $bytes", () => {
   const t = builder().bytesType();
   expect(() => new Code().structNewDefault(t as number)).toThrow(/direct struct\.new_default of \$bytes/);
-  swapZeroTailTypes(new Map());
+  resetZeroTailTypes();
   expect(() => new Code().structNewDefault(t as number)).not.toThrow();
 });
 
