@@ -5,6 +5,7 @@ import { IrExpr, IrStmt, IrType, SrcLoc, isUnitType } from "../../../ir/nodes.js
 import { checksNarrowing } from "../../../ir/class-unions.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
 import { afterStmts, testedNow } from "./carried-tests.js";
+import { readsStoredNull } from "./null-stores.js";
 
   /** A static expression whose evaluation is unobservable — safe to DROP
    * (typeof's constant fold: JS evaluates the operand, but when nothing in
@@ -55,7 +56,7 @@ import { afterStmts, testedNow } from "./carried-tests.js";
       case "closure":
         return true;
       default:
-        return pureReemittable(e);
+        return pureReemittable(e) && !readsStoredNull(e);
     }
   }
 

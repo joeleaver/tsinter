@@ -8,6 +8,7 @@ import { calleeNameOf } from "../calls/call-printer.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { callThroughValue, valueCallArgs } from "../calls/call-value.js";
 import { dynUndefinedExpr } from "../binding-types.js";
+import { nullAsUndefined } from "./null-stores.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
    * the member access) and `f?.()` (the token on the call). The receiver
@@ -237,7 +238,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       dotNode = tail;
       recvNode = tail.expression;
     }
-    const receiver = lowerReceiver(L, recvNode);
+    const receiver = nullAsUndefined(L, lowerReceiver(L, recvNode));
     if (receiver.type.kind === "dyn") {
       // `pkg?.name` / `pkg?.scripts?.[k]` on a JSON.parse result: dyn
       // represents undefined directly, so the chain step IS the keyed

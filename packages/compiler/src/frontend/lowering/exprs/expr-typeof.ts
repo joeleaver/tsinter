@@ -17,6 +17,7 @@ import { probeLower } from "./probes.js";
 import { typeofAnswer } from "./typeof.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { inPlaceOf, testsAhead } from "./carried-tests.js";
+import { asStored } from "./null-stores.js";
 
 /** `typeof x`. Undefined for any other expression. */
 export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrExpr | undefined {
@@ -128,6 +129,10 @@ export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): I
     // literals after lowering, so folding away the value is safe only
     // when the operand is trivial; otherwise keep it simple and reject).
     let operand = L.lowerExpr(expr.expression);
+    {
+      const stored = asStored(L, operand);
+      if (stored.type.kind === "union" && L.unions.get(stored.type.unionId)!.arms.every((a) => typeofAnswer(L, a) !== null)) operand = stored;
+    }
     if (operand.type.kind === "jsval") {
       return { kind: "jsOp", op: "typeof", args: [operand], type: STRING, loc };
     }

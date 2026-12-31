@@ -71,6 +71,10 @@ export type IrExprUnion =
   | { kind: "unionNarrow"; unionId: string; tag: number; value: IrExpr; type: IrType;
       /** As on `varRef`: the payload surely is there (GH #1199). */
       known?: true;
+      /** The value may hold a null its checker type leaves out, put there by a
+       * `xs[i] ?? null` (GH #1132, exprs/null-stores.ts): no fold drops the
+       * read, and a use that takes the whole union reads that. */
+      nullStored?: true;
       /** Only GH #171 builds this node (class-unions.ts usesClassUnions). */
       classUnion?: true;
       /** Narrowing assert mode (as on `downcast`): the emitter compares the

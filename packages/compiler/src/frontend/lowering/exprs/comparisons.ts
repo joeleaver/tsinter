@@ -7,6 +7,7 @@ import { droppableStatic, bindOnce, holdGetterRead, mayRunGetter, pureReemittabl
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { afterStmts, inPlaceOf } from "./carried-tests.js";
+import { asStored } from "./null-stores.js";
 
 /** `v === undefined` / `v !== null` — the narrowing tests for unit-armed
    * unions. A union operand compared with a unit literal lowers to a
@@ -24,7 +25,7 @@ import { afterStmts, inPlaceOf } from "./carried-tests.js";
     loc: SrcLoc,): IrExpr | null {
     const unit = left.kind === "unitLit" ? left : right.kind === "unitLit" ? right : null;
     if (!unit) return null;
-    const other = unit === left ? right : left;
+    const other = asStored(L, unit === left ? right : left);
     if (other.kind === "unitLit") {
       // Two unit literals (`undefined === undefined`): statically decided.
       return inPlaceOf([left, right], { kind: "boolLit", value: (other.unit === unit.unit) !== negated, type: BOOL, loc });
@@ -154,7 +155,7 @@ import { afterStmts, inPlaceOf } from "./carried-tests.js";
     const leftIsNull = left.kind === ts.SyntaxKind.NullKeyword;
     if (!leftIsNull && right.kind !== ts.SyntaxKind.NullKeyword) return null;
     const otherNode = leftIsNull ? right : left;
-    let other = L.lowerExpr(otherNode);
+    let other = asStored(L, L.lowerExpr(otherNode));
     // The one-world lanes: an island operand is the same \$dyn value, and
     // its nullish test is the checked-dynamic one.
     if (L.sharedDynamic) other = asDynOperand(other);

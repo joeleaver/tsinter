@@ -11305,7 +11305,14 @@ own error path where Node runs on:
   `JSON.stringify(x!)`, a condition, `!`, `??`, `||`, an arm of a
   conditional whose arms are all of the plain type. A read the checker
   narrowed by the store stops too, as a narrowed value holding another
-  member, below: `y = x!; console.log(y)`. `e!.m` / `e![0]` throw Node's
+  member, below: `y = x!; console.log(y)`. The null of `xs[i] ?? null` past
+  the end, whose type is `xs[i]`'s, goes into the same slots, `?:` arms and
+  nested `??` included (`let h: H | null = xs[i] ?? null`, GH #1132), and
+  stops in any other (`const s = xs[i] ?? null`). In a program with such a
+  store a read narrowed past null answers as declared in a comparison with
+  null or undefined, a condition, `typeof`, `??`, `?.` and a slot that takes
+  null, and stops there in every other use of a null: `console.log(h)`,
+  `const k = h`, a template. `e!.m` / `e![0]` throw Node's
   `Cannot read properties of null (reading 'm')` themselves), an
   empty-array reshape whose source is not empty, and a call through a function-typed slot the checker
   admitted but this build cannot lower (`… the call has no exact lowering`);

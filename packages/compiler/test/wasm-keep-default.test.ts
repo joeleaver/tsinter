@@ -419,6 +419,25 @@ test("a library with a profile and a generic function stays as it was", { timeou
   expect([build.lowerings, build.emitted]).toEqual([8, 2]);
 });
 
+const PLACES = `type H = { t: string }; const xs: H[] = [{ t: "a" }]; const f = (i: number): H | null => xs[i] ?? null;
+class C { v: number | null = 1; set(ns: number[], i: number) { this.v = ns[i] ?? null; return this.v === null; } }
+const g = (i: number) => { let h: H | null = xs[i] ?? null; const o: { h: H | null } = { h: xs[i] ?? null }; const q: H | null = i < 9 ? xs[i] ?? null : null;
+  let k: H | null = null; k = h; console.log(h === null, k === null, h == null, !h, typeof h, h?.t, (h ?? { t: "d" }).t, o, q, f(i), new C().set([5], i));
+  if (h === null) return "none"; h = null; return "some"; };
+`;
+
+describe("`xs[i] ?? null` in a place that takes null (GH #1132)", () => {
+  const rows: Row[] = [
+    { id: "holds null past the end, and later reads see it", src: `${PLACES}console.log(g(0), g(1));\n` },
+    { id: "a later read that needs the narrowed type stops", src: `${PLACES}console.log(g(1)); const h: H | null = xs[4] ?? null; const k = h; console.log(k === null);\n`,
+      fence: { text: /narrowed to one member of a union holds another/, stdout: "true true true true object undefined d { h: null } null null true\nnone\n" } },
+    { id: "a place without null still stops", src: `const xs = ["a"]; const s = xs[0] ?? null; console.log(s); const u = xs[1] ?? null; console.log(u);\n`,
+      fence: { text: /null is not representable in a 'string' slot/, stdout: "a\n" } },
+  ];
+  for (const backend of ["wasm", "wasm-native"] as const)
+    test.each(rows)(`${backend}: $id`, { timeout: 120_000 }, (row) => check(row, backend));
+});
+
 describe("a library", () => {
   const SRC = `type T = [number, number]; const m: Record<string, T> = { x: [1, 2] }; const d = [0, 7, 7];
 export function size(c: boolean): number { const z: number[] = (m[c ? "x" : "y"] as T | undefined) ?? d; return z === d ? 30 + z.length : z.length; }
