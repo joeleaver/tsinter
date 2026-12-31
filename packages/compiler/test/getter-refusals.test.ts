@@ -57,6 +57,65 @@ for (const o of [plain, g, bad]) {
 }
 `,
   ),
+  row(
+    "GRF-1366a a copy to an optional member carries the getter and setter: reads, keys, prints, a copy of the copy, a throw, a setter alone",
+    `let kept = 3; let calls = 0;
+type P = { v?: number; n?: number }; type O = { a?: P; z?: string };
+const ro = () => ({ get v(): number { calls++; return kept; }, n: 1 });
+const rw = () => ({ get v(): number { calls++; return kept; }, set v(x: number) { kept = x * 2; }, n: 1 });
+const count = (what: string): void => { console.log(what, calls); calls = 0; };
+const reads = (p: P): void => { const { v = 9 } = p; count(\`\${v} \${p.v ?? -1} \${p.v === undefined}\`); let r = "a"; r += p.v; count(r); };
+const keys = (p: P): void => { const ks: string[] = []; for (const k in p) ks.push(k); count(\`\${ks} \${Object.keys(p)} \${"v" in p}\`); };
+const prints = (p: P): void => { console.log(p, [p]); count("log"); const q = { ...p }; kept++; count(String(q.v)); };
+const again = (p: { v?: number }): number | undefined => p.v;
+const nested = (p: P): void => { const o: O = { a: p, z: "z" }; console.log(o); count(String(o.a!.v)); };
+for (const f of [reads, keys, prints]) { f(ro()); f(rw()); }
+count(String(again(ro()))); nested(ro());
+const bad = () => ({ get v(): number { throw new Error("no v"); }, n: 1 });
+const read = (p: P): string => { try { return String(p.v); } catch (e) { return (e as Error).message; } };
+console.log(read(bad()));
+const only = { set v(x: number) { kept += x; }, n: 1 };
+const alone = (p: P): void => { console.log(p.v, "v" in p, p); p.v = 5; console.log(kept); };
+alone(only);
+`,
+  ),
+  row(
+    "GRF-1366b a write to a carried setter runs it once and answers the value written, ??= reads once, a write to a getter alone is Node's TypeError",
+    `type P = { v?: number; n?: number }; let got = 0; let reads = 0;
+const both = { get v(): number { reads++; return got; }, set v(x: number) { got = x * 2; }, n: 1 };
+const write = (p: P): void => { const r = (p.v = 5); console.log(r, got, reads); p.v ??= 6; console.log(got, reads, p.v); };
+write(both);
+const ro = { get v(): number { return 1; }, n: 1 };
+const fails = (p: P): void => { try { p.v = 5; console.log("no"); } catch (e) { console.log((e as Error).message); } };
+fails(ro);
+`,
+  ),
+  row(
+    "GRF-1366c one read in the source is one call: a test and a narrowed receiver, in a loop, after a throw; Object.values and entries read each member once, in key order",
+    `let c = 0; type P = { l?: number[]; n?: number; v?: number };
+const s = { get v(): number { c++; console.log("v"); return 1; }, n: 2, get l(): number[] { c++; if (c === 3) throw new Error("third"); return [c, c]; } };
+const show = (what: unknown): void => { console.log(what, c); };
+const f = (p: P): void => {
+  for (let i = 0; i < 3; i++) { try { if (p.l !== undefined) show(p.l.length); if (p.l) show(p.l[0]); } catch (e) { show((e as Error).message); } }
+  for (let i = 0; i < (p.l ? p.l.length : 0); i++) show(i);
+  show(p.l ? p.l.map((x) => x + 1).length : 0);
+  const next = (): number => { c += 10; return c; };
+  const pair = [p.v ?? 0, next()]; show(pair);
+  show(Object.values(p).length); for (const [k, x] of Object.entries(p)) if (x === 1) show(k);
+};
+f(s);
+`,
+  ),
+  row(
+    "GRF-1366d a copy that can become a dynamic value is what it was without a carried accessor: an emitter's listener, a timer's argument, a type guard over unknown",
+    `import { EventEmitter } from "node:events";
+type P = { v?: number; n?: number }; const s = { get v(): number { return 3; }, n: 1 };
+const bus = new EventEmitter(); bus.on("go", (o: P) => { console.log("go", o.n); });
+const isP = (u: unknown): u is P => typeof u === "object" && u !== null && "n" in u;
+const f = (p: P): void => { bus.emit("go", p); const u: unknown = p; if (isP(u)) console.log(u.n); setTimeout((q: P) => { console.log(q.n); }, 0, p); };
+f(s);
+`,
+  ),
   // Node warns of new Buffer (DEP0005), and no lane prints that.
   { ...row(
     "GRF-03 new Buffer of no string: the encoding's getter runs after the first argument, before the throw",

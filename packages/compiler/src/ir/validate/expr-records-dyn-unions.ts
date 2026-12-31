@@ -9,6 +9,7 @@ import {
   STRING,
   typeEquals,
   typeKey,
+  valueFields,
 } from "../nodes.js";
 import { keyedReadSurface } from "../keyed-read-surface.js";
 import { litHolesProblem } from "../lit-holes.js";
@@ -122,7 +123,7 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         if (e.overflowOnly && !shape.indexValue) {
           err(`recordKeyGet on ${e.shapeId}: overflowOnly read of a shape without an index signature`, e.loc);
         }
-        if (!e.overflowOnly && !shape.fields.every((f) => surfaces(f.type))) {
+        if (!e.overflowOnly && !valueFields(shape).every((f) => surfaces(f.type))) {
           err(`recordKeyGet on ${e.shapeId}: a declared field cannot surface as the result type`, e.loc);
         }
         if (e.type.kind === "dyn" && shape.indexValue && shape.indexValue.kind !== "dyn") {

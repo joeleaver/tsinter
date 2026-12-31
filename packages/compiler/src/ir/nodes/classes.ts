@@ -269,6 +269,13 @@ export function accessorSlotProp(fieldName: string): { kind: "get" | "set"; prop
   return null;
 }
 
+/** The fields of `shape` without the hidden accessor slots a width copy
+ * gave it (GH #1366, frontend lowering/carried-accessors.ts): what a walk of
+ * its values reads. */
+export function valueFields(shape: IrRecordShape): IrRecordShape["fields"] {
+  return shape.fields.filter((f) => f.internal !== true || accessorSlotProp(f.name) === null);
+}
+
 /** True when `fieldName` is a COMPILER-INTERNAL data slot of `shape`
  * (the field's `internal` flag — see IrRecordShape.fields) rather than a
  * key the program spelled. Not the '%' prefix: a program may declare
