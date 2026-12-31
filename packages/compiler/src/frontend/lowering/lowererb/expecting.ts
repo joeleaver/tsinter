@@ -63,7 +63,7 @@ export const lwExpectingPart = {
   coerceInto(this: Lowerer, node: ts.Node, expr: IrExpr, expected: IrType): IrExpr {
     const kept = keepDefault(this, node, expr, expected);
     if (kept !== null) return kept;
-    const asserted = intoNullSlot(this, expr, expected, (value) => this.coerceInto(node, value, expected));
+    const asserted = intoNullSlot(this, expr, expected, (value, at) => this.coerceInto(at ?? node, value, expected));
     if (asserted !== null) return asserted;
     // A match result or matchAll's iterator shared with dynamic code
     // (GH #656, regex/match-crossing.ts): a printed one does not count.

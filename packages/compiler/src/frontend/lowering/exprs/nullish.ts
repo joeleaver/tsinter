@@ -20,6 +20,8 @@ import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
 import { noteLostDefault } from "../keep-default.js";
 import { probeLower } from "./probes.js";
 import { defaultInSlotMap, fillsMapSlot } from "./slot-map.js";
+import { noteNullDefault, noteNullOverUnion } from "./null-default.js";
+import { nullAsUndefined } from "./null-stores.js";
 import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from "./carried-tests.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
@@ -85,9 +87,11 @@ import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from ".
       if (whole !== null && typeEquals(whole, left.type)) {
         const right = L.lowerExprExpecting(expr.right, left.type);
         if (typeEquals(right.type, left.type)) {
-          return bindOnce(L, left, loc, (read) => ({
+          const built = bindOnce(L, nullAsUndefined(left), loc, (read) => ({
             kind: "ternary", cond: isUndefExpr(read, false, loc), then: right, else_: read, type: left.type, loc,
           }));
+          noteNullDefault(built, expr, right);
+          return built;
         }
       }
       refuseLostDefault(L, expr, left);
@@ -114,7 +118,10 @@ import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from ".
     }
     if (typeEquals(type, left.type) || (rest.length === 1 && typeEquals(type, rest[0]!))) {
       const right = L.lowerExprExpecting(expr.right, type);
-      return { kind: "nullish", left, right, type, loc };
+      const built: IrExpr = { kind: "nullish", left, right, type, loc };
+      const tag = def.arms.findIndex((a) => !isUnitType(a));
+      if (!typeEquals(type, left.type)) noteNullOverUnion(built, expr, left as IrExpr & { type: IrType & { kind: "union" } }, tag, right, (e, f) => bindOnce(L, e, loc, f));
+      return built;
     }
     const shared = nullishIntoArray(L, expr, left, type);
     if (shared !== null) return shared;

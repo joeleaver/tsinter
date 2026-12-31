@@ -237,7 +237,7 @@ export const lwLowerProgramPart = {
     liveProcessEnv(this, functions);
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
-    placeTests(functions);
+    placeTests(functions, this.globalsList);
     normalizeUnitSeqs(functions);
 
     if (this.remainder) {
