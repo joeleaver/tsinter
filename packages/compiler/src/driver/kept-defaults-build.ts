@@ -62,6 +62,9 @@
  * whatever they say. So no build here ever takes the place of a program that was
  * given: each is made only after a failure of all before it, and one that fails
  * is dropped.
+ * TSINTER_FIRST_BUILD_ONLY=1, for work on the compiler, leaves the further ones
+ * out: a refused program says at once what the first has to say, and one that
+ * only they give is refused too.
  * Once a rule of the phantom fields has refused a module (lowering-rounds.ts
  * ruledOut), the rest of that lowering of the program gives none. So where later
  * lifts are left out one at a time, one that could be left out after that stays
@@ -232,6 +235,7 @@ export function* programSteps(build: Build, last = ROUNDS.length): Steps<Compile
 /** The program from the further whole builds, for one whose first gave nothing
  * and asked for `asked`; null where they give nothing either. */
 export function* buildFurther(build: Build, asked: OnThroughout, last = ROUNDS.length): Steps<CompileResult | null> {
+  if (process.env.TSINTER_FIRST_BUILD_ONLY === "1") return null;
   for (const on of furtherBuilds(asked)) {
     const built = yield* buildRounds(build, wholeBuild(on), last);
     if ("result" in built && built.result.ok) return built.result;

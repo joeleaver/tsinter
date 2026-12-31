@@ -1,7 +1,7 @@
 /* Builds that fail after the lowering: which rounds (frontend/lowering/
  * lowering-rounds.ts) they go on through, and what the program is refused
  * with, over lowerings made up here. The rounds: lowering-rounds.test.ts. */
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { addedModuleRuns, addedOptions, buildProgram, noteAdded } from "../src/driver/kept-defaults-build.js";
 import type { CompileResult } from "../src/driver/options.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
@@ -249,6 +249,9 @@ describe("a build that fails after the lowering", () => {
     expect(await run("phantoms")).toEqual({ tried: all, result: says(true, "phantoms") });
     expect(await run(null)).toEqual({ tried: all, result: says(false, "none") });
     expect(await run(null, "lists")).toEqual({ tried: ["none", "lists"], result: says(false, "none") });
+    vi.stubEnv("TSINTER_FIRST_BUILD_ONLY", "1");
+    expect(await run("lists")).toEqual({ tried: ["none"], result: says(false, "none") });
+    vi.unstubAllEnvs();
   });
 
   test("the build with the lists: what it gives must load, and it comes after the one without the newest lift", async () => {
