@@ -9,7 +9,7 @@ import type { TupleArms } from "./tuple-arms.js";
 import type { ClosedSlots } from "./closed-slot-choice.js";
 import type { KeptDefaults } from "./keep-default.js";
 import type { MissingTests } from "./missing-tests.js";
-import type { RefusalLifts } from "./refusal-lifts.js";
+import type { LiftPlaces, RefusalLifts } from "./refusal-lifts.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -150,6 +150,9 @@ export interface LowerResult {
    * (last-step.ts): what the program is refused with without them, for a
    * module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
+  /** Where the pass that gave this compiled a use through a refusal lift
+   * (lift-evidence.ts); left out: nowhere. */
+  lifted?: LiftPlaces;
   /** Set on a refusal that is the driver's to word: the module, which lacks
    * exports of the library (lower-entry.ts refusedForNoInfer). */
   lacksExports?: LowerResult;

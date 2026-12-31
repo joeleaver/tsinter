@@ -8,7 +8,8 @@ import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import { LATER, type Switch } from "../src/frontend/lowering/lowering-rounds.js";
 import { type RoundSeen, tryWalks } from "../src/frontend/lowering/lowering-walks.js";
 import { PhantomsRuledOut } from "../src/frontend/lowering/phantom-lift.js";
-import type { Lift } from "../src/frontend/lowering/refusal-lifts.js";
+import { type Lift, RefusalLifts } from "../src/frontend/lowering/refusal-lifts.js";
+import type { SrcLoc } from "../src/ir/nodes.js";
 import { fibModule } from "./fixtures/fib-ir.js";
 
 /** The last is one whose walks have no say in what the program says. */
@@ -199,4 +200,81 @@ test("a rule that refuses a module in a walk of lifts together ends only that wa
     expect(run([3], throws, false)).toEqual({ on: null, together: false, walks: [0, 1, 3] });
     expect(run([6], throws, false)).toEqual({ on: 7, together: false, walks: [0, 1, 3, 7, 6] });
   }
+});
+
+/* WITHOUT A WALK (lowering/lift-evidence.ts). Walks of two rounds. The first
+ * walk is refused in both, each lift at a place of its own; the three lifts
+ * build in the second. */
+type Told = Pick<RoundSeen, "evidence">;
+const placeOf = (lift: Lift): SrcLoc[] => [{ file: "p.ts", start: LIFTS.indexOf(lift), end: 9 }];
+const placed = (lifts: readonly Lift[]): Map<Lift, SrcLoc[]> => new Map(lifts.map((l) => [l, placeOf(l)]));
+/** What a round tells where each lift shows that it is needed. */
+const all = (on: readonly Lift[]): Told => ({ evidence: { used: new Set(on), compiled: placed(on), refusedFor: placed(LIFTS.filter((l) => !on.includes(l))) } });
+function shows(tells: (on: readonly Lift[], round: number) => Told, { builds = [7], wins = 2, together = true, checks = false } = {}) {
+  const walks: number[] = [];
+  const checked: [number, boolean][] = [];
+  const got = tryWalks(2, LIFTS, 1, (later, _first, note) => {
+    const on = later.reduce((bits, l) => bits + (1 << LIFTS.indexOf(l)), 0);
+    walks.push(on);
+    const off = LIFTS.filter((l) => !later.includes(l));
+    note(new Set(off));
+    const built = builds.includes(on);
+    const seen = (built ? [1, 2].slice(0, wins) : [1, 2]).map((round): RoundSeen => ({
+      round, end: built && round === wins ? "built" : "refused", refusals: off.length, asked: new Set(off), lacked: placed(off), unexplained: false, unplaced: new Set(), ms: 0, ...tells(later, round),
+    }));
+    const module = { module: fibModule, diagnostics: [], on, lifted: seen.at(-1)!.evidence?.compiled } as unknown as LowerResult;
+    return { seen, built: built ? module : null, refusal: () => ({ module: null, diagnostics: [] }) as unknown as LowerResult };
+  }, { together, ...(checks ? { check: (lift, _on, without) => void checked.push([1 << LIFTS.indexOf(lift), without]) } : {}) });
+  return { on: (got.built as unknown as { on: number }).on, walks, checked };
+}
+const K = LIFTS[1]!;
+/** `all`, but for what round `round` tells of K where K is on. */
+const but = (round: number, other: { used?: boolean; compiled?: SrcLoc[] }) => (on: readonly Lift[], n: number): Told => {
+  const { evidence } = all(on);
+  if (n !== round || !on.includes(K)) return { evidence: evidence! };
+  const compiled = new Map(evidence!.compiled);
+  if (other.compiled === undefined) compiled.delete(K);
+  else compiled.set(K, other.compiled);
+  return { evidence: { ...evidence!, used: new Set(on.filter((l) => l !== K || other.used !== false)), compiled } };
+};
+
+test("a lift that has shown that it is needed is not left out, together or one by one", () => {
+  expect(shows(all)).toMatchObject({ on: 7, walks: [0, 7] });
+  expect(shows(all, { together: false })).toMatchObject({ on: 7, walks: [0, 1, 3, 7] });
+  // In a round before the module it may have done nothing at all.
+  expect(shows(but(1, { used: false })).walks).toEqual([0, 7]);
+});
+
+test("one that has not is left out once", () => {
+  expect(shows(() => ({})).walks).toEqual([0, 7, 3, 6, 5]);
+  // Asked for in a round, and nothing of that kept: a trial that was dropped, a probe.
+  expect(shows(but(1, {})).walks).toEqual([0, 7, 5]);
+  expect(shows(but(2, {})).walks).toEqual([0, 7, 5]);
+  // Did nothing in the round that built: that round builds without it too.
+  expect(shows(but(2, { used: false }), { builds: [5, 7] })).toMatchObject({ on: 5, walks: [0, 7, 5] });
+  // Compiled somewhere else than it was refused.
+  expect(shows(but(2, { compiled: [{ file: "p.ts", start: 8, end: 9 }] })).walks).toEqual([0, 7, 5]);
+  // The walk without it goes on after the round that built, and there nothing was refused for it.
+  const later = (on: readonly Lift[], n: number): Told => (n === 2 && on.length === 0 ? { evidence: { ...all(on).evidence!, refusedFor: placed([LIFTS[0]!, LIFTS[2]!]) } } : all(on));
+  expect(shows(later, { wins: 1 }).walks).toEqual([0, 7, 5]);
+});
+
+test("the check makes the walks that were saved, and changes nothing", () => {
+  expect(shows(all, { checks: true })).toEqual({ on: 7, walks: [0, 7, 3, 6, 5], checked: [[4, false], [1, false], [2, false]] });
+  expect(shows(all, { builds: [5, 7], checks: true })).toEqual({ on: 7, walks: [0, 7, 3, 6, 5], checked: [[4, false], [1, false], [2, true]] });
+});
+
+test("a refusal is held to be for a lift only where it can be for nothing else", () => {
+  const at: SrcLoc = { file: "p.ts", start: 1, end: 2 };
+  const told = (code: string, lifts: readonly Lift[]): Lift[] => {
+    const met = new RefusalLifts();
+    for (const l of lifts) met.takes(l, [at]);
+    return [...met.evidenceOf({ module: null, diagnostics: [{ code, loc: at }] } as unknown as LowerResult).refusedFor.keys()];
+  };
+  expect(told("SC2002", [K])).toEqual([K]);
+  // The use of a name whose declaration is refused; a type with a NoInfer in it.
+  expect(told("SC2004", [K])).toEqual([]);
+  expect(told("SC2001", [K])).toEqual([]);
+  expect(told("SC2001", [LIFTS[0]!])).toEqual([LIFTS[0]]);
+  expect(told("SC2002", [K, LIFTS[2]!])).toEqual([]);
 });

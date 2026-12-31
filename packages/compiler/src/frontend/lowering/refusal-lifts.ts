@@ -40,6 +40,11 @@
  * one (how a type maps, any call). Whoever asks `lifted` must still ask `takes`
  * at the refusal, or the lift is never on.
  *
+ * Where the use is lowered, tell `compiledBy` (lift-evidence.ts) with the nodes
+ * `takes` was given, unless `takes` can say yes for a use that would have been
+ * compiled without the lift. It saves the program a walk; without it nothing
+ * goes wrong.
+ *
  * Both note that a lift that is on was used. A round in which the new forms were
  * not used is not repeated without them (lowering-rounds.ts), so no code may
  * lower anything another way for a lift and not note it. `offers` does not: it
@@ -57,16 +62,18 @@ import type { PhantomScan } from "../types/phantom-fields.js";
 import { locOf } from "../program.js";
 import type * as ts from "../ts7/adapter.js";
 import type { SrcLoc } from "../../ir/nodes.js";
+import { canBeFor, type RoundEvidence } from "./lift-evidence.js";
+import type { LowerResult } from "./lower-api.js";
 import type { RoundSeen } from "./lowering-walks.js";
 
 /** Lifts, each with places in the program. */
 export type LiftPlaces = ReadonlyMap<Lift, readonly SrcLoc[]>;
 
-const keyOf = (at: SrcLoc): string => `${at.start}-${at.end} ${at.file}`;
+export const keyOf = (at: SrcLoc): string => `${at.start}-${at.end} ${at.file}`;
 
 /** Where `node` stands; null for one that stands in no file (made by a factory,
  * not parsed). */
-function placeOf(node: ts.Node): SrcLoc | null {
+export function placeOf(node: ts.Node): SrcLoc | null {
   const file: ts.SourceFile | undefined = node.getSourceFile();
   return node.pos < 0 || file?.fileName === undefined ? null : locOf(node);
 }
@@ -195,6 +202,27 @@ export class RefusalLifts {
       for (const [key] of at) explained.add(key);
     }
     return { lacked, unexplained: refused.size === 0 || explained.size < refused.size, unplaced: this.nowhere };
+  }
+
+  /** What the finished lowering `result` tells of the lifts (lift-evidence.ts). */
+  evidenceOf(result: LowerResult): RoundEvidence {
+    return { used: new Set(this.had), compiled: result.lifted ?? new Map(), refusedFor: result.module === null ? this.refusedFor(result.diagnostics) : new Map() };
+  }
+
+  /** Where the finished lowering was refused for a lift and for nothing else
+   * (lift-evidence.ts): only that lift was asked for at the place, and every
+   * refusal there can be for it. */
+  private refusedFor(refusals: readonly { readonly loc: SrcLoc; readonly code: string }[]): LiftPlaces {
+    if (this.places.size === 0) return new Map();
+    const codes = new Map<string, string[]>();
+    for (const { loc, code } of refusals) codes.set(keyOf(loc), [...(codes.get(keyOf(loc)) ?? []), code]);
+    const all = [...this.places];
+    const found = new Map<Lift, readonly SrcLoc[]>();
+    for (const [lift, places] of all) {
+      const at = [...places].filter(([key]) => codes.get(key)?.every((code) => canBeFor(lift, code)) === true && !all.some(([other, its]) => other !== lift && its.has(key)));
+      if (at.length > 0) found.set(lift, at.map(([, place]) => place));
+    }
+    return found;
   }
 
   /** Does this lowering lift the refusal? It does not note that the use was

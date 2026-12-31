@@ -266,8 +266,8 @@ const SEARCH_PROGRAMS: typeof GETTER_PROGRAMS = [
     { id: "three-search-in-ts-beside-js", entry: "main.js", files: { "lib.ts": USES_PT + API + PLAIN + SATISFIES, "s.ts": `${SEARCHES}export {};\n`, ...PT },
       src: `import "./s.ts";\nimport { api } from "./lib.ts";\nconsole.log(Object.values(api).length);` },
   ]],
-  // Both of the later lifts, each needed.
-  [1, ["none: refused", "search+fill: built", "search: refused", "fill: refused"], [{ id: "one-search-and-fill", src: SEARCHES + FILL }]],
+  // Both of the later lifts, each needed, and the first walk shows it.
+  [1, ["none: refused", "search+fill: built"], [{ id: "one-search-and-fill", src: SEARCHES + FILL }]],
   // The search is met in JavaScript, which defers its refusal: it never comes on.
   [1, ["none: refused", "fill: built"], [
     neverSearched("one-fill-beside-a-search-never-run", "[1, 2]", FILL),
@@ -291,8 +291,8 @@ const NO_INFER_PROGRAMS: typeof GETTER_PROGRAMS = [
       src: `import { go } from "./j.js";\nconsole.log(typeof go);` },
   ]],
   [1, ["none: refused", "noinfer: built"], [{ id: "one-noinfer", src: LIST }]],
-  // Both come on together, and each is needed.
-  [1, ["none: refused", "search+noinfer: built", "search: refused", "noinfer: refused"], [{ id: "one-noinfer-and-search", src: LIST + SEARCHES }]],
+  // Both come on together, and each is needed. The first walk shows it for the search only.
+  [1, ["none: refused", "search+noinfer: built", "search: refused"], [{ id: "one-noinfer-and-search", src: LIST + SEARCHES }]],
 ];
 
 /** GH #1317: `k in r` for a run-time key and a record of fixed fields. */
@@ -308,8 +308,8 @@ const KEY_PROGRAMS: typeof GETTER_PROGRAMS = [
   [1, ["none: built"], [
     { id: "one-in-javascript", src: `import { has } from "./m.js";\nconsole.log(has({ a: 1 }, "a"));`, files: HAS_JS, fence: JS_IN },
   ]],
-  // Both come on together, and each is needed.
-  [1, ["none: refused", "search+key: built", "search: refused", "key: refused"], [{ id: "one-in-and-search", src: IN + SEARCHES }]],
+  // Both come on together, and the first walk shows that each is needed.
+  [1, ["none: refused", "search+key: built"], [{ id: "one-in-and-search", src: IN + SEARCHES }]],
 ];
 
 /** GH #1176: `Set<T>[]` and `Map<K, V>[]`. */
@@ -322,8 +322,8 @@ const LISTS_PROGRAMS: typeof GETTER_PROGRAMS = [
     { id: "one-lists-in-js", src: `import { ok, sizes } from "./l.js";\nok();\nsizes();`, files: LISTS_JS, fence: { text: /holding 'Set<number>' values in a dynamic .*l\.js:2/, stdout: "ok\n" } },
     { id: "one-lists-only-js", entry: "main.js", src: `import { ok, sizes } from "./l.js";\nok();\nsizes();`, files: LISTS_JS, fence: { text: /holding 'Set<number>' values in a dynamic .*l\.js:2/, stdout: "ok\n" } },
   ]],
-  // Both come on together, and each is needed.
-  [1, ["none: refused", "search+lists: built", "search: refused", "lists: refused"], [{ id: "one-lists-and-search", src: LISTS + SEARCHES }]],
+  // Both come on together, and each is needed. The first walk shows it for the search only.
+  [1, ["none: refused", "search+lists: built", "search: refused"], [{ id: "one-lists-and-search", src: LISTS + SEARCHES }]],
 ];
 
 /** Programs that the form, compiled without its lift, made stop or answer
