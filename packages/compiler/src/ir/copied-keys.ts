@@ -16,21 +16,21 @@ export function isPlainField(t: IrType): boolean {
 }
 
 /** The operands whose value a node hands on as its own. */
-const HANDS_ON: { readonly [kind: string]: readonly string[] } = {
-  ternary: ["then", "else_"],
-  logical: ["left", "right"],
-  nullish: ["left", "right"],
-  seqExpr: ["result"],
-  assignExpr: ["value"],
-  upcast: ["value"],
-  arityWiden: ["value"],
-  promiseVoidWiden: ["value"],
-  present: ["value"],
-};
+const HANDS_ON: ReadonlyMap<string, readonly string[]> = new Map([
+  ["ternary", ["then", "else_"]],
+  ["logical", ["left", "right"]],
+  ["nullish", ["left", "right"]],
+  ["seqExpr", ["result"]],
+  ["assignExpr", ["value"]],
+  ["upcast", ["value"]],
+  ["arityWiden", ["value"]],
+  ["promiseVoidWiden", ["value"]],
+  ["present", ["value"]],
+]);
 
 /** Is the operand `key` of a node of `kind` what the node answers? */
 export function handsOn(kind: unknown, key: string): boolean {
-  return typeof kind === "string" && HANDS_ON[kind]?.includes(key) === true;
+  return typeof kind === "string" && HANDS_ON.get(kind)?.includes(key) === true;
 }
 
 /** The program's text wrote the field this is the value for: its reads give
