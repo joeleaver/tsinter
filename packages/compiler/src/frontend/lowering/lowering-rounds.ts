@@ -57,6 +57,8 @@
  * There is at most ONE second whole build. A further lift that needs one goes on
  * in it together with this one, all that were asked for at once: a build for
  * each, or for each combination, would multiply what a refused program costs.
+ * (The builds without the newest lift, below, are apart from this and can come
+ * in both.)
  *
  * WHAT THE LATER WALKS AND THE SECOND BUILD MAY CHANGE. In the first build no
  * later walk runs for a program that the first walk lowers, also where its module
@@ -64,9 +66,9 @@
  * walk is refused as well, it can at most choose what the program says
  * (refusalOf), and all it leaves is TupleLists.asked, which can only start the
  * second build. That one runs only where the first gave no program at all, so none
- * that is given is ever replaced, not even one whose module an engine would not
- * load. In it a later walk can run also where the first build's first walk had a
- * module.
+ * that is given is ever replaced. A module that no engine loads is not given: it
+ * is refused (GH #1399). In the second build a later walk can run also where the
+ * first build's first walk had a module.
  *
  * THE RULE FOR ANY NEW FORM: one that was refused, or lowered to invalid IR, is
  * compiled only behind a lift or in such a second build after a failure. With
@@ -150,8 +152,8 @@
  * program is refused as it was before there was the lift. A lift compiles a
  * refused program whole, so it can reach a mistake of the emitter's in lines
  * that have nothing to do with the lift. A module of the first walk is
- * asked about only for its crossing or its kept defaults, as ever: without
- * these it goes out, also where no engine loads it.
+ * asked about for its crossing or its kept defaults; without these it is asked
+ * about last (GH #1399), and a "no" is its refusal, as one of the emitter's.
  *
  * WHAT IT SAYS WHERE SUCH A MODULE FAILS and nothing else builds, for whatever
  * reason: the program is built once more from the start with LATER ending before
