@@ -72,6 +72,9 @@ export type Lift =
    * `.map` makes one (containers/hof.ts). Not asked for in a program that is
    * all JavaScript. */
   | "list of Sets or Maps"
+  /** `for (const c of [aSet, aMap]) c.clear();`, the elements' types differing
+   * (GH #1176, stmts/for-of-collections.ts). Not asked for in JavaScript. */
+  | "loop over Sets and Maps of different types"
   /** `b.push(...a)` as a use that writes to none of the elements of `a` (GH
    * #1456). S125 asks for it after the lowering, where nothing else makes a
    * copy observable (width-cx.ts ReachSet). Not asked for in a program that is

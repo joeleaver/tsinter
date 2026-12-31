@@ -44,6 +44,7 @@ import { chainTailClaimed } from "./optional-chain.js";
 import { lowerMatchGroupsRead } from "./regex-groups.js";
 import { argumentsCountIsStatic } from "./this-arguments.js";
 import { lowerBuiltinCallbackValue } from "../builtins/builtin-callbacks.js";
+import { sizeOfTurn } from "../stmts/for-of-collections.js";
 
 /** `recv.name` forms claimed first: `import.meta`, `super.x`, enum members,
  * `require.main.filename`, optional chains, island receivers and match-result
@@ -53,6 +54,9 @@ export function lowerMemberSpecialForm(
   expr: ts.PropertyAccessExpression,
   loc: SrcLoc,
 ): IrExpr | undefined {
+  // `c.size` in a loop over Sets and Maps of different types.
+  const size = sizeOfTurn(L, expr);
+  if (size !== null) return size;
   // `import.meta.main` (Node 24): true exactly in the module Node was
   // started with — the build's entry; a compile-time constant.
   if (ts.isMetaProperty(expr.expression) && expr.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
