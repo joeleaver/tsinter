@@ -7,9 +7,11 @@
  *   the rounds it lowered, by number, each with its refusals and its time (one
  *   that is missing was left out), and the time of what came after them, the
  *   step for the most part;
- *   the lifts it lacked (RefusalLifts.lacked) with the places, and those that
+ *   a refused round has a "+" where a refusal is not explained by a lift it
+ *   lacked;
+ *   the lifts it lacked (RefusalLifts.lacks) with the places, and those that
  *   were asked for without a refusal of a round there: not needed, or not known
- *   to be (asked for without a place, or by the step). */
+ *   to be (asked for by the step, or, marked so, without a place). */
 import type * as ts from "../ts7/adapter.js";
 import type { SrcLoc } from "../../ir/nodes.js";
 import type { Switch } from "./lowering-rounds.js";
@@ -45,9 +47,10 @@ export function walkTrace(program: ts.Program): ((on: readonly Lift[], first: nu
         lacked.set(lift, places);
       }
       const others = new Set([...asked, ...seen.flatMap((r) => [...r.asked])].filter((s) => !lacked.has(s)));
-      const rounds = seen.map((r) => `${r.round} ${r.end}${r.end === "refused" ? ` (${r.refusals})` : ""} ${ms(r.ms)}`);
+      const unplaced = new Set<Switch>(seen.flatMap((r) => [...r.unplaced]));
+      const rounds = seen.map((r) => `${r.round} ${r.end}${r.end === "refused" ? ` (${r.refusals}${r.unexplained ? "+" : ""})` : ""} ${ms(r.ms)}`);
       process.stderr.write(`[walks] walk ${number}${first > 1 ? ` from round ${first}` : ""}: ${outcome} in ${ms(time)} | on: ${listed([...on])} | rounds: ${listed(rounds)}; after them ${ms(after)}` +
-        ` | lacked: ${listed([...lacked].map(([lift, at]) => `${lift} at ${[...at].join(", ")}`))} | asked for elsewhere: ${listed([...others])}\n`);
+        ` | lacked: ${listed([...lacked].map(([lift, at]) => `${lift} at ${[...at].join(", ")}`))} | asked for elsewhere: ${listed([...others].map((s) => (unplaced.has(s) ? `${s} (no place)` : s)))}\n`);
     };
   };
 }

@@ -71,8 +71,10 @@
  * all are refused the step in each of them, its second go, and both again for
  * overloaded members of literals (last-step.ts says how many lowerings the step
  * takes in a round). With n later lifts asked for, a program refused every way
- * takes at most n + 1 walks, one that builds at most 2n: 24 rounds for one lift,
- * 48 and 72 for three, 72 and 120 for five, against 12 without. Rounds that
+ * takes at most n + 1 walks one by one, one that builds at most 2n: 24 rounds for
+ * one lift, 48 and 72 for three, 72 and 120 for five, against 12 without. All that
+ * a walk lacks come on together first: a program whose first walk names all n
+ * takes n + 2, and one that this way refuses the walks it took more. Rounds that
  * would repeat an earlier one are left out (below), so most programs take far
  * fewer. A walk takes nothing over from another. Building again is the
  * driver's, and multiplies this (driver/kept-defaults-build.ts).
@@ -334,6 +336,9 @@ type Outcome = Ended | { readonly error: unknown };
  * RefusedWithoutThem. */
 export type RunRound = (on: Round, mayStop: boolean) => Omit<Ended, "on">;
 
+/** What is seen in a round that was not refused. */
+const nothingLacked = (): Pick<RoundSeen, "lacked" | "unexplained" | "unplaced"> => ({ lacked: new Map(), unexplained: false, unplaced: new Set() });
+
 /** What the rounds of a walk came to. */
 export interface Tried extends Walked {
   /** The last round that ran to its end. */
@@ -532,7 +537,8 @@ export function lowerInRounds(
       try {
         return withExportLinks(program, ownModules.links, run);
       } finally {
-        if (lists !== undefined && refusalLifts.asked.has(LISTS)) lists.asked = true;
+        // (Also where it threw: `noted` is not asked then.)
+        if (refusalLifts.asked.has(LISTS)) note(new Set([LISTS]));
       }
     };
     const settingsBy = new Map<LowerResult, RoundSettings>();
@@ -547,7 +553,7 @@ export function lowerInRounds(
       try {
         result = linked(settings, () => lower(settings));
       } catch (error) {
-        saw({ end: error instanceof RefusedWithoutThem ? "stopped" : "threw", refusals: 0, asked: settings.refusalLifts.asked, lacked: new Map() });
+        saw({ end: error instanceof RefusedWithoutThem ? "stopped" : "threw", refusals: 0, asked: settings.refusalLifts.asked, ...nothingLacked() });
         throw error;
       }
       // Asked for once the program is refused, and not where a use is met: a
@@ -556,7 +562,7 @@ export function lowerInRounds(
       settingsBy.set(result, settings);
       const says = noted(on, settings);
       const refused = result.module === null;
-      saw({ end: refused ? "refused" : "built", refusals: refused ? result.diagnostics.length : 0, asked: says.asked, lacked: refused ? settings.refusalLifts.lacked(result.diagnostics) : new Map() });
+      saw({ end: refused ? "refused" : "built", refusals: refused ? result.diagnostics.length : 0, asked: says.asked, ...(refused ? settings.refusalLifts.lacks(result.diagnostics) : nothingLacked()) });
       return { result, ...says };
     }, options.dynamic === true, options.newForms === false || (options.startupCrash ?? null) !== null, noFiles);
     // Below every round is refused, and none has run again for what to say.
@@ -615,6 +621,12 @@ export function lowerInRounds(
   };
 
   // (Where the step has to wait, the walks after it do.)
-  const { built, refusal } = tryWalks(rounds.length, LATER.slice(0, options.laterLifts), from, walk, mayStep);
+  const { built, refusal } = tryWalks(rounds.length, LATER.slice(0, options.laterLifts), from, walk, {
+    further: mayStep,
+    together: options.liftsTogether !== false,
+    heard: (asked) => {
+      if (lists !== undefined && asked.has(LISTS)) lists.asked = true;
+    },
+  });
   return built ?? refusal();
 }

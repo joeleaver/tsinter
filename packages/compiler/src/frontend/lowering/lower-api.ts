@@ -172,8 +172,10 @@ export interface LowerResult {
   /** Set on a module that only a later lift gave (lowering-walks.ts), which an
    * engine must take. `older`: how many later lifts there were before the
    * newest that came on (LowerOptions.laterLifts). `driverSays`: the program
-   * was refused only for a module that lacks exports. */
-  lift?: { readonly older: number; readonly driverSays: boolean };
+   * was refused only for a module that lacks exports. `together`: the lifts it
+   * lacked came on together, and if the module fails, the program is to be built
+   * with LowerOptions.liftsTogether false. */
+  lift?: { readonly older: number; readonly driverSays: boolean; readonly together?: true };
 }
 
 /** Lists under a tuple type (refusal-lifts.ts, GH #1318), in one build. */
@@ -226,6 +228,8 @@ export interface LowerOptions {
   /** How many of the later lifts there are (lowering-rounds.ts LATER, from its
    * start); left out, all. */
   laterLifts?: number;
+  /** False where the later lifts come on one by one only (lowering-walks.ts). */
+  liftsTogether?: false;
   /** The number of the first round to try (lowering-rounds.ts), for a program
    * whose module of an earlier round failed: that one and what follows it in
    * its pair, no other. Left out, all rounds from the first. */

@@ -78,10 +78,13 @@ export function inSlot(L: Lowerer, node: ts.Expression, type: IrType | (() => Ir
   }
 }
 
-/** `node` and all whose value it may answer: without the lift the refusal names
- * one of them, the arm that the checker's type does not hold or the operator. */
+/** `node` and those whose value it may answer that can be the object: without the
+ * lift the refusal names one of them, the operator or the arm that the checker's
+ * type does not hold. A call, say, is not among them: what is refused there is
+ * the call, for another lift perhaps. */
 function valuesOf(node: ts.Expression): readonly ts.Expression[] {
   const e = resultOf(node);
+  if (!ts.isObjectLiteralExpression(e) && !ts.isIdentifier(e) && !ts.isConditionalExpression(e) && !isLogical(e)) return [];
   const own = e === node ? [e] : [node, e];
   if (ts.isConditionalExpression(e)) return [...own, ...valuesOf(e.whenTrue), ...valuesOf(e.whenFalse)];
   return isLogical(e) ? [...own, ...valuesOf(e.left), ...valuesOf(e.right)] : own;

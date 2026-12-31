@@ -14,7 +14,7 @@ import type { LowerOptions, LowerResult } from "../frontend/lowering/lower-api.j
 import type { CompileOptions, CompileResult } from "./options.js";
 import { backendRefusalDiag, INVALID_MODULE_KIND, invalidModuleDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
-import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, failsWhole, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
 import { backendOptionRefusal } from "./backend-option.js";
 
@@ -94,7 +94,8 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, added:
   // take is the program without them. One with the crossing of its ambient
   // unions, or with defaults kept, is not tried so: it goes back to the
   // program without that first.
-  if (built.ok || hasAdded(added)) return built;
+  // Nor is one of lifts that came on together.
+  if (built.ok || hasAdded(added) || failsWhole(added)) return built;
   const without = first.withoutGenericValues;
   if (without !== undefined) {
     const kept = first.lostDefaults === true ? await buildKeepingDefaults(entryPath, opts, without, added) : null;
