@@ -2,8 +2,8 @@
 // why: dynamic tuple indexing (heterogeneous positions have no single
 // element type), optional/rest tuple elements (no fixed shape), for-of over
 // tuples, spread into tuple literals, join on ref-element arrays (JS would
-// recursively toString), and Map-element arrays (hashed storage has no
-// element representation in the array runtime).
+// recursively toString), and arrays of URLs (which have no element
+// representation in the array runtime).
 const pair: [string, number] = ["a", 1];
 
 // Dynamic index: reads and writes both need the literal-index shape.
@@ -30,6 +30,6 @@ console.log(recs.join(","));
 const tuples: [string, string][] = [["k", "v"]];
 console.log(tuples.join(";"));
 
-// Map elements stay out entirely (function elements compile — the REF
-// element kind).
-const maps: Map<string, number>[] = [];
+// URL elements stay out entirely (function, Map and Set elements compile —
+// the REF element kind).
+const urls: URL[] = [];

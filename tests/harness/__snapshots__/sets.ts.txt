@@ -57,15 +57,6 @@ sets.ts:25:10 - error SC2009: values of type 'string | Set<string>' cannot be co
 
   hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
 
-sets.ts:30:7 - error SC2009: values of type 'Set<string>[]' cannot be compiled: the array shape is supported, but 'Set<string>' elements have no array representation yet
-
-  29 | // Sets as array elements: ScrArr has no set element kind.
-  30 | const rows: Set<string>[] = [];
-     |       ^~~~
-  31 | 
-
-  hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
-
 sets.ts:35:28 - error SC1090: JSON.stringify of 'Set<string>' values (only number, string, boolean, records, arrays, unions of those, and 'unknown' stringify) are not supported yet
 
   34 | const s = new Set<string>();

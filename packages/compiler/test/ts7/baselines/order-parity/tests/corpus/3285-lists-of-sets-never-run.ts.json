@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3285-lists-of-sets-never-run.ts"
+ ],
+ "diags": []
+}
