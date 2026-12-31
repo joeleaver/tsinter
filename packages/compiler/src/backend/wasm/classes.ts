@@ -72,6 +72,7 @@ import {
 import { buildClassGraph, vtEntriesFor, type ClassMeta, type VtSlot } from "../shared/class-graph.js";
 import { EQ_HEAP } from "./dynb/layout.js";
 import { type FieldType, I32, ModuleBuilder, type ValType } from "./module.js";
+import { fieldSlots } from "./assembler/dyn/message-marks.js";
 
 /** `vt`'s slot on a HIERARCHY class: field 0, ahead of the flattened
  * field list (standalone classes have no vt and start at 0 — ClassInfo's
@@ -129,6 +130,9 @@ export interface ClassInfo {
    * the level and its spill words, on a live hierarchy; the original's
    * reference is the next slot (assembler/record/copy-origin.ts). */
   copyOrigin?: number;
+  /** The slot after a `toString` or `constructor` field that has a mark
+   * (assembler/dyn/message-marks.ts), by the field's name. */
+  marks?: ReadonlyMap<string, number>;
 }
 
 export interface ClassDeps {
@@ -179,6 +183,8 @@ export interface ClassDeps {
   levelSpill?: ReadonlyMap<string, number>;
   /** S083: the hierarchy roots whose instances may point at an original. */
   copyOriginRoots?: ReadonlySet<string>;
+  /** Do fields have marks (assembler/dyn/message-marks.ts)? */
+  messageMarks?: boolean;
 }
 
 export class ClassBuilder {
@@ -622,10 +628,12 @@ export class ClassBuilder {
     // fields: the class's own fields start after them (`errSkip`).
     const errPrefix = kind === "error" ? this.deps.errStruct().fields : null;
     const errSkip = errPrefix === null ? 0 : errPrefix.length - 1 - ERR_IR_FIELDS;
+    const { fieldIndex, marks } = fieldSlots(meta, this.deps.messageMarks === true && errPrefix === null, (i) => fieldBase + i + (i >= ERR_IR_FIELDS ? errSkip : 0));
     const info: ClassInfo = {
       meta,
       struct,
-      fieldIndex: new Map(meta.def.fields.map((f, i) => [f.name, fieldBase + i + (i >= ERR_IR_FIELDS ? errSkip : 0)])),
+      fieldIndex,
+      ...(marks.size > 0 ? { marks } : {}),
       fieldType: new Map(meta.def.fields.map((f) => [f.name, f.type])),
       ...(userIdh ? { idh: meta.hierarchy ? 1 : 0 } : {}),
       ...(userLevel ? { level: (meta.hierarchy ? 1 : 0) + (userIdh ? 1 : 0) } : {}),
@@ -649,6 +657,7 @@ export class ClassBuilder {
     meta.def.fields.forEach((f, i) => {
       if (errPrefix !== null && i === ERR_IR_FIELDS) fields.push(...errPrefix.slice(1 + ERR_IR_FIELDS));
       fields.push((i < ERR_IR_FIELDS ? errPrefix?.[i + 1] : undefined) ?? { storage: this.deps.softType(f.type), mutable: true });
+      if (marks.has(f.name)) fields.push({ storage: I32, mutable: true });
     });
     if (errPrefix !== null && meta.def.fields.length === ERR_IR_FIELDS) fields.push(...errPrefix.slice(1 + ERR_IR_FIELDS));
     this.mb.defineType(struct, {
