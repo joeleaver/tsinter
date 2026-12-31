@@ -8,12 +8,11 @@ import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import { wasmLibAsyncExportDiag, wasmLibCapabilityDiag, wasmLibExportUnresolvedDiag, wasmLibGenericExportDiag } from "../diagnostics/registry/wasm-library.js";
 import type { IrModule } from "../ir/nodes.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
-import { validates } from "../frontend/lowering/pass-valid.js";
 import { LibHostState, setLibHost } from "../frontend/lib-host.js";
 import { loadWasmProfile, type WasmLibProfile } from "../library/wasm-profile.js";
 import { BUDGET_LEFT_EXPORT, BUDGET_SET_EXPORT } from "../backend/wasm/lib-budget.js";
 import type { CompileOptions, WasmLibContract, CompileResult } from "./options.js";
-import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, byPositionBuilds, finishedNeverLoads, goesOnWithoutValues, noteAdded, plainFirst } from "./kept-defaults-build.js";
+import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, byPositionBuilds, finishedNeverLoads, hasAdded, noteAdded, plainFirst } from "./kept-defaults-build.js";
 import { backendRefusalDiag, INVALID_MODULE_KIND, invalidModuleDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
 import { type LibraryEntry, setLibraryBoundary } from "./wasm-library-boundary.js";
@@ -21,12 +20,12 @@ import { WASMLIB_IMPORT_CAPABILITY, WASMLIB_KIND_RE } from "./wasm-library-refus
 
 export async function compileWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }): Promise<CompileResult> {
   return buildProgram(async (added) => {
-    const took: LibraryLowering = { genericValues: false, invalid: false, refusedAs: null };
+    const took: LibraryLowering = { genericValues: false, refusedAs: null };
     let built = await buildWasmLibrary(entryPath, opts, lib, true, took, added);
     // One with the crossing of its ambient unions, with defaults kept or with
     // type arguments put right goes back to the program without that, and tries
     // nothing else.
-    if (built.ok || !goesOnWithoutValues(added, took.invalid)) return built;
+    if (built.ok || hasAdded(added)) return built;
     // GH #870: a module refused with the generic functions its `any` slots
     // take is the program without them.
     if (took.genericValues) built = await buildWasmLibrary(entryPath, opts, lib, false, took, added);
@@ -39,8 +38,6 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
 interface LibraryLowering {
   /** Do its `any` slots hold generic functions? */
   genericValues: boolean;
-  /** Is it no valid module? */
-  invalid: boolean;
   /** LowerResult.refusedAs. */
   refusedAs: ScrDiagnostic[] | null;
 }
@@ -110,7 +107,6 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
       plain = plainFirst(lowered);
       // (Of kept defaults that fail, the next module is the one without them.)
       took.genericValues = (plain ?? lowered).withoutGenericValues !== undefined;
-      took.invalid = !validates((plain ?? lowered).module!);
       took.refusedAs = lowered.refusedAs ?? null;
       const entry: LibraryEntry = { profile, host, exportNames, entryInfo, constants, entryLoc };
       if (!byPositionBuilds(lowered, fe.sourceTexts(), (m) => setLibraryBoundary(m, entry).length === 0)) return fail([]);

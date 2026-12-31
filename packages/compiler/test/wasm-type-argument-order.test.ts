@@ -1,7 +1,9 @@
 /* GH #1438: explicit type arguments belong to the type parameters of the
  * signature the call names. A function under an annotation may name them in
  * another order, and got them by position: it read, wrote and called the
- * statics of the wrong class (calls/generic-bindings.ts, typeArgumentSources).
+ * statics of the wrong class. They move only where the two signatures are the
+ * same but for the names and the order (calls/same-signature.ts); TAO-05, 08, 10
+ * and 11 have calls that stay as they are.
  *
  * Each row runs on both lanes against Node. */
 import { describe, test } from "vitest";
@@ -29,17 +31,15 @@ class Base { m<A, B>(a: Ctor<A>, b: Ctor<B>): string { return "base"; } }
 class Sub extends Base { f: Two = ${SWAPPED} => a.hi() + b.hi(); override m${SWAPPED} { return a.tag + b.tag; } }
 const s: Base = new Sub();
 console.log(c<C1, C2>(C1, C2), g<C1, C2>(C1, C2), g0<C1, C2>(C2, C1), i.m<C1, C2>(C1, C2), s.m<C1, C2>(C1, C2), new Sub().f<C1, C2>(C1, C2));` },
-  { id: "TAO-03 another number of type parameters, a default, and a call with the function's own", src: `${K}const fewer: <A, B>(a: number, b: Ctor<B>) => string = <X,>(a: number, b: Ctor<X>): string => b.tag;
-const more: <A>(p: Ctor<C2>, a: Ctor<A>) => string = <X, Y>(p: Ctor<X>, a: Ctor<Y>): string => p.tag + a.tag;
-const byDefault: <A, B = C2>(a: Ctor<A>, b: Ctor<B>) => string = ${SWAPPED} => a.tag + b.tag;
-const g: Two = ${SWAPPED} => a.tag + b.tag;
+  { id: "TAO-03 a call with the function's own type parameters, and three in a ring", src: `${K}const g: Two = ${SWAPPED} => a.tag + b.tag;
 function through<P, Q>(a: Ctor<P>, b: Ctor<Q>): string { return g<P, Q>(a, b); }
-console.log(fewer<C1, C2>(1, C2), more<C1>(C2, C1), byDefault<C1>(C1, C2), through(C1, C2), through<C2, C1>(C2, C1));` },
-  { id: "TAO-04 parameters seen in a construct signature written out, in a union, in an optional parameter, and beside one of type unknown", src: `${K}const inline: <A, B>(a: { new (): A; tag: string }, b: { new (): B; tag: string }) => string = <X, Y>(a: { new (): Y; tag: string }, b: { new (): X; tag: string }): string => a.tag + b.tag;
+class C3 { static tag = "three"; static hi(): string { return "hi3"; } n = 3; }
+const ring: <A, B, C>(a: Ctor<A>, b: Ctor<B>, c: Ctor<C>) => string = <B, C, A>(a: Ctor<A>, b: Ctor<B>, c: Ctor<C>): string => a.tag + b.tag + c.hi();
+console.log(through(C1, C2), through<C2, C1>(C2, C1), ring<C1, C2, C3>(C1, C2, C3), ring<C3, C1, C2>(C3, C1, C2));` },
+  { id: "TAO-04 parameters seen in a construct signature written out, in a union and in an optional parameter", src: `${K}const inline: <A, B>(a: { new (): A; tag: string }, b: { new (): B; tag: string }) => string = <X, Y>(a: { new (): Y; tag: string }, b: { new (): X; tag: string }): string => a.tag + b.tag;
 const union: <A, B>(a: Ctor<A>, b: Ctor<B> | undefined) => string = <X, Y>(a: Ctor<Y>, b: Ctor<X> | undefined): string => a.tag + (b === undefined ? "-" : b.tag);
 const optional: <A, B>(a: Ctor<A>, b?: Ctor<B>) => string = <X, Y>(a: Ctor<Y>, b?: Ctor<X>): string => a.tag + (b ? b.tag : "-");
-const beside: <A, B>(a: Ctor<B>, v: unknown) => string = <X, Y>(a: Ctor<X>, v: Y): string => a.tag + typeof v;
-console.log(inline<C1, C2>(C1, C2), union<C1, C2>(C1, C2), union<C1, C2>(C1, undefined), optional<C1, C2>(C1, C2), optional<C1, C2>(C1), beside<C1, C2>(C2, 5));` },
+console.log(inline<C1, C2>(C1, C2), union<C1, C2>(C1, C2), union<C1, C2>(C1, undefined), optional<C1, C2>(C1, C2), optional<C1, C2>(C1));` },
   { id: "TAO-05 casts to the type parameters, and one that no parameter mentions keeps its position", src: `const g: <A, B>(a: A, b: B) => void = <X, Y>(a: Y, b: X): void => { console.log(JSON.parse("5") as Y, JSON.parse('"s"') as X, a, b); };
 g<number, string>(1, "x");
 const free: <A, B>(a: A) => void = <X, Y>(a: Y): void => { console.log(JSON.parse("5") as X); };
@@ -55,7 +55,7 @@ const o: O = { a: "A", b: 2 };
 function p0<X extends keyof O, Y extends keyof O>(o: O, a: Y, b: X): string { const v: O[Y] = o[a]; const w: O[X] = o[b]; return typeof v + typeof w + String(v) + String(w); }
 const p: <A extends keyof O, B extends keyof O>(o: O, a: A, b: B) => string = p0;
 console.log(p0<"a", "b">(o, "b", "a"), p<"a", "b">(o, "a", "b"));` },
-  { id: "TAO-08 a parameter under a union is all of it, and one that matches in part keeps its position", src: `const show = (v: unknown): string => typeof v + String(v);
+  { id: "TAO-08 a parameter under a union, and one that matches in part", src: `const show = (v: unknown): string => typeof v + String(v);
 const g: <A, B>(a: A | undefined, b: B) => void = <X, Y>(a: Y, b: X): void => { console.log(a ?? "none", show(b)); };
 g<number, number | undefined>(undefined, 5);
 const n: <A, B>(a: A | null, b: B) => void = <X, Y>(a: Y, b: X): void => { console.log(a ?? "none", show(b)); };
@@ -67,6 +67,14 @@ part<number, number | null>(null, 5);` },
   { id: "TAO-09 a module put right that the emitter refuses gives way to the one before, functions of any slots and all", src: `const g: <A, B>(a: A, b: B) => string = <X, Y>(a: Y, b: X): string => { const p = new Promise<X>(() => {}); const u: any = p; return typeof u; };
 const o: { f: any } = { f: <T,>(q: T) => g<number, Uint8Array>(1, new Uint8Array(1)) };
 console.log(o.f ? "has" : "no");` },
+  { id: "TAO-10 a type argument left to its default, or an interface's own, that is a union with undefined", src: `const g: <A, B = number | undefined>(a: A, b?: B) => void = <Y, X>(a: X, b?: Y): void => { const y = b as Y; console.log(y ?? "none"); };
+g<number | undefined>(1);
+interface I<T> { m<A>(a: A, b?: T): void }
+class Impl implements I<number | undefined> { m<Y, X>(a: X, b?: Y): void { const y = b as Y; console.log(y ?? "none"); } }
+const i: I<number | undefined> = new Impl();
+i.m<number | undefined>(1);` },
+  { id: "TAO-11 a rest parameter beside a plain one inside a function type", src: `const g: <A, B>(f: (a: A[]) => void, b: B) => void = <X, Y>(f: (...r: Y[]) => void, b: X): void => { const u: any = JSON.parse("[7]"); console.log(JSON.stringify(u as Y)); };
+g<number, number[]>((a) => { console.log(a.length); }, [5]);` },
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {

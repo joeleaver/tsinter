@@ -190,14 +190,7 @@ export function byPositionBuilds(lowered: LowerResult, sourceTexts: Map<string, 
 
 /** Has the module one of them? Then, if it fails, the next thing to try is
  * the program without it, and nothing else. */
-const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.defaults.crossed || a.order.crossed;
-
-/** Does a build that failed go on to the module without the generic functions of
- * its `any` slots? Not one that has anything added. But where it has only type
- * arguments put right and is `invalid`, the module these were compared with is
- * that one (type-argument-order.ts asWhole). */
-export const goesOnWithoutValues = (a: AddedLowerings, invalid: boolean): boolean =>
-  !hasAdded(a) || (invalid && !a.unions.crossed && !a.defaults.crossed);
+export const hasAdded = (a: AddedLowerings): boolean => a.unions.crossed || a.defaults.crossed || a.order.crossed;
 
 /** Is an engine asked about the module for what it was added (addedModuleRuns)? */
 const asksEngine = (a: AddedLowerings, trial: boolean): boolean => hasAdded(a) || (a.rounds.mustLoad && !trial);
