@@ -11109,10 +11109,10 @@ A width copy to a type with more fields leaves out the keys the source's type
 does not name.
 
 Three cases still differ from Node, silently. A missing key whose field is a
-union or `unknown` (`{ z: number | string }`) counts as present. A copy into a
-type with an index signature brings a missing key back as an entry holding
-`undefined` (GH #1422). A spread of a record that may itself be missing
-(`{ ...o }` with `o?: Q`) makes optional fields, and leaves out a key that
+union or `unknown` (`{ z: number | string }`) counts as present (GH #1444). A
+copy into a type with an index signature brings a missing key back
+as an entry holding `undefined` (GH #1422). A spread of a record that may itself
+be missing (`{ ...o }` with `o?: Q`) makes optional fields, and leaves out a key that
 holds `undefined` (GH #1429).
 
 One thing still stops by name (S122): a missing key copied to a place that
