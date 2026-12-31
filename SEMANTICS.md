@@ -11095,25 +11095,27 @@ dynamic value lacking a required key (`JSON.parse('{}') as { z: string }`)
 fills the field with its `undefined`, as a read in Node answers. Node also
 tells that field from one holding an explicit `undefined`. The slot cannot,
 so the record itself remembers which of its keys are missing, and every
-observer of keys answers as Node does, the three cases below apart:
+observer of keys answers as Node does, the four cases below apart:
 `Object.keys`, `values`, `entries`, for-in, printing, `in`, `Object.hasOwn`, object spread and rest,
 `Object.assign` (a source's absent key copies nothing, so
 `{ ...base, ...over }` and `Object.assign({}, base, over)` keep the base
 value), the crossing into a dynamic value and a view's keys, and through them
 `structuredClone` and deep equality; JSON.stringify drops both, as Node does.
 A copy (spread, rest, `Object.assign`, a width copy) carries keys, not values:
-what the source lacks the copy lacks. Copying a field by hand
+what the source lacks the copy lacks (but for the cases below). Copying a field by hand
 (`{ note: u.note }`) and any write, one under a computed key too
 (`u[k] = undefined`), create the key.
 A width copy to a type with more fields leaves out the keys the source's type
 does not name.
 
-Three cases still differ from Node, silently. A missing key whose field is a
+Four cases still differ from Node, silently. A missing key whose field is a
 union or `unknown` (`{ z: number | string }`) counts as present (GH #1444). A
 copy into a type with an index signature brings a missing key back
 as an entry holding `undefined` (GH #1422). A spread of a record that may itself
 be missing (`{ ...o }` with `o?: Q`) makes optional fields, and leaves out a key that
-holds `undefined` (GH #1429).
+holds `undefined` (GH #1429). A key that an optional field lacks counts as
+present after a cast to a type that requires it (`q as R` with
+`q: Partial<R>`, GH #1462).
 
 One thing still stops by name (S122): a missing key copied to a place that
 has no way to say so ("copying the key … is not supported here yet"); no
