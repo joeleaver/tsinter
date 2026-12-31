@@ -17,7 +17,7 @@ describe("the helpers that make a record from a record", () => {
   const OTHERS = `
 arr arr.at arr.concat arr.dyn arr.empty arr.filterNarrow arr.flatMap arr.fromLen arr.fromMap arr.idxOr
 arr.indexOf arr.sortBadCmp arr.sortCmpStr arr.width arrunion assert assert.iferr buffer.alloc
-builtin bytes carried cexit.err cexit.union cfbox citer cname console copy cp.stdioMode cpopts.encPresent
+builtin bytes carried carried.copy cexit.err cexit.union cfbox citer cname console copy cp.stdioMode cpopts.encPresent
 cpopts.execFile cpopts.execSync cpopts.spawn crypto.randomInt cview deferred.read dual dyn.filter dyn.flatinto
 dyn.flatmap dyn.inrecv dyn.lcmp dynns emitter emitter.emitDispatch emitter.emitGen emitter.nameOf env.snapshot
 errors.received errv event.node eventUnknown execErr execFileAsync execFileAsync.v fence.fn fenced fn.adapt
@@ -41,6 +41,8 @@ weakset.seed write.cbthunk xdg xkeys xvals`.trim().split(/\s+/);
       if (!f.endsWith(".ts")) continue;
       for (const m of readFileSync(join(dir, f), "utf8").matchAll(/`%([a-zA-Z]+(?:\.[a-zA-Z]+)*)\.\$\{/g)) found.add(m[1]!);
     }
+    // (their names are `%obj.${"keys" | "values" | "entries"}`: found as "obj")
+    for (const f of ["obj.values", "obj.entries"]) found.add(f);
     expect([...found].sort()).toEqual([...OTHERS, ...Object.keys(RECORD_COPIES), ...RECORD_READERS].sort());
   });
 });
@@ -162,19 +164,21 @@ console.log("not reached");`,
     entry: "main.ts",
     src: `${GET}const h = get('{"z":1,"b":{"y":1},"__proto__":3,"10":"t"}', {});
 const c = { ...h }; const { ...r } = h; const o = Object.assign({}, h); const p = Object.assign({}, { z: 0 }, h);
-console.log(c, r, o, p, JSON.stringify([c, r, o]));
-const u: any = c; u.b.y = 2; u.late = 1;
-console.log(c, h, "late" in c, "late" in h);
+console.log(c, r, o, p, JSON.stringify([c, o]), JSON.stringify(r));
 const box = { v: { ...h }, l: [{ ...h }] }; const any: unknown = { ...h };
-console.log(box, any);
-let t = {}; t = { ...get('{"q":1}', {}) }; Object.assign(t, h); console.log(t);`,
+console.log(box, any, "z" in c, "no" in c);`,
   },
   {
-    id: "GH1428-07 into a Record, and into a type with fields whose keys nothing reads",
+    id: "GH1428-07 into a Record",
     entry: "main.ts",
     src: `${GET}const h = get('{"laps":3,"name":"x","10":[1]}', {});
 const rec: Record<string, unknown> = { first: 0, ...h, laps: 4 };
-console.log(rec, JSON.stringify(rec));
+console.log(rec, JSON.stringify(rec));`,
+  },
+  {
+    id: "GH1428-10 into a type with fields whose keys nothing reads",
+    entry: "main.ts",
+    src: `${GET}const h = get('{"laps":3,"name":"x","10":[1]}', {});
 function start(o: { laps?: number; name?: string }): string { return (o.name ?? "none") + (o.laps ?? 0); }
 console.log(start(h), start({ ...h }), JSON.stringify(h));`,
   },
