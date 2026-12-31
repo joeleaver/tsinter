@@ -155,7 +155,7 @@ function lowerValues(
   // GH #870: first without the generic functions `any` slots take, as a
   // program that has none lowers.
   const without = new GenericLowering(false);
-  const base = lowerKept(program, entry, moduleOrder, options, cycles, without, settings);
+  const base = settings.refusalLifts.settled(lowerKept(program, entry, moduleOrder, options, cycles, without, settings));
   settings.closedSlots.leftOut = without.leftOut;
   // A program refused without them stays refused, with these diagnostics:
   // built with them, it could reach a silent wrong answer (GH #1009). This is
@@ -176,7 +176,7 @@ function lowerValues(
   // as a whole (calls/generic-lowering.ts).
   const values = new GenericLowering(true);
   return lowerAgain(() => {
-    const result = lowerKept(program, entry, moduleOrder, options, cycles, values, settings);
+    const result = settings.refusalLifts.settled(lowerKept(program, entry, moduleOrder, options, cycles, values, settings));
     return values.isWhole(result, base) ? { ...result, withoutGenericValues: base } : null;
   }) ?? base;
 }

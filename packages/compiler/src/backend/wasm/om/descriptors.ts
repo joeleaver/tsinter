@@ -136,8 +136,9 @@ export const omDescriptorsPart = {
     return this.fn("defineProperty", [this.d.dynRef(), this.d.dynRef(), this.d.dynRef()], [this.d.dynRef()], [this.strRef()], (c) => {
         this.tplFence(c, "Object.defineProperty", (x) => x.globalGet(this.d.undefinedGlobal()));
       const KS = 3;
+      c.localGet(0);
       c.localGet(1);
-      c.call(this.d.toPropertyKey());
+      c.call(this.d.recvKey("define", "toPropertyKey"));
       c.localTee(KS);
       c.refIsNull();
       c.ifVoid();
@@ -435,8 +436,9 @@ export const omDescriptorsPart = {
   getOwnPropertyDescriptor(): number {
     return this.fn("gopd", [this.d.dynRef(), this.d.dynRef()], [this.d.dynRef()], [this.strRef()], (c) => {
       this.d.globalReflectGuard(c, (x) => x.localGet(0));
+      c.localGet(0);
       c.localGet(1);
-      c.call(this.d.toPropertyKey());
+      c.call(this.d.recvKey("own", "toPropertyKey"));
       c.localTee(2);
       c.refIsNull();
       c.ifVoid();

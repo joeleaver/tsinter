@@ -336,7 +336,7 @@ export const roundsWith = (forms: readonly Lift[]): readonly Round[] => {
 export const ROUNDS: readonly Round[] = roundsWith(NEW_FORMS);
 
 /** The lifts that came after the rounds, each on in walks of its own. */
-export const LATER: readonly Lift[] = ["search for a dynamic value", "type inside a NoInfer", "keys of a spread in a map slot", "map result that fills a tuple", "run-time key in a record of fixed fields", "list of Sets or Maps"];
+export const LATER: readonly Lift[] = ["search for a dynamic value", "type inside a NoInfer", "keys of a spread in a map slot", "map result that fills a tuple", "run-time key in a record of fixed fields", "list of Sets or Maps", "loop over Sets and Maps of different types", "merges and null tests beside a copy"];
 
 const NO_FORMS: ReadonlySet<Switch> = new Set<Switch>([...BEFORE_FORMS.flat(), FILE_TYPES, ...LATER]);
 const isForm = (s: Switch): boolean => !NO_FORMS.has(s);
@@ -595,7 +595,7 @@ export function lowerInRounds(
       if (mayStop) settings.ownModules.mayStop = refusalsStand;
       let result: LowerResult;
       try {
-        result = linked(settings, () => lower(settings));
+        result = settings.refusalLifts.heeding(() => linked(settings, () => lower(settings)), (made, refusals) => (made.module === null ? made : { ...made, module: null, diagnostics: [...refusals] }));
       } catch (error) {
         saw({ end: error instanceof RefusedWithoutThem ? "stopped" : "threw", refusals: 0, asked: settings.refusalLifts.asked, ...nothingLacked() });
         throw error;
@@ -618,10 +618,11 @@ export function lowerInRounds(
     };
     const make = (of: StepLowerings): StepsMade => stepAfter(rounds, tried.ended, (on, as) => {
       const [settings, own] = inStep(on, as);
-      return { ...linked(settings, () => of.first(settings, own)), ...noted(on, settings) };
+      const step = settings.refusalLifts.heeding(() => linked(settings, () => of.first(settings, own)), (made) => ({ ...made, built: null }));
+      return { ...step, ...noted(on, settings) };
     }, (left, on, as) => {
       const [settings, own] = inStep(on, as);
-      return { built: linked(settings, () => of.later(left, settings, own)), ...noted(on, settings) };
+      return { built: settings.refusalLifts.heeding(() => linked(settings, () => of.later(left, settings, own)), () => null), ...noted(on, settings) };
     });
     const made = [make(step)];
     const withLiterals = made[0]!.built === null ? (step.withLiterals?.() ?? null) : null;

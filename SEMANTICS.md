@@ -11793,7 +11793,14 @@ module initializer) or provably cannot run while a copy handed to a
 parameter that never lets it go is alive (a function that call cannot
 reach, the call neither suspending nor calling into the runtime where program callbacks could run — an emitter, a stream, a promise). Loops, other calls and closures are not
 ordered, so it can refuse a program whose copy no run could observe (it
-never accepts one that could). A constructor's write to its own instance is
+never accepts one that could). A copy handed to a call is made once the
+later arguments have run, so it holds what they wrote (GH #1460): the
+arguments run in order, holding the originals. It is made before them, and
+misses their writes, where something in it could stop on what they wrote: a
+list, tuple or class instance inside the object, a list inside a list, a
+Record's values, a type that holds itself, an optional field both types have,
+a copy into a class, a checked value. A copy inside an argument (`f({ part: o }, g())`) is made in its place too.
+A constructor's write to its own instance is
 construction unless the constructor hands `this` away (a call, a closure
 capturing it); a write to another object is an ordinary write. A copy of a fresh value (a literal, a
 `new` whose constructor keeps `this` to itself, or — GH #118 — the result of
@@ -11870,7 +11877,17 @@ where JavaScript shares the object, and …") when the program could tell:
 - a write through the copy, or a write to the original (or anything a
   deep copy copied from it) while the copy is still held;
 - an identity test on the copy's type, or between dynamic values one of
-  which may be the copy;
+  which may be the copy; `v === null` and `v !== undefined` on a dynamic `v`
+  count as one, though no copy answers them differently, and the arguments of a
+  spread into a record with an index signature (`{ ...p }` as a `Record<string,
+  unknown>`) count as written, though it only reads them. A program refused with
+  both counted is compiled again without them (GH #1330), and that is used if
+  every operation in it is one this analysis knows to be counted or harmless
+  (`width-unseen.ts`); any other keeps the refusal, even where it stands only
+  in a generic function in an `any` slot (S165). It also stays where a value of
+  a recursive type is copied or crosses, however short the value, where a copy
+  made by a width copy is copied again, and where a part is copied without
+  being judged on its own;
 - on a dynamic side, a write counts when its receiver may be the copy
   (an in-crossing) or the value a copy was taken from (an out-crossing).
   "May be" is a unification over the program's dynamic values: bindings,
@@ -17809,3 +17826,48 @@ into them.
 `wasm-record-families-copies.test.ts`, `wasm-record-families-lost-keys.test.ts`,
 `wasm-record-families-integer-keys.test.ts` and `wasm-late-rest-rounds.test.ts`; the
 older gaps are measured, not pinned.
+
+## S183 — Converting a dynamic array to a string throws past 8,000 nested arrays; Node throws from about 3,046 on *(wasm and wasm-native)*
+
+```ts
+const nest = (d: number): unknown => { let l: unknown = 1; for (let i = 0; i < d; i++) l = [l]; return l; };
+const t = (d: number): void => { try { console.log(String(nest(d))); } catch (e) { console.log(String(e)); } };
+t(3000); t(5000); t(9000);
+// Node:     1, RangeError: Maximum call stack size exceeded, the same again
+// tsinter:  1, 1, RangeError: Maximum call stack size exceeded
+```
+
+The error, its message and that a `catch` gets it are Node's; the depth
+differs. Node's `join` recurses, so it throws where its stack ends: about 3,046
+levels with the default stack (v24.18), fewer when the program is already deep
+in calls, more under `--stack-size`. Here the conversion is a loop that counts
+the arrays being converted, and the limit is fixed (`MAX_JOIN_DEPTH`,
+`dynb/array-text.ts`). Between the two depths tsinter answers the text where
+Node throws.
+
+It holds wherever a dynamic array (`any`, `unknown`, or an element of an
+`unknown[]`) becomes a string: `String(x)`, a template, `+`, `x.toString()`,
+`x.join()`, `Number(x)`, the arithmetic and relational operators, a computed
+key. Arrays an element's own `toString` converts count together with those
+around it.
+
+A few places convert without running a `toString` of the program and can't
+throw from there: `o.hasOwnProperty(x)` (on an object, array, function, string
+or typed array), `o.propertyIsEnumerable(x)`, `n.toFixed(x)` on a dynamic
+number, and `arr.length = x` on a dynamic array. Past the limit they end the
+program with a named stop.
+
+An array or object used as a key on an undefined or null receiver, or on the
+left of `in` where the right side isn't an object, isn't converted, as in Node:
+the TypeError comes at every depth, for a write after its right-hand side ran,
+an `await` or `yield` in it included.
+
+A `toString` of the program's own that recurses is the program's recursion, not
+this limit: where it fills the stack, the program ends past its `catch`
+(GH #1393).
+
+**Rationale:** the conversion used to recurse, and past about 7,600 levels (wasm)
+or 19,700 (wasm-native) the program ended past every `catch`. 8,000 keeps each
+depth that worked on the wasm lane.
+
+**Tested by:** the `DEEP` rows of `packages/compiler/test/wasm-gh134-tostring.test.ts`.

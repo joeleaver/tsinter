@@ -55,6 +55,8 @@
  *
  *   width-collect.ts      the collection walk over every function body,
  *                         with width-uses.ts's notes and use classifiers;
+ *   width-unseen.ts       the two uses a refusal lift leaves out of the
+ *                         count, and the programs it does so in (#1330);
  *   width-reach.ts        the reach sets, ctor leaks, value functions and
  *                         what a call can run (callReach, pairsOf);
  *   judge-width-sites.ts  S125 (b)'s judgement, asking width-copy-fresh.ts
@@ -83,6 +85,7 @@ import { judgeWidthSites, reportRefusedSite } from "./judge-width-sites.js";
 import { collectUses } from "./width-collect.js";
 import { hasDynCrossing, isCopyHelper } from "./width-copy-tables.js";
 import { newWidthCx, type WidthCx } from "./width-cx.js";
+import { askForLift } from "./width-unseen.js";
 import { buildReachSets, collectValueFns, findCtorLeaks, noteFoldedObservers } from "./width-reach.js";
 
 export { isCopyHelper } from "./width-copy-tables.js";
@@ -106,6 +109,9 @@ export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
     return cx;
   };
   const cx = collect(false);
+  /** The collection that the copies are judged by. */
+  let judged = cx;
+  const before = L.diags.length;
   let refused = judgeWidthSites(cx);
   // GH #1142: a program refused with its spread lists judged as if someone
   // held them is judged by what they hand on. (Its dynamic crossings are
@@ -113,12 +119,14 @@ export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   // first judgement counts the push as a write to them.
   if (refused.length > 0 && cx.spreadsLists && L.refusalLifts.takes("spread of a converted list", refused.map((r) => r.diag.loc))) {
     L.listsConverted = true;
-    refused = judgeWidthSites(collect(true));
+    judged = collect(true);
+    refused = judgeWidthSites(judged);
   }
   for (const r of refused) reportRefusedSite(L, r);
   judgeDynSites(cx);
   judgeClassRests(cx);
   judgeClosedSlotKeys(cx);
+  askForLift(judged, L.diags.slice(before));
 }
 
 /** A hole or an `undefined` of a converted list is `undefined` in the new
