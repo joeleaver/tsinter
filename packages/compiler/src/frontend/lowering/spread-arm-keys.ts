@@ -11,7 +11,8 @@
  * arm is copied as before. The literal is new and nobody else holds it, so
  * nothing can tell which of the two objects was made.
  *
- * ONLY FOR A MAP THAT HOLDS NO TYPED OBJECT, LIST OR MAP (`partsShared`). An
+ * ONLY FOR A MAP THAT HOLDS NO TYPED OBJECT, LIST OR MAP, neither as its values
+ * nor in a field it names (`partsShared`). An
  * exit into such a map copies each of those too: `f(v).a === f(v).a` turns
  * false, a write no longer reaches the source, and a source with a cycle
  * overflows. S125 judged the program before that copy was there. So these maps

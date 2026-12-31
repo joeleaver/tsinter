@@ -8128,13 +8128,15 @@ difference; a second call, or one after `reject`, is ignored. (Corpus 3230-3234;
 `wasm-thenable-stops.test.ts` and `wasm-void-places.test.ts`.)
 An object spread that enters the slot of a map through a `?:`, `??`, `||` or `&&` whose type names not all its
 keys (`(c, v: object): Record<string, unknown> => c ? { ...v } : {}`) keeps them all, as in Node, in two cases:
-the map's values are `unknown` or scalars and the copy into it can be made in the arms (`spread-arm-keys.ts`,
-#1432), or the program is refused for that copy and the place says which slot it fills (`exprs/slot-map.ts`).
+the map's values and named fields are `unknown` or scalars and the copy into it can be made in the arms
+(`spread-arm-keys.ts`, #1432), or the program is refused for that copy and the place says which slot it fills (`exprs/slot-map.ts`).
 Elsewhere it keeps only the named ones: a silent wrong answer, a known gap (#1323), as in a map of typed objects,
-lists or maps (`Record<string, { n: number }>`: keeping the keys would copy each value, and Node shares it), in
+lists or maps, or one with a named field of such a type (`Record<string, { n: number }>`, `{ a?: { n: number };
+[k: string]: unknown }`: keeping the keys would copy each such value, and Node shares it), in
 `m ?? { ...v }` with a typed `m`, or where a variable without a type holds the `?:` first. A callable
 `then` is lost with them there, and the object is no thenable. In the two cases it is kept with them, and the stop
-above applies. (Rows of `wasm-nullish-wider-default.test.ts`.)
+above applies. A `toJSON` or a `Symbol.for("nodejs.util.inspect.custom")` method that arrives in such a map is a key
+like any other: `JSON.stringify` and `console.log` do not call it, a silent wrong answer and a known gap. (Rows of `wasm-nullish-wider-default.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
 register the typed adoption cells. Node adopts a promise resolved with a promise through the spec's thenable
