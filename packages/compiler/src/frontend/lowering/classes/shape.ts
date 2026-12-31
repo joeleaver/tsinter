@@ -243,7 +243,18 @@ export function errorDynLossy(decl: ts.ClassLikeDeclaration): { data?: true; nam
 }
 
 /** GH #135: does the class declare a STATIC `name` or `length` member? */
-export function declaresStaticNameOrLength(decl: ts.ClassLikeDeclaration): boolean {
+export const declaresStaticNameOrLength = (decl: ts.ClassLikeDeclaration): boolean =>
+  declaresStatic(decl, (key) => key === "name" || key === "length");
+
+/** Can the class have a STATIC `name` of its own? A key only its value
+ * tells counts. */
+export const mayDeclareStaticName = (decl: ts.ClassLikeDeclaration): boolean =>
+  declaresStatic(decl, (key) => key === "name" || key === undefined);
+
+/** Does the class declare a static member with such a key? `wanted` is asked
+ * about the text of a plain, quoted or computed string-literal key, and
+ * about undefined for any other computed key. */
+function declaresStatic(decl: ts.ClassLikeDeclaration, wanted: (key: string | undefined) => boolean): boolean {
   return (decl.members as ts.NodeArray<ts.ClassElement>).some((m: ts.ClassElement) => {
     const nm = (m as { name?: ts.PropertyName }).name;
     if (nm === undefined) return false;
@@ -253,8 +264,8 @@ export function declaresStaticNameOrLength(decl: ts.ClassLikeDeclaration): boole
       : ts.isComputedPropertyName(nm) && ts.isStringLiteralLike(nm.expression)
         ? nm.expression.text
         : undefined;
-    if (text !== "name" && text !== "length") return false;
-    return ts.canHaveModifiers(m) && (ts.getModifiers(m) ?? []).some((x) => x.kind === ts.SyntaxKind.StaticKeyword);
+    if (text === undefined && !ts.isComputedPropertyName(nm)) return false;
+    return wanted(text) && ts.canHaveModifiers(m) && (ts.getModifiers(m) ?? []).some((x) => x.kind === ts.SyntaxKind.StaticKeyword);
   });
 }
 

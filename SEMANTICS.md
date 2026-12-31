@@ -14519,7 +14519,8 @@ now keep that level, and every write to them meets it as Node's does:
 - a write to a present property of a frozen value throws "Cannot assign to
   read only property 'a' of object '#<Object>'" (a tuple names
   `'[object Array]'`, a class instance `'#<C>'` by its run-time class, an
-  anonymous class `'[object Object]'`); a sealed value takes it;
+  anonymous class or one with a `toString` of its own or inherited
+  `'[object Object]'`: V8's rule, below); a sealed value takes it;
 - a write of an absent property (an index-signature key, an absent
   optional field on a shape that keeps its GH #132 key order) on a
   non-extensible value throws "Cannot add property c, object is not
@@ -14557,6 +14558,33 @@ V8's rule that a non-extensible object with no own property is also sealed
 and frozen, and a sealed one with no data property (only accessors, or
 nothing) is frozen. A primitive answers as ES2015 has it: freeze returns
 it, and it is frozen, sealed and not extensible. A union answers per arm.
+
+*How a message names a class instance (GH #1317).* A frozen instance, and
+one in a dynamic value (`list.sort(c)`: "The comparison function must be
+either a function or undefined: #<C>"), is named by V8's rule
+(`frontend/lowering/class-message-steps.ts`): `[object Object]` where it
+finds a `toString` that is not `Object.prototype`'s, else `#<C>`, `C` being
+the name of the class's declaration or place whatever a static `name` says.
+Where the text can still differ from Node's:
+
+- JavaScript's `this.constructor = f`: Node names `f` (`#<f>`), or prints
+  `[object Object]` for a value that is no function. Here a frozen instance
+  prints the second where the field's type, or its dynamic value, says it is
+  no function, and an instance in a dynamic value where the field's type is
+  a string, an array or a record and nothing sets it to undefined. Any other
+  is named by its class;
+- a `toString` field whose slot cannot tell whether the instance has it (a
+  `declare`d one; one the constructor assigns that may hold undefined, or
+  that is no function, string, array or record): an instance in a dynamic
+  value is named by its class, and by the compiler's own name for it
+  (`#<cx10.>`) where that is a class expression or a generic class. The same
+  goes for the `constructor` fields above.
+
+`C.name` of a class under a computed key is `""`, not the key, and a static
+accessor or method `name` is not what `C.name` answers. `console.log(c)` and
+"Received an instance of ..." can show the compiler's own name for a class
+expression or a generic class (GH #1349).
+
 `as const` and `readonly` set no level: a value only typed read-only is
 extensible, and (on these lanes) a write to it through a suppressed
 TypeScript error lands, as in Node; so does a write to a `readonly T[]`
