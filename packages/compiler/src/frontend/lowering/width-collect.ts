@@ -335,7 +335,8 @@ function collectRecordRest(cx: WidthCx, r: Record<string, unknown>): void {
 function noteSpreadExit(cx: WidthCx, r: Record<string, unknown>, parent: Record<string, unknown> | null, pkey: string, loc: SrcLoc): void {
   const spreads = spreadsIn(r["value"]);
   if (spreads.length === 0) return;
-  const t = r["type"] as IrType;
+  const beside = spreads.map((s) => cx.L.besideRecord.get(s)).find((type) => type !== undefined);
+  const t = beside ?? (r["type"] as IrType);
   const arms = closedRecordArms(cx.L, t);
   if (arms.length === 0) return;
   const extra = arms.some((a) => {

@@ -18,6 +18,7 @@ import { isUndefLit } from "../island-views/view-of.js";
 import { asDynOperand } from "./unary.js";
 import { settledDropNames, propNameText } from "./object-literal-keys.js";
 import { isLengthConstant } from "../tuple-length.js";
+import { inSlot } from "./slot-map.js";
 import { carriesTests } from "./carried-tests.js";
 
 /** The field-by-field desugar's shared state: lowerObjectLiteralCore builds it
@@ -184,7 +185,7 @@ export function lowerPlainMember(
       (fieldType !== undefined ? lowerEmptyListMap(L, init, fieldType) : null) ??
       (fieldType !== undefined && ts.isArrayLiteralExpression(init)
         ? L.lowerExprExpecting(prop.initializer, fieldType)
-        : L.lowerExpr(prop.initializer));
+        : inSlot(L, prop.initializer, fieldType, () => L.lowerExpr(prop.initializer)));
   } else if (ts.isShorthandPropertyAssignment(prop)) {
     value = L.lowerShorthandValue(prop);
   } else if (ts.isMethodDeclaration(prop)) {

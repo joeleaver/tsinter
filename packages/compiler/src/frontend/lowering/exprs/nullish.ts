@@ -18,6 +18,8 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
 import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
 import { noteLostDefault } from "../keep-default.js";
+import { probeLower } from "./probes.js";
+import { defaultInSlotMap, fillsMapSlot } from "./slot-map.js";
 import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from "./carried-tests.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
@@ -103,6 +105,13 @@ import { carriesTests, inPlaceOf, testsWhere, untested, withTestBehind } from ".
       L.implicitParamTypes !== null && (L.typeOf(expr).flags & ts.TypeFlags.Any) !== 0 && rest.length === 1
         ? rest[0]!
         : L.irTypeOf(expr);
+    // A literal on either side is built as the map the slot wants (#1323).
+    // Where none is, the default is lowered as ever, below, with its type.
+    if (rest.length === 1 && rest[0]!.kind === "record" && (type.kind === "record" || type.kind === "union") && !typeEquals(type, left.type) && fillsMapSlot(L, expr)) {
+      const built = probeLower(L, expr.right);
+      const inMap = built !== null ? defaultInSlotMap(L, expr, type, left, built, loc) : null;
+      if (inMap !== null) return inMap;
+    }
     if (typeEquals(type, left.type) || (rest.length === 1 && typeEquals(type, rest[0]!))) {
       const right = L.lowerExprExpecting(expr.right, type);
       return { kind: "nullish", left, right, type, loc };

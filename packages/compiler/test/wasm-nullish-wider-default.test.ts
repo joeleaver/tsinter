@@ -4,7 +4,11 @@
  * could tell from the left.
  *
  * And `m ?? {}` in a slot wider than m's type (exprs/empty-literal.ts, #1313):
- * the empty literal is built as m's type, a map. */
+ * the empty literal is built as m's type, a map.
+ *
+ * And `c ? { ...v } : {}` and the like in the slot of a map (exprs/slot-map.ts,
+ * #1323), in programs that are refused without that lift: the object keeps the
+ * keys the checker's type `{}` does not name. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -12,6 +16,10 @@ const MAKE = `const make = (b: boolean): [number, number] | undefined => b ? [1,
 const d: number[] = [3];`;
 
 const NAMES = "const names = (given: Readonly<Record<string, unknown>>): string => Object.keys(given).map((k) => `${k}=${String(given[k])}`).join();";
+
+const SPREAD = `type R = Record<string, unknown>;
+const parsed = (s: string): unknown => JSON.parse(s);
+const vs = [parsed('{"b":1,"a":[2],"n":null}'), 4];`;
 
 const ROWS: Row[] = [
   {
@@ -117,6 +125,55 @@ console.log(a(), a({ to: "Ada" }));`,
 f(); f({ a: "x" });`,
     refuses: /SC1090/,
     refusesText: /S125/,
+  },
+  {
+    id: "conditional-spread-in-a-map-slot",
+    src: `${SPREAD}
+const f = (v: unknown): R => (typeof v === "object" && v !== null ? { ...v } : {});
+const g = async (v: unknown): Promise<R> => (typeof v === "object" && v !== null ? { ...v } : {});
+const h = (v: unknown, c: boolean): R | null => (typeof v === "object" && v !== null ? (c ? { ...v } : { ...v, c }) : c ? {} : null);
+for (const v of vs) { const r = f(v); r["w"] = 2; console.log(r, f(v) === f(v), await g(v), h(v, true), h(v, false)); }
+console.log(vs);
+export {};`,
+  },
+  {
+    id: "defaulted-spread-in-a-map-slot",
+    src: `${SPREAD}
+const f = (a: unknown, b: unknown): R =>
+  (typeof a === "object" && a !== null ? { ...a } : undefined) ?? (typeof b === "object" && b !== null ? { ...b } : null) ?? {};
+const h = (m: { b?: number } | undefined, v: object): R => m ?? { ...v };
+for (const v of vs) console.log(f(v, 1), f(1, v));
+console.log(h(undefined, vs[0] as object), h({ b: 3 }, {}));`,
+  },
+  {
+    id: "spread-or-a-default-in-a-map-slot",
+    src: `${SPREAD}
+const f = (c: boolean, v: object): R => (c ? { ...v, k: 1 } : null) || { q: 2 };
+console.log(f(true, vs[0] as object), f(false, {}));`,
+  },
+  {
+    // The slot has no null, but `b` may be one: the second `||` drops it.
+    id: "null-beside-a-spread-between-two-ors",
+    src: `${SPREAD}
+const need = (c: boolean, v: object): R => (c ? { ...v, k: 1 } : { k: 2 });
+const g = (a: R | undefined, b: R | null, c: boolean, v: object): R => a || (c ? { ...v, k: 1 } : b) || { k: 2 };
+console.log(need(true, {}), g({ x: 1 }, null, true, {}), g(undefined, { y: 1 }, false, {}), g(undefined, null, true, vs[0] as object), g(undefined, null, false, {}));`,
+  },
+  {
+    id: "spread-after-and-in-a-map-slot",
+    src: `${SPREAD}
+const f = (c: boolean, d: boolean, v: object): R | false => c && (d ? { ...v, k: 1 } : { q: 2 });
+console.log(f(true, true, vs[0] as object), f(true, false, {}), f(false, true, {}));`,
+  },
+  {
+    // The program is lowered with the keys kept for `f`: the defaults of
+    // `g` and `h`, which are no map, still have the types of their slots.
+    id: "list-default-beside-a-kept-spread",
+    src: `${SPREAD}
+const f = (c: boolean, v: object): R => (c ? { ...v, k: 1 } : { k: 2 });
+const g = (m: R | undefined): R | unknown[] => m ?? [1, "a"];
+const h = (m: R | undefined): R | [number, string?] => m ?? [1];
+console.log(f(true, vs[0] as object), f(false, {}), g(undefined), g({ q: 1 }), h(undefined));`,
   },
 ];
 

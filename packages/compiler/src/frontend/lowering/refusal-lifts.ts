@@ -44,7 +44,11 @@ export type Lift =
   /** A type with a `NoInfer` in it, which is the type inside (GH #1136,
    * ts7/no-infer.ts). It is asked where such a type finds no mapping
    * (types/map-type.ts); a lowering that lifts it never meets one. */
-  | "type inside a NoInfer";
+  | "type inside a NoInfer"
+  /** `c ? { ...v } : {}` in the slot of a map, `v` being `unknown` (GH #1323,
+   * exprs/slot-map.ts). Asked for at the slot, before it is known whether the
+   * program is refused for it. */
+  | "keys of a spread in a map slot";
 
 /** Which refusals one lowering of the program lifts, for every pass of it
  * (LowererMode.refusalLifts), and which others it met. */

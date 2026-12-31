@@ -136,6 +136,7 @@ const OWN_TYPES = "types of own modules";
 const FIELD: Lift = "field of the records left";
 const GETTER: Lift = "getter for a method";
 const SEARCH: Lift = "search for a dynamic value";
+const KEYS: Lift = "keys of a spread in a map slot";
 
 export type Switch = typeof OWN_TYPES | Lift;
 
@@ -153,7 +154,7 @@ export const ROUNDS: readonly Round[] = [
 ];
 
 /** The lifts that came after the rounds. */
-export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer"];
+export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer", KEYS];
 
 /** The rounds there were before this list, the first four. `refusal` knows them
  * by place, and a module of theirs is final (the header). */
