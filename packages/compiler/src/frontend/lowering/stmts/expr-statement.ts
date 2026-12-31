@@ -33,6 +33,7 @@ import { lowerDeleteStatement, bindAssignTargetParts, lowerMemberNullishAssign, 
 import { lowerJsvalDestructuringChain } from "./jsval-patterns.js";
 import { lowerProcessEnvWriteStmt } from "../builtins/process-env-write.js";
 import { lowerDynPrivateAssign } from "../exprs/private-dyn.js";
+import { clearOfTurn } from "./for-of-collections.js";
 import { lowerStaticFieldWrite } from "./static-field-write.js";
 import { lowerClassIntegrityStatement } from "../integrity-classes.js";
 import { runTests, runsTestsOnly } from "../exprs/carried-tests.js";
@@ -82,6 +83,8 @@ import { runTests, runsTestsOnly } from "../exprs/carried-tests.js";
   export function lowerExprStatement(L: Lowerer, expr: ts.Expression): IrStmt {
     const stmtNode = expr.parent;
     while (ts.isParenthesizedExpression(expr)) expr = expr.expression;
+    const cleared = clearOfTurn(L, expr);
+    if (cleared !== null) return cleared;
     // `o.#k = v` through a dynamic value: Node's brand check (exprs/private-dyn.ts).
     const privateWrite = lowerDynPrivateAssign(L, expr);
     if (privateWrite !== null) return { kind: "block", body: privateWrite.stmts, loc: locOf(expr) };
