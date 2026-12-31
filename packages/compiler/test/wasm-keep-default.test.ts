@@ -453,6 +453,12 @@ const f = () => { cur = "b"; reset(); return Object.is(cur, 5); }; console.log(f
     { id: "a literal whose value the lowering reads carries no answer", src: `const xs = [1]; const f = (i: number) => { const h: number | null = xs[i] ?? null; return -(h === null ? 5 : 0); }; console.log(f(0)); console.log(f(5));
 `,
       fence: { text: /narrowed to one member of a union holds another/, stdout: "-0\n" } },
+    { id: "a template of nothing but such a literal is a format where it stands", src: `const xs = ["a"]; const f = (i: number) => { const h: string | null = xs[i] ?? null; console.log(\`\${h === null ? "no %d" : "x"}\`); console.log(\`\${h === null ? "no %d" : "x"}\`, 5); }; f(0); f(3);
+`,
+      fence: { text: /narrowed to one member of a union holds another/, stdout: "x\nx 5\nno %d\n" } },
+    { id: "a format whose % is an escape stops", src: `const xs = ["a"]; const f = (i: number) => { const h: string | null = xs[i] ?? null; console.log(h === null ? "\\x25d" : "x", 5); }; f(0); f(3);
+`,
+      fence: { text: /narrowed to one member of a union holds another/, stdout: "x 5\n" } },
     { id: "an object held as another member that has the field stops", src: `const xs = ["a"]; type H = { v: string | null }; type T = [H, H]; const h0: H = { v: "p" }; const t: T = [h0, h0]; const a: H[] = t;
 const isT = (x: H[] | T): x is T => x === t; const v: H[] | T = a; console.log("go"); if (isT(v)) { v[0].v = xs[3] ?? null; console.log(v[0].v === null); }
 `,

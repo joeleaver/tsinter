@@ -15,7 +15,6 @@
  * between two arms, which hands the test on.) */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import type { IrExpr } from "../../../ir/nodes.js";
 
 const K = ts.SyntaxKind;
 
@@ -26,35 +25,42 @@ const OPERATORS: ReadonlySet<ts.SyntaxKind> = new Set([
   K.EqualsEqualsEqualsToken, K.ExclamationEqualsEqualsToken, K.EqualsEqualsToken, K.ExclamationEqualsToken,
 ]);
 
-/** Is the value of `node` only evaluated where it stands? `answer`: what it
- * may be, for a place where some values mean more than themselves. */
-export function onlyEvaluated(L: Lowerer, node: ts.Node, answer?: IrExpr): boolean {
+/** Is the value of `node` only evaluated where it stands? Each place below is
+ * one of the LOWERING, which builds an operation, a slot or a call around the
+ * value there; a place that hands the literal itself on is judged by where it
+ * stands in its turn (parentheses, a template of nothing but the value). */
+export function onlyEvaluated(L: Lowerer, node: ts.Node): boolean {
   let inside = false; // an array or object literal the value is part of
   for (let at = node; ; ) {
     const p = at.parent;
     if (ts.isParenthesizedExpression(p) || (ts.isConditionalExpression(p) && p.condition !== at)) at = p;
-    else if (ts.isArrayLiteralExpression(p)) [at, inside] = [p, true];
+    else if (ts.isTemplateSpan(p)) {
+      if (ts.isTaggedTemplateExpression(p.parent.parent)) return false;
+      if (!isAlone(p)) return true;
+      at = p.parent;
+    } else if (ts.isArrayLiteralExpression(p)) [at, inside] = [p, true];
     else if (ts.isPropertyAssignment(p) && p.initializer === at) [at, inside] = [p.parent, true];
-    else if (ts.isTemplateSpan(p)) return true;
     else if (ts.isSwitchStatement(p)) return p.expression === at;
     else if (ts.isBinaryExpression(p) && OPERATORS.has(p.operatorToken.kind)) return !inside;
     else if (ts.isPropertyAccessExpression(p)) return inside && p.name.text === "join";
-    else if (ts.isCallExpression(p) && calls(p, "Math")) return !inside;
-    else if (ts.isCallExpression(p) && calls(p, "console", ["log", "error", "warn", "info", "debug"])) {
-      // (A first string with more behind it is a format.)
-      return inside || p.arguments[0] !== at || p.arguments.length === 1 || answer === undefined || answer.kind !== "strLit" || !formats(node);
-    } else return slotFor(L, p, at) && !takesAnything(L, node);
+    else if (ts.isCallExpression(p) && calls(L, p, "Math")) return !inside;
+    // (A first argument with more behind it is a format.)
+    else if (ts.isCallExpression(p) && calls(L, p, "console", ["log", "error", "warn", "info", "debug"])) return inside || p.arguments[0] !== at || p.arguments.length === 1;
+    else return slotFor(L, p, at) && !takesAnything(L, node);
   }
 }
 
-/** Is `call` one of a method of the global `on` (of `methods`)? */
-const calls = (call: ts.CallExpression, on: string, methods?: readonly string[]): boolean => {
-  const f = call.expression;
-  return ts.isPropertyAccessExpression(f) && ts.isIdentifier(f.expression) && f.expression.text === on && methods?.includes(f.name.text) !== false;
-};
+/** Is `span` all its template has? Then the template is that value's text. */
+function isAlone(span: ts.TemplateSpan): boolean {
+  const template = span.parent as ts.TemplateExpression;
+  return template.head.text === "" && template.templateSpans.length === 1 && span.literal.text === "";
+}
 
-/** Has an arm of the conditional `node` a `%` a format would read? */
-const formats = (node: ts.Node): boolean => node.getText().includes("%");
+/** Is `call` one of a method of the global `on` (of `methods`)? */
+const calls = (L: Lowerer, call: ts.CallExpression, on: string, methods?: readonly string[]): boolean => {
+  const f = call.expression;
+  return ts.isPropertyAccessExpression(f) && methods?.includes(f.name.text) !== false && L.isStdlibGlobal(f.expression, on);
+};
 
 /** Does `at` go into a variable, a member, a result or a parameter of the
  * program's own by standing in `p`? */
@@ -66,7 +72,18 @@ function slotFor(L: Lowerer, p: ts.Node, at: ts.Node): boolean {
   if (!ts.isCallExpression(p) || p.expression === at) return false;
   const signature = L.checker.getResolvedSignature(p);
   const callee = signature && L.checker.signatureDeclaration(signature);
-  return callee !== undefined && !callee.getSourceFile().isDeclarationFile;
+  return callee !== undefined && isOwnBody(callee);
+}
+
+/** Is `callee` a function the program wrote, called as such? A signature with
+ * no body (an interface's, a function type's) can stand for a built-in, and a
+ * method of a class that extends another for a built-in class's: an `emit`
+ * override is built once for each event name (events/emit-overrides.ts). */
+function isOwnBody(callee: ts.Node): boolean {
+  if (ts.isFunctionDeclaration(callee) || ts.isFunctionExpression(callee) || ts.isArrowFunction(callee)) return callee.body !== undefined;
+  if (!ts.isMethodDeclaration(callee) || callee.body === undefined) return false;
+  const owner = callee.parent;
+  return !(ts.isClassDeclaration(owner) || ts.isClassExpression(owner)) || !owner.heritageClauses?.some((h) => h.token === K.ExtendsKeyword);
 }
 
 /** Does the slot around `node` take any value (`any`, `unknown`)? It is

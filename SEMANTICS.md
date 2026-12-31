@@ -11329,12 +11329,14 @@ own error path where Node runs on:
   `h.x === null`, where Node throws a TypeError. Two literals
   (`h === null ? "a" : "b"`) and `typeof h` have null's answer where their
   value is only evaluated (a variable, a result, a template, an operand, an
-  argument of `console.log`, `Math` or a function of the program), and stop
-  as a key, a format with more arguments, an argument of any other built-in
-  and behind a unary minus. A read that is no plain one (a getter, `a[0]`)
-  stops too, and so does one whose object is held as another member of its
-  union that may have the field. No such stop runs before the program has
-  stored such a null. `e!.m` / `e![0]` throw Node's
+  argument of `console.log`, `Math` or a function the program wrote, called
+  as such), and stop as a key, as the first of several arguments of
+  `console.log`, as an argument of any other built-in or of a call through
+  an interface or a function type, in a tagged template and behind a unary
+  minus; a template of nothing but the value is judged by its own place. A
+  read that is no plain one (a getter, `a[0]`) stops too, and so does one
+  whose object is held as another member of its union. No such stop runs
+  before the program has stored such a null. `e!.m` / `e![0]` throw Node's
   `Cannot read properties of null (reading 'm')` themselves), an
   empty-array reshape whose source is not empty, and a call through a function-typed slot the checker
   admitted but this build cannot lower (`… the call has no exact lowering`);

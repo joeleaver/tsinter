@@ -22,10 +22,11 @@
  * Any other program has no such test. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, NULL_T, typeEquals, type IrExpr, type IrStmt, type IrType } from "../../../ir/nodes.js";
+import { BOOL, NULL_T, isUnitType, typeEquals, type IrExpr, type IrStmt } from "../../../ir/nodes.js";
 import { pureReemittable } from "./operands.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
-import { allOf, copied, inPlaceOf, membersHeld, nullOf, onceStored, untested, withNull, withoutNull } from "./carried-tests.js";
+import { copied, inPlaceOf, nullOf, onceStored, readsWithin, untested, withNull, withoutNull } from "./carried-tests.js";
+import { narrowsWithin, walked, type Walk } from "./null-walks.js";
 import { onlyEvaluated } from "./null-places.js";
 
 const storing = new WeakMap<Lowerer, boolean>();
@@ -77,38 +78,24 @@ export function markStoredNull(L: Lowerer, e: IrExpr): IrExpr {
   const tag = L.armTag(e.unionId, NULL_T);
   if (tag < 0 || !storesNull(L)) return e;
   const { unionId, loc } = e;
-  const read = untested(copied(e));
+  const value = untested(copied(e.value));
   // Read through other narrowings only where they hold.
-  const held = membersHeld(read.value);
-  const isNull: IrExpr = { kind: "unionIsTag", unionId, tag, negated: false, value: read.value, type: BOOL, loc };
-  const test = allOf([...held, isNull]);
-  const stopWhere = (cond: IrExpr): IrStmt => onceStored([{ kind: "if", cond, then: [{ kind: "exprStmt", expr: read, loc }], else_: null, loc }], [], loc);
-  if (!otherMemberHas(L, read.value)) return withNull(e, { test, stop: stopWhere(test) });
-  const lost: IrExpr = { kind: "unary", op: "!", operand: allOf(held), type: BOOL, loc };
-  return withNull(e, { test, stop: stopWhere({ kind: "logical", op: "||", left: lost, right: isNull, type: BOOL, loc }), lost: stopWhere(lost) });
-}
-
-/** The types that have no field to read. */
-const FIELDLESS: ReadonlySet<IrType["kind"]> = new Set(["undefinedT", "nullT", "f64", "string", "bool", "bigint"]);
-
-/** Does `value` read a field through a narrowing to one member, where another
- * member may have that field too (H[] for a tuple's `v[0]`)? A null in that
- * one is no `value` to the test. Only a member that surely lacks it has none. */
-function otherMemberHas(L: Lowerer, value: IrExpr): boolean {
-  for (let n = value, first = true; ; first = false) {
-    if (n.kind === "upcast") n = n.value;
-    if (n.kind !== "recordGet" && n.kind !== "fieldGet") return membersHeld(n).length > 0;
-    const { obj, field } = n;
-    if (obj.kind === "unionNarrow") {
-      const has = (arm: IrType): boolean => {
-        if (arm.kind !== "record") return !FIELDLESS.has(arm.kind);
-        const type = L.shapes.get(arm.shapeId)?.fields.find((f) => f.name === field)?.type;
-        return type !== undefined && (!first || type.kind !== "union" || L.armTag(type.unionId, NULL_T) >= 0);
-      };
-      if ((L.unions.get(obj.unionId)?.arms ?? []).some((arm, i) => i !== obj.tag && has(arm))) return true;
-    }
-    n = obj.kind === "unionNarrow" ? obj.value : obj;
-  }
+  const through = narrowsWithin(value);
+  const isNull = (when: Walk): IrExpr => {
+    const test: IrExpr = { kind: "unionIsTag", unionId, tag, negated: false, value: copied(value), type: BOOL, loc };
+    return through ? walked(test, when) : test;
+  };
+  // The narrowing of a null: it stops by name, whatever `e` reads.
+  const onNull: IrExpr = isUnitType(e.type) ? value : { kind: "unionWrap", unionId, tag, value: { kind: "unitLit", unit: "null", type: NULL_T, loc }, type: value.type, loc };
+  const stopWhere = (cond: IrExpr): IrStmt =>
+    onceStored([{ kind: "if", cond, then: [{ kind: "exprStmt", expr: untested(copied({ ...e, value: onNull })), loc }], else_: null, loc }], [], loc);
+  return withNull(e, {
+    test: isNull("null"),
+    stop: stopWhere(isNull("null or lost")),
+    ...(through ? { lost: stopWhere(isNull("lost")) } : {}),
+    read: Symbol("read"),
+    within: readsWithin(e.value),
+  });
 }
 
 /** `lower(e)`, and beside it `answer`: what that is where `e` is a narrowed
@@ -152,6 +139,6 @@ export function inPlaceOfTest(L: Lowerer, cond: IrExpr, taken: IrExpr, other: ts
   const plain = ts.isStringLiteral(arm) || ts.isNumericLiteral(arm) || arm.kind === ts.SyntaxKind.TrueKeyword || arm.kind === ts.SyntaxKind.FalseKeyword;
   if (stored?.answer === undefined || !plain) return inPlaceOf(cond, taken);
   const value = L.lowerExpr(arm);
-  if (!typeEquals(value.type, taken.type) || (value.kind !== "boolLit" && !readsSameNull(taken, stored.test) && !onlyEvaluated(L, other.parent, value))) return inPlaceOf(cond, taken);
+  if (!typeEquals(value.type, taken.type) || (value.kind !== "boolLit" && !readsSameNull(taken, stored.test) && !onlyEvaluated(L, other.parent))) return inPlaceOf(cond, taken);
   return withNull(inPlaceOf(withoutNull(cond), taken), stored, value);
 }
