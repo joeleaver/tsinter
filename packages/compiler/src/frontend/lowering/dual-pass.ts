@@ -33,6 +33,7 @@ import {
   BOOL, STRING, VOID,
   type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
+import { isPlainField } from "../../ir/copied-keys.js";
 import { dualMembersOf } from "./dual-shape.js";
 import { strictAt } from "./integrity-writes.js";
 import type { Lowerer } from "./lowerer.js";
@@ -202,7 +203,10 @@ function rewriteExpr(cx: DualCx, r: Record<string, unknown>): IrExpr | null {
     case "recordGet": {
       const e = r as unknown as IrExpr & { kind: "recordGet" };
       if (!dualsOf(cx, e.shapeId).has(e.field)) return null;
-      return { kind: "call", callee: readHelper(cx, e.shapeId, e.field, e.type, e.loc), args: [e.obj], type: e.type, loc: e.loc };
+      // A copy of the key hands its question on with the call.
+      const { shapeId } = e;
+      const asks = e.spreadCopy !== true || !isPlainField(e.type) ? {} : { copiesKey: { shapeId, asks: presenceHelper(cx, { kind: "libCall", fn: "undef.fieldAbsent", args: [isUndef(e, e.loc)], type: BOOL, loc: e.loc }, e) } };
+      return { kind: "call", callee: readHelper(cx, shapeId, e.field, e.type, e.loc), args: [e.obj], type: e.type, ...asks, loc: e.loc };
     }
     case "recordKeyGet": {
       const e = r as unknown as IrExpr & { kind: "recordKeyGet" };

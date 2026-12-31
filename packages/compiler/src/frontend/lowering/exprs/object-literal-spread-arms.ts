@@ -23,6 +23,7 @@ import { copyAddedKeys, refuseAddedKeys } from "../rest-keys.js";
 import { mayRunGetter, pureReemittable } from "./operands.js";
 import { probeLower } from "./probes.js";
 import type { ObjectLiteralBuild } from "./object-literal-build.js";
+import { markWritten } from "../../../ir/copied-keys.js";
 
 /** A conditional spread inside the idiom (conditionalSpreadOf's parsed form). */
 type ConditionalSpread = Exclude<ReturnType<typeof conditionalSpreadOf>, "unsupported" | null>;
@@ -75,7 +76,7 @@ export function lowerConditionalSpreadMember(
   let v = ts.isPropertyAssignment(csProp)
     ? L.lowerExpr(csProp.initializer)
     : L.lowerShorthandValue(csProp);
-  v = L.coerceInto(valueNode, v, fieldType);
+  v = markWritten(L.coerceInto(valueNode, v, fieldType));
   if (!typeEquals(v.type, fieldType)) L.badType(valueNode, L.typeOf(valueNode));
   conditionalNames.add(name);
   fields.push({

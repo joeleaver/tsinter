@@ -1,6 +1,7 @@
 /* Array hole fences and field-presence tests. */
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, IrExpr, IrStmt, SrcLoc, UNDEFINED_T, isUnitType, typeKey } from "../../../ir/nodes.js";
+import { BOOL, IrExpr, IrStmt, SrcLoc, UNDEFINED_T, typeKey } from "../../../ir/nodes.js";
+import { isPlainField } from "../../../ir/copied-keys.js";
 import { isUndefExpr } from "./undef-values.js";
 
 /** Unit U (SEMANTICS.md S119): the loud fence of an operation where Node
@@ -72,11 +73,10 @@ export function holeFencedArray(L: Lowerer, recv: IrExpr, what: string, loc: Src
 /** Unit U (SEMANTICS.md S119 (i)): is this plain-typed record field an own
  * key? A checked dynamic value can fill a required field from a key it
  * lacks, and the slot's undefined cannot tell that from an explicit one;
- * the module's two flags answer (exactly, or at a named fence). Null where
+ * the record does (backend/wasm/assembler/record/lacking.ts). Null where
  * the question does not arise. */
 export function plainFieldPresent(read: IrExpr, loc: SrcLoc): IrExpr | null {
-  const k = read.type.kind;
-  if (k === "union" || k === "dyn" || k === "jsval" || isUnitType(read.type)) return null;
+  if (!isPlainField(read.type)) return null;
   return {
     kind: "unary",
     op: "!",

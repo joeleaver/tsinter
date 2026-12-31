@@ -241,15 +241,18 @@ export type IrExprClass =
    * the own-key order Node creates, or null when that is a runtime fact
    * (exprs/object-literal-key-order.ts). A fresh literal built as Node's
    * object (island-views/view-of.ts) reads it; a static record renders its
-   * shape's order instead. */
-  | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true; live?: true }[]; spreadKeys?: string[] | null; type: IrType; loc: SrcLoc }
+   * shape's order instead. `absent` (the wasm backend's, key-copies.ts): once
+   * every value is there, whether the field's key is missing. */
+  | { kind: "recordLit"; fields: { name: string; value: IrExpr; absent?: IrExpr; overflow?: true; drop?: true; live?: true }[]; spreadKeys?: string[] | null; type: IrType; loc: SrcLoc }
   /** Record field read `r.f` — mirrors `fieldGet`: refcounted fields come
    * out retained (+1). `single`: the program's own `t[1]`, which asks for
    * one position and answers undefined past the end. Any other read of a
    * tuple's position belongs to a reader that takes the arity from the
    * type, so where the shape `opens` it stops when the length differs
-   * (SEMANTICS.md S164). */
-  | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; single?: true; known?: true; type: IrType; loc: SrcLoc }
+   * (SEMANTICS.md S164). `spreadCopy`: a copy of the key, of a record that may
+   * be undefined, which has none. `written`: a value the program's text wrote
+   * into a literal's field (ir/copied-keys.ts). */
+  | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; written?: true; single?: true; known?: true; type: IrType; loc: SrcLoc }
   /** Dynamic-keyed record read `r[k]` (string key, evaluated at runtime).
    * Declared fields are tried FIRST (an emitted string-switch — field
    * access exactness is preserved: a declared name always answers from the

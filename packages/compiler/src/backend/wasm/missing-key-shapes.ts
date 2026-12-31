@@ -8,30 +8,26 @@
  *     or an exit, of what a boxed function is given, of what a dynamic one
  *     wrapped in a function type answers, and of a value stored under a
  *     computed key;
- *   - by a spread, a rest or a width copy of a record that lacks one itself,
- *     or of undefined, which has no keys at all.
+ *   - by a copy of a record that lacks one itself, or of undefined, which has
+ *     no keys at all: a spread, a rest, a width copy (key-copies.ts).
  *
  * Told from the module as the frontend made it, where a copied field still
  * stands in the literal it is copied into.
  *
- * It is a guess made ahead of the emission, to save time: a shape it leaves
- * out must be noticed where a key is left out or such a record is copied,
- * never answered as if every key were there. */
-import { type IrExpr, type IrFunction, type IrModule, type IrStmt, type IrType, isUnitType } from "../../ir/nodes.js";
+ * It is a guess made ahead of the emission, to save time. A record of a shape
+ * it leaves out is noticed where it is made, and the module is emitted again
+ * (assembler/record/lacking.ts). */
+import type { IrExpr, IrFunction, IrModule, IrStmt, IrType } from "../../ir/nodes.js";
 import { presentLocals, provenPresent } from "../shared/may-throw.js";
+import { fillsPlain, type KeyCopy, plainFieldsOf, visitCopies } from "./key-copies.js";
 
-/** Can a field of the type leave open whether its key is there? (A union says
- * so by its undefined arm; one without, a dynamic value and a type of one
- * value are not asked.) The frontend's plainFieldPresent asks the same. */
-export function isPlainField(t: IrType): boolean {
-  return t.kind !== "union" && t.kind !== "dyn" && t.kind !== "jsval" && !isUnitType(t);
-}
-
-/** The ids of the shapes a record of which can lack the key of a plain field. */
-export function shapesThatCanLackKey(mod: IrModule): ReadonlySet<string> {
+/** The ids of the shapes a record of which can lack the key of a plain field:
+ * those told from the module, `known`, and what is copied from either. A shape
+ * without a plain field is never one. */
+export function shapesThatCanLackKey(mod: IrModule, known: Iterable<string> = []): ReadonlySet<string> {
   const shapes = new Map((mod.records ?? []).map((r) => [r.id, r]));
   const unions = new Map((mod.unions ?? []).map((u) => [u.id, u.arms]));
-  const plainFields = new Map([...shapes].map(([id, r]) => [id, new Set(r.fields.filter((f) => isPlainField(f.type)).map((f) => f.name))]));
+  const plainFields = plainFieldsOf(mod);
   const lacking = new Set<string>();
   /** By a shape, those its records are copied into. */
   const copies = new Map<string, Set<string>>();
@@ -76,22 +72,21 @@ export function shapesThatCanLackKey(mod: IrModule): ReadonlySet<string> {
     }
   };
 
-  const copied = (read: IrExpr & { kind: "recordGet" }, into: string, isThere: (e: IrExpr) => boolean): void => {
-    if (!isPlainField(read.type)) return;
-    let targets = copies.get(read.shapeId);
-    if (targets === undefined) copies.set(read.shapeId, (targets = new Set()));
+  const copied = (copy: KeyCopy | null, into: string, isThere: (e: IrExpr) => boolean): void => {
+    if (copy === null) return lacks(into);
+    let targets = copies.get(copy.shapeId);
+    if (targets === undefined) copies.set(copy.shapeId, (targets = new Set()));
     targets.add(into);
-    if (lacking.has(read.shapeId) || !isThere(read.obj)) lacks(into);
+    if (lacking.has(copy.shapeId) || !isThere(copy.obj)) lacks(into);
   };
 
   const visitFunction = (fn: IrFunction): void => {
     let present: ReadonlySet<string> | null = null;
     const isThere = (e: IrExpr): boolean => provenPresent(e, (present ??= presentLocals(fn)));
-    /** `into`: the shape of the literal whose plain field `n` is a value for. */
-    const visit = (n: unknown, into: string | null): void => {
+    const visit = (n: unknown): void => {
       if (n === null || typeof n !== "object") return;
       if (Array.isArray(n)) {
-        for (const x of n) visit(x, into);
+        for (const x of n) visit(x);
         return;
       }
       const e = n as IrExpr | IrStmt;
@@ -99,14 +94,9 @@ export function shapesThatCanLackKey(mod: IrModule): ReadonlySet<string> {
         case "recordLit": {
           if (e.type.kind !== "record") break;
           const { shapeId } = e.type;
-          const plain = plainFields.get(shapeId);
-          // (An entry the literal drops holds a value for a later one.)
-          for (const f of e.fields) visit(f.value, f.drop === true || (f.overflow !== true && plain?.has(f.name) === true) ? shapeId : null);
-          return;
-        }
-        case "recordGet":
-          if (e.spreadCopy === true && into !== null) copied(e, into, isThere);
+          for (const f of e.fields) if (fillsPlain(f, plainFields.get(shapeId))) visitCopies(f, (copy) => copied(copy, shapeId, isThere));
           break;
+        }
         case "dynCheck":
         case "jsExit":
           cross(e.type, "in");
@@ -136,11 +126,12 @@ export function shapesThatCanLackKey(mod: IrModule): ReadonlySet<string> {
         default:
           break;
       }
-      for (const [key, x] of Object.entries(n)) if (key !== "type" && key !== "loc") visit(x, into);
+      for (const [key, x] of Object.entries(n)) if (key !== "type" && key !== "loc") visit(x);
     };
-    visit(fn.body, null);
+    visit(fn.body);
   };
 
+  for (const id of known) lacks(id);
   for (const fn of mod.functions) visitFunction(fn);
   return lacking;
 }

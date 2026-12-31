@@ -201,8 +201,8 @@ describe("what initAssembler decides for a module as a whole", () => {
   test.each<[string, string, (asm: Assembler) => void]>([
     ["a new field", "brandNew", (asm) => { (asm as unknown as Record<string, unknown>)["brandNew"] = false; }],
     ["a field set to what it was", "holesMadeField", (asm) => { asm.holesMadeField = null; }],
-    ["a field a called method sets", "crossingBegunField", (asm) => { asm.crossingBegunGlobal(); }],
-    ["an entry of a Map", "undefFlags", (asm) => { asm.undefFlags.set("x", 1); }],
+    ["a field a called method sets", "holesMadeField", (asm) => { asm.holesMadeGlobal(); }],
+    ["an entry of a Map", "lackingBitFns", (asm) => { asm.lackingBitFns.set("x", 1); }],
     ["a builder's own field", "vecsField", (asm) => { (asm.vecs as unknown as Record<string, unknown>)["brandNew"] = 1; }],
   ])("notices %s", (_what, field, extra) => {
     seen.extra = extra as (asm: never) => void;

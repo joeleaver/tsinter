@@ -139,9 +139,11 @@ export const fsPromisesPart = {
     if (e.fn === "fh.sync" && e.args[1]?.kind === "numLit" && e.args[1].value === 1) syscall = "fdatasync";
     let resultType: ValType | null = null;
     let rec: PlainRecordInfo | null = null;
+    let recShape: string | null = null;
     if (e.fn === "fh.read" || e.fn === "fh.write" || e.fn === "fh.writeStr") {
       if (e.type.kind !== "promise" || e.type.inner.kind !== "record") throw new Error(`emitter bug: ${e.fn} result`);
-      rec = this.plainRecordInfo(e.type.inner.shapeId, e.loc, false);
+      recShape = e.type.inner.shapeId;
+      rec = this.plainRecordInfo(recShape, e.loc, false);
       if (rec === null) {
         code.unreachable();
         return;
@@ -158,8 +160,7 @@ export const fsPromisesPart = {
     // the record { <count>, buffer } of read/write
     const record = (countName: string, pushCount: () => void, bufLocal: number): void => {
       const R = this.acquireScratch(resultType!);
-      code.structNewDefault(rec!.struct);
-      code.localSet(R);
+      this.emitNewRuntimeRecord(code, recShape!, R, [countName, "buffer"], e.loc);
       const ci = rec!.fieldIndex.get(countName);
       const bi = rec!.fieldIndex.get("buffer");
       if (ci === undefined || bi === undefined) throw new Error(`emitter bug: ${e.fn} record fields`);

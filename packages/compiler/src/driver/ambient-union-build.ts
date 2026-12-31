@@ -43,9 +43,7 @@ export async function buildAmbientUnions(build: (unions: AmbientUnionBuild) => P
  * host call, an exit code) or make shared code stop (a key spelled like a
  * symbol's, a reflection on the global object), and must be the same.
  *
- * Two of them do change what the baseline's code does. Only `undefMarksLive`
- * is handled: the emitter is told that the crossing alone turned it on
- * (IrModule.crossingOnly) and keeps to the baseline there. `mayThrowIndirect`
+ * One of them does change what the baseline's code does: `mayThrowIndirect`
  * is known to give wrong output in some programs (GH #1051). For the other
  * three the reason is from reading, and from programs written to break it,
  * none of which did; that no program can is not proved. */
@@ -59,19 +57,6 @@ const MAY_GROW: ReadonlySet<string> = new Set([
   // string is the window from 0 to its length. A use that did not flatten one
   // would be no valid module (engineTakes), a window being another type.
   "strViewsLive",
-  // Handled. On with a checked exit into a composite type, a copy that may
-  // lack a key, or a function made dynamic (ir-facts.ts moduleCanLackKey). An
-  // undefined field then counts as absent once a check has let a value without
-  // a required key through, and a program that also stored an explicit
-  // undefined stops (S119 (i)). The baseline can have such a check with the
-  // gate off, where moduleCanLackKey does not look: a write under a computed
-  // key into a declared field (record/keyed-access.ts) does. So the marks do
-  // not count until a use of the crossing has begun, whichever check set them:
-  // every reader asks undef/slot-undef.ts fieldAbsentHelper, which answers
-  // "present" until then, as the baseline does. That keeps an undefined stored
-  // under a computed key, which sets no mark, and it keeps the baseline's
-  // wrong answer for a key that is missing (GH #1042; AGV-40, 48..53).
-  "undefMarksLive",
   // By reading. On with a live view of a typed value. Its readers ask whether
   // a dynamic value is a view, which only the node that turns it on makes. One
   // reader asks something else: a name looked up in a dynamic process.env is

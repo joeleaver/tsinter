@@ -200,6 +200,7 @@ export interface SettledPlan {
   key: string;
   recs: {
     fTag: number; rTag: number; fArm: number; rArm: number; valueT: IrType;
+    fShape: string; rShape: string;
     fStruct: number; fStatus: number; fValue: number;
     rStruct: number; rStatus: number; rReason: number;
   } | null;

@@ -18,7 +18,6 @@ type Ternary = Extract<WExpr, { kind: "ternary" }>;
 interface GlobalRead {
   recv: IrExpr;
   name: string;
-  crossing: boolean;
   typeOf: boolean;
 }
 
@@ -42,7 +41,7 @@ export const dynGlobalReadPart = {
     if (read.kind === "jsOp" && typeOf) read = read.args[0]! as WExpr;
     if (read.kind !== "jsOp" || read.op !== "getProp" || read.name !== key.value || !isGlobalThis(read.args[0]! as WExpr)) return null;
     if (read.name === "length" || !this.plainPropName(read.name)) return null;
-    return { recv, name: read.name, crossing: read.crossing === true, typeOf };
+    return { recv, name: read.name, typeOf };
   },
 
   /** Emits `g`, of wasm type `t`; `absent` emits the arm of a name nothing
@@ -63,10 +62,6 @@ export const dynGlobalReadPart = {
     this.openIfResult(t);
     absent();
     code.else_();
-    if (g.crossing && this.marksForCrossing()) {
-      code.i32Const(1);
-      code.globalSet(this.crossingBegunGlobal());
-    }
     if (dyn.accessorsLive) {
       code.localGet(d);
       code.localGet(m);

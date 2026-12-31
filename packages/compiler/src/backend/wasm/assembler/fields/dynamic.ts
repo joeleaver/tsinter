@@ -6,6 +6,7 @@
 import type { IrType } from "../../../../ir/nodes.js";
 import { ClassBuilder } from "../../classes.js";
 import { VecBuilder } from "../../arrays.js";
+import { LackingKeys } from "../record/lacking.js";
 import { DynBuilder } from "../../dyn.js";
 import { BytesMarks } from "../../bytes-mark.js";
 import { InspectBuilder } from "../../inspect.js";
@@ -288,9 +289,10 @@ export class AssemblerDynamicState extends AssemblerHostState {
   readonly sortInstances = new Map<string, SortInstance>();
   readonly sortClassifiers = new Map<string, number>();
   holesMadeField: number | null = null;
-  readonly undefFlags = new Map<string, number>();
-  fieldAbsentFunc: number | null = null;
-  crossingBegunField: number | null = null;
+  /** The records that lack a key (record/lacking.ts), told before the
+   * emission (emitter.ts newAssembler). */
+  lacking = new LackingKeys();
+  readonly lackingBitFns = new Map<string, number>();
   /** F2 (increment 21 review): jsOp:getProp's Number.prototype-six
    * placeholder, ONE interned dyn FUNC per NAME — never a fresh
    * struct.new per call site. Node's own answer requires this:

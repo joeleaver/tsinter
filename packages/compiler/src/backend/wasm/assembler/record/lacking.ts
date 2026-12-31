@@ -1,0 +1,429 @@
+/* Assembler part: the records that lack the key of a plain field
+ * (SEMANTICS.md S119 (i), GH #1421).
+ *
+ * A plain field's slot holds the same undefined for a key that was stored so
+ * and for one that is not there. A record made without some of its keys is
+ * therefore of a struct type of its own, a subtype of its shape's: the same
+ * fields, then one i32 of "missing" bits for every 32 fields. The key of a
+ * field is missing if its slot holds undefined AND the record is of that
+ * subtype AND its bit is set. Everything else is there, so a store nobody
+ * noted is right, and a record that lacks nothing costs nothing.
+ *
+ * Being of the subtype never means that a key is missing, and the subtype is
+ * open: ask with a type test and the bit, never by comparing types.
+ *
+ * `lackingStruct` is the one way to the subtype. Code that leaves something out
+ * because no record of a shape lacks a key asks `mayLack` first; where such a
+ * record was made after all, `misjudged` names the shapes and the module is
+ * emitted again (emitter.ts). So a set of shapes told too small costs an
+ * emission, never an answer. It goes by struct type: shapes of one layout
+ * share theirs.
+ *
+ * Installed on Assembler.prototype by installPart (emitter.ts). */
+import type { IrRecordShape, IrType, SrcLoc } from "../../../../ir/nodes.js";
+import { isPlainField } from "../../../../ir/copied-keys.js";
+import { Code } from "../../code.js";
+import { I32, type ValType } from "../../module.js";
+import type { WExpr } from "../../smb/wir.js";
+import type { RecordInfo } from "../state.js";
+import { emitRecordFieldGet, recordAllocStruct } from "./fields.js";
+import type { Assembler } from "../../emitter.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
+
+/** What one emission knows of the records that lack a key. */
+export class LackingKeys {
+  /** By a shape's struct type, the subtype. */
+  readonly types = new Map<number, number>();
+  /** The struct types a record lacking a key is made of. */
+  private readonly made = new Set<number>();
+  /** By struct type, the shapes taken to lack nothing. */
+  private readonly trusted = new Map<number, Set<string>>();
+
+  /** `shapes`: those told to lack keys. `copiedFrom`: those whose copies the
+   * module's marks (key-copies.ts) take to lack nothing. */
+  constructor(readonly shapes: ReadonlySet<string> = new Set(), readonly copiedFrom: ReadonlySet<string> = new Set()) {}
+
+  may(struct: number, shapeId: string): boolean {
+    if (this.shapes.has(shapeId) || this.made.has(struct)) return true;
+    let ids = this.trusted.get(struct);
+    if (ids === undefined) this.trusted.set(struct, (ids = new Set()));
+    ids.add(shapeId);
+    return false;
+  }
+
+  makes(struct: number): void {
+    this.made.add(struct);
+  }
+
+  /** The shapes taken to lack nothing of which a record that does was made. */
+  misjudged(structOf: (shapeId: string) => number | null): string[] {
+    const copied = [...this.copiedFrom].filter((id) => this.made.has(structOf(id) ?? -1));
+    return [...copied, ...[...this.made].flatMap((struct) => [...(this.trusted.get(struct) ?? [])])];
+  }
+}
+
+/** A plain field whose key may be missing, of the record an expression reads
+ * it from or of the one in a local. */
+export type AskedField =
+  | { read: WExpr & { kind: "recordGet" } }
+  | { local: number; info: RecordInfo; shapeId: string; field: string; type: IrType };
+
+/** The field `undef.fieldAbsent` asks about: its argument is `isUndef` of the
+ * field's read (the frontend's plainFieldPresent and dual-pass.ts's
+ * presenceHelper; key-copies.ts). */
+export function askedField(arg: WExpr): AskedField {
+  const read = arg.kind === "isUndef" ? (arg.operand as WExpr) : null;
+  if (read?.kind !== "recordGet") throw new Error(`wasm emitter bug: undef.fieldAbsent asked of ${(read ?? arg).kind}, not of a record's field`);
+  return { read };
+}
+
+/** A field's bit: which word past the shape's own fields, and where in it. */
+function keyBit(info: RecordInfo, field: string): { word: number; mask: number } {
+  const at = info.tuple ? Number(field) : info.fieldIndex.get(field);
+  if (at === undefined) throw new Error(`wasm emitter bug: record field ${field} not on its shape`);
+  return { word: at >> 5, mask: (1 << (at & 31)) | 0 };
+}
+
+/** Can the value put into a slot be its undefined? */
+function mayBeUndef(v: WExpr): boolean {
+  switch (v.kind) {
+    case "numLit": case "strLit": case "boolLit": case "bin": case "unary": case "strConcat": case "toString":
+    case "toBool": case "strEq": case "strCmp": case "unionIsTag": case "isUndef": case "arrayLit": case "recordLit":
+    case "closure": case "new": case "regexLit": case "classRef":
+      return false;
+    case "ternary":
+      return mayBeUndef(v.then as WExpr) || mayBeUndef(v.else_ as WExpr);
+    default:
+      return true;
+  }
+}
+
+/** A record made at once from all its values, of the one type or the other:
+ * whoever holds it never sees it replaced. The values wait in locals. */
+export class RecordParts {
+  private readonly values = new Map<string, number>();
+  private readonly words: number[] = [];
+  private overflow: number | null = null;
+
+  constructor(
+    private readonly asm: Assembler,
+    private readonly c: Code,
+    private readonly info: RecordInfo,
+    private readonly shape: IrRecordShape,
+    private readonly newLocal: (t: ValType) => number,
+  ) {
+    for (let i = 0; i < Math.ceil(shape.fields.length / 32); i++) {
+      this.words.push(newLocal(I32));
+      c.i32Const(0);
+      c.localSet(this.words[i]!);
+    }
+    // A shape with an index signature starts with an empty map, before any
+    // value is evaluated.
+    if (info.overflow !== null) {
+      this.overflow = newLocal(asm.maps.mapRef(info.overflow));
+      c.call(asm.maps.new_(info.overflow));
+      c.localSet(this.overflow);
+    }
+    for (const f of shape.fields) this.values.set(f.name, newLocal(asm.mapTypeSoft(f.type)));
+  }
+
+  /** [value] → []. */
+  set(field: string): void {
+    this.c.localSet(this.values.get(field)!);
+  }
+
+  /** [i32] → []: the key is missing where it is 1. */
+  absent(field: string): void {
+    const { word, mask } = keyBit(this.info, field);
+    this.c.i32Const(mask);
+    this.c.i32Mul();
+    this.c.localGet(this.words[word]!);
+    this.c.i32Or();
+    this.c.localSet(this.words[word]!);
+  }
+
+  /** [] → [the map of the keys the type does not name]. */
+  overflowMap(): void {
+    this.c.localGet(this.overflow!);
+  }
+
+  /** [] → [record]. */
+  make(): void {
+    const { asm, c, info } = this;
+    const base = recordAllocStruct(info);
+    this.words.forEach((w, i) => {
+      c.localGet(w);
+      if (i > 0) c.i32Or();
+    });
+    c.ifResult({ kind: "ref", nullable: true, typeIndex: base });
+    const lack = asm.lackingStruct(info, this.shape, "made");
+    this.pushFields(true);
+    for (const w of this.words) c.localGet(w);
+    c.structNew(lack);
+    c.else_();
+    this.pushFields(false);
+    c.structNew(base);
+    c.end();
+  }
+
+  /** The operands of the shape's own fields; `struct.new` of the shape's own
+   * type adds its hidden last ones itself (codeb/gc.ts), the subtype's does
+   * not (`hidden`). */
+  private pushFields(hidden: boolean): void {
+    const { asm, c, info, shape } = this;
+    if (info.tuple && info.open !== null) {
+      asm.emitTupleOpenHeader(c, info.open);
+      for (let i = 0; i < shape.fields.length; i++) c.localGet(this.values.get(String(i))!);
+      return;
+    }
+    for (const f of shape.fields) c.localGet(this.values.get(f.name)!);
+    if (this.overflow !== null) c.localGet(this.overflow);
+    const all = asm.mb.structFields(recordAllocStruct(info));
+    const end = hidden ? all.length : all.length - asm.recordTailN(shape) - (asm.recordRefTail(shape) ? 1 : 0);
+    for (let i = shape.fields.length + (this.overflow === null ? 0 : 1); i < end; i++) {
+      const t = all[i]!.storage;
+      if (typeof t === "string") c.i32Const(0);
+      else if (t.kind === "i32") c.i32Const(0);
+      else if (t.kind === "f64") c.f64Const(0);
+      else if (t.kind === "ref") c.refNull(t.typeIndex);
+      else throw new Error(`wasm emitter bug: no default for a record slot of kind ${t.kind}`);
+    }
+  }
+}
+
+export const recordLackingPart = {
+  /** The struct type of a record of the shape that lacks a key: the only way
+   * to it. `use`: such a record is made, or only asked about. */
+  lackingStruct(info: RecordInfo, shape: IrRecordShape, use: "made" | "asked"): number {
+    if (!shape.fields.some((f) => isPlainField(f.type))) throw new Error(`wasm emitter bug: shape ${shape.id} has no plain field whose key could be missing`);
+    const base = recordAllocStruct(info);
+    if (use === "made") this.lacking.makes(base);
+    let made = this.lacking.types.get(base);
+    if (made === undefined) {
+      const words = Array.from({ length: Math.ceil(shape.fields.length / 32) }, () => ({ storage: I32, mutable: true }));
+      this.mb.openStruct(base);
+      made = this.mb.subStructType(`lacking:${base}`, [...this.mb.structFields(base), ...words], base, false);
+      this.lacking.types.set(base, made);
+    }
+    return made;
+  },
+
+  /** Can a record of the shape lack a key in this emission? Whoever leaves
+   * something out on a "no" is told where it was wrong (the header). */
+  mayLack(info: RecordInfo, shapeId: string): boolean {
+    return this.undefSlots && this.lacking.may(recordAllocStruct(info), shapeId);
+  },
+
+  /** `%w.lack.has|clear.<type>.<word>`: (record, bit) → is the bit set, or
+   * → (), the bit cleared. Any record of the shape, null too. */
+  lackingBitFn(what: "has" | "clear", info: RecordInfo, shape: IrRecordShape, word: number): number {
+    const lack = this.lackingStruct(info, shape, "asked");
+    const key = `${what}.${lack}.${word}`;
+    const hit = this.lackingBitFns.get(key);
+    if (hit !== undefined) return hit;
+    const slot = this.mb.structFields(recordAllocStruct(info)).length + word;
+    const rec: ValType = { kind: "ref", nullable: true, typeIndex: info.struct };
+    const idx = this.mb.declareFunc(this.mb.funcType([rec, I32], what === "has" ? [I32] : []), `%w.lack.${key}`);
+    this.lackingBitFns.set(key, idx);
+    const c = new Code();
+    const own: ValType = { kind: "ref", nullable: true, typeIndex: lack };
+    const push = (): void => {
+      c.localGet(2);
+      c.structGet(lack, slot);
+      c.localGet(1);
+    };
+    c.localGet(0);
+    c.refTest(lack);
+    if (what === "has") c.ifResult(I32);
+    else c.ifVoid();
+    c.localGet(0);
+    c.refCast(lack);
+    c.localSet(2);
+    if (what === "has") {
+      push();
+      c.i32And();
+      c.i32Const(0);
+      c.i32Ne();
+      c.else_();
+      c.i32Const(0);
+    } else {
+      c.localGet(2);
+      push();
+      c.i32Const(-1);
+      c.i32Xor();
+      c.i32And();
+      c.structSet(lack, slot);
+    }
+    c.end();
+    this.mb.setBody(idx, [own], c.bytes());
+    return idx;
+  },
+
+  /** Is the key of the plain field missing? Leaves 0 or 1. Everything that
+   * asks does it here. */
+  emitFieldAbsent(asked: AskedField, into?: Code): void {
+    const code = into ?? this.fn.code;
+    if ("local" in asked) {
+      const { info, shapeId, field, type, local } = asked;
+      if (!this.mayLack(info, shapeId)) {
+        code.i32Const(0);
+        return;
+      }
+      code.localGet(local);
+      emitRecordFieldGet(code, info, field);
+      this.emitAbsentIfUndef(code, info, shapeId, field, type, local);
+      return;
+    }
+    const { read } = asked;
+    const info = this.recordInfo(read.shapeId, read.loc, false);
+    const rt = this.mapType(read.obj.type, read.loc);
+    if (info === null || rt === null) {
+      code.unreachable();
+      return;
+    }
+    // A copy of a record that is not there copies no key (expr/collections.ts
+    // reads the slot's undefined of it).
+    const maybeNone = read.spreadCopy === true && this.undefSlots && !this.recvProven(read.obj as WExpr);
+    const lacks = this.mayLack(info, read.shapeId);
+    if (!lacks && !maybeNone) {
+      code.i32Const(0);
+      return;
+    }
+    const o = this.acquireScratch(rt);
+    this.walkExpr(read.obj);
+    if (!maybeNone) this.emitUndefRecvFence(read.obj, read.field, code);
+    code.localSet(o);
+    if (maybeNone) {
+      code.localGet(o);
+      code.refIsNull();
+    }
+    if (lacks) {
+      if (maybeNone) {
+        this.openIfResult(I32);
+        code.i32Const(1);
+        code.else_();
+      }
+      code.localGet(o);
+      if (info.tuple) this.emitTupleGetInline(info, read.field, read.single === true);
+      else emitRecordFieldGet(code, info, read.field);
+      this.emitAbsentIfUndef(code, info, read.shapeId, read.field, read.type, o);
+      if (maybeNone) this.close();
+    }
+    this.releaseScratch(rt, o);
+  },
+
+  /** [the field's value] → [is its key missing in the record in `rec`]. */
+  emitAbsentIfUndef(code: Code, info: RecordInfo, shapeId: string, field: string, type: IrType, rec: number): void {
+    const { word, mask } = keyBit(info, field);
+    this.emitIsUndefOnStack(type, code);
+    code.ifResult(I32);
+    code.localGet(rec);
+    code.i32Const(mask);
+    code.call(this.lackingBitFn("has", info, this.recordShapes.get(shapeId)!, word));
+    code.else_();
+    code.i32Const(0);
+    code.end();
+  },
+
+  /** Does a store into the field have to say that the key is there now? */
+  storeMayCreateKey(info: RecordInfo, shapeId: string, type: IrType, value: WExpr | null): boolean {
+    return isPlainField(type) && (value === null || mayBeUndef(value)) && this.mayLack(info, shapeId);
+  },
+
+  /** After a store of the value in `value`: an undefined one leaves the key
+   * there all the same. (Any other shows it by itself.) */
+  emitKeyStored(code: Code, info: RecordInfo, shapeId: string, field: string, type: IrType, rec: number, value: number): void {
+    const { word, mask } = keyBit(info, field);
+    code.localGet(value);
+    this.emitIsUndefOnStack(type, code);
+    code.ifVoid();
+    code.localGet(rec);
+    code.i32Const(mask);
+    code.call(this.lackingBitFn("clear", info, this.recordShapes.get(shapeId)!, word));
+    code.end();
+  },
+
+  /** A record literal with a field that copies a key (`absent`, key-copies.ts):
+   * all its values, then the record. */
+  emitLiteralWithCopies(e: Extract<WExpr, { kind: "recordLit" }>, info: RecordInfo, shape: IrRecordShape): void {
+    const code = this.fn.code;
+    const held: [ValType, number][] = [];
+    const parts = new RecordParts(this, code, info, shape, (t) => {
+      const l = this.acquireScratch(t);
+      held.push([t, l]);
+      return l;
+    });
+    for (const f of e.fields) {
+      if (f.drop === true) {
+        this.walkExpr(f.value);
+        if (f.value.type.kind !== "void") code.drop();
+      } else if (f.overflow === true) {
+        if (info.overflow === null) throw new Error(`wasm emitter bug: recordLit overflow field ${f.name} on non-hybrid shape ${shape.id}`);
+        parts.overflowMap();
+        this.pushStrLit(f.name);
+        this.walkExpr(f.value);
+        code.call(this.maps.set(info.overflow));
+      } else {
+        this.walkValue(f.value);
+        parts.set(f.name);
+      }
+    }
+    for (const f of e.fields) {
+      if (f.absent === undefined) continue;
+      this.walkExpr(f.absent);
+      parts.absent(f.name);
+    }
+    parts.make();
+    for (const [t, l] of held.reverse()) this.releaseScratch(t, l);
+  },
+
+  /** A record of the runtime's own, into the local `rec`: every slot at its
+   * storage's default, for the caller to fill those of `filled`. The key of
+   * any other plain field is missing. */
+  emitNewRuntimeRecord(c: Code, shapeId: string, rec: number, filled: readonly string[], loc?: SrcLoc): void {
+    const info = this.plainRecordInfo(shapeId, loc, false);
+    if (info === null) {
+      c.unreachable();
+      return;
+    }
+    const shape = this.recordShapes.get(shapeId)!;
+    const left = this.undefSlots ? shape.fields.filter((f) => isPlainField(f.type) && !filled.includes(f.name)) : [];
+    if (left.length === 0) {
+      c.structNewDefault(info.struct);
+      c.localSet(rec);
+      return;
+    }
+    const lack = this.lackingStruct(info, shape, "made");
+    const words = new Map<number, number>();
+    c.structNewDefault(lack);
+    c.localSet(rec);
+    for (const f of left) {
+      const { word, mask } = keyBit(info, f.name);
+      words.set(word, (words.get(word) ?? 0) | mask);
+      c.localGet(rec);
+      this.emitSlotUndef(f.type, loc, c);
+      c.structSet(info.struct, info.fieldIndex.get(f.name)!);
+    }
+    for (const [word, bits] of words) {
+      c.localGet(rec);
+      c.refCast(lack);
+      c.i32Const(bits);
+      c.structSet(lack, this.mb.structFields(info.struct).length + word);
+    }
+  },
+} satisfies ThisType<Assembler> & PartMethods;
+
+type Part = typeof recordLackingPart;
+declare module "../../emitter.js" {
+  interface Assembler {
+    lackingStruct: Part["lackingStruct"];
+    mayLack: Part["mayLack"];
+    lackingBitFn: Part["lackingBitFn"];
+    emitFieldAbsent: Part["emitFieldAbsent"];
+    emitAbsentIfUndef: Part["emitAbsentIfUndef"];
+    storeMayCreateKey: Part["storeMayCreateKey"];
+    emitKeyStored: Part["emitKeyStored"];
+    emitLiteralWithCopies: Part["emitLiteralWithCopies"];
+    emitNewRuntimeRecord: Part["emitNewRuntimeRecord"];
+  }
+}
