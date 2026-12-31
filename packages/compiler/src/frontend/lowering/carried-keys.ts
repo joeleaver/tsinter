@@ -110,6 +110,7 @@ export function carryingShapes(functions: readonly IrFunction[], shapes: Shapes,
 }
 
 const local = (id: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef", localId: id, type, loc });
+const num = (value: number, loc: SrcLoc): IrExpr => ({ kind: "numLit", value, type: F64, loc });
 const lib = (fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrExpr => ({ kind: "libCall", fn, args, type, loc }) as IrExpr;
 
 /** The walk over the dynamic object `c` that answers what the helper does,
@@ -131,6 +132,24 @@ function answerOf(fn: IrFunction, c: IrExpr): IrExpr | null {
     case "rec.other": return fn.returnType.kind === "bool" ? lib("dyn.hasKey", [c, param(1)], BOOL, loc) : null;
     default: return null;
   }
+}
+
+/** The statement that answers for a value with such keys, or null. For a type
+ * without fields TypeScript can infer `never` for the values of
+ * Object.values and entries, which has no slot of its own (a number's). A list
+ * that does not fit it is not answered here: the helper's own body gives the
+ * empty one it always gave. */
+function answerStmt(fn: IrFunction, c: IrExpr, shapes: Shapes): IrStmt | null {
+  const { loc } = fn;
+  const value = answerOf(fn, c);
+  if (value === null) return null;
+  const give: IrStmt = { kind: "return", value, loc };
+  if (!/^%obj\.(values|entries)\./.test(fn.name) || fn.returnType.kind !== "array" || value.kind !== "dynCheck") return give;
+  const elem = fn.returnType.elem;
+  const held = fn.name.startsWith("%obj.values") ? elem : elem.kind === "record" ? shapes.get(elem.shapeId)?.fields.find((f) => f.name === "1")?.type : undefined;
+  if (held?.kind === "dyn" || held?.kind === "jsval") return give;
+  const list = value.value;
+  return { kind: "if", cond: { kind: "jsFits", value: { kind: "jsMarshal", value: list, type: JSVAL, loc }, target: fn.returnType, type: BOOL, loc }, then: [give], else_: null, loc };
 }
 
 /** `const c = recordExtras(r); if (c !== undefined) <then>` in front of the
@@ -197,14 +216,31 @@ export function carryKeysPass(L: Lowerer, functions: IrFunction[]): void {
         const { loc, level } = node;
         const callee = helper(`raise:${t.shapeId}:${level}`, t.shapeId, [], node.type, loc,
           (r) => [{ kind: "return", value: { kind: "typedIntegrity", value: r, level, type: node.type, loc }, loc }],
-          (c) => ({ kind: "exprStmt", expr: lib("om.integrity", [{ kind: "jsMarshal", value: c, type: JSVAL, loc }, { kind: "numLit", value: level, type: F64, loc }], JSVAL, loc), loc }));
+          (c) => ({ kind: "exprStmt", expr: lib("om.integrity", [{ kind: "jsMarshal", value: c, type: JSVAL, loc }, num(level, loc)], JSVAL, loc), loc }));
         replace(e, { kind: "call", callee, args: [node.value], type: node.type, loc });
+      } else if (e["kind"] === "typedLevel") {
+        // The object's own level: it can have been frozen from dynamic code.
+        const node = e as unknown as IrExpr & { kind: "typedLevel" };
+        const t = node.value.type;
+        if (t.kind !== "record" || !set.has(t.shapeId) || node.defined !== undefined || node.anyDefined === true) return;
+        const { loc } = node;
+        const callee = helper(`level:${t.shapeId}`, t.shapeId, [], F64, loc,
+          (r) => [{ kind: "return", value: { kind: "typedLevel", value: r, type: F64, loc }, loc }],
+          (c) => {
+            const is = (level: number): IrExpr => lib("om.isIntegrity", [{ kind: "jsMarshal", value: c, type: JSVAL, loc }, num(level, loc)], BOOL, loc);
+            const pick = (cond: IrExpr, then: IrExpr, else_: IrExpr): IrExpr => ({ kind: "ternary", cond, then, else_, type: F64, loc });
+            return { kind: "return", value: pick(is(2), num(3, loc), pick(is(1), num(2, loc), pick(is(0), num(0, loc), num(1, loc)))), loc };
+          });
+        const level: IrExpr = { kind: "call", callee, args: [node.value], type: F64, loc };
+        replace(e, node.nonzero === true ? { kind: "bin", op: ">", left: level, right: num(0, loc), type: BOOL, loc } : level);
       }
     });
     const p = fn.params[0]?.type;
-    if (p?.kind !== "record" || !set.has(p.shapeId) || !READER.test(fn.name)) continue;
-    const probe = answerOf(fn, local("carried.0", DYN, fn.loc));
-    if (probe !== null) askFirst(fn, p.shapeId, (c) => ({ kind: "return", value: answerOf(fn, c)!, loc: fn.loc }));
+    if (p?.kind !== "record" || !set.has(p.shapeId)) continue;
+    const answer = answerStmt(fn, local("carried.0", DYN, fn.loc), shapes);
+    if (answer !== null) askFirst(fn, p.shapeId, () => answer);
+    // What isSealed and isFrozen ask besides the level: 2, a writable property.
+    if (L.retagHelpers.get(`ti.p:${p.shapeId}`) === fn.name) askFirst(fn, p.shapeId, () => ({ kind: "return", value: num(2, fn.loc), loc: fn.loc }));
   }
   functions.push(...added);
 }
