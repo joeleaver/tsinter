@@ -339,14 +339,17 @@ function markFunction(fn: IrFunction, plainFields: ReadonlyMap<string, ReadonlyS
 
   const body = visit(fn.body) as IrStmt[];
   if (body === fn.body) return fn;
-  markOnlyRead(body);
+  markByField(body);
   return { ...fn, body, locals: [...fn.locals, ...added] };
 }
 
+/** Where a use of a record by its fields names it. */
+const BY_FIELD: ReadonlyMap<string, string> = new Map([["recordGet", "obj"], ["recordSet", "obj"], ["isUndef", "operand"]]);
+
 /** Marks each literal with a copied key (made here, so nobody else's) that
- * goes into a local whose fields are read and which is handed to functions,
- * nothing else. */
-function markOnlyRead(body: IrStmt[]): void {
+ * goes into a local whose fields are read and written and which is handed to
+ * functions, nothing else. (A write tests first that the record is there.) */
+function markByField(body: IrStmt[]): void {
   const literals = new Map<string, Lit>();
   const otherwise = new Set<string>();
   const visit = (n: unknown): void => {
@@ -359,9 +362,9 @@ function markOnlyRead(body: IrStmt[]): void {
       if (key === "type" || key === "loc") continue;
       if (key === "localId" && e.kind !== "varDecl") otherwise.add(x as string);
       else if (e.kind === "call" && key === "args") visit(e.args.filter((a) => a.kind !== "varRef"));
-      else if (!(e.kind === "recordGet" && key === "obj" && e.obj.kind === "varRef")) visit(x);
+      else if (!(BY_FIELD.get(e.kind) === key && (x as IrExpr).kind === "varRef")) visit(x);
     }
   };
   visit(body);
-  for (const [id, lit] of literals) if (!otherwise.has(id)) lit.onlyRead = true;
+  for (const [id, lit] of literals) if (!otherwise.has(id)) lit.byField = true;
 }

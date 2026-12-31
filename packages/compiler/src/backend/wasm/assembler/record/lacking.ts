@@ -26,11 +26,12 @@
  * share theirs.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { IrRecordShape, IrType, SrcLoc } from "../../../../ir/nodes.js";
+import type { IrExpr, IrFunction, IrRecordShape, IrType, SrcLoc } from "../../../../ir/nodes.js";
 import { isPlainField } from "../../../../ir/copied-keys.js";
+import { isPresent, presentLocals } from "../../../shared/missing/proof.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
-import type { WExpr } from "../../smb/wir.js";
+import type { WExpr, WFunction, WStmt } from "../../smb/wir.js";
 import type { RecordInfo } from "../state.js";
 import { emitRecordFieldGet, emitRecordFieldInit, emitRecordNewDefault, recordAllocStruct } from "./fields.js";
 import type { Assembler } from "../../emitter.js";
@@ -93,17 +94,22 @@ export function keyMark(info: RecordInfo, field: string): { word: number; shift:
 
 const markWords = (shape: IrRecordShape): number => Math.ceil(shape.fields.length / 32);
 
-/** Can the value put into a slot be its undefined? */
-function mayBeUndef(v: WExpr): boolean {
+/** Can the value put into a slot be its undefined? Its type doesn't say: an
+ * element read past an array's end is one of a number[]. `there`: the locals
+ * that never hold it. (isPresent knows the values that are objects or texts.) */
+function mayBeUndef(v: IrExpr, there: ReadonlySet<string>): boolean {
   switch (v.kind) {
-    case "numLit": case "strLit": case "boolLit": case "bin": case "unary": case "strConcat": case "toString":
-    case "toBool": case "strEq": case "strCmp": case "unionIsTag": case "isUndef": case "arrayLit": case "recordLit":
-    case "closure": case "new": case "regexLit": case "classRef":
+    case "numLit": case "boolLit": case "bin": case "unary": case "toBool": case "strEq": case "strCmp":
+    case "unionIsTag": case "isUndef": case "classRef":
       return false;
     case "ternary":
-      return mayBeUndef(v.then as WExpr) || mayBeUndef(v.else_ as WExpr);
+      return mayBeUndef(v.then, there) || mayBeUndef(v.else_, there);
+    case "seqExpr":
+      return mayBeUndef(v.result, there);
+    case "assignExpr":
+      return mayBeUndef(v.value, there);
     default:
-      return true;
+      return !isPresent(v, there);
   }
 }
 
@@ -117,22 +123,22 @@ export class RecordParts {
   /** The marks, a local a word. */
   private readonly words: number[] = [];
 
-  private readonly onlyRead: boolean;
+  private readonly byField: boolean;
 
   /** `marks` false: no key will be said to be missing. `made`: the local of a
-   * record made before, whose values are there. `onlyRead`: reads of its
-   * fields follow, and calls that take it (key-copies.ts). Then it is of the
-   * subtype from the start and its marks are stored into it, so that it stays
-   * one record in one local, and an engine can leave it out altogether. */
+   * record made before, whose values are there. `byField`: reads and writes of
+   * its fields follow, and calls that take it (key-copies.ts). Then it is of
+   * the subtype from the start and its marks are stored into it, so that it
+   * stays one record in one local, and an engine can leave it out altogether. */
   constructor(
     private readonly asm: Assembler,
     private readonly c: Code,
     private readonly info: RecordInfo,
     private readonly shape: IrRecordShape,
     newLocal: (t: ValType) => number,
-    given: { marks?: boolean; made?: number; onlyRead?: boolean } = {},
+    given: { marks?: boolean; made?: number; byField?: boolean } = {},
   ) {
-    this.onlyRead = given.onlyRead === true;
+    this.byField = given.byField === true;
     for (let i = 0; given.marks !== false && i < markWords(shape); i++) {
       this.words.push(newLocal(I32));
       c.i32Const(0);
@@ -142,9 +148,9 @@ export class RecordParts {
       this.rec = given.made;
       return;
     }
-    const struct = this.onlyRead ? asm.lackingStruct(info, shape, "made") : recordAllocStruct(info);
+    const struct = this.byField ? asm.lackingStruct(info, shape, "made") : recordAllocStruct(info);
     this.rec = newLocal({ kind: "ref", nullable: true, typeIndex: struct });
-    if (this.onlyRead) c.structNewDefault(struct);
+    if (this.byField) c.structNewDefault(struct);
     else emitRecordNewDefault(c, info);
     c.localSet(this.rec);
     // A shape with an index signature starts with an empty map, before any
@@ -195,7 +201,7 @@ export class RecordParts {
   /** [] → [record]. */
   make(): void {
     const { asm, c, info, shape, rec, words } = this;
-    if (this.onlyRead) {
+    if (this.byField) {
       const own = asm.mb.structFields(recordAllocStruct(info)).length;
       words.forEach((w, i) => {
         c.localGet(rec);
@@ -365,9 +371,72 @@ export const recordLackingPart = {
     code.end();
   },
 
+  /** Is the value, one of the type in the current function, surely not its
+   * slot's undefined? */
+  neverUndef(type: IrType, value: WExpr): boolean {
+    if (type.kind === "f64" && this.isSureValue(value)) return true;
+    const there = (this.fn.there ??= presentLocals(this.fn.fn as unknown as IrFunction, (v, locals) => !mayBeUndef(v, locals)));
+    return !mayBeUndef(value as IrExpr, there);
+  },
+
   /** Does a store into the field have to say that the key is there now? */
   storeMayCreateKey(info: RecordInfo, shapeId: string, type: IrType, value: WExpr | null): boolean {
-    return isPlainField(type) && (value === null || mayBeUndef(value)) && this.mayLack(info, shapeId);
+    if (!isPlainField(type)) return false;
+    if (value !== null && this.undefSlots && this.neverUndef(type, value)) return false;
+    return this.mayLack(info, shapeId);
+  },
+
+  /** The locals of a function that hold a copy with its marks in place
+   * (`byField`) and never anything else, by the copy's struct type: the local
+   * is declared of it, so a store into the copy needs no type test. Where the
+   * declaration became an assignment (smb/hoist.ts), and for a param or a
+   * boxed local, nothing changes. */
+  markedLocals(fn: WFunction, isParam: (localId: string) => boolean): Map<string, number> {
+    const marked = new Map<string, number>();
+    if (this.lacking.shapes.size === 0) return marked;
+    const other = new Set<string>();
+    const visit = (n: unknown): void => {
+      if (n === null || typeof n !== "object") return;
+      if (Array.isArray(n)) return n.forEach(visit);
+      const e = n as WExpr | WStmt;
+      if (e.kind === "varDecl" && e.init?.kind === "recordLit" && e.init.byField === true && e.init.type.kind === "record" && !marked.has(e.localId)) {
+        const info = this.recordInfo(e.init.type.shapeId, e.loc, false);
+        if (info === null || info.tuple) other.add(e.localId);
+        else marked.set(e.localId, this.lackingStruct(info, this.recordShapes.get(e.init.type.shapeId)!, "made"));
+      } else if ("localId" in e && e.kind !== "varRef") other.add(e.localId as string);
+      for (const [key, x] of Object.entries(e)) if (key !== "type" && key !== "loc") visit(x);
+    };
+    visit(fn.body);
+    const locals = new Map(fn.locals.map((l) => [l.id, l]));
+    for (const id of marked.keys()) if (other.has(id) || isParam(id) || !locals.has(id) || locals.get(id)!.boxed === true) marked.delete(id);
+    return marked;
+  },
+
+  /** The local of `markedLocals` that the expression reads, and its struct
+   * type. */
+  markedLocal(e: WExpr): { local: number; struct: number } | null {
+    if (e.kind === "present") return this.markedLocal(e.value as WExpr);
+    if (e.kind !== "varRef") return null;
+    const struct = this.fn.marked.get(e.localId);
+    return struct === undefined ? null : { local: this.localIndex(e.localId), struct };
+  },
+
+  /** emitKeyStored for the copy in one of `markedLocals`: with no branch, which
+   * can keep V8 from leaving the copy out (measured, GH #1421). */
+  emitOwnKeyStored(code: Code, info: RecordInfo, own: { local: number; struct: number }, field: string, type: IrType, value: number): void {
+    const { word, shift } = keyMark(info, field);
+    const slot = this.mb.structFields(recordAllocStruct(info)).length + word;
+    code.localGet(own.local);
+    code.localGet(own.local);
+    code.structGet(own.struct, slot);
+    code.localGet(value);
+    this.emitIsUndefOnStack(type, code);
+    code.i32Const(shift);
+    code.i32Shl();
+    code.i32Const(-1);
+    code.i32Xor();
+    code.i32And();
+    code.structSet(own.struct, slot);
   },
 
   /** After a store of the value in `value`: an undefined one leaves the key
@@ -476,7 +545,11 @@ declare module "../../emitter.js" {
     emitMarkWord: Part["emitMarkWord"];
     emitFieldAbsent: Part["emitFieldAbsent"];
     emitAbsentIfUndef: Part["emitAbsentIfUndef"];
+    neverUndef: Part["neverUndef"];
     storeMayCreateKey: Part["storeMayCreateKey"];
+    markedLocals: Part["markedLocals"];
+    markedLocal: Part["markedLocal"];
+    emitOwnKeyStored: Part["emitOwnKeyStored"];
     emitKeyStored: Part["emitKeyStored"];
     missingKeysFn: Part["missingKeysFn"];
     emitUndefKeys: Part["emitUndefKeys"];

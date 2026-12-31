@@ -67,10 +67,13 @@ export const walkFunctionPart = {
       }
     });
     const i32Locals = this.i32Plan.locals.get(fn.name) ?? new Map<string, Range>();
+    const marked = this.markedLocals(fn, (id) => localIndex.has(id));
     for (const l of fn.locals) {
       if (localIndex.has(l.id)) continue; // a param — already indexed
       localIndex.set(l.id, fn.params.length + 1 + localsOut.length);
-      localsOut.push(l.boxed === true ? this.boxRefForLocal(l) : i32Locals.has(l.id) ? I32 : this.mapTypeSoft(l.type));
+      const copy = marked.get(l.id);
+      if (copy !== undefined) localsOut.push({ kind: "ref", nullable: true, typeIndex: copy });
+      else localsOut.push(l.boxed === true ? this.boxRefForLocal(l) : i32Locals.has(l.id) ? I32 : this.mapTypeSoft(l.type));
     }
     // Flat shadows (strings unit S1) for every unboxed string binding,
     // params included — all start null ("not yet flattened").
@@ -102,6 +105,7 @@ export const walkFunctionPart = {
       i32Locals,
       localIndex,
       localById,
+      marked,
       localsOut,
       flatShadow,
       eagerFlat,

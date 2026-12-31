@@ -7,7 +7,7 @@
  * SOURCE is asked once whether it is a record at all and not of the subtype
  * that can lack a key. Only where one is does a function of its own look at
  * the keys one by one, and make the record again with its marks.
- * A record that is read at once (`onlyRead`) gets its marks in place, with no
+ * A record used by its fields (`byField`) gets its marks in place, with no
  * call at all: V8 leaves such a copy out, but not beside a call that takes a
  * source, even one that never runs (measured, GH #1421).
  *
@@ -134,12 +134,12 @@ export const recordLackingCopiesPart = {
       }
     });
     const asksEach = e.fields.filter((f) => f.absent !== undefined && !copied.has(f));
-    const onlyRead = e.onlyRead === true && !info.tuple;
-    const atOnce = asks.size === 0 && asksEach.length === 0 && !onlyRead;
-    const parts = new RecordParts(this, code, info, shape, newLocal, { marks: !atOnce, onlyRead });
+    const byField = e.byField === true && !info.tuple;
+    const atOnce = asks.size === 0 && asksEach.length === 0 && !byField;
+    const parts = new RecordParts(this, code, info, shape, newLocal, { marks: !atOnce, byField });
     e.fields.forEach((f, i) => {
       const before = asks.get(i);
-      if (before !== undefined) this.emitGroupAsked(before, () => this.emitGroupMarks(code, before, info, parts, before.sources.map((s) => this.heldSource(s, newLocal)), newLocal, onlyRead));
+      if (before !== undefined) this.emitGroupAsked(before, () => this.emitGroupMarks(code, before, info, parts, before.sources.map((s) => this.heldSource(s, newLocal)), newLocal, byField));
       if (f.drop === true) {
         this.walkExpr(f.value);
         if (f.value.type.kind !== "void") code.drop();
@@ -153,7 +153,7 @@ export const recordLackingCopiesPart = {
     });
     if (group.fields.length > 0) {
       this.emitGroupAsked(group, () => {
-        if (!atOnce) return this.emitGroupMarks(code, group, info, parts, group.sources.map((s) => this.heldSource(s, newLocal)), newLocal, onlyRead);
+        if (!atOnce) return this.emitGroupMarks(code, group, info, parts, group.sources.map((s) => this.heldSource(s, newLocal)), newLocal, byField);
         code.localGet(parts.rec);
         for (const s of group.sources) this.walkExpr(s.ref);
         code.call(this.lackingCopyFn(group, info, shape));

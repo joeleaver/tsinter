@@ -38,7 +38,9 @@ export const stmtStoresThrowPart = {
           if (closed !== null) emitRecordFieldInit(code, info, s.field);
           else if (info.tuple) this.emitTupleSetInline(info, s.field);
           else emitRecordFieldSet(code, info, s.field);
-          this.emitKeyStored(code, info, s.shapeId, s.field, s.value.type, rec, value);
+          const own = this.markedLocal(s.obj as WExpr);
+          if (own !== null) this.emitOwnKeyStored(code, info, own, s.field, s.value.type, value);
+          else this.emitKeyStored(code, info, s.shapeId, s.field, s.value.type, rec, value);
           this.releaseScratch(r, rec);
           this.releaseScratch(v, value);
           return;

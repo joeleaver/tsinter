@@ -247,10 +247,10 @@ export type IrExprClass =
    * (exprs/object-literal-key-order.ts). A fresh literal built as Node's
    * object (island-views/view-of.ts) reads it; a static record renders its
    * shape's order instead. `absent` (the wasm backend's, key-copies.ts): once
-   * every value is there, whether the field's key is missing. `onlyRead` (its
-   * too): the record goes into a local whose fields are read and which is
-   * handed to functions, nothing else. It chooses a layout, never an answer. */
-  | { kind: "recordLit"; fields: { name: string; value: IrExpr; absent?: IrExpr; overflow?: true; drop?: true; live?: true }[]; spreadKeys?: string[] | null; onlyRead?: true; type: IrType; loc: SrcLoc }
+   * every value is there, whether the field's key is missing. `byField` (its
+   * too): the record goes into a local whose fields are read and written and
+   * which is handed to functions, nothing else. It chooses a layout, never an answer. */
+  | { kind: "recordLit"; fields: { name: string; value: IrExpr; absent?: IrExpr; overflow?: true; drop?: true; live?: true }[]; spreadKeys?: string[] | null; byField?: true; type: IrType; loc: SrcLoc }
   /** Record field read `r.f` — mirrors `fieldGet`: refcounted fields come
    * out retained (+1). `single`: the program's own `t[1]`, which asks for
    * one position and answers undefined past the end. Any other read of a

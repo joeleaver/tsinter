@@ -50,6 +50,12 @@ export interface FnState {
   localIndex: Map<string, number>;
   /** IR local id → its IrLocal entry, for the boxed/tdz use-site gates. */
   localById: Map<string, IrLocal>;
+  /** The locals that never hold their slot's undefined (record/lacking.ts),
+   * once asked for. */
+  there?: ReadonlySet<string>;
+  /** The locals that only ever hold a copy with its marks in place, each with
+   * that copy's struct type (record/lacking.ts, markedLocals). */
+  marked: ReadonlyMap<string, number>;
   /** Non-param locals' wasm types, extended by scratch allocation. */
   localsOut: ValType[];
   /** Strings unit S1: an unboxed string param/local's FLAT SHADOW — a
