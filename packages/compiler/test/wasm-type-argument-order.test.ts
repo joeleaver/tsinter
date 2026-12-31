@@ -56,9 +56,6 @@ const o: O = { a: "A", b: 2 };
 function p0<X extends keyof O, Y extends keyof O>(o: O, a: Y, b: X): string { const v: O[Y] = o[a]; const w: O[X] = o[b]; return typeof v + typeof w + String(v) + String(w); }
 const p: <A extends keyof O, B extends keyof O>(o: O, a: A, b: B) => string = p0;
 console.log(p0<"a", "b">(o, "b", "a"), p<"a", "b">(o, "a", "b"));` },
-]; }
-const p: <A extends keyof O, B extends keyof O>(o: O, a: A, b: B) => string = p0;
-console.log(p0<"a", "b">(o, "b", "a"), p<"a", "b">(o, "a", "b"));` },
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {
