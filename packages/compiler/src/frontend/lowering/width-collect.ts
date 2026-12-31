@@ -139,7 +139,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       const args = r["args"] as IrExpr[];
       if (isCopyHelper(callee)) cx.sites.push({ callee, arg: args[0], loc: r["loc"] as SrcLoc, where: cx.curFn, top: cx.curTop, dest: destOf(cx, parent, pkey, r), spread: isSpread(cx, r) });
       if (ARG_MUTATOR.test(callee) && args[0]) {
-        noteWrite(cx, tkey(args[0].type));
+        noteWrite(cx, tkey(args[0].type), args[0]);
         kids = ["args"];
       } else if (transparentCallee(cx, callee)) kids = ["args"];
       else if (ORDER_HELPER.test(callee)) kids = ["args"]; // bookkeeping: lets nothing go, observes nothing
@@ -191,11 +191,11 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       if (/^(math|num|number|string|str|insp|json|path|sym|os|text|strdec)\./.test(r["fn"] as string)) rest = "r";
       break;
     case "recordSet":
-      if (!cx.building) noteWrite(cx, `record:${r["shapeId"] as string}:${r["field"] as string}`);
+      if (!cx.building) noteWrite(cx, `record:${r["shapeId"] as string}:${r["field"] as string}`, r["obj"] as IrExpr);
       break;
     case "recordKeySet":
     case "recordKeyDelete":
-      if (!cx.building) noteWrite(cx, `record:${r["shapeId"] as string}:*`);
+      if (!cx.building) noteWrite(cx, `record:${r["shapeId"] as string}:*`, r["obj"] as IrExpr);
       break;
     case "recordOrderSet":
       // GH #132: an order note never writes alone — every one rides a
@@ -223,7 +223,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     }
       break;
     case "arraySet":
-      noteWrite(cx, tkey((r["arr"] as IrExpr).type));
+      noteWrite(cx, tkey((r["arr"] as IrExpr).type), r["arr"] as IrExpr);
       break;
     case "recordLit":
       if (cx.L.classRests.has(r)) cx.classRests.push({ lit: n as IrExpr & { kind: "recordLit" }, dest: destOf(cx, parent, pkey, r) });
@@ -231,7 +231,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     case "arrIntrinsic": {
       const m = r["method"] as string;
       const recv = r["receiver"] as IrExpr;
-      if (MUTATING_ARR.has(m) && !cx.building) noteWrite(cx, tkey(recv.type));
+      if (MUTATING_ARR.has(m) && !cx.building) noteWrite(cx, tkey(recv.type), recv);
       if ((m === "indexOf" || m === "includes") && recv.type.kind === "array") cx.identity.add(tkey(recv.type.elem));
       if (READING_ARR.has(m)) kids = m === "push" || m === "with" ? ["receiver", "args"] : ["receiver"];
       else if (m === "indexOf" || m === "includes") kids = ["receiver", "args"];

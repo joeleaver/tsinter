@@ -31,12 +31,12 @@ export function bkey(cx: WidthCx, fn: string, id: string): string {
   return (cx.globals.has(id) ? `g\0${id}` : `${fn}\0${id}`);
 }
 
-/** Notes a write under `key`, where it happens. */
-export function noteWrite(cx: WidthCx, key: string): void {
+/** Notes a write under `key`, where it happens, and to what. */
+export function noteWrite(cx: WidthCx, key: string, recv?: IrExpr): void {
   for (const k of [key, ...pairedWrites(cx.pairs, key)]) {
     let at = cx.written.get(k);
     if (!at) cx.written.set(k, (at = []));
-    at.push({ fn: cx.curFn, top: cx.curTop });
+    at.push({ fn: cx.curFn, top: cx.curTop, recv });
   }
 }
 

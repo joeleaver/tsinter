@@ -130,7 +130,7 @@ export interface WidthCx {
   readonly sites: Site[];
   /** `record:<shape>:<field>` / `record:<shape>:*`, `object:<root class>:<field>`,
    * and array type keys (the spine or its elements written in place). */
-  readonly written: Map<string, { fn: string; top: number }[]>;
+  readonly written: Map<string, { fn: string; top: number; recv?: IrExpr | undefined }[]>;
   readonly ctorWritten: Set<string>;
   readonly identity: Set<string>;
   readonly escaped: { t: IrType; w: boolean; view: boolean; spec: boolean }[];
@@ -273,7 +273,7 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     classPrefixes: [...L.classes.keys()].map((c) => `%${c}.`),
     globals: new Map(L.globalsList.map((g) => [g.id, g])),
     sites: [],
-    written: new Map<string, { fn: string; top: number }[]>(),
+    written: new Map(),
     ctorWritten: new Set<string>(),
     identity: typeKeys(),
     escaped: [],

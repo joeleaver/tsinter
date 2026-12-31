@@ -65,7 +65,7 @@ class AsUnknown {
   private readonly made = new WeakSet<object>();
   /** The values of the set, where each is; the copies INTO it, which take no
    * key along; the writes of Object.assign to a typed value. */
-  readonly notes: Written = { kept: [], hollow: new Set(), given: new Map(), touches: (t) => this.touches(t) };
+  readonly notes: Written = { kept: [], hollow: new Set(), given: new Map(), views: [], touches: (t) => this.touches(t) };
   private fn = "";
   private readonly byName: Map<string, IrFunction>;
   private readonly copying: ReadonlySet<string>;
@@ -195,6 +195,9 @@ class AsUnknown {
         return this.call(from as unknown as Call, e);
       case "recordLit":
         return this.literal(from, e);
+      case "slotUndef":
+        // No value yet.
+        return isDynType(e.type) && r !== from ? { kind: "dynObjLit", fields: [], type: DYN, loc } : r;
       case "dynFrom":
       case "jsMarshal":
       case "jsView":
@@ -203,7 +206,9 @@ class AsUnknown {
       case "jsUnview": {
         // One of the set is its dynamic object: nothing crosses.
         const was = isDynType((from["value"] as IrExpr).type) !== isDynType(from["type"] as IrType);
-        return was && dyn(e.value) === isDynType(e.type) ? e.value : r;
+        if (was && dyn(e.value) === isDynType(e.type)) return e.value;
+        if (e.kind === "jsMarshal" || e.kind === "jsView") this.notes.views.push({ e, fn: this.fn, of: e.value.type });
+        return r;
       }
       case "unionWrap":
       case "unionNarrow":
@@ -238,6 +243,7 @@ class AsUnknown {
     if (fam === "obj.assign") return this.assign(from, e);
     if (this.copying.has(callee) && !isCopyHelper(callee)) return as(spread(e.args.map((a) => as(a, DYN, loc)), loc), e.type, loc);
     if (isCopyHelper(callee) && this.crosses(callee)) return this.convert(from, e);
+    if (RECORD_COPIES[fam] === "carries" && e.args.length > 0 && !isDynType(e.args[0]!.type) && isDynType(e.type)) this.notes.views.push({ e, fn: this.fn, of: e.args[0]!.type });
     if (p === undefined || isDynType(p) || !isDynType(this.type(p)) || p.kind !== "record") return e;
     if (RECORD_COPIES[fam] === "carries" && isDynType(e.type)) return e.args[0]!;
     // The values it lists are the object's own; the list is new.

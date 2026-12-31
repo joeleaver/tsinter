@@ -23,8 +23,9 @@ import { helperFamily } from "./carried-copies.js";
 import { dynAliasClasses } from "./dyn-alias-classes.js";
 import type { Lowerer } from "./lowerer.js";
 import { collectUses } from "./width-collect.js";
-import { DYN_FRESH_LIB, isComposite, isCopyHelper, isScalar, tkey } from "./width-copy-tables.js";
+import { DYN_FRESH_LIB, isComposite, isCopyHelper, tkey } from "./width-copy-tables.js";
 import { isWritten } from "./width-copy-fresh.js";
+import { bkey } from "./width-uses.js";
 import { newWidthCx, type WidthCx } from "./width-cx.js";
 import { buildReachSets, collectValueFns, findCtorLeaks, noteFoldedObservers } from "./width-reach.js";
 
@@ -34,15 +35,17 @@ export interface Written {
   kept: { e: IrExpr; fn: string }[];
   /** Copies into such a type: new objects without a key. */
   hollow: Set<unknown>;
+  /** The typed values that dynamic code gets a view of. */
+  views: { e: IrExpr; fn: string; of: IrType }[];
   /** The types of the objects Object.assign gives such a value's keys to. */
   given: Map<string, SrcLoc>;
   /** Can a value of the type (an untranslated one) hold such a value? */
   touches(t: IrType): boolean;
 }
 
-/** The helpers that write the object they make; Object.assign's writes to a
+/** The helpers that write only the object they make; Object.assign's writes to a
  * typed target stand at its calls. */
-const MAKES = /^%(obj\.assign|rec\.(merge|declmerge|capture|width)|obj\.width|cls\.width)\.\d+$/;
+const MAKES = /^%(util\.fmtspecs|obj\.assign|rec\.(merge|declmerge|capture|width)|obj\.width|cls\.width)\.\d+$/;
 
 /** A new object made right here. */
 function newHere(e: IrExpr | null): boolean {
@@ -132,6 +135,20 @@ class Types {
   }
 }
 
+/** Is `e` a binding that holds one literal of scalars, never handed on: only
+ * read and written in place? Such an object is no other's copy. */
+function ownLocal(cx: WidthCx, e: IrExpr, fn: string): boolean {
+  if (e.kind !== "varRef") return false;
+  const b = cx.bindings.get(bkey(cx, fn, e.localId));
+  return b !== undefined && !b.captured && b.assigns.length === 1 && isComposite(b.assigns[0]!.type) && literal(b.assigns[0]!) &&
+    b.uses.every((use, i) => {
+      if (use !== "other" && use !== "copy") return true;
+      const { up, key } = b.useAt[i]!;
+      return (up["kind"] === "arrIntrinsic" && key === "receiver" && /^(push|pop|shift|unshift|splice)$/.test(up["method"] as string)) || (up["kind"] === "arraySet" && key === "arr") ||
+        ((up["kind"] === "recordSet" || up["kind"] === "recordKeySet" || up["kind"] === "recordKeyDelete") && key === "obj");
+    });
+}
+
 const at = (loc: SrcLoc): string => `${loc.file}:${loc.start}`;
 
 /** Why a copy could be told from its original, with a place, or null. */
@@ -139,12 +156,7 @@ export function observable(L: Lowerer, functions: IrFunction[], notes: Written):
   const cx: WidthCx = newWidthCx(L, functions, new Map(functions.map((f) => [f.name, f])));
   collectUses(cx);
   noteFoldedObservers(cx);
-  // A helper given scalars only writes what it made itself.
-  const own = (name: string): boolean => {
-    const f = helperFamily(name) === undefined ? undefined : cx.byName.get(name);
-    return MAKES.test(name) || (f !== undefined && (f.captures ?? []).length === 0 && f.params.every((p) => isScalar(p.type)));
-  };
-  for (const [k, ws] of cx.written) cx.written.set(k, ws.filter((w) => !own(w.fn)));
+  for (const [k, ws] of cx.written) cx.written.set(k, ws.filter((w) => !MAKES.test(w.fn) && !(w.recv !== undefined && ownLocal(cx, w.recv, w.fn))));
   buildReachSets(cx);
   findCtorLeaks(cx);
   collectValueFns(cx);
@@ -180,6 +192,7 @@ export function observable(L: Lowerer, functions: IrFunction[], notes: Written):
     const to = types.add(f.returnType);
     for (const p of f.params) if (isComposite(p.type)) types.when(types.add(p.type), () => types.copy(to, !isCopyHelper(f.name)));
   }
+  for (const v of notes.views) if (isComposite(v.of)) types.when(types.add(v.of), () => keep(alias.classOf(v.e, v.fn)));
   for (const [k, loc] of notes.given) {
     const has = (t: IrType): boolean => tkey(t) === k || (t.kind === "union" && (L.unions.get(t.unionId)?.arms.some(has) ?? false));
     if (functions.some((f) => isCopyHelper(f.name) && (has(f.returnType) || f.params.some((p) => has(p.type)))) || types.crossed.has(k)) return `keys given to an object of a type that is copied, at ${at(loc)}`;
@@ -192,6 +205,8 @@ export function observable(L: Lowerer, functions: IrFunction[], notes: Written):
     if (w.recv === null || (!newHere(w.recv) && kept.has(alias.classOf(w.recv, w.fn)))) return `a write to a dynamic value ${copy}${w.recv === null ? "" : `, at ${at(w.recv.loc)}`}`;
   }
   if (cx.dynIdentityOps.some((o) => o === null || kept.has(alias.classOf(o.e, o.fn)))) return `a comparison of dynamic values ${copy}`;
+  // (a write through a view is one to its dynamic value)
+  cx.judgingDyn = true;
   for (const k of types.copied) {
     const t = types.all.get(k)!;
     if (!isComposite(t) || t.kind === "union") continue;
