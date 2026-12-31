@@ -505,11 +505,13 @@ for (let i = 0; i < 2; i++) { try { console.log(String(deep)); } catch (e) { con
 // Inside a conversion, the outer arrays are still in progress: "" for them,
 // text for others; a deep one throws here, caught or not.
 const outer: any = [];
+const four: any = [4, [5]];
+const six: any = [6, outer, 7];
 let far: any = nest(100000, 1);
 const inner: any = { toString() {
-  let r = "[" + String(outer) + "|" + String([4, [5]]) + "|";
+  let r = "[" + String(outer) + "|" + String(four) + "|";
   try { r += String(far); } catch (e) { r += (e as Error).name; }
-  return r + "|" + String([6, outer, 7]) + "]";
+  return r + "|" + String(six) + "]";
 } };
 outer.push(1, [2, inner], 3);
 console.log(String(outer));

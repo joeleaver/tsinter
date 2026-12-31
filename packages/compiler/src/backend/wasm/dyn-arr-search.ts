@@ -210,6 +210,7 @@ export function emitJoin(f: ArrInvokeFrame): void {
   c.i32Const(JOIN_TOO_DEEP);
   c.i32Eq();
   c.ifVoid();
+  b.throwTooDeep(c);
   c.refNull(dynT);
   c.return_();
   c.end();

@@ -54,9 +54,10 @@ export const dynArrayTextPart = {
   },
 
   /** %w.dyn.joinEnter(arr) → i32: JOIN_CYCLE when the array is already
-   * being joined (the caller answers ""); JOIN_TOO_DEEP, with the RangeError
-   * pending, when MAX_JOIN_DEPTH arrays are; else JOIN_ENTERED with it
-   * pushed — the caller then calls joinLeave on every way out. */
+   * being joined (the caller answers ""); JOIN_TOO_DEEP when MAX_JOIN_DEPTH
+   * arrays are; else JOIN_ENTERED with it pushed — the caller then calls
+   * joinLeave on every way out. It raises nothing itself: toStr, which can't
+   * throw, comes here too. A caller that can throw calls throwTooDeep. */
   joinEnter(): number {
     return this.cached("joinEnter", [this.dynRef()], [I32], (idx) => {
       const c = new Code();
@@ -102,7 +103,6 @@ export const dynArrayTextPart = {
       c.i32Const(MAX_JOIN_DEPTH);
       c.i32GeU();
       c.ifVoid();
-      this.deps.throwError(c, "%RangeError", "RangeError", (x) => this.deps.lit(x, "Maximum call stack size exceeded"));
       c.i32Const(JOIN_TOO_DEEP);
       c.return_();
       c.end();
@@ -112,6 +112,11 @@ export const dynArrayTextPart = {
       c.i32Const(JOIN_ENTERED);
       this.mb.setBody(idx, [this.arrRef(), I32, I32], c.bytes());
     });
+  },
+
+  /** Sets Node's RangeError for a JOIN_TOO_DEEP answer pending. */
+  throwTooDeep(c: Code): void {
+    this.deps.throwError(c, "%RangeError", "RangeError", (x) => this.deps.lit(x, "Maximum call stack size exceeded"));
   },
 
   /** %w.dyn.joinLeave() — pops joinEnter's push. */
@@ -243,6 +248,11 @@ export const dynArrayTextPart = {
       c.refNull(this.deps.strType());
       c.return_();
     };
+    /** Ends the program by name: no text to go on with. */
+    const stop = (): void => {
+      this.deps.fence(c, (x) => this.deps.lit(x, TOO_DEEP_REFUSAL));
+      c.unreachable();
+    };
 
     c.localGet(0);
     c.call(this.joinEnter());
@@ -254,9 +264,11 @@ export const dynArrayTextPart = {
     c.end();
     kindIs(JOIN_TOO_DEEP);
     c.ifVoid();
-    if (user) c.refNull(this.deps.strType());
-    else this.deps.fence(c, (x) => this.deps.lit(x, TOO_DEEP_REFUSAL));
-    c.return_();
+    if (user) {
+      this.throwTooDeep(c);
+      c.refNull(this.deps.strType());
+      c.return_();
+    } else stop();
     c.end();
     start(0);
 
@@ -315,8 +327,10 @@ export const dynArrayTextPart = {
     c.end();
     kindIs(JOIN_TOO_DEEP);
     c.ifVoid();
-    if (user) unwind();
-    else this.deps.fence(c, (x) => this.deps.lit(x, TOO_DEEP_REFUSAL));
+    if (user) {
+      this.throwTooDeep(c);
+      unwind();
+    } else stop();
     c.end();
     c.else_();
     kindIs(DK.UNDEF);
@@ -382,6 +396,7 @@ declare module "../dyn.js" {
   interface DynBuilder {
     joinStack: (typeof dynArrayTextPart)["joinStack"];
     joinEnter: (typeof dynArrayTextPart)["joinEnter"];
+    throwTooDeep: (typeof dynArrayTextPart)["throwTooDeep"];
     joinLeave: (typeof dynArrayTextPart)["joinLeave"];
     joinFrameT: (typeof dynArrayTextPart)["joinFrameT"];
     joinFrameRef: (typeof dynArrayTextPart)["joinFrameRef"];
