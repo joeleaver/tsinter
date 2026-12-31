@@ -9,6 +9,7 @@ import { PROM_CONV } from "../../promisesb/fields.js";
 import { I32 } from "../../module.js";
 import { UNDEF_UNION_TAG } from "../../undef.js";
 import { boxTag } from "../../unions.js";
+import { isPlainField } from "../../missing-key-shapes.js";
 import { PS_TAG_STDOUT, EQ_HEAP } from "../consts/layout.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
@@ -162,7 +163,7 @@ export const dynFromPart = {
           // (SEMANTICS.md S091).
           const absentWhenUndef = this.optionalUndefArmed(f) && f.type.kind === "union" && this.unionDef(f.type.unionId).arms.every((a) => isUnitType(a));
           // S119 (i): a missing key is no own key on this side either.
-          const plain = this.undefMarksLive && f.type.kind !== "union" && f.type.kind !== "dyn" && f.type.kind !== "jsval" && !isUnitType(f.type);
+          const plain = this.undefMarksLive && isPlainField(f.type);
           if (absentWhenUndef) {
             c.localGet(0);
             c.structGet(info.struct, slot);
@@ -171,10 +172,7 @@ export const dynFromPart = {
             c.i32Ne();
             c.ifVoid();
           } else if (plain) {
-            c.localGet(0);
-            c.structGet(info.struct, slot);
-            this.emitIsUndefOnStack(f.type, c);
-            c.call(this.fieldAbsentHelper());
+            this.emitFieldAbsent({ local: 0, info, field: f.name, type: f.type }, c);
             c.i32Eqz();
             c.ifVoid();
           }
