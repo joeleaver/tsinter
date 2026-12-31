@@ -101,6 +101,10 @@ export interface Binding {
 
 /** Which dynamic values may be the same object (dynAliasClasses). */
 export interface DynAliasClasses {
+  /** The class of a dynamic expression, by name: equal for two that may be
+   * the same object, and `unknown` for what nothing here follows. */
+  classOf(e: IrExpr, fn: string): string;
+  unknown(): string;
   same: (a: IrExpr, fa: string, b: IrExpr, fb: string) => boolean;
   holders: (e: IrExpr, fn: string) => string[];
   callees: (e: IrExpr, fn: string) => string[] | null;

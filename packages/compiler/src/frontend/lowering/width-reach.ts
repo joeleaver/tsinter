@@ -2,7 +2,7 @@
  * value can reach (as observed, and as written), the constructors that
  * leak `this`, the functions made into values, and what a call can run
  * before it returns. */
-import type { IrType } from "../../ir/nodes.js";
+import type { IrFunction, IrType } from "../../ir/nodes.js";
 import { DYN_READER, isCopyHelper, PURE_LIB, RUNTIME_KINDS, tkey } from "./width-copy-tables.js";
 import type { WidthCx } from "./width-cx.js";
 import { escape, rootOf } from "./width-uses.js";
@@ -107,7 +107,7 @@ export function callReach(cx: WidthCx, fn: string): { fns: Set<string>; suspends
 }
 
 // The (from, to) pairs a helper copies, its nested helpers' included.
-export function pairsOf(cx: WidthCx, name: string, acc: Map<string, { from: IrType; to: IrType }>): void {
+export function pairsOf(cx: { readonly byName: ReadonlyMap<string, IrFunction> }, name: string, acc: Map<string, { from: IrType; to: IrType }>): void {
   const f = cx.byName.get(name);
   if (!f || f.params.length === 0) return;
   const key = `${tkey(f.params[0]!.type)}=>${tkey(f.returnType)}`;

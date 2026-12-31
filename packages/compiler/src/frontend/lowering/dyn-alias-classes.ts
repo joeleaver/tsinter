@@ -513,6 +513,8 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
     }
   } while (changed);
   return {
+    classOf: (e, fn) => find(node(e, fn)),
+    unknown: () => find(UNKNOWN),
     holders: (e, fn) => membersOf(node(e, fn)).filter((m) => !m.startsWith("\0f") && !m.startsWith("\0ret:")),
     callees: (e, fn) => {
       const n = node(e, fn);

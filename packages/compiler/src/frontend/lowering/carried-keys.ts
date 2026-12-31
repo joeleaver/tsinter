@@ -16,7 +16,7 @@
  * copy or a reader cannot keep the keys, no shape is marked: a value whose
  * readers see keys that its copies lack would be worse than one without. The
  * same where a value is copied that Node shares and something in the program
- * can change the keys of that same object later (carried-changes.ts).
+ * can write to that same object or to what it holds (carried-question.ts).
  *
  * With no such shape it changes nothing, so that program's module is what it
  * was. It registers and reports no types (lowering-rounds.ts): a type it
@@ -31,8 +31,9 @@ import {
   canCarry, checked, copyOnto, emptyDyn, helperCopy, lossIn, writeAll, writeNamed,
   type CarryCopy, type CarryFacts, type CopyAt,
 } from "./carried-copies.js";
-import { KeyChanges } from "./carried-changes.js";
+import { missedWrite } from "./carried-question.js";
 import { RECORD_COPIES, RECORD_READERS } from "./carried-helpers.js";
+import { shapesIn, type Shapes } from "./carried-shapes.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** The IR kinds that turn a dynamic value into a typed one, and those that
@@ -43,8 +44,6 @@ const SHOWS = new Set(["dynFrom", "jsMarshal", "jsonStringify"]);
 /** The helpers that read a record's keys, by family; the record is their
  * first parameter, the inspect helper's too. */
 const READER = new RegExp(`^%(${[...RECORD_READERS, ...Object.keys(RECORD_COPIES).filter((f) => RECORD_COPIES[f] === "carries")].join("|").replaceAll(".", "\\.")})\\.\\d+$`);
-
-type Shapes = { get(id: string): IrRecordShape | undefined };
 
 /** An `in` answered false at build time because the shape has no such key
  * (exprs/in-expr.ts), with its receiver. */
@@ -61,41 +60,11 @@ function eachNode(n: unknown, visit: (e: Record<string, unknown>) => void): void
   if (typeof r["kind"] === "string") visit(r);
 }
 
-/** Adds to `out` the shapes a value of type `t` can hold. A function takes
- * its arguments the other way than it goes itself: theirs go to `back` (as in
- * backend/wasm/missing-key-shapes.ts). */
-export function shapesIn(t: IrType, shapes: Shapes, armsOf: (unionId: string) => readonly IrType[], out: Set<string>, back: Set<string>, seen = new Set<string>()): void {
-  const into = (x: IrType): void => shapesIn(x, shapes, armsOf, out, back, seen);
-  if (t.kind === "record") {
-    if (out.has(t.shapeId)) return;
-    out.add(t.shapeId);
-    const s = shapes.get(t.shapeId);
-    s?.fields.forEach((f) => into(f.type));
-    if (s?.indexValue !== undefined) into(s.indexValue);
-  } else if (t.kind === "union") {
-    if (seen.has(t.unionId)) return;
-    seen.add(t.unionId);
-    armsOf(t.unionId).forEach(into);
-  } else if (t.kind === "func") {
-    for (const p of t.params) shapesIn(p, shapes, armsOf, back, out);
-    into(t.ret);
-  } else {
-    // An array, a map, a promise: the types it is made of.
-    for (const v of Object.values(t)) {
-      if (Array.isArray(v)) v.forEach((x) => isType(x) && into(x));
-      else if (isType(v)) into(v);
-    }
-  }
-}
-
-function isType(v: unknown): v is IrType {
-  return v !== null && typeof v === "object" && typeof (v as { kind?: unknown }).kind === "string";
-}
-
 /** The shapes to mark, and the copies to finish; no shape where one of the
  * copies or readers cannot keep the keys: `why` says which, for a debugger and
- * the tests (the compiler has no channel for such notes). */
-export function carryingShapes(functions: readonly IrFunction[], L: CarryFacts): { set: Set<string>; copies: CopyAt[]; why?: string } {
+ * the tests (the compiler has no channel for such notes). `missed`: why a copy
+ * of a value of these shapes could miss a write (carried-question.ts). */
+export function carryingShapes(functions: readonly IrFunction[], L: CarryFacts, missed: (set: ReadonlySet<string>, copies: readonly CopyAt[]) => string | null): { set: Set<string>; copies: CopyAt[]; why?: string } {
   const { shapes } = L;
   const armsOf = (id: string): readonly IrType[] => L.unions.get(id)?.arms ?? [];
   const filled = new Set<string>();
@@ -103,7 +72,6 @@ export function carryingShapes(functions: readonly IrFunction[], L: CarryFacts):
   const copied = new Set(L.carryRests);
   const copies: CopyAt[] = [];
   const lists: IrFunction[] = [];
-  const changes = new KeyChanges(L);
   const shapeIds = (t: IrType): string[] =>
     t.kind === "record" ? [t.shapeId] : t.kind === "union" ? armsOf(t.unionId).flatMap(shapeIds) : [];
   const found = new Set<string>();
@@ -115,14 +83,12 @@ export function carryingShapes(functions: readonly IrFunction[], L: CarryFacts):
       if (/^%obj\.(values|entries)\./.test(fn.name) && canCarry(shapes.get(p.shapeId)) && !holdsAny(fn, shapes)) lists.push(fn);
     }
     if (/^%([a-z]+\.)*(width|capture|merge|declmerge|assign)\.\d+$/.test(fn.name)) for (const q of fn.params) shapeIds(q.type).forEach((id) => copied.add(id));
-    changes.noteFunction(fn);
     const copy = helperCopy(fn, shapes);
     if (copy !== null) copies.push(copy);
     eachNode(fn.body, (e) => {
       const kind = e["kind"] as string;
       const fills = (t: IrType): void => shapesIn(t, shapes, armsOf, filled, shown);
       const shows = (t: IrType): void => shapesIn(t, shapes, armsOf, shown, filled);
-      changes.noteNode(e as unknown as IrExpr);
       if (FILLS.has(kind)) {
         fills(e["type"] as IrType);
         const v = e["value"] as IrExpr | undefined;
@@ -165,7 +131,7 @@ export function carryingShapes(functions: readonly IrFunction[], L: CarryFacts):
   const list = lists.find((fn) => set.has((fn.params[0]!.type as { shapeId: string }).shapeId));
   const why = (L.carryLost ? "a spread or a rest that cannot be followed" : null) ??
     (list === undefined ? null : `a list of values without a type, at ${list.loc.file}:${list.loc.start}`) ??
-    losses.find((l) => l !== null) ?? changes.reason(set, mine);
+    losses.find((l) => l !== null) ?? (set.size === 0 ? null : missed(set, mine));
   return why === null ? { set, copies: mine } : { set: new Set(), copies: [], why };
 }
 
@@ -289,7 +255,8 @@ function literalCopy(L: Lowerer, at: CopyAt, set: ReadonlySet<string>, name: str
 /** Finds the shapes, finishes the helpers and answers the shapes to mark. */
 export function carryKeysPass(L: Lowerer, functions: IrFunction[]): void {
   const siteOf = (n: object): CarrySite | undefined => L.carrySites.get(n);
-  const { set, copies } = carryingShapes(functions, L);
+  const { set, copies, why } = carryingShapes(functions, L, (shapes, of) => missedWrite(L, functions, shapes, of));
+  if (process.env["WHY"]) console.log("  WHY", why); // TEMP
   for (const fn of functions) if (L.carryCopies.length > 0) eachNode(fn.body, (e) => delete e["carry"]);
   if (set.size === 0) return;
   for (const id of set) L.carryingShapes.add(id);

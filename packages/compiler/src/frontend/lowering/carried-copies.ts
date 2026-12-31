@@ -86,7 +86,7 @@ const shapeOf = (t: IrType | undefined, shapes: Shapes): IrRecordShape | undefin
 export const helperFamily = (name: string): string | undefined => /^%(.+)\.\d+$/.exec(name)?.[1];
 
 /** What the scan asks of the lowering. */
-export type CarryFacts = Pick<Lowerer, "shapes" | "unions" | "carryCopies" | "carryAnchors" | "carryRests" | "carryLost" | "carrySites" | "classes">;
+export type CarryFacts = Pick<Lowerer, "shapes" | "unions" | "carryCopies" | "carryAnchors" | "carryRests" | "carryLost" | "carrySites">;
 
 /** One copy the pass found (`merged`: an Object.assign of several sources,
  * made as a dynamic object and then checked into its type): from the shapes `from` into `to`. */
