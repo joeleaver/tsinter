@@ -322,6 +322,14 @@ export class ModuleTdz {
     return at !== undefined && at <= b.declIndex;
   }
 
+  /** The binding behind the global `id`, where its lowered access at `loc`
+   * tests the flag: what insertModuleTdzChecks goes by. */
+  guardedAccess(id: string, loc: SrcLoc | undefined): TdzBinding | null {
+    const b = this.byGlobalId.get(id);
+    if (b === undefined || loc === undefined) return null;
+    return this.needsCheck(b, loc.file, loc.start) ? b : null;
+  }
+
   checkExpr(b: TdzBinding, loc: SrcLoc, name: string = b.name): IrExpr {
     return {
       kind: "libCall",

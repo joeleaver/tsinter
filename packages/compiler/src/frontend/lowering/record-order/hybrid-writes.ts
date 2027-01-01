@@ -45,13 +45,14 @@ import {
 import { mayBeMissing } from "../exprs/present.js";
 import { testable, undefTest, orderedShape, orderFields, lift } from "./shape.js";
 import { materializeHelper, writeHelper } from "./writes.js";
+import { testedNow } from "../exprs/carried-tests.js";
 
 /* ── GH #227: added-key writes and deletes on a hybrid's order ───────────
  *
  * Every keyed write (`recordKeySet`) and delete (`recordKeyDelete`) on a
  * hybrid that keeps an order is wrapped, over the finished function list:
- * BEFORE, a key naming an optional declared field takes that field's order
- * note (the dot write's), and an ordered record notes whether the key was
+ * BEFORE, a key naming a declared field takes that field's order note (the
+ * dot write's), and an ordered record notes whether the key was
  * already an added one; AFTER, a NEW non-index added key on an ordered
  * record appends its marker, and a deleted one drops its marker. Records on
  * the fast path pay one slot read. */
@@ -67,14 +68,18 @@ function kpreHelper(L: Lowerer, shape: IrRecordShape, overflowOnly: boolean, loc
       const body: IrStmt[] = [];
       if (!overflowOnly) {
         fields.forEach((f, i) => {
-          if (f.optional !== true) return;
-          const fUndef: IrExpr = testable(f.type) ? undefTest(getF(o, shape.id, f, loc), loc) : { kind: "boolLit", value: false, type: BOOL, loc };
+          const ordered = not(isUndef(ordOf(o, shape.id, loc), loc), loc);
+          const never: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+          // A required key is missing from an order after a `delete`, or where
+          // a checked dynamic value lacked it (orderNoteWrite's rule).
+          const required = f.optional !== true;
+          const fUndef = !required && testable(f.type) ? undefTest(getF(o, shape.id, f, loc), loc) : never;
           const call: IrStmt = {
             kind: "exprStmt",
-            expr: { kind: "call", callee: writeHelper(L, shape, loc), args: [o, num(i, loc), u, fUndef, num(isArrayIndexKey(f.name) ? 1 : 0, loc)], type: VOID, loc },
+            expr: { kind: "call", callee: writeHelper(L, shape, loc), args: [o, num(i, loc), required ? never : u, fUndef, num(isArrayIndexKey(f.name) ? 1 : 0, loc)], type: VOID, loc },
             loc,
           };
-          const cond = or(or(not(isUndef(ordOf(o, shape.id, loc), loc), loc), fUndef, loc), u, loc);
+          const cond = required ? ordered : or(or(ordered, fUndef, loc), u, loc);
           body.push(ifThen({ kind: "strEq", negated: false, left: k, right: { kind: "strLit", value: f.name, type: STRING, loc }, type: BOOL, loc } as IrExpr,
             [ifThen(cond, [call], loc), ret(num(-2, loc), loc)], loc));
         });
@@ -172,7 +177,7 @@ export function hybridWritePass(L: Lowerer, functions: IrFunction[]): void {
     };
     // (A variable a later operand may write is held already: steadyKeyWrite, exprs/element-write.ts.)
     const once = (e: IrExpr, out: IrStmt[], base: string): IrExpr => {
-      if (e.kind === "varRef" || e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit") return e;
+      if (e.kind === "varRef" || e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit") return testedNow(e, out);
       const id = hidden(base, e.type);
       out.push({ kind: "varDecl", localId: id, init: e, loc: e.loc } as IrStmt);
       return ref(id, e.type, e.loc);

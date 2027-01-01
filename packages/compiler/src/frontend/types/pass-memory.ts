@@ -13,6 +13,17 @@
  * pass that added one is made again, as it always was. That costs time and is
  * never wrong; the first pass or discovery has usually filled the tables.
  *
+ * AND EACH IS A WalkTable, empty again at the start of every further walk of a
+ * refused program (lowering/lowering-rounds.ts). The rounds of a walk differ in
+ * what types map to, and an entry of one stays for the next: a type too large to
+ * map only while the types of the program's `declare module` blocks are its own
+ * is refused in the rounds after without them too. That is how the first walk
+ * always was, and it spares each round the 200,000 steps such a type costs. A
+ * further walk has to come out as the first would for the same program, so it
+ * starts from what the first starts from, which is nothing: only a lowering
+ * fills the tables, and every build loads its program anew. ("arm failure" is
+ * no such table: its map is made anew for each lowering.)
+ *
  * ADDING A MODULE-LEVEL TABLE, or a field to one of the objects all passes
  * share (LowererMode)? test/pass-memory-tables.test.ts lists the tables of
  * lowering/ and types/ and fails for a new one until it has a line with its
@@ -35,6 +46,43 @@ export type PassMemory =
   | "thenable's then"
   | "iterator function"
   | "walk that takes the position";
+
+let walk = 0;
+
+/** What the tables below hold is forgotten: a further walk begins. */
+export function startWalkMemory(): void {
+  walk++;
+}
+
+/** A table by syntax node or checker type for all rounds of one walk (the
+ * header). `tells`: the name its new entries are told under. */
+export class WalkTable<K extends WeakKey, V = true> {
+  private entries = new WeakMap<K, V>();
+  private madeIn = walk;
+
+  constructor(private readonly tells: PassMemory) {}
+
+  private get now(): WeakMap<K, V> {
+    if (this.madeIn !== walk) {
+      this.madeIn = walk;
+      this.entries = new WeakMap();
+    }
+    return this.entries;
+  }
+
+  has(key: K): boolean {
+    return this.now.has(key);
+  }
+
+  get(key: K): V | undefined {
+    return this.now.get(key);
+  }
+
+  set(key: K, value: V): void {
+    if (!this.has(key)) notePassMemory(this.tells);
+    this.now.set(key, value);
+  }
+}
 
 let entries = 0;
 let last: PassMemory | null = null;

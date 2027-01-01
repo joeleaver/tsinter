@@ -55,12 +55,11 @@ import type {
   IrModule,
   SrcLoc,
 } from "../../ir/nodes.js";
-import { clearIcStats } from "./ic-stats.js";
-import { setFlatCrossing } from "./stringsb/flat.js";
-import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./codeb/state.js";
+import { resetEmissionState } from "./codeb/state.js";
 import { ModuleBuilder } from "./module.js";
 import { lowerResumableFunctions, type Refuse } from "./statemachine.js";
 import { resolveGivenPromises } from "./given-promises.js";
+import { copyLate } from "./late-copies.js";
 import { addPresence } from "../shared/missing/add-presence.js";
 import { checkNoPresence, checkPresence } from "../shared/missing/check.js";
 import type { WModule } from "./smb/wir.js";
@@ -167,6 +166,7 @@ import { dynMisfitPart } from "./assembler/dyn/misfit.js";
 import { viewRequestPart } from "./assembler/dyn/view-request.js";
 import { dynCoercePart } from "./assembler/dyn/coerce.js";
 import { dynPropIcPart } from "./assembler/dyn/prop-ic.js";
+import { dynGlobalReadPart } from "./assembler/dyn/global-read.js";
 import { streamInitDynPart } from "./assembler/stream/init-dyn.js";
 import { errorsSetCellPart } from "./assembler/errors/set-cell.js";
 import { errorsFenceFatalPart } from "./assembler/errors/fence-fatal.js";
@@ -192,6 +192,11 @@ import { streamWriteThunksPart } from "./assembler/stream/write-thunks.js";
 import { opsBigintLibcallPart } from "./assembler/ops/bigint-libcall.js";
 import { opsDynOperatorsPart } from "./assembler/ops/dyn-operators.js";
 import { recordLayoutPart } from "./assembler/record/layout.js";
+import { LackingKeys, recordLackingPart } from "./assembler/record/lacking.js";
+import { recordLackingCopiesPart } from "./assembler/record/lacking-copies.js";
+import { recordAllocStruct } from "./assembler/record/fields.js";
+import { markKeyCopies } from "./key-copies.js";
+import { shapesThatCanLackKey } from "./missing-key-shapes.js";
 import { tupleOpenPart } from "./assembler/record/tuple-open.js";
 import { tupleViewsPart } from "./assembler/record/tuple-views.js";
 import { tupleRegionsPart } from "./assembler/record/tuple-regions.js";
@@ -230,6 +235,7 @@ import { outputConsolePart } from "./assembler/output/console.js";
 import { fnEvalPatternsPart } from "./assembler/fn-eval/patterns.js";
 import { fnEvalValuesPart } from "./assembler/fn-eval/values.js";
 import { dynViewClassPart } from "./assembler/dyn/view-class.js";
+import { dynViewTextPart } from "./assembler/dyn/view-text.js";
 import { genValuesPart } from "./assembler/gen/values.js";
 import { closuresListenerIdentityPart } from "./assembler/closures/listener-identity.js";
 import { libCallIslandInspectPart } from "./assembler/expr/libcall/island-inspect.js";
@@ -293,27 +299,39 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
   fenceSourceTexts = sourceTexts ?? null;
   // Whether a dynamic value can be a byte array, and whether byte arrays
   // carry their class, is known only once the module is built
-  // (dynb/bytes-dyn.ts, codeb/bytes-marks.ts): where a first guess was wrong
-  // and mattered, it is built again. A `true` that came from a build stands:
-  // the code it adds takes no maker away.
-  const guess: EmissionGuess = { bytesDyn: null, marks: null };
+  // (dynb/bytes-dyn.ts, codeb/bytes-marks.ts), as is whether a message reads
+  // the marks of class fields (dyn/message-marks.ts), and so are the shapes
+  // whose records can lack a key (record/lacking.ts): where a first guess was
+  // wrong and mattered, it is built again. A `true` that came from a build
+  // stands: the code it adds takes no maker away.
+  const guess: EmissionGuess = { bytesDyn: null, marks: null, messageMarks: null, lacking: [] };
   try {
     for (;;) {
       const asm = assemble(mod, refuse, guess);
-      const { bytesDyn, bytesB: { marks } } = asm;
+      const { bytesDyn, messageMarks, bytesB: { marks } } = asm;
       const again = { bytesDyn: bytesDyn.misjudged && guess.bytesDyn !== true, marks: marks.misjudged && guess.marks !== true };
-      if (!again.bytesDyn && !again.marks) return asm.finish();
+      const lacking = asm.lacking.misjudged((id) => {
+        const info = asm.recordInfos.get(id);
+        return info == null ? null : recordAllocStruct(info);
+      });
+      if (!again.bytesDyn && !again.marks && !messageMarks.misjudged && lacking.length === 0) return asm.finish();
       if (again.bytesDyn) guess.bytesDyn = bytesDyn.made;
       if (again.marks) guess.marks = marks.needed;
-      resetEmission();
+      if (messageMarks.misjudged) guess.messageMarks = true;
+      guess.lacking = [...guess.lacking, ...lacking];
+      resetEmissionState();
     }
   } finally {
     fenceSourceTexts = null;
-    resetEmission();
+    resetEmissionState();
   }
 }
 
-function newAssembler(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {
+function newAssembler(given: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {
+  // The copies of keys first, while each still stands in its literal.
+  const shapes = given.undefSlots === true ? shapesThatCanLackKey(given, guess.lacking) : new Set<string>();
+  const copiedFrom = new Set<string>();
+  const mod = given.undefSlots === true ? markKeyCopies(given, shapes, copiedFrom) : given;
   // An async function or generator is given its unions' undefined before it is
   // taken apart, any other once inlining has settled which locals are boxed.
   // An inlined callback's copies come with theirs, so that every function they
@@ -323,26 +341,20 @@ function newAssembler(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Asse
   const checked = mod.uncheckedMissing === true ? mod : addPresence(mod);
   if (mod.uncheckedMissing === true) checkNoPresence(mod);
   else checkPresence(checked);
-  const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(checked), isResumable), refuse);
+  // A copied argument is made after the later ones have run, while the calls
+  // are still as the program wrote them.
+  const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(copyLate(checked)), isResumable), refuse);
   const plain = new Set(mod.functions.filter((fn) => !isResumable(fn)).map((fn) => fn.name));
   const fillPlain = (m: WModule): WModule => fillUnassignedUnions(m, (fn) => plain.has(fn.name));
-  return new Assembler(fillPlain(inlineArrayCallbacks(resumed, fillPlain(resumed))), refuse, guess);
+  const asm = new Assembler(fillPlain(inlineArrayCallbacks(resumed, fillPlain(resumed))), refuse, guess);
+  asm.lacking = new LackingKeys(shapes, copiedFrom);
+  return asm;
 }
 
 function assemble(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {
   const asm = newAssembler(mod, refuse, guess);
   asm.run();
   return asm;
-}
-
-/** Clears the module-level settings one emission installs. */
-function resetEmission(): void {
-  setTrapHook(null);
-  clearIcStats();
-  setCanonNaNFunc(null);
-  setFlatCrossing(null);
-  setCharsType(null);
-  resetZeroTailTypes();
 }
 
 /** The gates (init-gates.ts) that are on in an emission of `mod`, the host
@@ -352,9 +364,9 @@ export function emissionGates(mod: IrModule): Set<string> {
   const program = { ...mod };
   delete program.wasmLib;
   try {
-    return gatesOf(newAssembler(program, () => {}, { bytesDyn: null, marks: null }));
+    return gatesOf(newAssembler(program, () => {}, { bytesDyn: null, marks: null, messageMarks: null, lacking: [] }));
   } finally {
-    resetEmission();
+    resetEmissionState();
   }
 }
 
@@ -371,18 +383,18 @@ export function emissionChoices(mod: IrModule, library: boolean): string | null 
     throw new WasmUnsupportedError(kind, loc);
   };
   try {
-    const asm = newAssembler(mod, refuse, { bytesDyn: null, marks: null });
+    const asm = newAssembler(mod, refuse, { bytesDyn: null, marks: null, messageMarks: null, lacking: [] });
     if (!library) asm.run();
     const calls = asm.mod.functions.map((f) => [f.name, countCalls(f.body)]);
     return JSON.stringify(
-      [gatesOf(asm), asm.integrityLive, asm.extrasLive, asm.copyOriginLive, asm.mayThrow, asm.mayThrowMethods, asm.bytesDyn.made, asm.bytesB.marks.needed, calls, asm.pendingChecks],
+      [gatesOf(asm), asm.integrityLive, asm.extrasLive, asm.copyOriginLive, asm.mayThrow, asm.mayThrowMethods, asm.bytesDyn.made, asm.bytesB.marks.needed, asm.messageMarks.read, calls, asm.pendingChecks],
       (_key, v: unknown) => (v instanceof Set || v instanceof Map ? [...(v as Iterable<unknown>)].map((e) => JSON.stringify(e)).sort() : v),
     );
   } catch (e) {
     if (e instanceof WasmUnsupportedError) return null;
     throw e;
   } finally {
-    resetEmission();
+    resetEmissionState();
   }
 }
 
@@ -405,9 +417,9 @@ export function surveyWasmModule(mod: IrModule): string[] {
     seen.add(kind);
   };
   try {
-    assemble(mod, refuse, { bytesDyn: null, marks: null });
+    assemble(mod, refuse, { bytesDyn: null, marks: null, messageMarks: null, lacking: [] });
   } finally {
-    resetEmission();
+    resetEmissionState();
   }
   return [...seen];
 }
@@ -549,6 +561,7 @@ installPart(Assembler, newResultsPart);
 installPart(Assembler, dynMisfitPart);
 installPart(Assembler, dynCoercePart);
 installPart(Assembler, dynPropIcPart);
+installPart(Assembler, dynGlobalReadPart);
 installPart(Assembler, streamInitDynPart);
 installPart(Assembler, errorsSetCellPart);
 installPart(Assembler, errorsFenceFatalPart);
@@ -575,6 +588,8 @@ installPart(Assembler, opsBigintLibcallPart);
 installPart(Assembler, opsDynOperatorsPart);
 installPart(Assembler, recordLayoutPart);
 installPart(Assembler, tupleOpenPart);
+installPart(Assembler, recordLackingPart);
+installPart(Assembler, recordLackingCopiesPart);
 installPart(Assembler, tupleRegionsPart);
 installPart(Assembler, tupleViewsPart);
 installPart(Assembler, recordKeyWalkPart);
@@ -612,6 +627,7 @@ installPart(Assembler, outputConsolePart);
 installPart(Assembler, fnEvalPatternsPart);
 installPart(Assembler, fnEvalValuesPart);
 installPart(Assembler, dynViewClassPart);
+installPart(Assembler, dynViewTextPart);
 installPart(Assembler, genValuesPart);
 installPart(Assembler, closuresListenerIdentityPart);
 installPart(Assembler, libCallIslandInspectPart);

@@ -4,6 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, IrType, JSVAL, SrcLoc, UNDEFINED_T, arrayOf, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { markWritten } from "../../../ir/copied-keys.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { dynArmParam } from "../dyn-arm.js";
@@ -376,7 +377,7 @@ export function funcTypeOfShapes(
           const fields = sources.mapFrom(restAt, (a, i) => {
             const f = tupleShape.fields.find((x) => x.name === String(i));
             if (f === undefined || "spread" in a) return mismatched();
-            return { name: f.name, value: argumentInto(L, a, f.type, blame) };
+            return { name: f.name, value: markWritten(argumentInto(L, a, f.type, blame)) };
           });
           if (fields.length !== arity) mismatched();
           out.push({ kind: "recordLit", fields, type: restType, loc });

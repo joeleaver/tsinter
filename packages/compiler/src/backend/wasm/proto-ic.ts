@@ -194,6 +194,15 @@ export class ProtoIc {
         c.localGet(H);
         c.structGet(objT, OBJ_LEN);
         c.localSet(N);
+        this.d.pushIndexed(c, N);
+        c.ifVoid();
+        c.localGet(H);
+        c.structGet(objT, OBJ_ENTRIES);
+        c.localGet(N);
+        c.localGet(1);
+        c.call(this.d.indexFind());
+        c.localSet(J);
+        c.else_();
         c.block();
         c.loop();
         c.localGet(J);
@@ -216,6 +225,7 @@ export class ProtoIc {
         c.call(this.k.deps.strEq());
         c.brIf(1);
         c.br(0);
+        c.end();
         c.end();
         c.end();
       }

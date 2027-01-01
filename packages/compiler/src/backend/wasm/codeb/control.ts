@@ -3,15 +3,15 @@
  *
  * Installed on Code.prototype by installPart (code.ts). */
 import type { ValType } from "../module.js";
-import { trapHook } from "./state.js";
+import { emission } from "./state.js";
 import type { Code } from "../code.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const codeControlPart = {
   unreachable(): void {
-    if (trapHook !== null && !this.noTrapHook) {
+    if (emission.trapHook !== null && !this.noTrapHook) {
       this.w.u8(0x10);
-      this.w.uleb(trapHook);
+      this.w.uleb(emission.trapHook);
     }
     this.w.u8(0x00);
   },
@@ -33,6 +33,13 @@ export const codeControlPart = {
     if (this.tracksCalls) this.armFrom.push(this.openCalls.length);
     this.w.u8(0x02);
     this.blockTypeOf(t);
+  },
+
+  /** br_on_null: branch where the reference is null (it is dropped), else
+   * fall through with it, non-null. */
+  brOnNull(depth: number): void {
+    this.w.u8(0xd5);
+    this.w.uleb(depth);
   },
 
   /** br_on_non_null: branch with the non-null reference, else fall
@@ -172,6 +179,7 @@ declare module "../code.js" {
     loop: (typeof codeControlPart)["loop"];
     block: (typeof codeControlPart)["block"];
     blockResult: (typeof codeControlPart)["blockResult"];
+    brOnNull: (typeof codeControlPart)["brOnNull"];
     brOnNonNull: (typeof codeControlPart)["brOnNonNull"];
     blockF64: (typeof codeControlPart)["blockF64"];
     select: (typeof codeControlPart)["select"];

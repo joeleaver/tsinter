@@ -41,10 +41,9 @@ export type IrExprPresent = {
   kind: "present";
   value: IrExpr;
   why: Missing;
-  /** Only the test counts, the value is not used: ahead of a tuple's length,
-   * which is a number ("length"); or of the bigint or the text made from that
-   * number, which is no read of the tuple either ("test"; S125 (J)). */
-  only?: "length" | "test";
+  /** Only the test counts, the value is not used: one the lowering carried
+   * past every place that decides by form (frontend/lowering/exprs/carried-tests.ts). */
+  only?: "test";
   type: IrType;
   loc: SrcLoc;
 };

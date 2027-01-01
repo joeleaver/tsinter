@@ -4,6 +4,22 @@
  * index keys, record order). */
 import type { IrType, SrcLoc } from "./types.js";
 
+/** One property V8 reads off an instance to print it in a message, and the
+ * text when the instance has it. */
+export interface IrMessageStep {
+  member: "toString" | "constructor";
+  /** Which instances have it: all, on the class's or a base's prototype
+   * ("always"), or those whose field is "defined" yet. */
+  when: "always" | "defined";
+  text: string;
+  /** The text is a stand-in: Node's names the function the member holds, or
+   * depends on a member no table has (frontend class-message-steps.ts). */
+  standIn?: true;
+  /** The text for a value that is no function, where only the value itself
+   * tells (a dynamic `constructor`). */
+  noFunction?: string;
+}
+
 export interface IrClassDef {
   name: string;
   /** The JS-observable `.name` of the class (the runtime class object's
@@ -18,6 +34,15 @@ export interface IrClassDef {
    * declared parameter count, so the wasm backend's dynamic
    * `x.constructor` answer fences instead of naming the class. */
   staticNameOrLength?: true;
+  /** The name of the class's place, where `.name` does not answer it: a
+   * class expression with a static `name` of its own (absent: jsName is
+   * the name). V8's messages name an instance by it, whatever the static
+   * says: messageClassName. */
+  placeName?: string;
+  /** How V8's messages print an instance, in the order V8 asks (frontend
+   * class-message-steps.ts): the first step whose member the instance has
+   * gives the text; with none, its class's name does (messageClassName). */
+  messageSteps?: IrMessageStep[];
   /** What the class's own declaration gives its instances that the dynamic
    * error encoding drops (SEMANTICS.md S138; frontend errorDynLossy).
    * `data`: own properties other than Error's `message` and `name` (fields,
@@ -255,6 +280,12 @@ export function isInternalField(shape: IrRecordShape, fieldName: string): boolea
   return shape.fields.some((f) => f.name === fieldName && f.internal === true);
 }
 
+/** Is a value of this shape a function that also has properties (the
+ * reserved `%call` slot, types/generic-forms.ts)? */
+export function isCallableShape(shape: IrRecordShape): boolean {
+  return isInternalField(shape, "%call");
+}
+
 /** The hidden slot naming each built-in class whose instances map to a
  * record (types.ts), and the class name a fence prints for it. */
 const NODE_CLASS_SLOTS: ReadonlyMap<string, string> = new Map([
@@ -369,3 +400,10 @@ export function iteratorSlotOf(shape: IrRecordShape): (IrType & { kind: "func" }
 export function shapeHasIteratorSlot(shape: IrRecordShape): boolean {
   return iteratorSlotOf(shape) !== null;
 }
+
+/** The class's name in V8's messages about an instance (`#<C>`), "" when
+ * it has none. */
+export const messageClassName = (def: IrClassDef): string => def.placeName ?? def.jsName ?? "";
+
+/** V8's text for an instance of a class with this name. */
+export const messageText = (name: string): string => (name === "" ? "[object Object]" : `#<${name}>`);

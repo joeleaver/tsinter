@@ -4,7 +4,7 @@ import { lowerTupleUnionWrite, tupleIndexRefusal, tupleNumberIndices, tupleUnion
 import { lowerRecordUnionWrite, recordUnionKeys } from "./record-union-key.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
-import { symbolKeyOf } from "../objmodel/keys.js";
+import { lateKey, symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNoteKeyedWrite, orderNoteWrite } from "../record-order/writes.js";
 import type { IrRecordShape, SrcLoc } from "../../../ir/nodes.js";
@@ -23,8 +23,9 @@ import {
 import { locOf } from "../../program.js";
 import { THIS_BINDING } from "../fn-ctx.js";
 import { dynKeyWrite } from "../dyn-key-write.js";
-import { tupleLiteralIndex } from "./element-access.js";
+import { listUnderTuple, tupleLiteralIndex } from "./element-access.js";
 import { symbolFieldTarget } from "./field-target.js";
+import { listUnderTupleRecv } from "./narrowing.js";
 import { recordKeyLiteralText, recordKeyTypeLiteralText } from "./keyed-reads.js";
 import { keyIs, keyText, lowerKeyValue, provenKey, readableAfter } from "./literal-key.js";
 import { otherKeyWrite } from "./other-key.js";
@@ -33,8 +34,10 @@ import { pureReemittable } from "./operands.js";
 import { probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { testsMissing } from "./present.js";
+import { isThere } from "./surely-there.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
 import { undefKeyGuard, undefKeyThrow } from "./undef-guards.js";
+import { testedNow } from "./carried-tests.js";
 
 /** An element write's parts: the target `a[i]`, the node whose lowering is
  * the stored value (`right`), and the node the write's location comes from
@@ -113,7 +116,7 @@ export interface ElementWriteSite {
         }
         return {
           kind: "exprStmt",
-          expr: { kind: "libCall", fn: "dyn.keySet", args: [obj, key, value], type: VOID, loc },
+          expr: { kind: "libCall", fn: "dyn.keySet", args: [obj, lateKey(key), value], type: VOID, loc },
           loc,
         };
       }
@@ -211,6 +214,11 @@ export interface ElementWriteSite {
             );
           }
           return { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.keySet", args: [obj, key, value], type: VOID, loc }, loc };
+        }
+        // A list under a tuple type (GH #1318): the list's own element.
+        const list = shape.tuple === true ? listUnderTupleRecv(L, target.expression, obj, false) : null;
+        if (list !== null) {
+          return listElementWrite(L, expr, target, list, listUnderTuple(L, target, list.type, receiverIr, shape));
         }
       }
       if (shape?.tuple) {
@@ -404,14 +412,20 @@ export interface ElementWriteSite {
       const loc = locOf(expr.at);
       return { kind: "exprStmt", expr: { kind: "jsOp", op: "setIdx", args: [arr, key, value], type: VOID, loc }, loc };
     }
+    return listElementWrite(L, expr, target, arr, receiverIr.elem);
+  }
+
+/** `arr[i] = v`, `arr` the lowered receiver of `target` and `elem` its element
+   * type. */
+  function listElementWrite(L: Lowerer, expr: ElementWriteSite, target: ts.ElementAccessExpression, arr: IrExpr, elem: IrType): IrStmt {
     const index = wideIndex(L, L.lowerExpr(target.argumentExpression));
     if (index.type.kind !== "f64") {
       L.unsupported("SC1090", target.argumentExpression, "indexing with non-number keys");
     }
     // The value flows into the element slot like an assignment: union
     // elements wrap plain arm values.
-    const value = L.lowerExprExpecting(expr.right, receiverIr.elem);
-    if (!typeEquals(value.type, receiverIr.elem)) {
+    const value = L.lowerExprExpecting(expr.right, elem);
+    if (!typeEquals(value.type, elem)) {
       L.badType(expr.right, L.typeOf(expr.right));
     }
     return { kind: "arraySet", arr, index, value, loc: locOf(expr.at) };
@@ -449,7 +463,7 @@ function unprovenKeyWrite(
   };
   const key = lowerKeyValue(L, keyNode);
   const value = lowerValue();
-  const o = readableAfter(L, recvNode, obj, [key, value]) ? obj : bind("%rko", obj);
+  const o = readableAfter(L, recvNode, obj, [key, value]) ? testedNow(obj, body) : bind("%rko", obj);
   const k = bind("%rkk", key);
   const v = bind("%rkv", value);
   const other = otherKeyWrite(L, o, shape, keyText(L, k, keyNode, loc), v, [name], loc, (field, value) => store(o, field, value));
@@ -507,7 +521,7 @@ export function undefWriteGuard(L: Lowerer, write: IrStmt): IrStmt {
   // ToPropertyKey of a key holding undefined is the text "undefined".
   if (write.kind === "recordKeySet") write = { ...write, key: undefinedAsText(write.key, write.loc) };
   // (backend/shared/missing/ tests a record written by a key, each operand at its place)
-  if (write.kind === "recordKeySet" && write.written === true && testsMissing(L)) return steadyKeyWrite(L, write);
+  if (write.kind === "recordKeySet" && write.written === true && (isThere(write.obj) || testsMissing(L))) return steadyKeyWrite(L, write);
   const obj = write.kind === "arraySet" ? write.arr : write.obj;
   if (!mayHoldSlotUndef(obj)) return write.kind === "recordKeySet" ? steadyKeyWrite(L, write) : write;
   // The current function's OWN this-binding, looked up without

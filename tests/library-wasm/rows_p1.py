@@ -474,3 +474,34 @@ report 4 "tsinter: clone: the instance stopped at an earlier failure"
 clone trapped
 error "tsinter: clone: the instance stopped at an earlier failure"
 ''')
+
+# 13. a regex whose pattern is known at build time (GH #1188): the regex
+# compiler's own module is built in the middle of the library's
+REGEX = '''// Constant patterns: literals, new RegExp and the string methods (GH #1188).
+import * as pw from "pw";
+
+const pair = /(?<name>\\w+)@(\\w+)/g;
+
+export function run(n: number): void {
+  const s = `ab${n}@host, c${n}@x`;
+  pw.log(`${/b1/.test(s)} ${new RegExp("B1", "i").test(s)} ${/z/.test(s)}`);
+  pw.log(s.replace(pair, "$2 at $<name>"));
+  pw.log(s.replace(/\\d+/g, (d) => `[${d.length}]`));
+  pw.log(s.split(/,\\s*/).join("|"));
+  pw.log(`${s.search(/@/)} ${s.match(/\\d/g)?.length}`);
+  for (const m of s.matchAll(pair)) pw.log(`${m.index} ${m[1]} ${m[2]}`);
+  const made = new RegExp("c" + n, "y");
+  made.lastIndex = s.indexOf("c");
+  pw.log(`${made.test(s)} ${made.lastIndex}`);
+  try {
+    new RegExp("(");
+  } catch (e) {
+    pw.log(String(e));
+  }
+  if (n > 20) throw new Error(s.replace(/@.*/, " is bad"));
+}
+'''
+REGEX_DRIVE = "call run f64:1\ncall run f64:12\ncall run f64:21\ncall run f64:1\n"
+row("p1-regex-noprofile", {"pw.d.ts": dts(["log"]), "main.ts": REGEX}, REGEX_DRIVE)
+row("p1-regex", {"pw.d.ts": dts(["log", "report"]), "main.ts": REGEX}, REGEX_DRIVE,
+    profile(["log", "report"], {"run": {"params": [["n", "f64"]]}}))

@@ -4,6 +4,7 @@ import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { checksNarrowing } from "../../../ir/class-unions.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
+import { afterStmts, testedNow } from "./carried-tests.js";
 
   /** A static expression whose evaluation is unobservable — safe to DROP
    * (typeof's constant fold: JS evaluates the operand, but when nothing in
@@ -113,7 +114,7 @@ export function evaluateArgsFirst(L: Lowerer, values: IrExpr[], loc: SrcLoc, for
   const stmts: IrStmt[] = [];
   const out = values.map((v, i): IrExpr => {
     if (i > last) return v;
-    if (v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit") return v;
+    if (v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit") return testedNow(v, stmts);
     if (isLengthConstant(v)) return holdLengths(L, v, stmts, loc);
     if (isUnitType(v.type)) {
       stmts.push({ kind: "exprStmt", expr: v, loc });
@@ -128,7 +129,7 @@ export function evaluateArgsFirst(L: Lowerer, values: IrExpr[], loc: SrcLoc, for
 
 /** `result` after `stmts` (evaluateArgsFirst's bound values). */
 export function afterArgs(stmts: IrStmt[], result: IrExpr, loc: SrcLoc): IrExpr {
-  return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
+  return afterStmts(stmts, result, loc);
 }
 
 /** Where narrowings are checked, a union's arms by id: set for the run of

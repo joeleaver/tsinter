@@ -4,6 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrType } from "../../../ir/nodes.js";
 import { droppableStatic } from "../exprs/operands.js";
+import { inPlaceOf } from "../exprs/carried-tests.js";
 
 /** Lower an expression whose checker type is statically `undefined`/`void`.
  * Optional builtin arguments use this before their ordinary expected-type
@@ -56,7 +57,7 @@ function lowerStaticallyUndefinedArg(L: Lowerer, node: ts.Expression): IrExpr | 
 /** Preserve a statically-undefined argument's effects, then answer the
  * optional parameter's already-lowered default value. */
 function defaultAfterUndefined(value: IrExpr, defaultValue: IrExpr): IrExpr {
-  if (droppableStatic(value)) return defaultValue;
+  if (droppableStatic(value)) return inPlaceOf(value, defaultValue);
   return {
     kind: "seqExpr",
     stmts: [{ kind: "exprStmt", expr: value, loc: value.loc }],

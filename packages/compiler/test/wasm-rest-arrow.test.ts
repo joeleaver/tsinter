@@ -151,10 +151,10 @@ console.log(asRest(1, 2));`,
   },
   {
     id: "RA-11 a rest parameter whose elements do not compile refuses by name",
-    src: `const countMaps = (...ms: Map<string, number>[]): number => ms.length;
-const stored = countMaps;
-console.log(stored(new Map()));`,
-    refusedMsg: "has type 'Map<string, number>[]', which has no compiled calling convention",
+    src: `const countUrls = (...us: URL[]): number => us.length;
+const stored = countUrls;
+console.log(stored(new URL("http://a.test/")));`,
+    refusedMsg: "has type 'URL[]', which has no compiled calling convention",
   },
   {
     id: "RA-12 a typed-rest callback cast past what a builtin passes refuses by name",

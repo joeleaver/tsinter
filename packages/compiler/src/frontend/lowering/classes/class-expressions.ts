@@ -9,26 +9,58 @@ import { isJsSourceFile } from "../../program.js";
 import { nsUndefRead } from "../namespaces/ambient-reads.js";
 import type { ClassInfo } from "./class-info.js";
 import { refuseLegacyDecorators, decoratorNodesOf, guaranteedDecorationThrow } from "./decorators.js";
+import { mayDeclareStaticName } from "./shape.js";
 import { classValueRef, memberNameGuards } from "./statics.js";
 
 /** NamedEvaluation's answer for a class expression's `.name`: its own
-   * declared name, else the binding name when the expression is the
-   * direct initializer of a variable declaration / the RHS of a simple
-   * assignment / an object-literal property value / a default parameter —
-   * "" everywhere else (array elements, call arguments). Verified against
+   * declared name, else the name of what it is the direct value of — a
+   * variable, a parameter's or pattern's default, an assignment (`=`, `??=`,
+   * `||=`, `&&=`) to an identifier, a property of an object literal or a
+   * class field. "" everywhere else (array elements, call arguments,
+   * `o.x = class {}`). "" for a computed property name too, which is what
+   * V8's messages have there; the `.name` Node answers is the key (GH
+   * #1349). Types and parentheses around it do not count. Verified against
    * Node for each shape. */
   function namedEvaluationName(expr: ts.ClassExpression): string {
     if (expr.name) return expr.name.text;
     let p: ts.Node = expr.parent;
-    while (ts.isParenthesizedExpression(p)) p = p.parent;
-    if (ts.isVariableDeclaration(p) && ts.isIdentifier(p.name) && p.initializer !== undefined) return p.name.text;
-    if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(p.left)) return p.left.text;
-    if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name)) return p.name.text;
-    if (ts.isParameter(p) && ts.isIdentifier(p.name)) return p.name.text;
+    while (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertion(p) || ts.isNonNullExpression(p)) p = p.parent;
+    if (ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isBindingElement(p)) return p.name !== undefined && ts.isIdentifier(p.name) ? p.name.text : "";
+    if (ts.isBinaryExpression(p) && NAMING_ASSIGNMENTS.has(p.operatorToken.kind) && ts.isIdentifier(p.left)) return p.left.text;
+    if (ts.isShorthandPropertyAssignment(p)) return writtenName(p.name);
+    if (ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p)) {
+      const text = writtenName(p.name);
+      // `{ __proto__: class {} }` sets the prototype
+      return text === "__proto__" && ts.isPropertyAssignment(p) ? "" : text;
+    }
     // `export default (class {})`: NamedEvaluation names it "default"
     if (ts.isExportAssignment(p) && p.isExportEquals !== true) return "default";
     return "";
   }
+
+/** What `.name` answers for a class expression whose own static `name` it
+   * does not read (statics.ts reads a static field through the class's own
+   * name only; a getter has no lowering). In Node that static decides, never
+   * the class's place, so this stays the narrow rule it always was: the
+   * name of a variable, a parameter, an `=` or an identifier key, else "". */
+  export function nameBesideStatic(expr: ts.ClassExpression): string {
+    let p: ts.Node = expr.parent;
+    while (ts.isParenthesizedExpression(p)) p = p.parent;
+    const plain = ts.isPropertyAssignment(p) ? ts.isIdentifier(p.name)
+      : ts.isBinaryExpression(p) ? p.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      : ts.isVariableDeclaration(p) || ts.isParameter(p) || ts.isExportAssignment(p);
+    return expr.name !== undefined || plain ? namedEvaluationName(expr) : "";
+  }
+
+const NAMING_ASSIGNMENTS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.EqualsToken, ts.SyntaxKind.QuestionQuestionEqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.AmpersandAmpersandEqualsToken,
+]);
+
+/** A property name as the property is called, "" for a computed one. */
+function writtenName(name: ts.PropertyName): string {
+  if (ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteralLike(name)) return name.text;
+  return ts.isNumericLiteral(name) ? String(Number(name.text.replaceAll("_", ""))) : "";
+}
 
 /** A class EXPRESSION's ClassInfo: collection on first encounter (the
    * declaration path over the shared ClassLikeDeclaration machinery, with
@@ -74,14 +106,17 @@ import { classValueRef, memberNameGuards } from "./statics.js";
         );
       }
     }
+    const placeName = namedEvaluationName(expr);
+    const jsName = mayDeclareStaticName(expr) ? nameBesideStatic(expr) : placeName;
     L.collectingExprClasses.add(expr);
     try {
-      L.collectClassShapeInner(expr, namedEvaluationName(expr));
+      L.collectClassShapeInner(expr, jsName);
     } finally {
       L.collectingExprClasses.delete(expr);
     }
     const info = L.classes.get(L.classNamer(expr));
     if (!info) throw new PoisonError(); // collection poisoned and reported
+    if (placeName !== jsName) info.def.placeName = placeName;
     L.exprClassInfoByNode.set(expr, info);
     L.exprClasses.push(info);
     L.onExprClassCollected?.(info);

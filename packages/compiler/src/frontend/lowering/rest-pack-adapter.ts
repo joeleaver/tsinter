@@ -18,6 +18,7 @@
  * parameter (`allPassed`, containers/hof.ts). Leading parameters bind
  * positionally, where omitted and `undefined` are the same in JS too. */
 import { type IrExpr, type IrStmt, type IrType, type SrcLoc, typeEquals, typeKey } from "../../ir/nodes.js";
+import { markWritten } from "../../ir/copied-keys.js";
 import { adapterFactory } from "./fn-adapter-factory.js";
 import { absentArg, slotTakesAbsent } from "./fn-value-arity.js";
 import type { Lowerer } from "./lowerer.js";
@@ -96,7 +97,7 @@ export function restPackAdapter(
       if (f === undefined) return null;
       const a = slotArg(i, f.type);
       if (a === null) return null;
-      fields.push({ name: f.name, value: a });
+      fields.push({ name: f.name, value: markWritten(a) });
     }
     args.push({ kind: "recordLit", fields, type: restT, loc });
   } else {

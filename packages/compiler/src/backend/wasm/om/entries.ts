@@ -21,12 +21,32 @@ export const omEntriesPart = {
     const entries = this.d.entriesArrayType();
     const entryT = this.d.entryT();
     const L = this.d.objLinkedT();
-    return this.fn("ownIdx", [this.d.objRef(), this.strRef()], [I32], [I32, this.linkedRef()], (c) => {
+    return this.fn("ownIdx", [this.d.objRef(), this.strRef()], [I32], [I32, this.linkedRef(), I32], (c) => {
       const I = 2;
       const LO = 3;
       // the store's reserved-key check (dyn.ts storeKeyGuard)
       this.d.storeKeyGuard(c, (x) => x.localGet(1));
-      this.forI(c, I, (x) => { x.localGet(0); x.structGet(objT, OBJ_LEN); }, () => {
+      // a large table answers through its index (dynb/key-index.ts)
+      const N = 4;
+      c.localGet(0);
+      c.structGet(objT, OBJ_LEN);
+      c.localSet(N);
+      this.d.pushIndexed(c, N);
+      c.ifVoid();
+      c.localGet(0);
+      c.structGet(objT, OBJ_ENTRIES);
+      c.localGet(N);
+      c.localGet(1);
+      c.call(this.d.indexFind());
+      c.localTee(I);
+      c.i32Const(0);
+      c.i32GeS();
+      c.ifVoid();
+      c.localGet(I);
+      c.return_();
+      c.end();
+      c.else_();
+      this.forI(c, I, (x) => x.localGet(N), () => {
         c.localGet(0);
         c.structGet(objT, OBJ_ENTRIES);
         c.localGet(I);
@@ -39,6 +59,7 @@ export const omEntriesPart = {
         c.return_();
         c.end();
       });
+      c.end();
       c.localGet(0);
       c.refTest(L);
       c.i32Eqz();
@@ -48,8 +69,27 @@ export const omEntriesPart = {
       c.end();
       c.localGet(0);
       c.refCast(L);
-      c.localSet(LO);
-      this.forI(c, I, (x) => { x.localGet(LO); x.structGet(L, this.d.olProto() + 2); }, () => {
+      c.localTee(LO);
+      c.structGet(L, this.d.olProto() + 2);
+      c.localSet(N);
+      this.d.pushIndexed(c, N);
+      c.ifVoid();
+      c.localGet(LO);
+      c.structGet(L, this.d.olProto() + 1);
+      c.localGet(N);
+      c.localGet(1);
+      c.call(this.d.indexFind());
+      c.localTee(I);
+      c.i32Const(0);
+      c.i32GeS();
+      c.ifVoid();
+      c.i32Const(-2);
+      c.localGet(I);
+      c.i32Sub();
+      c.return_();
+      c.end();
+      c.else_();
+      this.forI(c, I, (x) => x.localGet(N), () => {
         c.localGet(LO);
         c.structGet(L, this.d.olProto() + 1);
         c.localGet(I);
@@ -64,6 +104,7 @@ export const omEntriesPart = {
         c.return_();
         c.end();
       });
+      c.end();
       c.i32Const(-1);
     });
   },
@@ -228,40 +269,7 @@ export const omEntriesPart = {
       c.localGet(0);
       c.structGet(L, this.d.olProto() + 2);
       c.localSet(N);
-      c.localGet(0);
-      c.structGet(L, this.d.olProto() + 1);
-      c.refIsNull();
-      c.ifResult(I32);
-      c.i32Const(1);
-      c.else_();
-      c.localGet(N);
-      c.localGet(0);
-      c.structGet(L, this.d.olProto() + 1);
-      c.arrayLen();
-      c.i32GeU();
-      c.end();
-      c.ifVoid();
-      c.localGet(N);
-      c.i32Const(2);
-      c.i32Mul();
-      c.i32Const(4);
-      c.i32Add();
-      c.arrayNewDefault(entries);
-      c.localSet(NB);
-      c.localGet(N);
-      c.ifVoid();
-      c.localGet(NB);
-      c.i32Const(0);
-      c.localGet(0);
-      c.structGet(L, this.d.olProto() + 1);
-      c.i32Const(0);
-      c.localGet(N);
-      c.arrayCopy(entries, entries);
-      c.end();
-      c.localGet(0);
-      c.localGet(NB);
-      c.structSet(L, this.d.olProto() + 1);
-      c.end();
+      this.d.emitTableRoom(c, (x) => x.localGet(0), L, this.d.olProto() + 1, N, NB);
       c.localGet(0);
       c.structGet(L, this.d.olProto() + 1);
       c.localGet(N);
@@ -317,6 +325,7 @@ export const omEntriesPart = {
       c.localGet(1);
       c.localGet(2);
       c.arraySet(entries);
+      this.d.emitIndexDrop(c, (x) => { x.localGet(0); x.structGet(objT, OBJ_ENTRIES); });
       // Hidden markers at or past `at` move one along (those equal to it
       // and before the entry's own former hidden slot stay put).
       c.localGet(0);
@@ -393,6 +402,7 @@ export const omEntriesPart = {
       c.ifVoid();
       // U8b: the last-added key rolls the shape back; any other drops it.
       this.d.shapes.emitRemove(c, 0, 1, SH);
+      this.d.emitIndexDrop(c, (x) => { x.localGet(0); x.structGet(objT, OBJ_ENTRIES); });
       c.localGet(0);
       c.structGet(objT, OBJ_LEN);
       c.localSet(N);
@@ -459,6 +469,7 @@ export const omEntriesPart = {
       c.localGet(1);
       c.i32Sub();
       c.localSet(H);
+      this.d.emitIndexDrop(c, (x) => { x.localGet(0); x.refCast(L); x.structGet(L, this.d.olProto() + 1); });
       c.localGet(0);
       c.refCast(L);
       c.structGet(L, this.d.olProto() + 2);

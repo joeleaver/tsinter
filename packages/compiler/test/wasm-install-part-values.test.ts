@@ -35,6 +35,7 @@ import { dynIterCursorPart } from "../src/backend/wasm/dynb/iter-cursor.js";
 import { dynTypedUrlPart } from "../src/backend/wasm/dynb/typed-url.js";
 import { dynRegexPart } from "../src/backend/wasm/dynb/regex.js";
 import { dynLinkedObjectsPart } from "../src/backend/wasm/dynb/linked-objects.js";
+import { dynKeyIndexPart } from "../src/backend/wasm/dynb/key-index.js";
 import { dynFuncPart } from "../src/backend/wasm/dynb/func.js";
 import { dynReceiverConstsPart } from "../src/backend/wasm/dynb/receiver-consts.js";
 import { dynViewsPart } from "../src/backend/wasm/dynb/views.js";
@@ -43,6 +44,7 @@ import { dynViewExtrasPart } from "../src/backend/wasm/dynb/view-extras.js";
 import { dynFrontsPart } from "../src/backend/wasm/dynb/fronts.js";
 import { dynEqualityPart } from "../src/backend/wasm/dynb/equality.js";
 import { dynDeepEqualPart } from "../src/backend/wasm/dynb/deep-equal.js";
+import { dynArrayTextPart } from "../src/backend/wasm/dynb/array-text.js";
 import { dynToStringPart } from "../src/backend/wasm/dynb/to-string.js";
 import { dynToStringUserPart } from "../src/backend/wasm/dynb/to-string-user.js";
 import { dynToPrimitivePart } from "../src/backend/wasm/dynb/to-primitive.js";
@@ -156,6 +158,7 @@ describe("the DynBuilder's parts", () => {
     ["dynTypedUrlPart", dynTypedUrlPart],
     ["dynRegexPart", dynRegexPart],
     ["dynLinkedObjectsPart", dynLinkedObjectsPart],
+    ["dynKeyIndexPart", dynKeyIndexPart],
     ["dynFuncPart", dynFuncPart],
     ["dynReceiverConstsPart", dynReceiverConstsPart],
     ["dynViewsPart", dynViewsPart],
@@ -164,6 +167,7 @@ describe("the DynBuilder's parts", () => {
     ["dynFrontsPart", dynFrontsPart],
     ["dynEqualityPart", dynEqualityPart],
     ["dynDeepEqualPart", dynDeepEqualPart],
+    ["dynArrayTextPart", dynArrayTextPart],
     ["dynToStringPart", dynToStringPart],
     ["dynToStringUserPart", dynToStringUserPart],
     ["dynToPrimitivePart", dynToPrimitivePart],

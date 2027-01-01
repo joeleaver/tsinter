@@ -9,6 +9,7 @@ import { Ropes } from "../../ropes.js";
 import type { BytesDyn } from "../../dynb/bytes-dyn.js";
 import type { IntegrityLive } from "../integrity/live.js";
 import type { ExtrasLive } from "../extras/live.js";
+import type { MessageMarks } from "../dyn/message-marks.js";
 import type { CopyOriginLive } from "../record/copy-origin.js";
 
 export class AssemblerConstructed {
@@ -39,9 +40,6 @@ export class AssemblerConstructed {
   /** SEMANTICS.md S083: the representations whose copies carry a lost
    * `then`'s mark (assembler/record/lost-then.ts). */
   readonly copyOriginLive!: CopyOriginLive;
-  /** S119 (i): a value here can reach typed storage from dynamic code, so
-   * a record may lack a key. A wholly typed module pays nothing. */
-  readonly undefMarksLive!: boolean;
   /** Strings unit S3: whether this module can build a slice view
    * (hasStrView — slices.ts). */
   readonly strViewsLive!: boolean;
@@ -270,6 +268,8 @@ export class AssemblerConstructed {
   readonly typedDynLive!: boolean;
   /** GH #904: can a dynamic value be a byte array (dynb/bytes-dyn.ts)? */
   readonly bytesDyn!: BytesDyn;
+  /** GH #1317: do class fields have the marks messages read? */
+  readonly messageMarks!: MessageMarks;
   /** Unit I: the module reads `constructor` off a dynamic value that may
    * be a typed array or a Buffer. */
   readonly bytesCtorLive!: boolean;

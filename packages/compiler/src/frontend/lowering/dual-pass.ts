@@ -33,9 +33,11 @@ import {
   BOOL, STRING, VOID,
   type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
+import { isPlainField } from "../../ir/copied-keys.js";
 import { dualMembersOf } from "./dual-shape.js";
 import { strictAt } from "./integrity-writes.js";
 import type { Lowerer } from "./lowerer.js";
+import { childKeys, standingFor } from "./exprs/carried-tests.js";
 
 /** Function-name prefixes whose bodies handle dual members themselves. */
 const RAW_PREFIXES = ["%dual.", "%rec.width.", "%util.insp."];
@@ -201,7 +203,11 @@ function rewriteExpr(cx: DualCx, r: Record<string, unknown>): IrExpr | null {
     case "recordGet": {
       const e = r as unknown as IrExpr & { kind: "recordGet" };
       if (!dualsOf(cx, e.shapeId).has(e.field)) return null;
-      return { kind: "call", callee: readHelper(cx, e.shapeId, e.field, e.type, e.loc), args: [e.obj], type: e.type, loc: e.loc };
+      // A copy of the key hands its question on with the call.
+      const { shapeId } = e;
+      const asks = e.spreadCopy !== true || !isPlainField(e.type) ? {}
+        : { copiesKey: { shapeId, absent: presenceHelper(cx, { kind: "libCall", fn: "undef.fieldAbsent", args: [isUndef(e, e.loc)], type: BOOL, loc: e.loc }, e) } };
+      return { kind: "call", callee: readHelper(cx, shapeId, e.field, e.type, e.loc), args: [e.obj], type: e.type, ...asks, loc: e.loc };
     }
     case "recordKeyGet": {
       const e = r as unknown as IrExpr & { kind: "recordKeyGet" };
@@ -268,14 +274,14 @@ export function dualMemberPass(L: Lowerer, functions: IrFunction[], anyDual: boo
             continue;
           }
           const rep = rewriteExpr(cx, el as Record<string, unknown>);
-          if (rep !== null) node[i] = rep;
+          if (rep !== null) node[i] = standingFor(el, rep);
         }
         visit(node[i]);
       }
       return;
     }
     const r = node as Record<string, unknown>;
-    for (const key of Object.keys(r)) {
+    for (const key of childKeys(r)) {
       if (key === "type" || key === "loc") continue;
       const child = r[key];
       if (child !== null && typeof child === "object" && !Array.isArray(child) && "kind" in child) {
@@ -283,7 +289,7 @@ export function dualMemberPass(L: Lowerer, functions: IrFunction[], anyDual: boo
         if (stmts !== null) r[key] = stmts.length === 1 ? stmts[0] : { kind: "block", body: stmts, loc: (child as unknown as { loc: SrcLoc }).loc };
         else {
           const rep = rewriteExpr(cx, child as Record<string, unknown>);
-          if (rep !== null) r[key] = rep;
+          if (rep !== null) r[key] = standingFor(child, rep);
         }
       }
       visit(r[key]);

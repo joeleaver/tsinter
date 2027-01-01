@@ -19,6 +19,7 @@ import { droppableStatic, mayReachGetter } from "../exprs/operands.js";
 import { ensureConcatString } from "../exprs/to-string.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../exprs/undef-values.js";
+import { runTests } from "../exprs/carried-tests.js";
 
 /** Statement-position `delete` (a process.env key is claimed earlier, by
    * builtins/process-env-write.ts): pure `Record<string, T>` keys → recordKeyDelete (the
@@ -297,9 +298,16 @@ function bindablePart(L: Lowerer, e: ts.Expression, anyValue = false): boolean {
 function bindParts(L: Lowerer, parts: readonly ts.Expression[], loc: SrcLoc, leave: (part: ts.Expression, value: IrExpr) => boolean): { stmts: IrStmt[]; nodes: ts.Node[] } | null {
   const stmts: IrStmt[] = [];
   const bound: [ts.Node, IrExpr][] = [];
+  // (The tests of a part left in place run ahead of the parts behind it.)
+  let ahead: IrStmt[] = [];
   for (const p of parts) {
     const v = L.lowerExpr(p);
-    if (leave(p, v)) continue;
+    if (leave(p, v)) {
+      ahead.push(...runTests(v));
+      continue;
+    }
+    stmts.push(...ahead);
+    ahead = [];
     const t = L.declareHiddenLocal("%asg.part", v.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: v, loc });
     bound.push([p, { kind: "varRef", localId: t.id, type: v.type, loc: v.loc }]);

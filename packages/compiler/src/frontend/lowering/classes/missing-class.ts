@@ -2,8 +2,9 @@
  * SEMANTICS.md S119). The member itself is known at compile time, so nothing
  * else looks at the value: the test is all that evaluates it. */
 import * as ts from "../../ts7/adapter.js";
-import { BOOL, INSTANCEOF_MSG, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
+import { INSTANCEOF_MSG, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { afterStmts, testedNow, withTest, withTestBehind } from "../exprs/carried-tests.js";
 import { pureReemittable } from "../exprs/operands.js";
 import { mayBeMissing, present } from "../exprs/present.js";
 import type { Lowerer } from "../lowerer.js";
@@ -23,9 +24,7 @@ export function afterClassRead(L: Lowerer, access: ts.PropertyAccessExpression, 
   const value = classValueToTest(L, access.expression);
   const result = build();
   if (value === null || result === null) return result;
-  const loc = locOf(access);
-  const test: IrStmt = { kind: "exprStmt", expr: present(L, value, { read: access.name.text }), loc };
-  return { kind: "seqExpr", stmts: [test], result, type: result.type, loc };
+  return withTest(result, { ...present(L, value, { read: access.name.text }), loc: locOf(access) });
 }
 
 /** The write of `value` to the static's variable `globalId`, after Node's
@@ -58,9 +57,9 @@ export function classWrite(L: Lowerer, target: ts.PropertyAccessExpression, glob
 export function afterClassTest(L: Lowerer, left: IrExpr, right: ts.Expression, loc: SrcLoc, answer: (left: IrExpr) => IrExpr): IrExpr {
   const value = classValueToTest(L, right);
   if (value === null) return answer(left);
-  const test: IrStmt = { kind: "exprStmt", expr: present(L, value, { text: INSTANCEOF_MSG }), loc };
-  if (pureReemittable(left)) return { kind: "seqExpr", stmts: [test], result: answer(left), type: BOOL, loc };
-  const held = L.declareHiddenLocal("%inst", left.type);
-  const first: IrStmt = { kind: "varDecl", localId: held.id, init: left, loc };
-  return { kind: "seqExpr", stmts: [first, test], result: answer({ kind: "varRef", localId: held.id, type: left.type, loc }), type: BOOL, loc };
+  const test: IrExpr = { ...present(L, value, { text: INSTANCEOF_MSG }), loc };
+  if (!pureReemittable(left)) return answer(withTestBehind(L, left, () => test));
+  const before: IrStmt[] = [];
+  const read = testedNow(left, before);
+  return afterStmts(before, withTest(answer(read), test), loc);
 }

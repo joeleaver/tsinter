@@ -33,8 +33,10 @@ import { lowerDeleteStatement, bindAssignTargetParts, lowerMemberNullishAssign, 
 import { lowerJsvalDestructuringChain } from "./jsval-patterns.js";
 import { lowerProcessEnvWriteStmt } from "../builtins/process-env-write.js";
 import { lowerDynPrivateAssign } from "../exprs/private-dyn.js";
+import { clearOfTurn } from "./for-of-collections.js";
 import { lowerStaticFieldWrite } from "./static-field-write.js";
 import { lowerClassIntegrityStatement } from "../integrity-classes.js";
+import { runTests, runsTestsOnly } from "../exprs/carried-tests.js";
 
 /** `c ? f() : g()` whose value nobody reads (a statement, a void
    * arrow's concise body — `(er, v) => er ? rej(er) : res(v)`), with a
@@ -59,7 +61,7 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
     }
     const cond = L.lowerCondition(expr.condition);
     const arm = (e: ts.Expression): IrStmt[] => [lowerExprStatement(L, e)];
-    if (cond.kind === "boolLit") return { kind: "block", body: arm(cond.value ? expr.whenTrue : expr.whenFalse), loc: locOf(expr) };
+    if (cond.kind === "boolLit") return { kind: "block", body: [...runTests(cond), ...arm(cond.value ? expr.whenTrue : expr.whenFalse)], loc: locOf(expr) };
     return { kind: "if", cond, then: arm(expr.whenTrue), else_: arm(expr.whenFalse), loc: locOf(expr) };
   }
 
@@ -68,7 +70,9 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
   export function returned(s: IrStmt): IrStmt {
     if (s.kind === "exprStmt") return { ...s, gives: true };
     if (s.kind === "if") return { ...s, then: s.then.map(returned), else_: s.else_?.map(returned) ?? null };
-    return s.kind === "block" && s.body.length === 1 ? { ...s, body: s.body.map(returned) } : s;
+    return s.kind === "block" && s.body.filter((x) => !runsTestsOnly(x)).length === 1
+      ? { ...s, body: s.body.map((x) => (runsTestsOnly(x) ? x : returned(x))) }
+      : s;
   }
 
   /** Expression-position statements: assignments, calls. Shared with
@@ -79,6 +83,8 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
   export function lowerExprStatement(L: Lowerer, expr: ts.Expression): IrStmt {
     const stmtNode = expr.parent;
     while (ts.isParenthesizedExpression(expr)) expr = expr.expression;
+    const cleared = clearOfTurn(L, expr);
+    if (cleared !== null) return cleared;
     // `o.#k = v` through a dynamic value: Node's brand check (exprs/private-dyn.ts).
     const privateWrite = lowerDynPrivateAssign(L, expr);
     if (privateWrite !== null) return { kind: "block", body: privateWrite.stmts, loc: locOf(expr) };

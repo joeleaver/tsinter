@@ -257,11 +257,13 @@ export const recordKeyedAccessPart = {
           c.localGet(R);
           c.localGet(nv);
           emitRecordFieldSet(c, info, f.name);
+          if (this.storeMayCreateKey(info, shapeId, f.type, null)) this.emitKeyStored(c, info, shapeId, f.name, f.type, R, nv);
         }
       } else {
         c.localGet(R);
         c.localGet(V);
         emitRecordFieldSet(c, info, f.name);
+        if (this.storeMayCreateKey(info, shapeId, f.type, null)) this.emitKeyStored(c, info, shapeId, f.name, f.type, R, V);
       }
       c.return_();
       c.end();

@@ -15,7 +15,8 @@
  * way: they stay on a shape that opens and are gone from the others. */
 import { STRING, type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, typeEquals } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
-import { pureReemittable } from "./exprs/operands.js";
+import { afterStmts, carriesTests, childKeys, inPlaceOf, runTests, standingFor, testedNow } from "./exprs/carried-tests.js";
+import { droppableStatic, pureReemittable } from "./exprs/operands.js";
 import { bigLitOf, bigLitValue } from "./lower-bigint.js";
 import { isLengthConstant, lengthConstant, readsLength, type SettledRecv } from "./tuple-length.js";
 import { openedAs } from "../../ir/tuple-pairs.js";
@@ -32,7 +33,7 @@ function walkNodes(fn: IrFunction, enter: (node: Node) => void, leave: (node: No
       return;
     }
     enter(node as Node);
-    for (const [k, v] of Object.entries(node)) if (k !== "type" && k !== "loc") walk(v);
+    for (const k of childKeys(node as Node)) if (k !== "type" && k !== "loc") walk((node as Node)[k]);
     leave(node as Node);
   };
   walk(fn.body);
@@ -44,9 +45,10 @@ export function eachNode(functions: IrFunction[], f: (node: Node, fn: IrFunction
   for (const fn of functions) walkNodes(fn, (node) => f(node, fn), () => {}, seen);
 }
 
-/** Makes `node` the node `now`, for everything that holds it. */
+/** Makes `node` the node `now`, for everything that holds it. The tests `node`
+ * carries stay on it. */
 export function become(node: Node, now: IrExpr): void {
-  const next = { ...now };
+  const next = standingFor(node, now);
   for (const k of Object.keys(node)) delete node[k];
   Object.assign(node, next);
 }
@@ -82,8 +84,12 @@ export function leftOut(node: Node): IrExpr | null {
   const e = node as unknown as IrExpr;
   if (e.kind !== "libCall") return null;
   if (e.fn === "big.fromNum") return isLengthConstant(e.args[0]!) ? e.args[0]! : null;
-  return e.fn === "big.toStrRadix" && lengthConstant(e.args[1]!) === 10 ? e.args[1]! : null;
+  return e.fn === "big.toStrRadix" && lengthConstant(e.args[1]!) === 10 && foldsRadix(e.args) ? e.args[1]! : null;
 }
+
+/** May the length `radix` go from a `b.toString(radix)`? Its tests run after
+ * `b`: not where that has effects. */
+const foldsRadix = ([b, radix]: readonly IrExpr[]): boolean => !carriesTests(radix) || droppableStatic(b!);
 
 /** The folds of a literal operand, for an operand that has just become
  * one: exprs/unary.ts (`-n`) and lower-bigint.ts (`BigInt(n)`, `-b`, `~b`,
@@ -92,45 +98,30 @@ export function leftOut(node: Node): IrExpr | null {
 function folded(e: IrExpr): IrExpr | null {
   if (e.kind === "unary" && e.op === "-") {
     const n = settledOf(e.operand);
-    return n === null ? null : { kind: "numLit", value: -n.value, tupleOf: n.tupleOf, type: e.type, loc: e.loc };
+    return n === null ? null : inPlaceOf(e.operand, { kind: "numLit", value: -n.value, tupleOf: n.tupleOf, type: e.type, loc: e.loc });
   }
   if (e.kind !== "libCall") return null;
   const arg = e.args[0]!;
   switch (e.fn) {
     case "big.fromNum": {
       const n = settledOf(arg);
-      return n === null || !Number.isInteger(n.value) ? null : bigLitOf(BigInt(n.value), e.loc);
+      return n === null || !Number.isInteger(n.value) ? null : inPlaceOf(arg, bigLitOf(BigInt(n.value), e.loc));
     }
     case "big.neg":
     case "big.not": {
       const v = bigLitValue(arg);
-      return v === null ? null : bigLitOf(e.fn === "big.neg" ? -v : ~v, e.loc);
+      return v === null ? null : inPlaceOf(arg, bigLitOf(e.fn === "big.neg" ? -v : ~v, e.loc));
     }
-    case "big.toStrRadix":
-      return settledOf(e.args[1])?.value === 10 ? { kind: "libCall", fn: "big.toStr", args: [arg], type: STRING, loc: e.loc } : null;
+    case "big.toStrRadix": {
+      if (settledOf(e.args[1])?.value !== 10 || !foldsRadix(e.args)) return null;
+      const before: IrStmt[] = [];
+      const read = testedNow(arg, before);
+      before.push(...runTests(e.args[1]!));
+      return { kind: "libCall", fn: "big.toStr", args: [afterStmts(before, read, e.loc)], type: STRING, loc: e.loc };
+    }
     default:
       return null;
   }
-}
-
-/** The test ahead of the constant `e` settled to, where it is all that `e`
- * evaluates (tuple-length.ts lowerTupleLength); or null. */
-function testedOf(e: IrExpr | undefined): { value: number; test: IrStmt & { kind: "exprStmt" } } | null {
-  if (e?.kind !== "seqExpr" || e.result.kind !== "numLit" || e.stmts.length !== 1) return null;
-  const test = e.stmts[0]!;
-  return test.kind === "exprStmt" && test.expr.kind === "present" && test.expr.only !== undefined ? { value: e.result.value, test } : null;
-}
-
-/** As `folded`, for a length with a test ahead of it: the test stays, and is
- * no read of the tuple (leftOut). */
-function foldedAfterTest(e: IrExpr): IrExpr | null {
-  if (e.kind !== "libCall" || (e.fn !== "big.fromNum" && e.fn !== "big.toStrRadix")) return null;
-  const n = testedOf(e.args[e.fn === "big.fromNum" ? 0 : 1]);
-  if (n === null || (e.fn === "big.toStrRadix" ? n.value !== 10 : !Number.isInteger(n.value))) return null;
-  const test: IrStmt = { ...n.test, expr: { ...n.test.expr, only: "test" } as IrExpr };
-  if (e.fn === "big.fromNum") return { kind: "seqExpr", stmts: [test], result: bigLitOf(BigInt(n.value), e.loc), type: e.type, loc: e.loc };
-  const radix = e.args[1] as IrExpr & { kind: "seqExpr" };
-  return { ...e, args: [e.args[0]!, { ...radix, stmts: [test] }] };
 }
 
 /** A receiver indexed by a length (undef-guards.ts lengthIndexRecv): it
@@ -205,7 +196,7 @@ export function settleTupleLengths(L: Lowerer, functions: IrFunction[]): void {
         }
         return;
       }
-      const now = folded(e) ?? foldedAfterTest(e);
+      const now = folded(e);
       if (now !== null) become(node, now);
       switch (e.kind) {
         case "tupleLength":

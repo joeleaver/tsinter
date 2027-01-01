@@ -5,6 +5,7 @@
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
 import { settleOtherKeys } from "../exprs/other-key.js";
 import { buildErrorViews } from "../class-error-views.js";
+import { markMessageSteps } from "../class-message-steps.js";
 import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
@@ -18,6 +19,7 @@ import { normalizeUnitSeqs } from "../unit-seq-normalize.js";
 import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
 import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
+import { spreadArmKeysPass } from "../spread-arm-keys.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { tupleOpenPass } from "../tuple-open-pass.js";
 import { widthCopyPass } from "../width-copies.js";
@@ -36,6 +38,7 @@ import { lowerProtoMethods, stampProtoMethods } from "../proto-literal/methods.j
 import type { Lowerer } from "../lowerer.js";
 import { finishThrownLifts } from "../stmts/throw-value.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
+import { placeTests } from "../exprs/carried-tests.js";
 
 export const lwLowerProgramPart = {
   lowerProgram(): LowerResult {
@@ -156,6 +159,7 @@ export const lwLowerProgramPart = {
     finishThrownLifts(this, functions);
     const errViews = buildErrorViews(this);
     finishConstructorNames(this);
+    markMessageSteps(this);
     // S083: what a `() => void` function really returned, where a promise
     // adopts it. (Before the view pass, which then sees its crossings.)
     findCopySources(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
@@ -216,6 +220,9 @@ export const lwLowerProgramPart = {
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
+    // GH #1432: `c ? { ...v } : {}` copied into a map keeps the keys of `v`.
+    // After S125, which refuses by the copy the lowering made.
+    spreadArmKeysPass(this, functions);
     // S083: a copy a promise may have to ask points at its original (after
     // S125 judged the copies as they are made).
     if (settleChecks !== null) {
@@ -230,6 +237,7 @@ export const lwLowerProgramPart = {
     liveProcessEnv(this, functions);
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
+    placeTests(functions);
     normalizeUnitSeqs(functions);
 
     if (this.remainder) {

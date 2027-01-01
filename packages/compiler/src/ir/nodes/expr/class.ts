@@ -203,7 +203,12 @@ export type IrExprClass =
    * is then not evaluated. Void. (frontend/lowering/thenables/
    * dropped-arguments.ts, backend/wasm/assembler/promise/void-resolve.ts) */
   | { kind: "voidResolve"; op: "is" | "promise" | "with"; fn: IrExpr; executor?: IrExpr; type: IrType; loc: SrcLoc }
-  | { kind: "typedDefined"; value: IrExpr; set: number; keep: number; word?: number; guarded?: true; type: IrType; loc: SrcLoc }
+  /** The store into the presence word typedLevel's `defined` reads. With
+   * `member` (`set` 1, `keep` 0) it sets that field's mark instead, "the
+   * instance has this property", which V8's messages ask (GH #1317,
+   * backend/wasm/assembler/dyn/message-marks.ts): for a define that stores
+   * nothing, as a store into the field sets the mark by itself. */
+  | { kind: "typedDefined"; value: IrExpr; set: number; keep: number; word?: number; guarded?: true; member?: string; type: IrType; loc: SrcLoc }
   /** Array-extending interfaces (frontend/lowering/array-extras/): the
    * EXTRAS TABLE of the array or tuple `value` (borrowed), the dynamic
    * object holding its named properties, as a jsval: undefined while it
@@ -241,15 +246,20 @@ export type IrExprClass =
    * the own-key order Node creates, or null when that is a runtime fact
    * (exprs/object-literal-key-order.ts). A fresh literal built as Node's
    * object (island-views/view-of.ts) reads it; a static record renders its
-   * shape's order instead. */
-  | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true; live?: true }[]; spreadKeys?: string[] | null; type: IrType; loc: SrcLoc }
+   * shape's order instead. `absent` (the wasm backend's, key-copies.ts): once
+   * every value is there, whether the field's key is missing. `byField` (its
+   * too): the record goes into a local whose fields are read and written and
+   * which is handed to functions, nothing else. It chooses a layout, never an answer. */
+  | { kind: "recordLit"; fields: { name: string; value: IrExpr; absent?: IrExpr; overflow?: true; drop?: true; live?: true }[]; spreadKeys?: string[] | null; byField?: true; type: IrType; loc: SrcLoc }
   /** Record field read `r.f` — mirrors `fieldGet`: refcounted fields come
    * out retained (+1). `single`: the program's own `t[1]`, which asks for
    * one position and answers undefined past the end. Any other read of a
    * tuple's position belongs to a reader that takes the arity from the
    * type, so where the shape `opens` it stops when the length differs
-   * (SEMANTICS.md S164). */
-  | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; single?: true; known?: true; type: IrType; loc: SrcLoc }
+   * (SEMANTICS.md S164). `spreadCopy`: a copy of the key, of a record that may
+   * be undefined, which has none. `written`: a value the program's text wrote
+   * into a literal's field (ir/copied-keys.ts). */
+  | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; written?: true; single?: true; known?: true; type: IrType; loc: SrcLoc }
   /** Dynamic-keyed record read `r[k]` (string key, evaluated at runtime).
    * Declared fields are tried FIRST (an emitted string-switch — field
    * access exactness is preserved: a declared name always answers from the

@@ -3,6 +3,7 @@
 import { extrasHasOwn } from "../array-extras/table.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { lateKey } from "../objmodel/keys.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
 import {
   BOOL,
@@ -29,6 +30,7 @@ import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { v8Callee } from "./call-printer.js";
 import { holdLengths } from "../tuple-length.js";
+import { afterStmts } from "../exprs/carried-tests.js";
 
 /** `r.hasOwnProperty(k)` on a RECORD receiver, inherited from
    * Object.prototype (the shape declares no member of that name): the
@@ -89,7 +91,7 @@ import { holdLengths } from "../tuple-length.js";
       });
     }
     const result: IrExpr = { kind: "call", callee: helper, args: [receiver, key], type: BOOL, loc };
-    return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BOOL, loc };
+    return afterStmts(stmts, result, loc);
   }
 
 /** `arr.hasOwnProperty(k)` on an ARRAY: its own keys are "length" and
@@ -150,7 +152,7 @@ import { holdLengths } from "../tuple-length.js";
       );
       result = or(result, named);
     }
-    return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BOOL, loc };
+    return afterStmts(stmts, result, loc);
   }
 
 /** Interned `%obj.hopShadow.<n>(r, msg)`: the index-signature record
@@ -344,7 +346,10 @@ export function lowerHasOwnCall(L: Lowerer, call: ts.CallExpression, recvNode: t
         key = { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) };
       }
       if (key.type.kind !== "string") return null;
-      return { kind: "libCall", fn: "dyn.hasOwn", args: [receiver, key], type: BOOL, loc };
+      // Object.hasOwn tests the receiver, then converts the key;
+      // hasOwnProperty.call converts first (Node, by run).
+      const own = ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === "hasOwn";
+      return { kind: "libCall", fn: "dyn.hasOwn", args: [receiver, own ? lateKey(key) : key], type: BOOL, loc };
     }
     if (probed?.type.kind !== "record") return null;
     fenceNodeClassKeyWalk(L, probed.type, recvNode, "Object.hasOwn");

@@ -304,8 +304,7 @@ export const promiseConstructorPart = {
     code.localSet(pr);
     const recRef: ValType = { kind: "ref", nullable: true, typeIndex: info.struct };
     const rec = this.acquireScratch(recRef);
-    code.structNewDefault(info.struct);
-    code.localSet(rec);
+    this.emitNewRuntimeRecord(code, e.type.shapeId, rec, ["promise", "resolve", "reject"], e.loc);
     code.localGet(rec);
     code.localGet(pr);
     code.structSet(info.struct, slot("promise"));

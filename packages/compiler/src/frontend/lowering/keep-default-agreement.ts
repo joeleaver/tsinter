@@ -26,7 +26,7 @@ const isNode = (v: unknown): v is Node => v !== null && typeof v === "object" &&
 const kindOf = (v: unknown): unknown => (isNode(v) ? v["kind"] : undefined);
 
 /** Compared elsewhere (the header), or no part of the program. */
-const ELSEWHERE: ReadonlySet<string> = new Set(["functions", "records", "unions", "crossingOnly"]);
+const ELSEWHERE: ReadonlySet<string> = new Set(["functions", "records", "unions"]);
 
 export function sameBesideDefaults(without: IrModule, kept: IrModule): boolean {
   const [a, b] = [without, kept] as unknown as [Node, Node];

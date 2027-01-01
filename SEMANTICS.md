@@ -3754,6 +3754,15 @@ order, also when a spread reads the converted record. **Tested by:** corpus 3236
 `packages/compiler/test/wasm-top10-rea-spread-after-props.test.ts`, and the `rv-s9-plain-literal-order*`
 rows of `wasm-undef-observers.test.ts` (a spread literal, then a plain literal of its shape in another order).
 
+**Amendment (GH #1421): a missing required key created late.** A record from `JSON.parse` can lack a key its
+type requires (S119 (i)). Where the record keeps no order of its own, its keys are listed in the type's order,
+not in the order they were created or stood in the text: with `type R = { a: string; b: string; c: string }`,
+the parsed `{"c":"y"}` lists `b,c` after `o.b = "v"`, and Node lists `c,b`. The same holds for a key created by
+`o[k] = v`, `Object.assign(o, { b })` or `{ p: o.b } = q`, for copies of such a record, and for a text whose
+order is not the type's, whether a key holds a value or `undefined`. A type with optional fields has it too, for
+a record no write has given an order. Which keys a record has and what they hold does not depend on this.
+**Tested by:** rows MK-6 and MK-7 of `packages/compiler/test/ambient-union-missing-keys.test.ts`.
+
 **Amendment (Playweft getters, PR 1; wasm and wasm-native): accessor entries take the same one order.**
 A record carrying get/set accessors (an object literal spelling them, or a record of an interface whose
 data member, or method (GH #1134), a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
@@ -8126,6 +8135,17 @@ given its own promise. Given any other value it fulfils with undefined where Nod
 value, which only code reading the promise through `any` can see: a known bug (#767), not a chosen
 difference; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
 `wasm-thenable-stops.test.ts` and `wasm-void-places.test.ts`.)
+An object spread that enters the slot of a map through a `?:`, `??`, `||` or `&&` whose type names not all its
+keys (`(c, v: object): Record<string, unknown> => c ? { ...v } : {}`) keeps them all, as in Node, in two cases:
+the map's values and named fields are `unknown` or scalars and the copy into it can be made in the arms
+(`spread-arm-keys.ts`, #1432), or the program is refused for that copy and the place says which slot it fills (`exprs/slot-map.ts`).
+Elsewhere it keeps only the named ones: a silent wrong answer, a known gap (#1323), as in a map of typed objects,
+lists or maps, or one with a named field of such a type (`Record<string, { n: number }>`, `{ a?: { n: number };
+[k: string]: unknown }`: keeping the keys would copy each such value, and Node shares it), in
+`m ?? { ...v }` with a typed `m`, or where a variable without a type holds the `?:` first. A callable
+`then` is lost with them there, and the object is no thenable. In the two cases it is kept with them, and the stop
+above applies. A `toJSON` or a `Symbol.for("nodejs.util.inspect.custom")` method that arrives in such a map is a key
+like any other: `JSON.stringify` and `console.log` do not call it, a silent wrong answer and a known gap. (Rows of `wasm-nullish-wider-default.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
 register the typed adoption cells. Node adopts a promise resolved with a promise through the spec's thenable
@@ -10670,7 +10690,19 @@ it.
 (i) **The translator trusts a valid module.** `wasm2c` assumes the
 module's types and stack discipline hold; the lane validates every module
 with the engine's own `WebAssembly.validate` before translating, and an
-invalid one refuses (`wasm2c:the module does not validate`).
+invalid one refuses (`wasm2c:the module does not validate`). The wasm lane
+refuses it too (`wasm:the module does not validate`), unless the "no" may be
+only that of the engine the compiler runs on: one that lacks a feature the
+module uses, or V8's limits on `array.new_fixed` and `br_table`, which
+wasmtime does not have (`driver/module-loads.ts`). Only V8's error text tells
+a limit from a mistake, so a module over most limits that both engines have
+(a struct of more than 10000 fields, a function of more than 1000 parameters)
+still builds on the wasm lane, though neither loads it; a function of more than
+7654321 bytes or 50000 locals is refused. A build the wasm lane refuses writes
+no module, but does not delete one that an earlier build left at the output
+path. The wasm-native lane writes the module to its output directory before it
+validates it, so there the refused `.wasm` stays, and so does an earlier
+build's executable.
 
 **Tested by:** `tests/harness/wasmnative-differential.test.ts` (the whole
 corpus against Node; `SCRIPTC_WASMNATIVE_GC_STRESS=n` runs it with the
@@ -11060,51 +11092,40 @@ helper), stays `undefined`, as in Node.
 
 (i) **A missing required key and an explicit `undefined`.** A checked
 dynamic value lacking a required key (`JSON.parse('{}') as { z: string }`)
-fills the field with its `undefined`, as a read in Node answers. Node then
-tells that field from one holding an explicit `undefined`, and the slot
-cannot, so the module keeps two flags. A fill sets "missing". Storing a
-value that holds `undefined` in a plain record field (a literal field or a
-write, tested only where the value may hold it, and only in a module where
-a dynamic value can fill a record), or a checked dynamic value whose key is
-present and holds `undefined`, sets "explicit". Every key observer asks the
-same question of a plain field holding `undefined`: only "missing" set, the
-key is absent, otherwise it is present; with both set it cannot know, and
-the program ends at a named fence (S122), the over-approximation S119 (b)'s
-holes make. The observers: `Object.keys`, `values`, `entries`, for-in,
-printing, `in`, `Object.hasOwn`, object spread and rest, `Object.assign`
-(a source's absent key copies nothing, so `{ ...base, ...over }` and
-`Object.assign({}, base, over)` keep the base value), the crossing into a
-dynamic value and a view's keys, and through them `structuredClone` and
-deep equality; JSON.stringify drops both, as Node does. A copy carries keys,
-not values, so spread, rest, `Object.assign` and a width copy note nothing;
-copying a field by hand (`{ note: u.note }`) is an explicit store, as in
-Node, and fences in a program that also lacks a key and observes one.
-The flags are kept only in a module with a checked conversion into a
-composite type, a copy that may lack a key, or a function made dynamic. In a
-module without one, a value stored under a computed key into a declared field
-(`rec[k] = JSON.parse('{"a":1}')`) can still lack a required key: the field
-then reads as present and `undefined`, where Node has no key. Where only the
-crossing of an ambient union (S115, GH #1001) brings such a conversion, the
-flags are kept, but they do not count until a use of such a global begins at
-run time: until the program reads one in a use that crosses. A bare name
-nothing defined throws there, and begins none; `globalThis.g` begins one
-whether or not `g` is defined. A use that needs no crossing begins none
-either: a cast to one arm (`(g as { n: number }).n`), or a member the live
-value answers (`.length` of a `number[] | string`). Until then every observer
-answers as in a module without the flags (Joe's decision, GH #1042,
-2026-12-25). That holds in a program that never uses the global, for what is
-read before a later use, after a use that needs no crossing, and in a program
-that only builds because of something newer than the crossing: a key that is really missing counts as present, so
-`rec[k] = JSON.parse('{"a":1}')` prints `{ a: 1, b: undefined }` where Node
-prints `{ a: 1 }`, and the same in `in`, `Object.hasOwn`, `Object.keys`,
-`values`, `entries`, for-in and a conversion to `any` (a spread, a rest or a
-`structuredClone` in the program keeps the flags on its own account). From
-then on the flags count, for records written before it too: `"b" in o` can
-answer `true`, then `false`, for the same record. One gap remains wherever
-the flags count: an `undefined` stored under a computed key
-(`s[k] = undefined`) sets no flag, so in a program where some record lacks a
-key that field counts as a missing key and prints as `{}`, silently.
-**Tested by:** AGV-40, 41, 43 and 48..55
+fills the field with its `undefined`, as a read in Node answers. Node also
+tells that field from one holding an explicit `undefined`. The slot cannot,
+so the record itself remembers which of its keys are missing, and every
+observer of keys answers as Node does, the four cases below apart:
+`Object.keys`, `values`, `entries`, for-in, printing, `in`, `Object.hasOwn`, object spread and rest,
+`Object.assign` (a source's absent key copies nothing, so
+`{ ...base, ...over }` and `Object.assign({}, base, over)` keep the base
+value), the crossing into a dynamic value and a view's keys, and through them
+`structuredClone` and deep equality; JSON.stringify drops both, as Node does.
+A copy (spread, rest, `Object.assign`, a width copy) carries keys, not values:
+what the source lacks the copy lacks (but for the cases below). Copying a field by hand
+(`{ note: u.note }`) and any write, one under a computed key too
+(`u[k] = undefined`), create the key.
+A width copy to a type with more fields leaves out the keys the source's type
+does not name.
+
+Four cases still differ from Node, silently. A missing key whose field is a
+union or `unknown` (`{ z: number | string }`) counts as present (GH #1444). A
+copy into a type with an index signature brings a missing key back
+as an entry holding `undefined` (GH #1422). A spread of a record that may itself
+be missing (`{ ...o }` with `o?: Q`) makes optional fields, and leaves out a key that
+holds `undefined` (GH #1429). A key that an optional field lacks counts as
+present after a cast to a type that requires it (`q as R` with
+`q: Partial<R>`, GH #1462).
+
+One thing still stops by name (S122): a missing key copied to a place that
+has no way to say so ("copying the key … is not supported here yet"); no
+program of the tests has such a place. Where a missing key is created later,
+the order in which it is listed can differ from Node's (S041's GH #1421
+amendment); which keys the record has never does. A `structuredClone` of it
+still leaves out an OPTIONAL key holding `undefined`, as one of any record
+does (S091): with `x?: string`, after `o.x = undefined; o.b = "v"` the clone
+lists `b,c` where Node lists `c,x,b`, and `o` itself keeps `x`.
+**Tested by:** AGV-40, 41, 43, 48..55 and MK-1..8
 (`packages/compiler/test/ambient-union-missing-keys.test.ts`).
 
 (j) **`fs.existsSync` of a non-path** answers `false`, as Node does (a slot
@@ -11642,7 +11663,14 @@ module initializer) or provably cannot run while a copy handed to a
 parameter that never lets it go is alive (a function that call cannot
 reach, the call neither suspending nor calling into the runtime where program callbacks could run — an emitter, a stream, a promise). Loops, other calls and closures are not
 ordered, so it can refuse a program whose copy no run could observe (it
-never accepts one that could). A constructor's write to its own instance is
+never accepts one that could). A copy handed to a call is made once the
+later arguments have run, so it holds what they wrote (GH #1460): the
+arguments run in order, holding the originals. It is made before them, and
+misses their writes, where something in it could stop on what they wrote: a
+list, tuple or class instance inside the object, a list inside a list, a
+Record's values, a type that holds itself, an optional field both types have,
+a copy into a class, a checked value. A copy inside an argument (`f({ part: o }, g())`) is made in its place too.
+A constructor's write to its own instance is
 construction unless the constructor hands `this` away (a call, a closure
 capturing it); a write to another object is an ordinary write. A copy of a fresh value (a literal, a
 `new` whose constructor keeps `this` to itself, or — GH #118 — the result of
@@ -11704,7 +11732,17 @@ where JavaScript shares the object, and …") when the program could tell:
 - a write through the copy, or a write to the original (or anything a
   deep copy copied from it) while the copy is still held;
 - an identity test on the copy's type, or between dynamic values one of
-  which may be the copy;
+  which may be the copy; `v === null` and `v !== undefined` on a dynamic `v`
+  count as one, though no copy answers them differently, and the arguments of a
+  spread into a record with an index signature (`{ ...p }` as a `Record<string,
+  unknown>`) count as written, though it only reads them. A program refused with
+  both counted is compiled again without them (GH #1330), and that is used if
+  every operation in it is one this analysis knows to be counted or harmless
+  (`width-unseen.ts`); any other keeps the refusal, even where it stands only
+  in a generic function in an `any` slot (S165). It also stays where a value of
+  a recursive type is copied or crosses, however short the value, where a copy
+  made by a width copy is copied again, and where a part is copied without
+  being judged on its own;
 - on a dynamic side, a write counts when its receiver may be the copy
   (an in-crossing) or the value a copy was taken from (an out-crossing).
   "May be" is a unification over the program's dynamic values: bindings,
@@ -14513,7 +14551,8 @@ now keep that level, and every write to them meets it as Node's does:
 - a write to a present property of a frozen value throws "Cannot assign to
   read only property 'a' of object '#<Object>'" (a tuple names
   `'[object Array]'`, a class instance `'#<C>'` by its run-time class, an
-  anonymous class `'[object Object]'`); a sealed value takes it;
+  anonymous class or one with a `toString` of its own or inherited
+  `'[object Object]'`: V8's rule, below); a sealed value takes it;
 - a write of an absent property (an index-signature key, an absent
   optional field on a shape that keeps its GH #132 key order) on a
   non-extensible value throws "Cannot add property c, object is not
@@ -14551,6 +14590,40 @@ V8's rule that a non-extensible object with no own property is also sealed
 and frozen, and a sealed one with no data property (only accessors, or
 nothing) is frozen. A primitive answers as ES2015 has it: freeze returns
 it, and it is frozen, sealed and not extensible. A union answers per arm.
+
+*How a message names a class instance (GH #1317).* A frozen instance, and
+one in a dynamic value (`list.sort(c)`: "The comparison function must be
+either a function or undefined: #<C>"), is named by V8's rule
+(`frontend/lowering/class-message-steps.ts`): `[object Object]` where it
+finds a `toString` that is not `Object.prototype`'s, else `#<C>`, `C` being
+the name of the class's declaration or place whatever a static `name` says.
+A `toString` or `constructor` that is a field counts from when it is defined
+or first assigned, whatever it then holds, undefined included: each instance
+of a class with such a field records it, in a program that prints such a
+message (`backend/wasm/assembler/dyn/message-marks.ts`). Where the text can
+still differ from Node's:
+
+- JavaScript's `this.constructor = f`, once assigned: Node names `f`
+  (`#<f>`), or prints `[object Object]` for a value that is no function. Here
+  a frozen instance prints the second where the field's type, or its dynamic
+  value, says it is no function, and an instance in a dynamic value where the
+  field's type does. Any other is named by the class it is, or was held as
+  when it became dynamic, which can show the compiler's own name for a class
+  expression or a generic class (`#<cx10.>`).
+- A `toString` field holding a generic arrow or function (`toString =
+  <V>(...v: V[]) => "g"`), own or inherited, which is compiled per call site:
+  Node prints `[object Object]` once it is defined. Here an instance in a
+  dynamic value stops by name (reading the method `toString`), before the
+  field is defined too, and a frozen one prints `#<C>`. Where a class
+  expression has the field and the instance became dynamic as its base, which
+  has none, the text names the base; it stops by name too where that base is
+  itself a class expression or a generic class.
+
+`C.name` of a class under a computed key is `""`, not the key, and a static
+accessor or method `name` is not what `C.name` answers. `console.log(c)` and
+"Received an instance of ..." can show the compiler's own name for a class
+expression or a generic class (GH #1349).
+
 `as const` and `readonly` set no level: a value only typed read-only is
 extensible, and (on these lanes) a write to it through a suppressed
 TypeScript error lands, as in Node; so does a write to a `readonly T[]`
@@ -15359,6 +15432,40 @@ the key the program really holds decides, as in Node:
 - dynamic values (patterns over `any`, `in` on `unknown`) use the key as
   it is.
 
+**`k in m` for a key whose type names no literal** (GH #1317; a string,
+number, boolean, a union of those with or without null and undefined, or
+`any` where the program does not name `Symbol`) over a record without an
+index signature answers from the record's own fields in the same way, and
+stops by name in the two cases below that apply to `in`: a name of
+`Object.prototype` the record does not own (S015), and a key the record may
+have lost in a copy (S125). A key or a record that stops elsewhere stops
+here too: a key asserted to a union that has no place for its value
+(`k as string` holding a number, which stops in a template too), and a
+program that deletes a typed record's field through `any` or adds one
+(`delete z.a`; `z.q = 1`, S115), which stops at that line beside `"a" in r`
+as well. A function with properties (`Object.assign(f, { tag: 1 })`) is no
+such record, for it has `call`, `name` and `length` too: `k in f` stays
+refused, and in a copy of `f` at the type `{ tag: number }` every key but
+`tag` stops (S125, a name of `Object.prototype` by S015). Two copies answer
+false where Node answers true, as `"b" in r` with the key written out does:
+a class at a record type (`const r: { tag: number } = C`) for a static
+member the type does not have (GH #670, S125), and a copy of `f` at a type
+with an optional `name` or `length` for that key. The program names `Symbol` where its text has the word: with the
+name spelled by an escape (`S\u0079mbol("q")`) an `any` key that holds a
+symbol throws "Cannot convert a Symbol value to a string" where Node
+answers, as `Object.hasOwn(z, k)` does. Unlike the accesses above, it is
+compiled only in a program that is refused without it, and never in
+JavaScript, where it stays a stop by name. Where the record is missing,
+Node's TypeError names the key. A class instance as an `any` key is named
+there as in the message of `list.sort(x)` for an `x` that is no function,
+and so not always by Node's name for its class: a class expression, a
+mixin's class, a generic class, a class in a namespace and a default export
+by the compiler's name for it (`#<cx10.>`); an instance of a class
+expression that went through a slot typed as its base class by the base's;
+and one whose class declares, or whose instances get, a `toString` or
+`constructor` property of their own may get `#<C>` where Node writes
+`[object Object]`, or the reverse.
+
 **Any number indexes a tuple whose positions share one type** (GH #1174):
 `v[i]`, `v[i] = x`, `v[i] += x` and `v[i]++` on a `[number, number, number]`
 or a `readonly` one. The read has the type of an element, as an array's has,
@@ -15902,25 +16009,33 @@ const z: number[] = (list[0] as T | undefined) ?? d; // d, as in Node
 `z` is `d` itself (GH #1026). This holds where the value enters an array the
 tuple can be, or a union with that tuple in it, and the default is `null`,
 another literal, or the name of a variable or parameter. The program is
-compiled without that first and, where it has such a `??`, once more with it.
-The second is used only if it builds and compiles nothing another way but such
-a `??` and the variable it reads: the rest of the code must be the same, the
-same functions must be able to throw, and each function must have as many
-tests for a pending exception (that number is not compared in a library). Where
-the emitter refuses the first, there is no program to compare these last two
-with, and the second is used without them. Else the default is lost as before. One such case is a closure that keeps the default of a
-variable declared after it: that variable is then checked for initialization
-at each read, and a function that could throw nothing before can throw for the
-check. The default is lost too where it is an expression (`?? [0]`, `?? f()`)
-or a narrowed variable, where the value enters nothing of a known type (a
-template, `any`), and in a program that is compiled again to share its tuples,
-for an ambient union (S115), or for a generic function in an `any` slot
-(S165).
+compiled without that first and, where it has such a `??`, once more with it
+and all else the same: its ambient unions (S115) and the generic functions in
+its `any` slots (S165) compiled as in the first. The second is used only if it
+builds and compiles nothing another way but such a `??` and the variable it
+reads: the rest of the code must be the same, the same functions must be able to
+throw, and each function must have as many tests for a pending exception (that
+number is not compared in a library). Else the default is lost as before. One
+such case is a closure that keeps the default of a variable declared after it:
+that variable is then checked for initialization at each read, and a function
+that could throw nothing before can throw for the check. The default is lost too
+where it is an expression (`?? [0]`, `?? f()`) or a narrowed variable, where the
+value enters nothing of a known type (a template, `any`), and in a program that
+is compiled again to share its tuples.
+
+Where the emitter refuses the first, there is no program to compare what can
+throw with, and the second is used without that. A program with an ambient
+union that crosses, or with a generic function in an `any` slot, is another
+matter: if its first fails, the program without the crossing or without those
+functions takes its place (S115, S165). There the second is used only if the
+first builds, and the program that takes its place keeps the defaults it would
+lose on the same terms, compared with itself (GH #1387).
 
 Where the default was lost, later code met undefined, and code behind a test
 of the result (`if (z)`) did not run. Now it meets the default and runs. **It
 does what the same code does with the default written alone, `z = d`: known
-stops and known wrong answers included, in that code or later.** So a program whose left is undefined, and whose output was
+stops, known wrong answers and stack overflows past `catch` included, in that
+code or later.** So a program whose left is undefined, and whose output was
 right all the same, can now
 
 - stop in that code: `z.map(f)` where `d` has holes (S119 (b)), a tuple whose
@@ -15933,6 +16048,9 @@ right all the same, can now
   `d` is a regular expression's match (GH #1038), and throws for a tuple and
   an array of equal contents in a union (GH #1064); a `??` in that code can
   lose its own default, where its left is no tuple (the rest of GH #1026).
+
+This goes for a program with such an ambient union or generic function too; it
+lost its default until GH #1387.
 
 A program that was refused without the default, for an `await` on the left of
 such a `??`, can build now. It has the known gaps of any program that builds,
@@ -16069,6 +16187,58 @@ elements, shared or a copy, the check that `t` is initialized runs ahead of
 `x`: read before `t`'s declaration, the ReferenceError comes before what `x`
 does, or although `x` awaits past the declaration (#1020).
 
+**A `map` result under a tuple type is a tuple only where its length is
+certain (GH #1318).** `t.map(f) as T` fills a `T` of n positions with the
+results, in order, where the receiver certainly has n items: a tuple of n
+positions, or an array literal of n elements without a spread or a hole.
+Every other list under a tuple type (`s.split("=") as [string, string]`, a
+`filter`, a `map` of a list) still has no way into a tuple's slot and is
+refused (SC2002), as is a result whose items have another type than the
+positions. In Node `map` leaves holes where the callback shortens the
+receiver, and calls it with the index and the list whatever its type says.
+So the callback and the receiver have to be plain to see, and the cast is
+refused like any other list there (SC2002) unless
+
+- the callback is a function written at the call, a name that is bound to one
+  for good (a declaration or a `const`, never assigned), or a built-in that
+  takes no more than the callback's type names (`Math.round`, `String`). It
+  has no parameter beyond that type, no rest parameter and no `arguments`. A
+  function out of a list, a field, a parameter, a call or an `any` may take
+  more than its type says;
+- a callback with the list as its third parameter only reads the length or
+  elements of it, as GH #122 allows (any other is refused by name there, cast
+  or not);
+- no code holds a tuple of the receiver's type as an array that could change
+  its length. The tuple may be held as an array, itself (above) or as a copy
+  of other elements (S125), where that array is only read, in place, in a
+  local or in the parameter of one known function (a constructor, `new X(t)`,
+  is not one): by index, `length`, a spread, `for...of`, `join`, `slice`,
+  `indexOf` or `includes`, or handed on in the same way;
+- no tuple of the receiver's type crosses into or out of an `any` as a copy
+  (S115). What `JSON.parse` answers may, where the call is the whole
+  initializer, argument or returned value, so that nothing else holds it;
+- the same holds for every tuple type that a tuple of the receiver's type is
+  copied into or from (`const w: [A | B, A] = t`, by itself or inside a
+  record, a list, a union or a function's parameters and result), and none is
+  copied into a type that is neither a tuple nor an array.
+
+A cast in a union's slot (`c ? (t.map(f) as T) : null`, a field `p?: T`)
+still stops at run time in a program that builds without the fill.
+
+A list that a cast or a type guard puts under a tuple type without a slot in
+between is read, measured and written as the list it is, in a program that does
+not build without that: `(xs as [A, B])[1]` past its end is `undefined`, and
+`(xs as [A, B]).length` is its own length. **A program that builds without it is
+left as it is, and there `(xs as [A, B]).length` is 2, the type's length,
+whatever the list's is (GH #1385).** (Where the list is missing it throws as
+Node does.) An element read or write is only in such a program where the build
+leaves out the code around it.
+Where the list may also be `undefined` or `null`, and the checker has ruled
+that out, reading or measuring what is missing throws Node's TypeError. So
+does writing to `undefined`; a write to `null` stops the program by name, as
+`list![1] = v` does (S122). In a union with any other type it is not told apart from
+the tuple.
+
 **Tested by:** `packages/compiler/test/wasm-tuple-open.test.ts` (one
 object through bindings, closures, fields, class members, generics,
 callbacks, Maps, generators and dynamic views; freezes, seals and named
@@ -16088,7 +16258,8 @@ that is left out); `wasm-tuple-arms.test.ts` (unions and `??`),
 second compilation);
 `wasm-nullish-wider-default.test.ts`
 and `wasm-s125-dyn-identity.test.ts` (writes to and identity tests on what a
-`??` gives); corpus 3278.
+`??` gives); `pw-tuple-walks-keys.test.ts` (PWT-F: `map` results and lists
+under a tuple type); corpus 3278.
 
 ## S165 — A generic function in an `any` or `unknown` field of an object literal is one instance over dynamic values, in a program that holds every such function or none *(wasm and wasm-native)*
 
@@ -16658,3 +16829,48 @@ such a member (`frontend/lowering/lowering-rounds.ts`).
 
 **Tested by:** the rows `import-of-a-getter-...` of
 `packages/compiler/test/getter-methods.test.ts`. Tracked in GH #1148.
+
+## S183 — Converting a dynamic array to a string throws past 8,000 nested arrays; Node throws from about 3,046 on *(wasm and wasm-native)*
+
+```ts
+const nest = (d: number): unknown => { let l: unknown = 1; for (let i = 0; i < d; i++) l = [l]; return l; };
+const t = (d: number): void => { try { console.log(String(nest(d))); } catch (e) { console.log(String(e)); } };
+t(3000); t(5000); t(9000);
+// Node:     1, RangeError: Maximum call stack size exceeded, the same again
+// tsinter:  1, 1, RangeError: Maximum call stack size exceeded
+```
+
+The error, its message and that a `catch` gets it are Node's; the depth
+differs. Node's `join` recurses, so it throws where its stack ends: about 3,046
+levels with the default stack (v24.18), fewer when the program is already deep
+in calls, more under `--stack-size`. Here the conversion is a loop that counts
+the arrays being converted, and the limit is fixed (`MAX_JOIN_DEPTH`,
+`dynb/array-text.ts`). Between the two depths tsinter answers the text where
+Node throws.
+
+It holds wherever a dynamic array (`any`, `unknown`, or an element of an
+`unknown[]`) becomes a string: `String(x)`, a template, `+`, `x.toString()`,
+`x.join()`, `Number(x)`, the arithmetic and relational operators, a computed
+key. Arrays an element's own `toString` converts count together with those
+around it.
+
+A few places convert without running a `toString` of the program and can't
+throw from there: `o.hasOwnProperty(x)` (on an object, array, function, string
+or typed array), `o.propertyIsEnumerable(x)`, `n.toFixed(x)` on a dynamic
+number, and `arr.length = x` on a dynamic array. Past the limit they end the
+program with a named stop.
+
+An array or object used as a key on an undefined or null receiver, or on the
+left of `in` where the right side isn't an object, isn't converted, as in Node:
+the TypeError comes at every depth, for a write after its right-hand side ran,
+an `await` or `yield` in it included.
+
+A `toString` of the program's own that recurses is the program's recursion, not
+this limit: where it fills the stack, the program ends past its `catch`
+(GH #1393).
+
+**Rationale:** the conversion used to recurse, and past about 7,600 levels (wasm)
+or 19,700 (wasm-native) the program ended past every `catch`. 8,000 keeps each
+depth that worked on the wasm lane.
+
+**Tested by:** the `DEEP` rows of `packages/compiler/test/wasm-gh134-tostring.test.ts`.

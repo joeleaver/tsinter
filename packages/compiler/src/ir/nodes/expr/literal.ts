@@ -43,8 +43,10 @@ export type IrExprLiteral =
    * WasmGC lanes; the validator rejects it elsewhere): undefined flowing
    * into a plain slot the checker approved (`c: string | undefined =
    * undefined` narrowed to string, a lying `undefined!`) carries it,
-   * where the native lanes throw the stranded-unit TypeError. */
-  | { kind: "slotUndef"; type: IrType; loc: SrcLoc }
+   * where the native lanes throw the stranded-unit TypeError. `noKey`: it
+   * stands in a literal for a key the copied record's type does not have, so
+   * the new record lacks it (SEMANTICS.md S119 (i)). */
+  | { kind: "slotUndef"; noKey?: true; type: IrType; loc: SrcLoc }
   /** Unit U: true iff `operand` (a non-unit, non-dynamic value) holds its
    * slot kind's undefined (`slotUndef`) — `x === undefined`, `x == null`,
    * `typeof x`, `x ?? d` on a value TypeScript types as a plain `T` that

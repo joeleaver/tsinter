@@ -66,10 +66,6 @@ export const jsOpValuesPart = {
             // helper, let alone need a runtime check for them there.
             if (e.name === undefined) throw new Error("emitter bug: jsOp getProp without a name");
             const name = e.name;
-            if (e.crossing === true && this.marksForCrossing()) {
-              code.i32Const(1);
-              code.globalSet(this.crossingBegunGlobal());
-            }
             // "__proto__"/"caller"/"arguments" ride the gate as SPECIAL
             // names rather than table members (review round 3, R1/R2):
             // they are ACCESSORS (an own-property/proto pair, or a
@@ -145,12 +141,12 @@ export const jsOpValuesPart = {
               return;
             }
             // The index is a full jsval (validate.ts: every jsOp arg is
-            // jsval-typed) — emitJsvalIndexKeyString reduces it to the
+            // jsval-typed) — emitRecvKey reduces it to the
             // strRef keyGet wants; keyGet's OWN canonIdx call handles the
             // ARR-vs-OBJ dispatch, so no numeric special-case belongs
             // here.
             this.walkExpr(e.args[0]!);
-            this.emitJsvalIndexKeyString(e.args[1]!);
+            this.emitRecvKey(e.args[1]!, "read");
             code.i32Const(0);
             code.call(this.dyn.keyGet());
             this.emitPendingCheck();
@@ -163,8 +159,7 @@ export const jsOpValuesPart = {
               return;
             }
             this.walkExpr(e.args[0]!);
-            this.emitJsvalIndexKeyString(e.args[1]!);
-            this.walkExpr(e.args[2]!);
+            this.emitRecvKey(e.args[1]!, "set", e.args[2]!);
             code.call(sloppyWrite ? this.dyn.sloppySet() : this.dyn.keySet());
             this.emitPendingCheck();
             return;

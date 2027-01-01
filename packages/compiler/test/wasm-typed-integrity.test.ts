@@ -440,6 +440,21 @@ const b = new B(); Object.preventExtensions(b);
 try { b.set(); } catch (e) { console.log((e as Error).message); }
 console.log(b.q, Object.isFrozen(b));`,
   },
+  {
+    // GH #1317: the class's own or inherited `toString` takes its name out of
+    // the message, a field only once it is defined; so does a `constructor`
+    // of the instance's own that is no function.
+    id: "message-names-as-v8",
+    src: `import { Text } from "./m.js";
+const say = (f: () => void): void => { try { f(); } catch (e) { console.log((e as Error).message); } };
+class A { n = 1; toString() { return "a"; } } class B extends A { m = 1; }
+const a = new A(); Object.freeze(a); say(() => { a.n = 2; }); const b = new B(); Object.freeze(b); say(() => { b.m = 2; });
+const o = { "a-b": class { n = 1; } }; const c = new o["a-b"](); Object.freeze(c); say(() => { c.n = 2; });
+class Up { n = 1; constructor() { Object.freeze(this); try { this.n = 2; } catch (e) { console.log((e as Error).message); } } } class Down extends Up { toString = () => "d"; }
+say(() => { new Down(); });
+const t = new Text(); Object.freeze(t); say(() => { t.n = 2; });`,
+    files: { "m.js": `export class Text { constructor() { this.n = 1; this.constructor = "x"; } }\n` },
+  },
 ];
 
 describe("S156 rows against Node", () => {

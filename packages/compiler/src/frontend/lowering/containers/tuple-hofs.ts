@@ -35,6 +35,7 @@ import {
 import { locOf } from "../../program.js";
 import { undefFnArgGuard } from "../exprs/undef-guards.js";
 import { hofCallbackArg } from "./hof.js";
+import { noteMapFill } from "./map-fills.js";
 import { tupleArrayParamReadOnly } from "./tuple-arr-param.js";
 import { checkFlatMapUnionReturn, dynamicAppend, dynamicResult, flatMapTupleFields, flatMapTupleOutType, isDynamicReturn, tupleAppend } from "./flat-map-reduce.js";
 
@@ -148,6 +149,8 @@ export function lowerTupleWalk(L: Lowerer, call: ts.CallExpression, access: ts.P
     : tupleOutT !== null ? tupleOutT
     : name === "flatMap" && fnRet.kind === "array" ? fnRet
     : arrayOf(fnRet);
+  const before = [...stmts];
+  const results: IrExpr[] = [];
   const out = bind("%tupleout", { kind: dynamicRet ? "dynArrLit" : "arrayLit", elems: [], type: outT, loc });
   const push = (v: IrExpr, method: "push" | "pushSpread" = "push"): IrExpr => ({ kind: "arrIntrinsic", method, receiver: out, args: [v], type: F64, loc });
   for (const { f, k } of order) {
@@ -158,10 +161,20 @@ export function lowerTupleWalk(L: Lowerer, call: ts.CallExpression, access: ts.P
     } else if (appender !== null) {
       stmts.push(...appender.emit(out, bind("%tupler", callAt(k, read(f)))));
     } else {
-      stmts.push({ kind: "exprStmt", expr: push(callAt(k, read(f)), name === "flatMap" && fnRet.kind === "array" ? "pushSpread" : "push"), loc });
+      const result = callAt(k, read(f));
+      results.push(result);
+      stmts.push({ kind: "exprStmt", expr: push(result, name === "flatMap" && fnRet.kind === "array" ? "pushSpread" : "push"), loc });
     }
   }
-  return seq(dynamicRet ? dynamicResult(out, fnRet) : out);
+  const list = seq(dynamicRet ? dynamicResult(out, fnRet) : out);
+  if (name !== "map") return list;
+  return noteMapFill(L, list, {
+    count: results.length,
+    build: () => ({ before, calls: results }),
+    list: (out as IrExpr & { kind: "varRef" }).localId,
+    receiver: s.shapeId,
+    callback: { node: argNode, value: fnArg },
+  });
 }
 
 /** The callback's return type each method can use: a predicate's needs a

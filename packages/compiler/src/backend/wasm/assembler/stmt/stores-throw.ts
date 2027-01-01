@@ -6,7 +6,8 @@ import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr, WStmt } from "../../smb/wir.js";
 import { ANY_REF } from "../consts/layout.js";
-import { emitRecordFieldInit, emitRecordFieldSet, recordHasField } from "../record/fields.js";
+import { markDefined } from "../dyn/message-marks.js";
+import { emitRecordFieldInit, emitRecordFieldSet, recordAllocStruct, recordHasField } from "../record/fields.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -27,7 +28,23 @@ export const stmtStoresThrowPart = {
         if (closed !== null) code.localGet(closed);
         else this.walkExpr(s.obj);
         this.walkValue(s.value);
-        this.emitNoteExplicitUndef(s.value as WExpr, s.value.type, s.loc);
+        if (this.storeMayCreateKey(info, s.shapeId, s.value.type, s.value as WExpr)) {
+          const v = this.mapType(s.value.type, s.loc)!;
+          const r: ValType = { kind: "ref", nullable: true, typeIndex: closed !== null ? recordAllocStruct(info) : info.struct };
+          const [value, rec] = [this.acquireScratch(v), this.acquireScratch(r)];
+          code.localSet(value);
+          code.localTee(rec);
+          code.localGet(value);
+          if (closed !== null) emitRecordFieldInit(code, info, s.field);
+          else if (info.tuple) this.emitTupleSetInline(info, s.field);
+          else emitRecordFieldSet(code, info, s.field);
+          const own = this.markedLocal(s.obj as WExpr);
+          if (own !== null) this.emitOwnKeyStored(code, info, own, s.field, s.value.type, value);
+          else this.emitKeyStored(code, info, s.shapeId, s.field, s.value.type, rec, value);
+          this.releaseScratch(r, rec);
+          this.releaseScratch(v, value);
+          return;
+        }
         if (closed !== null) emitRecordFieldInit(code, info, s.field);
         else if (info.tuple) this.emitTupleSetInline(info, s.field);
         else emitRecordFieldSet(code, info, s.field);
@@ -180,7 +197,8 @@ export const stmtStoresThrowPart = {
         // `name` or `message` slot write records what it makes own
         // (errNameOwned after, errMessageWriting before).
         const mirrorField = this.errMirrorField(s.className, s.field);
-        const mirror = mirrorField || errSlot ? this.acquireScratch(this.classes.ref(field.info)) : -1;
+        const marked = field.info.marks?.has(s.field) === true;
+        const mirror = mirrorField || errSlot || marked ? this.acquireScratch(this.classes.ref(field.info)) : -1;
         this.walkExpr(s.obj);
         if (mirror >= 0) code.localTee(mirror);
         if (this.nodesLive && !errSlot) this.walkValue(s.value);
@@ -195,6 +213,7 @@ export const stmtStoresThrowPart = {
         }
         code.structSet(field.info.struct, field.index);
         if (mirror >= 0) {
+          markDefined(code, field.info, s.field, mirror);
           if (errSlot && s.field === "name") {
             code.localGet(mirror);
             code.call(this.dyn.errNameOwned());

@@ -473,13 +473,12 @@ function undefRead(name: string, type: IrType, loc: SrcLoc): IrExpr {
   return { kind: "libCall", fn: "global.undefRead", args: [strLit(name, loc)], type, loc };
 }
 
-/** The global's value, or Node's ReferenceError when nothing defined it.
- * `crossing`: jsOp getProp's (ir/nodes/expr/lib-island.ts). */
-export function globalRead(name: string, loc: SrcLoc, crossing = false): IrExpr {
+/** The global's value, or Node's ReferenceError when nothing defined it. */
+export function globalRead(name: string, loc: SrcLoc): IrExpr {
   return {
     kind: "ternary",
     cond: definedTest(name, loc),
-    then: { kind: "jsOp", op: "getProp", name, args: [globalObjectValue(loc)], type: JSVAL, loc, ...(crossing ? { crossing } : {}) },
+    then: { kind: "jsOp", op: "getProp", name, args: [globalObjectValue(loc)], type: JSVAL, loc },
     else_: undefRead(name, JSVAL, loc),
     type: JSVAL,
     loc,
@@ -496,21 +495,21 @@ export function refuseProtoName(L: Lowerer, name: string, node: ts.Node): boolea
   return true;
 }
 
-/** `c` read live. `crossing`: globalRead's, for the global at its root. */
-function lowerChain(L: Lowerer, c: Chain, crossing = false): IrExpr {
-  if (c.kind === "root") return globalRead(c.id.text, locOf(c.id), crossing);
-  if (c.kind === "gprop") return { kind: "jsOp", op: "getProp", name: c.id.text, args: [globalObjectValue(locOf(c.node))], type: JSVAL, loc: locOf(c.node), ...(crossing ? { crossing } : {}) };
-  if (c.kind === "get") return { kind: "jsOp", op: "getProp", name: c.name, args: [lowerChain(L, c.base, crossing)], type: JSVAL, loc: locOf(c.node) };
+/** `c` read live. */
+function lowerChain(L: Lowerer, c: Chain): IrExpr {
+  if (c.kind === "root") return globalRead(c.id.text, locOf(c.id));
+  if (c.kind === "gprop") return { kind: "jsOp", op: "getProp", name: c.id.text, args: [globalObjectValue(locOf(c.node))], type: JSVAL, loc: locOf(c.node) };
+  if (c.kind === "get") return { kind: "jsOp", op: "getProp", name: c.name, args: [lowerChain(L, c.base)], type: JSVAL, loc: locOf(c.node) };
   const loc = locOf(c.node);
   const callee = stripAssertions(c.node.expression);
   const last = c.node.arguments[c.node.arguments.length - 1];
-  if (last !== undefined && ts.isSpreadElement(last)) return lowerSpreadChainCall(L, c, callee, last, loc, crossing);
+  if (last !== undefined && ts.isSpreadElement(last)) return lowerSpreadChainCall(L, c, callee, last, loc);
   if (c.base.kind === "get" && ts.isPropertyAccessExpression(callee)) {
-    const recv = lowerChain(L, c.base.base, crossing);
+    const recv = lowerChain(L, c.base.base);
     const args = c.node.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
     return { kind: "jsOp", op: "callMethod", name: c.base.name, spelling: calleeNameOf(L, callee), args: [recv, ...args], type: JSVAL, loc };
   }
-  const fn = lowerChain(L, c.base, crossing);
+  const fn = lowerChain(L, c.base);
   const args = c.node.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
   return { kind: "jsOp", op: "callFn", spelling: calleeNameOf(L, callee), args: [fn, ...args], type: JSVAL, loc };
 }
@@ -523,7 +522,7 @@ function jsStr(value: string, loc: SrcLoc): IrExpr {
   return { kind: "jsMarshal", value: strLit(value, loc), type: JSVAL, loc };
 }
 
-function lowerSpreadChainCall(L: Lowerer, c: Chain & { kind: "call" }, callee: ts.Expression, last: ts.SpreadElement, loc: SrcLoc, crossing: boolean): IrExpr {
+function lowerSpreadChainCall(L: Lowerer, c: Chain & { kind: "call" }, callee: ts.Expression, last: ts.SpreadElement, loc: SrcLoc): IrExpr {
   const pre = (): IrExpr => ({
     kind: "jsOp",
     op: "arrLit",
@@ -533,12 +532,12 @@ function lowerSpreadChainCall(L: Lowerer, c: Chain & { kind: "call" }, callee: t
   });
   const name = v8Source(last.expression) ?? "";
   if (c.base.kind === "get" && ts.isPropertyAccessExpression(callee)) {
-    const recv = lowerChain(L, c.base.base, crossing);
+    const recv = lowerChain(L, c.base.base);
     const leading = pre();
     const spread = L.jsvalIn(L.lowerExpr(last.expression), last.expression);
     return { kind: "jsOp", op: "callSpread", name, args: [recv, leading, spread, jsStr(c.base.name, loc), jsStr(calleeNameOf(L, callee), loc)], type: JSVAL, loc };
   }
-  const fn = lowerChain(L, c.base, crossing);
+  const fn = lowerChain(L, c.base);
   const leading = pre();
   const spread = L.jsvalIn(L.lowerExpr(last.expression), last.expression);
   return { kind: "jsOp", op: "callSpread", name, spelling: calleeNameOf(L, callee), args: [fn, leading, spread], type: JSVAL, loc };
@@ -555,7 +554,7 @@ export function lowerAmbientGlobalUse(L: Lowerer, e: ts.Identifier | ts.Property
   refuseProtoName(L, root.text, root);
   // (The use chainUseTypeOf claims only where the unions cross.)
   const crossing = t !== null && !crossesAsOwnView(L, t) && crossesBesideScalars(L, t);
-  const value = lowerChain(L, c, crossing);
+  const value = lowerChain(L, c);
   if (t === null) return value;
   return crossing || crossesAsOwnView(L, t) ? ownViewExit(L, askForView(L, value, t, e), t) : L.coerceToExpected(value, t);
 }

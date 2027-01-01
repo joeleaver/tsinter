@@ -15,6 +15,7 @@ import { mayHoldSlotUndef } from "./exprs/undef-values.js";
 import { passValidBeside } from "./pass-valid.js";
 import { locOf } from "../program.js";
 import { tupleOverArray } from "./tuple-pairs.js";
+import { inPlaceOf } from "./exprs/carried-tests.js";
 
 export class TupleArms {
   /** Did a lowering meet a place where a tuple could be shared? */
@@ -101,7 +102,7 @@ export function tupleArmsInto(L: Lowerer, node: ts.Expression, into: IrType): Ir
   if (!arms.some((a) => entersAs(L, a, into) === "tuple") || !arms.every((a) => a.kind === "array" || entersAs(L, a, into) !== null)) return null;
   if (ts.isConditionalExpression(x)) {
     const cond = L.lowerCondition(x.condition);
-    if (cond.kind === "boolLit") return L.lowerExprExpecting(cond.value ? x.whenTrue : x.whenFalse, into);
+    if (cond.kind === "boolLit") return inPlaceOf(cond, L.lowerExprExpecting(cond.value ? x.whenTrue : x.whenFalse, into));
     return { kind: "ternary", cond, then: L.lowerExprExpecting(x.whenTrue, into), else_: L.lowerExprExpecting(x.whenFalse, into), type: into, loc: locOf(x) };
   }
   const bin = x as ts.BinaryExpression;

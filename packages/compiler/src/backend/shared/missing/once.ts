@@ -247,8 +247,8 @@ function untested(n: Node, value: Node): Node {
   return out;
 }
 
-/** The tests of a tuple that stand ahead of its length, a number, and of
- * nothing else. */
+/** Do only tests the lowering carried there (`only`) stand ahead of a value:
+ * those of a tuple ahead of its length, of a class ahead of its member? */
 const testsAhead = (n: Node): boolean =>
   n.kind === "seqExpr" && (n["stmts"] as Node[]).every((s) => s.kind === "exprStmt" && (s["expr"] as Node).kind === "present" && (s["expr"] as Node)["only"] !== undefined);
 

@@ -601,6 +601,66 @@ class Svc { show(o: { n: number }) { ws.write("x"); console.log(o.n); } }
 new Svc().show(p);`,
     refused: "some",
   },
+  // GH #1460: a copied argument is copied once the later arguments have run.
+  {
+    id: "late-copy-later-argument-writes",
+    src: `type I = { n: number; name: string };
+const o: I = { n: 1, name: "a" };
+const l: I[] = [{ n: 1, name: "a" }];
+const other: I = { n: 2, name: "b" };
+class R {
+  f(p: { n: number }, k: number): void { console.log(p.n, k); }
+  two(p: { n: number }, q: { n: number }, k: number): void { console.log(p.n, q.n, k); }
+  list(ps: { n: number }[], k: number): void { for (const p of ps) console.log(p.n, k); }
+}
+const r = new R();
+r.f(o, (o.n = 9));
+r.two(o, o, (o.n = 8));
+r.list(l, l.push({ n: 5, name: "c" }));
+let held: I = { n: 3, name: "d" };
+const swap = (): number => { held.n = 4; held = other; return 1; };
+r.f(held, swap());
+const boom = (): number => { o.n = 7; throw new Error("x"); };
+try { r.f(o, boom()); } catch (e) { console.log((e as Error).message, o.n); }
+const later = async (): Promise<number> => { await null; o.n = 6; return 2; };
+const wait = async (): Promise<void> => { r.f(o, await later()); };
+void wait();`,
+  },
+  // Whether the source lacks a key is asked when the late copy is made
+  // (GH #1421): once with the key gone by then, once with it added.
+  {
+    id: "late-copy-of-a-record-that-can-lack-a-key",
+    src: `type S = { n: number; s: string };
+type T = { n: number; s: string | number };
+const lack = JSON.parse('{"s":"x"}') as S;
+const o: S = { n: 1, s: "a" };
+class R {
+  has(p: T, k: number): void { console.log("n" in p, p.n, k); }
+  part(p: { b: T }, k: number): void { console.log("n" in p.b, p.b.n, k); }
+}
+const r = new R();
+const run = (g: () => void): number => { g(); return 1; };
+r.has(o, (o.n = 9));
+const b = { b: o };
+r.part(b, run(() => { b.b = lack; }));
+r.has(lack, 0);
+r.has(lack, (lack.n = 4));`,
+  },
+  // Each copy could stop on what the later argument writes, and
+  // the callee never looks: such a copy stays where it is.
+  {
+    id: "late-copy-only-if-total",
+    src: `const run = (g: () => void): number => { g(); return 1; };
+class P { constructor(public n: number, public name: string) {} }
+class R {
+  value(p: { v: number }, k: number): void { console.log(k); }
+  part(p: { b: { n: number } }, k: number): void { console.log(k); }
+}
+const v: { v: number | undefined; name: string } = { v: 1, name: "a" };
+if (v.v !== undefined) new R().value(v as { v: number; name: string }, run(() => { v.v = undefined; }));
+const b = { b: new P(1, "a"), z: 1 };
+new R().part(b, run(() => { b.b = undefined as unknown as P; }));`,
+  },
 ];
 
 defineWidthRows("GH #109: width copies keep identity or refuse", ROWS);
