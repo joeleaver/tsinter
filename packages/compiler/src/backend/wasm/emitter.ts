@@ -192,6 +192,11 @@ import { streamWriteThunksPart } from "./assembler/stream/write-thunks.js";
 import { opsBigintLibcallPart } from "./assembler/ops/bigint-libcall.js";
 import { opsDynOperatorsPart } from "./assembler/ops/dyn-operators.js";
 import { recordLayoutPart } from "./assembler/record/layout.js";
+import { LackingKeys, recordLackingPart } from "./assembler/record/lacking.js";
+import { recordLackingCopiesPart } from "./assembler/record/lacking-copies.js";
+import { recordAllocStruct } from "./assembler/record/fields.js";
+import { markKeyCopies } from "./key-copies.js";
+import { shapesThatCanLackKey } from "./missing-key-shapes.js";
 import { tupleOpenPart } from "./assembler/record/tuple-open.js";
 import { tupleViewsPart } from "./assembler/record/tuple-views.js";
 import { tupleRegionsPart } from "./assembler/record/tuple-regions.js";
@@ -295,19 +300,25 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
   // Whether a dynamic value can be a byte array, and whether byte arrays
   // carry their class, is known only once the module is built
   // (dynb/bytes-dyn.ts, codeb/bytes-marks.ts), as is whether a message reads
-  // the marks of class fields (dyn/message-marks.ts): where a first guess was wrong
-  // and mattered, it is built again. A `true` that came from a build stands:
-  // the code it adds takes no maker away.
-  const guess: EmissionGuess = { bytesDyn: null, marks: null, messageMarks: null };
+  // the marks of class fields (dyn/message-marks.ts), and so are the shapes
+  // whose records can lack a key (record/lacking.ts): where a first guess was
+  // wrong and mattered, it is built again. A `true` that came from a build
+  // stands: the code it adds takes no maker away.
+  const guess: EmissionGuess = { bytesDyn: null, marks: null, messageMarks: null, lacking: [] };
   try {
     for (;;) {
       const asm = assemble(mod, refuse, guess);
       const { bytesDyn, messageMarks, bytesB: { marks } } = asm;
       const again = { bytesDyn: bytesDyn.misjudged && guess.bytesDyn !== true, marks: marks.misjudged && guess.marks !== true };
-      if (!again.bytesDyn && !again.marks && !messageMarks.misjudged) return asm.finish();
+      const lacking = asm.lacking.misjudged((id) => {
+        const info = asm.recordInfos.get(id);
+        return info == null ? null : recordAllocStruct(info);
+      });
+      if (!again.bytesDyn && !again.marks && !messageMarks.misjudged && lacking.length === 0) return asm.finish();
       if (again.bytesDyn) guess.bytesDyn = bytesDyn.made;
       if (again.marks) guess.marks = marks.needed;
       if (messageMarks.misjudged) guess.messageMarks = true;
+      guess.lacking = [...guess.lacking, ...lacking];
       resetEmissionState();
     }
   } finally {
@@ -316,7 +327,11 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
   }
 }
 
-function newAssembler(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {
+function newAssembler(given: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {
+  // The copies of keys first, while each still stands in its literal.
+  const shapes = given.undefSlots === true ? shapesThatCanLackKey(given, guess.lacking) : new Set<string>();
+  const copiedFrom = new Set<string>();
+  const mod = given.undefSlots === true ? markKeyCopies(given, shapes, copiedFrom) : given;
   // An async function or generator is given its unions' undefined before it is
   // taken apart, any other once inlining has settled which locals are boxed.
   // An inlined callback's copies come with theirs, so that every function they
@@ -331,7 +346,9 @@ function newAssembler(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Asse
   const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(copyLate(checked)), isResumable), refuse);
   const plain = new Set(mod.functions.filter((fn) => !isResumable(fn)).map((fn) => fn.name));
   const fillPlain = (m: WModule): WModule => fillUnassignedUnions(m, (fn) => plain.has(fn.name));
-  return new Assembler(fillPlain(inlineArrayCallbacks(resumed, fillPlain(resumed))), refuse, guess);
+  const asm = new Assembler(fillPlain(inlineArrayCallbacks(resumed, fillPlain(resumed))), refuse, guess);
+  asm.lacking = new LackingKeys(shapes, copiedFrom);
+  return asm;
 }
 
 function assemble(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {
@@ -347,7 +364,7 @@ export function emissionGates(mod: IrModule): Set<string> {
   const program = { ...mod };
   delete program.wasmLib;
   try {
-    return gatesOf(newAssembler(program, () => {}, { bytesDyn: null, marks: null, messageMarks: null }));
+    return gatesOf(newAssembler(program, () => {}, { bytesDyn: null, marks: null, messageMarks: null, lacking: [] }));
   } finally {
     resetEmissionState();
   }
@@ -366,7 +383,7 @@ export function emissionChoices(mod: IrModule, library: boolean): string | null 
     throw new WasmUnsupportedError(kind, loc);
   };
   try {
-    const asm = newAssembler(mod, refuse, { bytesDyn: null, marks: null, messageMarks: null });
+    const asm = newAssembler(mod, refuse, { bytesDyn: null, marks: null, messageMarks: null, lacking: [] });
     if (!library) asm.run();
     const calls = asm.mod.functions.map((f) => [f.name, countCalls(f.body)]);
     return JSON.stringify(
@@ -400,7 +417,7 @@ export function surveyWasmModule(mod: IrModule): string[] {
     seen.add(kind);
   };
   try {
-    assemble(mod, refuse, { bytesDyn: null, marks: null, messageMarks: null });
+    assemble(mod, refuse, { bytesDyn: null, marks: null, messageMarks: null, lacking: [] });
   } finally {
     resetEmissionState();
   }
@@ -571,6 +588,8 @@ installPart(Assembler, opsBigintLibcallPart);
 installPart(Assembler, opsDynOperatorsPart);
 installPart(Assembler, recordLayoutPart);
 installPart(Assembler, tupleOpenPart);
+installPart(Assembler, recordLackingPart);
+installPart(Assembler, recordLackingCopiesPart);
 installPart(Assembler, tupleRegionsPart);
 installPart(Assembler, tupleViewsPart);
 installPart(Assembler, recordKeyWalkPart);

@@ -39,7 +39,7 @@ export const lwWidthHelpersPart = {
       kind: "recordLit",
       fields: to.fields.map((f) => {
         const lift = plan.get(f.name)!;
-        if ("slotUndef" in lift) return { name: f.name, value: { kind: "slotUndef", type: f.type, loc } satisfies IrExpr };
+        if ("slotUndef" in lift) return { name: f.name, value: { kind: "slotUndef", noKey: true, type: f.type, loc } satisfies IrExpr };
         if ("absentDyn" in lift) {
           // The unset 'unknown' field: the dyn undefined — exactly
           // the absent-property read's answer.

@@ -221,9 +221,9 @@ export interface LowerOptions {
   /** Left out, lists under a tuple type are not compiled. */
   tupleLists?: TupleLists;
   /** GH #1001: does the backend make the same choices for both modules, of
-   * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
-   * where it does not; else the gates only `crossed` has on, which may be. */
-  emitterGrowth?: (baseline: IrModule, crossed: IrModule) => readonly string[] | null;
+   * those it makes for a module as a whole (ambient-union-rounds.ts), but for
+   * gates only `crossed` has on and may have? */
+  emittedAsWhole?: (baseline: IrModule, crossed: IrModule) => boolean;
   /** GH #1026: does the backend decide the same for the module with the kept
    * defaults as for the one without (keep-default.ts)? */
   emittedAlike?: (without: IrModule, kept: IrModule, library: boolean) => boolean;

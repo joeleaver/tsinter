@@ -35,6 +35,13 @@ export const codeControlPart = {
     this.blockTypeOf(t);
   },
 
+  /** br_on_null: branch where the reference is null (it is dropped), else
+   * fall through with it, non-null. */
+  brOnNull(depth: number): void {
+    this.w.u8(0xd5);
+    this.w.uleb(depth);
+  },
+
   /** br_on_non_null: branch with the non-null reference, else fall
    * through with nothing left (the null is dropped). */
   brOnNonNull(depth: number): void {
@@ -172,6 +179,7 @@ declare module "../code.js" {
     loop: (typeof codeControlPart)["loop"];
     block: (typeof codeControlPart)["block"];
     blockResult: (typeof codeControlPart)["blockResult"];
+    brOnNull: (typeof codeControlPart)["brOnNull"];
     brOnNonNull: (typeof codeControlPart)["brOnNonNull"];
     blockF64: (typeof codeControlPart)["blockF64"];
     select: (typeof codeControlPart)["select"];

@@ -58,8 +58,7 @@ export const netDgramPart = {
     if (p0 !== undefined) c.localGet(1);
     if (rinfo !== null) {
       const R = 7;
-      c.structNewDefault(rinfo.struct);
-      c.localSet(R);
+      this.emitNewRuntimeRecord(c, (p1 as { shapeId: string }).shapeId, R, ["address", "family", "port", "size"], loc);
       const put = (name: string, push: () => void): void => {
         const idx = rinfo!.fieldIndex.get(name);
         if (idx === undefined) return;
@@ -155,8 +154,7 @@ export const netDgramPart = {
         arg(0);
         code.localTee(U);
         statement(d.addressCheckFn());
-        code.structNewDefault(info.struct);
-        code.localSet(R);
+        this.emitNewRuntimeRecord(code, e.type.shapeId, R, ["address", "family", "port"], e.loc);
         const put = (name: string, push: () => void): void => {
           const idx = info.fieldIndex.get(name);
           if (idx === undefined) return;

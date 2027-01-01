@@ -141,7 +141,7 @@ export const walkControlPart = {
   },
 
   scratchKey(t: ValType): string {
-    return t.kind === "ref" ? `ref:${t.typeIndex}` : t.kind;
+    return t.kind === "ref" ? `${t.nullable ? "ref" : "ref!"}:${t.typeIndex}` : t.kind;
   },
 
   acquireScratch(t: ValType): number {

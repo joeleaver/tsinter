@@ -43,9 +43,7 @@ export async function buildAmbientUnions(build: (unions: AmbientUnionBuild) => P
  * host call, an exit code) or make shared code stop (a key spelled like a
  * symbol's, a reflection on the global object), and must be the same.
  *
- * Two of them do change what the baseline's code does. Only `undefMarksLive`
- * is handled: the emitter is told that the crossing alone turned it on
- * (IrModule.crossingOnly) and keeps to the baseline there. `mayThrowIndirect`
+ * One of them does change what the baseline's code does: `mayThrowIndirect`
  * is known to give wrong output in some programs (GH #1051). For the other
  * three the reason is from reading, and from programs written to break it,
  * none of which did; that no program can is not proved. */
@@ -59,19 +57,6 @@ const MAY_GROW: ReadonlySet<string> = new Set([
   // string is the window from 0 to its length. A use that did not flatten one
   // would be no valid module (engineTakes), a window being another type.
   "strViewsLive",
-  // Handled. On with a checked exit into a composite type, a copy that may
-  // lack a key, or a function made dynamic (ir-facts.ts moduleCanLackKey). An
-  // undefined field then counts as absent once a check has let a value without
-  // a required key through, and a program that also stored an explicit
-  // undefined stops (S119 (i)). The baseline can have such a check with the
-  // gate off, where moduleCanLackKey does not look: a write under a computed
-  // key into a declared field (record/keyed-access.ts) does. So the marks do
-  // not count until a use of the crossing has begun, whichever check set them:
-  // every reader asks undef/slot-undef.ts fieldAbsentHelper, which answers
-  // "present" until then, as the baseline does. That keeps an undefined stored
-  // under a computed key, which sets no mark, and it keeps the baseline's
-  // wrong answer for a key that is missing (GH #1042; AGV-40, 48..53).
-  "undefMarksLive",
   // By reading. On with a live view of a typed value. Its readers ask whether
   // a dynamic value is a view, which only the node that turns it on makes. One
   // reader asks something else: a name looked up in a dynamic process.env is
@@ -94,17 +79,16 @@ const MAY_GROW: ReadonlySet<string> = new Set([
 ]);
 
 /** Is `crossed` emitted as `baseline` is, in what the emitter decides for a
- * module as a whole (LowerOptions.emitterGrowth)? The gates only `crossed`
- * has on, or null where it is not. What only a library's exports
+ * module as a whole (LowerOptions.emittedAsWhole)? What only a library's exports
  * reach is not seen here: its boundary is made after the lowering. Counting it
  * would leave out the crossing of an export that hands a typed array or a
  * structured clone to a global (the library row p5-ambient-union-kept), and no
  * library was found whose own code a gate turned on that way changes. A host
  * function its contract does not give fails the build, which falls back. */
-export function emitterGrowth(baseline: IrModule, crossed: IrModule): readonly string[] | null {
+export function emittedAsWhole(baseline: IrModule, crossed: IrModule): boolean {
   const [b, c] = [emissionGates(baseline), emissionGates(crossed)];
   const grown = [...c].filter((g) => !b.has(g));
-  return [...b].every((g) => c.has(g)) && grown.every((g) => MAY_GROW.has(g)) ? grown : null;
+  return [...b].every((g) => c.has(g)) && grown.every((g) => MAY_GROW.has(g));
 }
 
 /** Does the emitter change the module for a Map, Set, bigint or symbol that may

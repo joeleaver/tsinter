@@ -40,9 +40,6 @@ export class AssemblerConstructed {
   /** SEMANTICS.md S083: the representations whose copies carry a lost
    * `then`'s mark (assembler/record/lost-then.ts). */
   readonly copyOriginLive!: CopyOriginLive;
-  /** S119 (i): a value here can reach typed storage from dynamic code, so
-   * a record may lack a key. A wholly typed module pays nothing. */
-  readonly undefMarksLive!: boolean;
   /** Strings unit S3: whether this module can build a slice view
    * (hasStrView — slices.ts). */
   readonly strViewsLive!: boolean;

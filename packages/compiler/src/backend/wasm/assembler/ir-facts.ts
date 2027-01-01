@@ -59,30 +59,6 @@ export function canonicalBool(e: WExpr): boolean {
   }
 }
 
-/** S119 (i): can a checked dynamic value fill a record in this module? A
- * composite dynCheck, an island exit, or a function boxed into a dynamic
- * value (its thunk checks the arguments). */
-export function moduleCanLackKey(mod: { functions: unknown }): boolean {
-  let found = false;
-  const seen = new Set<unknown>();
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object" || seen.has(v)) return;
-    seen.add(v);
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
-    const n = v as { kind?: unknown; type?: { kind?: unknown } };
-    const tk = n.type?.kind;
-    if ((n.kind === "dynCheck" || n.kind === "jsExit") && tk !== "f64" && tk !== "string" && tk !== "bool" && tk !== "dyn") found = true;
-    if (n.kind === "recordGet" && (n as { spreadCopy?: true }).spreadCopy === true) found = true;
-    if (n.kind === "dynFrom" && (n as { value?: { type?: { kind?: unknown } } }).value?.type?.kind === "func") found = true;
-    for (const x of Object.values(v)) visit(x);
-  };
-  visit(mod.functions);
-  return found;
-}
-
 /** Does `init` build a closure that captures `localId`, the binding it is
  * about to initialize? A generic deep scan (reachableFunctionNames' own
  * blunt-on-purpose precedent below): the closure may sit under a wrapper,

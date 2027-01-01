@@ -15,7 +15,7 @@
  * exception, hold no stop and miss no generic function the baseline does not,
  * and agree with the baseline on everything the whole program decides about
  * code both hold: the lowering's choices (WholeProgram), the shapes' layout
- * (shape-agreement.ts) and the emitter's (LowerOptions.emitterGrowth). Anything
+ * (shape-agreement.ts) and the emitter's (LowerOptions.emittedAsWhole). Anything
  * else, and the baseline is the answer, its diagnostics included. Where one of
  * them tests for missing values, two without the tests are compared in their
  * place (judgeAsWithoutTests).
@@ -157,14 +157,11 @@ export function crossedIfWhole(options: LowerOptions, baseline: LowerResult, com
   return crossed === null ? null : { ...crossed, ambientUnions: true };
 }
 
-/** Is `crossed` as whole as `baseline`, the emitter's part included? Then the
- * gates only it has on, or none known; else null. */
-function judge(options: LowerOptions, baseline: LowerResult, crossed: LowerResult): { readonly crossingOnly?: readonly string[] } | null {
-  if (!asWhole(crossed, baseline)) return null;
-  // Without a baseline there is nothing to keep: no crossingOnly.
-  if (crossed.module === null || baseline.module === null || options.emitterGrowth === undefined) return {};
-  const crossingOnly = options.emitterGrowth(baseline.module, crossed.module);
-  return crossingOnly === null ? null : { crossingOnly };
+/** Is `crossed` as whole as `baseline`, the emitter's part included? */
+function judge(options: LowerOptions, baseline: LowerResult, crossed: LowerResult): boolean {
+  if (!asWhole(crossed, baseline)) return false;
+  // Without a baseline there is nothing to keep.
+  return crossed.module === null || baseline.module === null || options.emittedAsWhole?.(baseline.module, crossed.module) !== false;
 }
 
 const isUntested = (r: LowerResult): boolean => r.module?.uncheckedMissing === true;
@@ -181,10 +178,10 @@ const hasTests = (options: LowerOptions, r: LowerResult): boolean =>
  * set), or be built without any (SEMANTICS.md S175) for code no use of the
  * globals runs. So where either has some, or only one is built without them,
  * two more lowerings are made, without any, and only for this. */
-function judgeAsWithoutTests(options: LowerOptions, baseline: LowerResult, crossed: LowerResult, compared: Compared): ReturnType<typeof judge> {
+function judgeAsWithoutTests(options: LowerOptions, baseline: LowerResult, crossed: LowerResult, compared: Compared): boolean {
   const asTheyAre = isUntested(baseline) === isUntested(crossed) && !hasTests(options, baseline) && !hasTests(options, crossed);
   if (baseline.module === null || asTheyAre) return judge(options, baseline, crossed);
-  let verdict: ReturnType<typeof judge> = null;
+  let verdict = false;
   // Null: the host imports stay those of `crossed`.
   lowerAgain(() => {
     const b = isUntested(baseline) ? baseline : compared.baseline(true);
@@ -204,9 +201,7 @@ export function keptIfWhole(options: LowerOptions, baseline: LowerResult, compar
     try {
       crossed = compared.crossed(false, baseline);
       if (crossed === null || crossed.module === null) return null;
-      const verdict = judgeAsWithoutTests(options, baseline, crossed, compared);
-      if (verdict === null) return null;
-      crossed = { ...crossed, module: { ...crossed.module, ...verdict } };
+      if (!judgeAsWithoutTests(options, baseline, crossed, compared)) return null;
     } catch {
       // Whatever this lowering died of, the program has its baseline. An
       // exception of the baseline itself was thrown before.

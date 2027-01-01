@@ -90,8 +90,8 @@ export const declaredFields = orderFields;
 
 /** The fast path's presence of `f` on `o` (the S091 key rule), or null for
  * an always-present field. A required field may lack its key only where a
- * checked dynamic value did (SEMANTICS.md S119 (i)), which the module's
- * flags answer. */
+ * checked dynamic value did (SEMANTICS.md S119 (i)), which the record itself
+ * answers. */
 export function fastPresent(f: Field, o: IrExpr, shapeId: string, loc: SrcLoc): IrExpr | null {
   if (f.optional !== true) return plainFieldPresent(getF(o, shapeId, f, loc), loc);
   if (!testable(f.type)) return { kind: "boolLit", value: false, type: BOOL, loc };

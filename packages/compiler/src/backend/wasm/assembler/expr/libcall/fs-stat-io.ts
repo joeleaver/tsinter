@@ -495,8 +495,7 @@ export const libCallFsStatIoPart = {
           code.localSet(OBJ);
           const recRef: ValType = { kind: "ref", nullable: true, typeIndex: recInfo.struct };
           const ROW = this.acquireScratch(recRef);
-          code.structNewDefault(recInfo.struct);
-          code.localSet(ROW);
+          this.emitNewRuntimeRecord(code, recT.shapeId, ROW, ["%dtype", "name", "parentPath"], e.loc);
           // %dtype: objGet -> dynRef, structGet(DYN_NUM) -> f64.
           code.localGet(ROW);
           code.localGet(OBJ);

@@ -3754,6 +3754,15 @@ order, also when a spread reads the converted record. **Tested by:** corpus 3236
 `packages/compiler/test/wasm-top10-rea-spread-after-props.test.ts`, and the `rv-s9-plain-literal-order*`
 rows of `wasm-undef-observers.test.ts` (a spread literal, then a plain literal of its shape in another order).
 
+**Amendment (GH #1421): a missing required key created late.** A record from `JSON.parse` can lack a key its
+type requires (S119 (i)). Where the record keeps no order of its own, its keys are listed in the type's order,
+not in the order they were created or stood in the text: with `type R = { a: string; b: string; c: string }`,
+the parsed `{"c":"y"}` lists `b,c` after `o.b = "v"`, and Node lists `c,b`. The same holds for a key created by
+`o[k] = v`, `Object.assign(o, { b })` or `{ p: o.b } = q`, for copies of such a record, and for a text whose
+order is not the type's, whether a key holds a value or `undefined`. A type with optional fields has it too, for
+a record no write has given an order. Which keys a record has and what they hold does not depend on this.
+**Tested by:** rows MK-6 and MK-7 of `packages/compiler/test/ambient-union-missing-keys.test.ts`.
+
 **Amendment (Playweft getters, PR 1; wasm and wasm-native): accessor entries take the same one order.**
 A record carrying get/set accessors (an object literal spelling them, or a record of an interface whose
 data member, or method (GH #1134), a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
@@ -11083,51 +11092,40 @@ helper), stays `undefined`, as in Node.
 
 (i) **A missing required key and an explicit `undefined`.** A checked
 dynamic value lacking a required key (`JSON.parse('{}') as { z: string }`)
-fills the field with its `undefined`, as a read in Node answers. Node then
-tells that field from one holding an explicit `undefined`, and the slot
-cannot, so the module keeps two flags. A fill sets "missing". Storing a
-value that holds `undefined` in a plain record field (a literal field or a
-write, tested only where the value may hold it, and only in a module where
-a dynamic value can fill a record), or a checked dynamic value whose key is
-present and holds `undefined`, sets "explicit". Every key observer asks the
-same question of a plain field holding `undefined`: only "missing" set, the
-key is absent, otherwise it is present; with both set it cannot know, and
-the program ends at a named fence (S122), the over-approximation S119 (b)'s
-holes make. The observers: `Object.keys`, `values`, `entries`, for-in,
-printing, `in`, `Object.hasOwn`, object spread and rest, `Object.assign`
-(a source's absent key copies nothing, so `{ ...base, ...over }` and
-`Object.assign({}, base, over)` keep the base value), the crossing into a
-dynamic value and a view's keys, and through them `structuredClone` and
-deep equality; JSON.stringify drops both, as Node does. A copy carries keys,
-not values, so spread, rest, `Object.assign` and a width copy note nothing;
-copying a field by hand (`{ note: u.note }`) is an explicit store, as in
-Node, and fences in a program that also lacks a key and observes one.
-The flags are kept only in a module with a checked conversion into a
-composite type, a copy that may lack a key, or a function made dynamic. In a
-module without one, a value stored under a computed key into a declared field
-(`rec[k] = JSON.parse('{"a":1}')`) can still lack a required key: the field
-then reads as present and `undefined`, where Node has no key. Where only the
-crossing of an ambient union (S115, GH #1001) brings such a conversion, the
-flags are kept, but they do not count until a use of such a global begins at
-run time: until the program reads one in a use that crosses. A bare name
-nothing defined throws there, and begins none; `globalThis.g` begins one
-whether or not `g` is defined. A use that needs no crossing begins none
-either: a cast to one arm (`(g as { n: number }).n`), or a member the live
-value answers (`.length` of a `number[] | string`). Until then every observer
-answers as in a module without the flags (Joe's decision, GH #1042,
-2026-12-25). That holds in a program that never uses the global, for what is
-read before a later use, after a use that needs no crossing, and in a program
-that only builds because of something newer than the crossing: a key that is really missing counts as present, so
-`rec[k] = JSON.parse('{"a":1}')` prints `{ a: 1, b: undefined }` where Node
-prints `{ a: 1 }`, and the same in `in`, `Object.hasOwn`, `Object.keys`,
-`values`, `entries`, for-in and a conversion to `any` (a spread, a rest or a
-`structuredClone` in the program keeps the flags on its own account). From
-then on the flags count, for records written before it too: `"b" in o` can
-answer `true`, then `false`, for the same record. One gap remains wherever
-the flags count: an `undefined` stored under a computed key
-(`s[k] = undefined`) sets no flag, so in a program where some record lacks a
-key that field counts as a missing key and prints as `{}`, silently.
-**Tested by:** AGV-40, 41, 43 and 48..55
+fills the field with its `undefined`, as a read in Node answers. Node also
+tells that field from one holding an explicit `undefined`. The slot cannot,
+so the record itself remembers which of its keys are missing, and every
+observer of keys answers as Node does, the four cases below apart:
+`Object.keys`, `values`, `entries`, for-in, printing, `in`, `Object.hasOwn`, object spread and rest,
+`Object.assign` (a source's absent key copies nothing, so
+`{ ...base, ...over }` and `Object.assign({}, base, over)` keep the base
+value), the crossing into a dynamic value and a view's keys, and through them
+`structuredClone` and deep equality; JSON.stringify drops both, as Node does.
+A copy (spread, rest, `Object.assign`, a width copy) carries keys, not values:
+what the source lacks the copy lacks (but for the cases below). Copying a field by hand
+(`{ note: u.note }`) and any write, one under a computed key too
+(`u[k] = undefined`), create the key.
+A width copy to a type with more fields leaves out the keys the source's type
+does not name.
+
+Four cases still differ from Node, silently. A missing key whose field is a
+union or `unknown` (`{ z: number | string }`) counts as present (GH #1444). A
+copy into a type with an index signature brings a missing key back
+as an entry holding `undefined` (GH #1422). A spread of a record that may itself
+be missing (`{ ...o }` with `o?: Q`) makes optional fields, and leaves out a key that
+holds `undefined` (GH #1429). A key that an optional field lacks counts as
+present after a cast to a type that requires it (`q as R` with
+`q: Partial<R>`, GH #1462).
+
+One thing still stops by name (S122): a missing key copied to a place that
+has no way to say so ("copying the key … is not supported here yet"); no
+program of the tests has such a place. Where a missing key is created later,
+the order in which it is listed can differ from Node's (S041's GH #1421
+amendment); which keys the record has never does. A `structuredClone` of it
+still leaves out an OPTIONAL key holding `undefined`, as one of any record
+does (S091): with `x?: string`, after `o.x = undefined; o.b = "v"` the clone
+lists `b,c` where Node lists `c,x,b`, and `o` itself keeps `x`.
+**Tested by:** AGV-40, 41, 43, 48..55 and MK-1..8
 (`packages/compiler/test/ambient-union-missing-keys.test.ts`).
 
 (j) **`fs.existsSync` of a non-path** answers `false`, as Node does (a slot
