@@ -9,7 +9,7 @@ Why we changed course: [first-compiler.md](./first-compiler.md).
 | Step | What | Done when |
 |---|---|---|
 | **1. Foundation** | All valid TypeScript syntax first, checked against TypeScript's own list of syntax kinds and its conformance tests. Then a compiler that does each step once: read, types, facts about the whole program, decide at each place, generate. Next to the old one, not inside it. | every kind of syntax is handled; small programs match Node; each function is generated once; compile time stays within its limit |
-| **2. Strict mode** | All of that syntax, but only strongly typed code. Everything else is refused with a clear error. | Playweft's library, then its first real game, build without changes made for tsinter and behave as in Node |
+| **2. Strict mode** | All of that syntax, but only strongly typed code. Everything else is refused with a clear error. | Playweft's library, then its first real game, build and behave as in Node. Code that lacks types gets them, as good TypeScript would anyway; nothing else is changed for tsinter |
 | **3. Unsure types** | A general form, slower but always right, used only at the places that need it. | ordinary projects run: first 1, then 10 of the ten most popular Node-runnable TypeScript projects |
 | **4. Inside WebAssembly** | The compiler runs in a wasm host, then in a browser. | one command compiles without Node and without a native program |
 
