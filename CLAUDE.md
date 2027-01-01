@@ -34,11 +34,13 @@ read it when you design a part, not every time).
 7. **Show the cost.** A PR that adds a step over the whole program says what it costs in time and
    code, and what it replaces.
 8. **Refusals follow the compiler's own clear rules.** It may refuse what the old one accepts, but only
-   under a written rule about the language, decided from syntax and types at that place, and the error
-   names the rule. "Generating it didn't work" is never a reason to refuse; that is a bug.
+   under a written rule about the language, decided at that place, and the error names the rule. "Generating it didn't work" is never a reason to refuse; that is a bug.
 9. **Port, don't invent.** For anything Node, V8, TypeScript or another project has solved, port that
    code, or use a Rust port that exists if its license allows. Keep its structure, and name the source,
    version and license in the file and in the notices. A design of our own needs a written reason.
+10. **No syntax is a surprise.** The compiler handles every valid TypeScript syntax; a form is never
+   refused just because nobody thought of it. TypeScript's own list of syntax kinds and its conformance
+   tests are the checklist. The code must name every kind, so that a missing one doesn't compile.
 
 ## Docs
 
