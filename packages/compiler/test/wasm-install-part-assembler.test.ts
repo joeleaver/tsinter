@@ -125,8 +125,6 @@ import { streamWriteThunksPart } from "../src/backend/wasm/assembler/stream/writ
 import { opsBigintLibcallPart } from "../src/backend/wasm/assembler/ops/bigint-libcall.js";
 import { opsDynOperatorsPart } from "../src/backend/wasm/assembler/ops/dyn-operators.js";
 import { recordLayoutPart } from "../src/backend/wasm/assembler/record/layout.js";
-import { recordLackingPart } from "../src/backend/wasm/assembler/record/lacking.js";
-import { recordLackingCopiesPart } from "../src/backend/wasm/assembler/record/lacking-copies.js";
 import { tupleOpenPart } from "../src/backend/wasm/assembler/record/tuple-open.js";
 import { tupleViewsPart } from "../src/backend/wasm/assembler/record/tuple-views.js";
 import { tupleRegionsPart } from "../src/backend/wasm/assembler/record/tuple-regions.js";
@@ -333,8 +331,6 @@ describe("the Assembler's parts", () => {
     ["opsDynOperatorsPart", opsDynOperatorsPart],
     ["recordLayoutPart", recordLayoutPart],
     ["tupleOpenPart", tupleOpenPart],
-    ["recordLackingPart", recordLackingPart],
-    ["recordLackingCopiesPart", recordLackingCopiesPart],
     ["tupleRegionsPart", tupleRegionsPart],
     ["tupleViewsPart", tupleViewsPart],
     ["recordKeyWalkPart", recordKeyWalkPart],
@@ -463,7 +459,7 @@ describe("an Assembler instance", () => {
     const refuse = (kind: string): never => {
       throw new Error(`unexpected refusal: ${kind}`);
     };
-    return new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse, { bytesDyn: null, marks: null, messageMarks: null, lacking: [] });
+    return new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse, { bytesDyn: null, marks: null, messageMarks: null });
   };
 
   test("has no own property named like a method installPart put on Assembler.prototype", () => {

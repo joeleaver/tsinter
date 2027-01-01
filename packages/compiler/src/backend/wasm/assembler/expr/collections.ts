@@ -335,16 +335,15 @@ export const exprCollectionsPart = {
           code.unreachable();
           return;
         }
-        if (e.fields.some((f) => f.absent !== undefined)) {
-          this.emitLiteralWithCopies(e, info, this.recordShapes.get(e.type.shapeId)!);
-          return;
-        }
         // A tuple that can open, written out in order: like an array
         // literal's, its elements go straight from the stack into the new
         // struct.
         if (info.tuple && info.open !== null && e.fields.every((f, i) => f.name === String(i) && f.drop !== true && f.overflow !== true)) {
           this.emitTupleOpenHeader(code, info.open);
-          for (const f of e.fields) this.walkValue(f.value);
+          for (const f of e.fields) {
+            this.walkValue(f.value);
+            this.emitNoteExplicitUndef(f.value as WExpr, f.value.type, e.loc);
+          }
           code.structNew(info.open.ext);
           return;
         }
@@ -394,6 +393,7 @@ export const exprCollectionsPart = {
           if (!recordHasField(info, f.name)) throw new Error(`recordLit field ${f.name} not on shape ${e.type.shapeId}`);
           code.localGet(rec);
           this.walkValue(f.value);
+          this.emitNoteExplicitUndef(f.value as WExpr, f.value.type, e.loc);
           emitRecordFieldInit(code, info, f.name);
         }
         code.localGet(rec);
@@ -429,6 +429,10 @@ export const exprCollectionsPart = {
           code.localTee(o);
           code.refIsNull();
           this.openIfResult(ft);
+          if (this.undefMarksLive) {
+            code.i32Const(1);
+            code.globalSet(this.undefFlag("missing"));
+          }
           this.emitSlotUndef(e.type, e.loc);
           code.else_();
           code.localGet(o);

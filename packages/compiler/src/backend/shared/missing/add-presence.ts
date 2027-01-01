@@ -87,7 +87,7 @@ function addToFunction(fn: IrFunction, proof: ModuleProof): IrFunction {
 
 /** `list.map(f)`, or `list` itself where nothing changed. (Object.is, here and
  * above: a constant may be a NaN.) */
-export function mapSame<T>(list: T[], f: (item: T) => T): T[] {
+function mapSame<T>(list: T[], f: (item: T) => T): T[] {
   let out: T[] | null = null;
   list.forEach((item, i) => {
     const now = f(item);

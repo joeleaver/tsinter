@@ -36,7 +36,7 @@ const ROWS: Row[] = [
   { id: "only-the-crossing-has-the-checks-off", files: FILES, src: HEAD + THROWS + BAD + USE + END },
   { id: "and-the-baseline-tests-in-a-closure", files: FILES, src: HEAD + THROWS + BAD + CLOSURE + USE + END },
   // No other function value throws, so the baseline alone has the emitter's
-  // gate for one that may (emittedAsWhole).
+  // gate for one that may (emitterGrowth).
   { id: "and-the-test-is-all-that-a-function-value-throws", files: FILES, src: HEAD + QUIET + BAD + CLOSURE + USE + END },
 ];
 
@@ -68,7 +68,7 @@ function choose(baseline: Kind, crossed: Kind, accept = true): { kept: Made | nu
   const judged: [Made, Made][] = [];
   const more: string[] = [];
   const options = {
-    emittedAsWhole: (b: unknown, c: unknown) => { judged.push([madeOf(b), madeOf(c)]); return accept; },
+    emitterGrowth: (b: unknown, c: unknown) => { judged.push([madeOf(b), madeOf(c)]); return accept ? [] : null; },
     emitterTestsMissing: (m: unknown) => (m as { kind: Kind }).kind === "emitter's",
   } as unknown as LowerOptions;
   const lower = (name: string, kind: Kind) => (untested: boolean): LowerResult => {
