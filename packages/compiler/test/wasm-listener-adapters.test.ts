@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { ModuleBuilder, type ValType } from "../src/backend/wasm/module.js";
 import { compile } from "../src/index.js";
 import { runWasm } from "./wasm-host.js";
 
@@ -199,5 +200,72 @@ test("removeListener sibling, the OTHER direction (on-adapter -> removeListener(
   ]);
   const { stdout, stderr } = await runWasm(path);
   expect(stdout).toBe(["0", ""].join("\n"));
+  expect(stderr).toBe("");
+});
+
+test("an adapter around an adapter, put into `any`, is the function under both (GH #1467)", async () => {
+  const path = await build("adapter-of-adapter-in-any.ts", [
+    "import { EventEmitter } from 'node:events';",
+    "function check(f: any, wide: any): void {",
+    "  const set = new Set<any>(); set.add(f); set.add(wide);",
+    "  const map = new Map<any, number>(); map.set(f, 7);",
+    "  console.log(wide === f, set.size, map.get(wide));",
+    "}",
+    "const ee = new EventEmitter();",
+    "const typed = (): void => {};",
+    "const typedMid: (a: number) => void = typed;",
+    "const typedWide: (a: number, b: string) => void = typedMid;",
+    "check(typed, typedWide);",
+    "ee.on('x', typedWide);",
+    "ee.removeListener('x', typed);",
+    "const dynamic: any = (a: any) => {};",
+    "const dynamicMid = dynamic as (a: number) => void;",
+    "const dynamicWide: (a: number, b: string) => void = dynamicMid;",
+    "check(dynamic, dynamicWide);",
+    "ee.on('x', dynamicWide);",
+    "ee.removeListener('x', dynamicMid);",
+    "console.log(ee.listenerCount('x'));",
+  ]);
+  const { stdout, stderr } = await runWasm(path);
+  expect(stdout).toBe(["true 1 7", "true 1 7", "0", ""].join("\n"));
+  expect(stderr).toBe("");
+});
+
+test("closure types of equal structure are one type to the box functions, as they are to the engine (GH #1467, #647)", async () => {
+  // Two types an engine takes for one: a value of either is a value of the other.
+  const types = () => {
+    const mb = new ModuleBuilder();
+    const ref = (typeIndex: number): ValType => ({ kind: "ref", nullable: true, typeIndex });
+    const node = (key: string): number => mb.selfStructType(key, (self) => [{ storage: ref(self), mutable: true }]);
+    const root = mb.openStructType("root", []);
+    const [a, b] = [node("A"), node("B")];
+    const over = (key: string, of: number, final: boolean): number => mb.subStructType(key, [{ storage: ref(of), mutable: false }], root, final);
+    return { mb, ref, all: [a, b, over("ofA", a, true), over("ofB", b, true), over("openOfB", b, false)] };
+  };
+  const { mb, all } = types();
+  const canon = mb.canonicalTypes();
+  for (const i of all.keys()) {
+    for (const j of all.keys()) {
+      const m = types();
+      const f = m.mb.declareFunc(m.mb.funcType([m.ref(m.all[i]!)], [m.ref(m.all[j]!)]), "same");
+      m.mb.setBody(f, [], new Uint8Array([0x20, 0x00])); // local.get 0
+      expect([i, j, canon[all[i]!] === canon[all[j]!]]).toEqual([i, j, WebAssembly.validate(m.mb.emit() as Uint8Array<ArrayBuffer>)]);
+    }
+  }
+  expect(canon[all[3]!]).toBe(all[2]);
+
+  // A and B are such a pair, each a rec group of its own, and so are the
+  // closure types over them; only the one over A has an adapter.
+  const path = await build("equal-closure-types.ts", [
+    "interface A { v: number; kids: A[] }",
+    "interface B { w: number; kids: B[] }",
+    "const f = (): number => 7;",
+    "const overA: (a: A) => number = f;",
+    "const overB = (b: B): number => b.w;",
+    "const x: any = overA, y: any = overB;",
+    "console.log(typeof x, y.name, y.length, overA({ v: 1, kids: [] }), overB({ w: 2, kids: [] }));",
+  ]);
+  const { stdout, stderr } = await runWasm(path);
+  expect(stdout).toBe(["function overB 1 7 2", ""].join("\n"));
   expect(stderr).toBe("");
 });

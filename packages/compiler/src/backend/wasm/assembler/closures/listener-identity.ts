@@ -188,6 +188,7 @@ export const closuresListenerIdentityPart = {
     if (this.universalUnwrapFinalized) return;
     this.universalUnwrapFinalized = true;
     const dynAdapters = this.dynFnAdapters.size > 0;
+    this.finishDynFnBoxes(dynAdapters);
     if (this.universalUnwrapFnField !== null) {
       const c = new Code();
       c.loop();
@@ -239,6 +240,60 @@ export const closuresListenerIdentityPart = {
     }
   },
 
+  /** GH #1467: completes the box functions with the step that looks under
+   * the adapters. A box function asks only for the adapters of its OWN
+   * closure type `$clos`, usually none, and validation is what makes that
+   * enough: its parameter is a `(ref null $clos)`, so whatever the value was
+   * in the source, its type has `$clos` in its supertype chain. An
+   * adapter's chain is itself (or its env struct, then itself), then the
+   * closure struct it was made for, and closure structs have no supertype.
+   * So that closure struct IS `$clos` for the engine.
+   *
+   * "Is" means equal in structure, not in index: closPairFor interns a
+   * signature by the indices in it, and two of those can name equal types.
+   * Hence the comparison by canonicalTypes.
+   *
+   * After a hit the full walk does the rest: what was wrapped can be an
+   * adapter of any other closure type. */
+  finishDynFnBoxes(dynAdapters: boolean): void {
+    if (this.dynFnBoxBodies.length === 0) return;
+    const adaptersOf = new Map<number, Set<number>>();
+    const canon = this.fnAdapterBases.size > 0 ? this.mb.canonicalTypes() : [];
+    for (const [clos, base] of this.fnAdapterBases) {
+      const same = adaptersOf.get(canon[clos]!) ?? new Set<number>();
+      adaptersOf.set(canon[clos]!, same.add(canon[base]!));
+    }
+    for (const { idx, clos, orig, readsOrig, head, tail } of this.dynFnBoxBodies) {
+      const bases = dynAdapters || readsOrig ? [...(adaptersOf.get(canon[clos]!) ?? [])] : [];
+      const c = new Code();
+      c.w.raw(head);
+      if (readsOrig) {
+        c.localGet(0);
+        c.localSet(orig);
+      }
+      for (const base of bases) {
+        c.localGet(0);
+        c.refTest(base);
+        c.ifVoid();
+        c.localGet(0);
+        c.call(this.fnUnderFn());
+        c.localSet(orig);
+        if (dynAdapters) {
+          c.localGet(orig);
+          c.refTest(this.dyn.dynT());
+          c.ifVoid();
+          c.localGet(orig);
+          c.refCast(this.dyn.dynT());
+          c.return_();
+          c.end();
+        }
+        c.end();
+      }
+      c.w.raw(tail);
+      this.mb.setBody(idx, readsOrig || bases.length > 0 ? [EQ_REF] : [], c.bytes());
+    }
+  },
+
   /** `%w.fn.under(fn) → eqref`: what is under the adapters around a typed
    * closure: the closure the program wrote, or, when an adapter was made
    * from a dynamic function, that function's `$dyn` box. Its body is built
@@ -283,6 +338,7 @@ declare module "../../emitter.js" {
     listenerAdapterFn: (typeof closuresListenerIdentityPart)["listenerAdapterFn"];
     universalUnwrapFn: (typeof closuresListenerIdentityPart)["universalUnwrapFn"];
     finalizeListenerUnwrap: (typeof closuresListenerIdentityPart)["finalizeListenerUnwrap"];
+    finishDynFnBoxes: (typeof closuresListenerIdentityPart)["finishDynFnBoxes"];
     fnUnderFn: (typeof closuresListenerIdentityPart)["fnUnderFn"];
     emitUnwrapCascade: (typeof closuresListenerIdentityPart)["emitUnwrapCascade"];
   }

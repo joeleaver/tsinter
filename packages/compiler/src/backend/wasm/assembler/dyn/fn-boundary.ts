@@ -5,7 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, type SrcLoc, spellsRest, typeKey } from "../../../../ir/nodes.js";
 import { CONV_FNS, type ConvFn } from "../../dynb/conv-fn-members.js";
-import { DK, DYN_KIND, DYN_NUM, EQ_HEAP } from "../../dynb/layout.js";
+import { DK, DYN_KIND, DYN_NUM } from "../../dynb/layout.js";
 import { DIRECT_MAX } from "../../ic-call.js";
 import { Code } from "../../code.js";
 import { F64, I32, type ValType } from "../../module.js";
@@ -392,6 +392,7 @@ export const dynFnBoundaryPart = {
     const key = typeKey(t);
     const hit = this.dynFnBoxes.get(key);
     if (hit !== undefined) return hit;
+    if (this.universalUnwrapFinalized) throw new Error("emitter bug: a function box after the box functions were finished");
     const pair = this.closSigFor(t, loc, true, true);
     if (pair === null) return null;
     const closRef: ValType = { kind: "ref", nullable: true, typeIndex: pair.clos };
@@ -405,29 +406,23 @@ export const dynFnBoundaryPart = {
     this.mb.declareFuncRef(thunk);
     const direct = this.dynFnDirect(t, loc);
     if (direct !== null) this.mb.declareFuncRef(direct.thunk);
-    const c = new Code();
+    const head = new Code();
     // A function slot holding undefined (SEMANTICS.md S119) crosses as the
     // dynamic undefined: there is no function to box.
-    c.localGet(0);
-    this.emitIsUndefOnStack(t, c);
-    c.ifVoid();
-    c.globalGet(this.dyn.undefinedGlobal());
-    c.return_();
-    c.end();
+    head.localGet(0);
+    this.emitIsUndefOnStack(t, head);
+    head.ifVoid();
+    head.globalGet(this.dyn.undefinedGlobal());
+    head.return_();
+    head.end();
     // GH #647: a dynamic function converted to a typed signature is that
     // function under an adapter (dynFnAdapter), whatever other adapters it
     // went through since. Back in a dynamic value it is its own box again:
     // its identity, name and members, called without the adapter's checks.
+    // Which adapters to ask for is known when every body is built, so that
+    // step is put between `head` and the rest at the end (finishDynFnBoxes).
     const ORIG = 5;
-    c.localGet(0);
-    c.call(this.fnUnderFn());
-    c.localTee(ORIG);
-    c.refTest(this.dyn.dynT());
-    c.ifVoid();
-    c.localGet(ORIG);
-    c.refCast(this.dyn.dynT());
-    c.return_();
-    c.end();
+    const c = new Code();
     // GH #623: a conversion function's typed closure boxes as the conversion
     // function, whatever signature it reached: `[String, Number]` widens
     // both to one union return, `(s: string) => any = Number` to another,
@@ -466,7 +461,14 @@ export const dynFnBoundaryPart = {
       (x) => x.localGet(3),
       direct === null ? undefined : { type: direct.type, push: (x) => x.refFunc(direct.thunk) },
     );
-    this.mb.setBody(idx, [{ kind: "ref", nullable: true, typeIndex: EQ_HEAP }], c.bytes());
+    this.dynFnBoxBodies.push({
+      idx,
+      clos: pair.clos,
+      orig: ORIG,
+      readsOrig: ctors.length > 0 || this.mod.functions.some((fn) => fn.builtin !== undefined),
+      head: head.bytes(),
+      tail: c.bytes(),
+    });
     return idx;
   },
 
