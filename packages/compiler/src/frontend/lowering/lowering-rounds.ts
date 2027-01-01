@@ -38,7 +38,8 @@
  * the older lifts, for whatever good reason, would break it: a program can be
  * right only because of an older lift that nothing visibly asked for, or
  * because the types came before a lift.
- * A lift that nothing asked for is never on.
+ * A lift that nothing asked for is never on. One that a lowering of the round
+ * could not be given refuses the round (RefusalLifts.withhold).
  *
  * TO ADD A LIFT: append its name to LATER, and ask for it where the use is
  * refused (refusal-lifts.ts). Never add a round, and lower no program again from
@@ -82,7 +83,7 @@
  *
  * COST: with n later lifts asked for, a refused program takes at most n + 1
  * walks of six rounds, one that builds at most 2n: 12 and 12 lowerings for one
- * lift, 24 and 36 for three, 36 and 60 for five. A walk takes nothing over from
+ * lift, 54 and 96 for the eight there are. A walk takes nothing over from
  * another: it lowers each of its rounds itself, and stops its first one early
  * itself. Only a program that the first walk refuses pays for any of it. One
  * whose module fails after the lowering, where a later lift gave it, is built
@@ -191,6 +192,7 @@ const GETTER: Lift = "getter for a method";
 const SEARCH: Lift = "search for a dynamic value";
 const KEYS: Lift = "keys of a spread in a map slot";
 const MAP_FILL: Lift = "map result that fills a tuple";
+const MERGES: Lift = "merges and null tests beside a copy";
 /** On for a whole build, in no round (the header). */
 const LISTS: Lift = "list under a tuple type";
 
@@ -210,7 +212,7 @@ export const ROUNDS: readonly Round[] = [
 ];
 
 /** The lifts that came after the rounds. */
-export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer", KEYS, MAP_FILL, "run-time key in a record of fixed fields", "list of Sets or Maps", "loop over Sets and Maps of different types"];
+export const LATER: readonly Lift[] = [SEARCH, "type inside a NoInfer", KEYS, MAP_FILL, "run-time key in a record of fixed fields", "list of Sets or Maps", "loop over Sets and Maps of different types", MERGES];
 
 /** The lifts whose walks have no say in what a refused program says (the
  * header). */
@@ -499,6 +501,13 @@ function refusalOf(first: () => LowerResult, others: readonly (() => LowerResult
   return said;
 }
 
+/** `lowered`, or its refusal where a lift it was made with withholds it
+ * (RefusalLifts.withhold). */
+function unlessWithheld(lowered: LowerResult, settings: RoundSettings): LowerResult {
+  const { withheld } = settings.refusalLifts;
+  return withheld === null || lowered.module === null ? lowered : { ...lowered, module: null, diagnostics: [...withheld] };
+}
+
 /** The program as its walks lower it, from LowerOptions.fromRound on. `lower`
  * lowers it afresh with all its choices, and gives a null module for a refused
  * one. `refusalsStand`: is a refusal in its code one of the build (no
@@ -522,12 +531,13 @@ export function lowerInRounds(
   const tried = tryWalks(ROUNDS, LATER.slice(0, options.laterLifts), options.fromRound ?? 1, (on, mayStop) => {
     const settings = settingsOf(on, InstanceCount.unbounded());
     if (mayStop) settings.ownModules.mayStop = refusalsStand;
-    let result: LowerResult;
+    let lowered: LowerResult;
     try {
-      result = lower(settings);
+      lowered = lower(settings);
     } finally {
       if (lists !== undefined && settings.refusalLifts.asked.has(LISTS)) lists.asked = true;
     }
+    const result = unlessWithheld(lowered, settings);
     if (result.module !== null) roundOf.set(result.module, { on, instances: settings.instanceCount });
     return { result, asked: new Set<Switch>([...settings.refusalLifts.asked, ...(settings.ownModules.found ? [OWN_TYPES] as const : [])]) };
   }, options.dynamic === true);
@@ -535,5 +545,10 @@ export function lowerInRounds(
   // Without it, every round is refused, and none has run again for what to say.
   if (built === null) return tried.refusal();
   const { on, instances } = roundOf.get(built.module!)!;
-  return corrected(options, built, instances, (count) => lower(settingsOf(on, count, true)));
+  // What the lowering with the corrections asks for is not heard: it is the same
+  // round. What it withholds is: it stands for the first only if it builds.
+  return corrected(options, built, instances, (count) => {
+    const settings = settingsOf(on, count, true);
+    return unlessWithheld(lower(settings), settings);
+  });
 }

@@ -4,7 +4,7 @@
  * writer takes what it encodes and adds one section to the module. */
 import type { ByteWriter } from "./bytes.js";
 import type { AttachedEngine, FuncDecl, TypeEntry } from "./module-types.js";
-import { valTypeKey, writeStorage, writeValType, type ValType } from "./valtypes.js";
+import { valTypeKey, writeStorage, writeValType, type StorageType, type ValType } from "./valtypes.js";
 
 function writeComptype(s: ByteWriter, t: TypeEntry): void {
   if (t.kind === "func") {
@@ -61,6 +61,33 @@ export function writeTypeSection(w: ByteWriter, types: readonly TypeEntry[], rec
       }
     }
   });
+}
+
+/** For each type the first one that is the same type to an engine: rec
+ * groups are equal when their members are, a reference inside the group
+ * counted from its start and one to an earlier type by what THAT is equal
+ * to. Interning can't tell: its keys hold our own indices. */
+export function canonicalTypes(types: readonly TypeEntry[], recStarts: ReadonlyMap<number, number>): number[] {
+  const canon: number[] = [];
+  const groups = new Map<string, number>();
+  for (let start = 0; start < types.length; ) {
+    const size = recStarts.get(start) ?? 1;
+    const ref = (t: number): string => (t < 0 ? `abs${t}` : t >= start ? `+${t - start}` : `${canon[t]!}`);
+    const storage = (s: StorageType): string =>
+      typeof s === "string" ? s : s.kind === "ref" ? `ref${s.nullable ? "?" : ""}${ref(s.typeIndex)}` : s.kind;
+    const shape = (t: TypeEntry): string =>
+      t.kind === "func" ? `${t.params.map(storage).join()}->${t.results.map(storage).join()}`
+      : (t.kind === "array" ? [{ storage: t.elem, mutable: t.mutable }] : t.fields).map((f) => `${storage(f.storage)}${f.mutable ? "!" : ""}`).join();
+    const key = types
+      .slice(start, start + size)
+      .map((t) => `${t.kind}<${t.sub?.supers.map(ref).join() ?? ""}${t.sub?.final === false ? " open" : ""}>${shape(t)}`)
+      .join(";");
+    const first = groups.get(key) ?? start;
+    groups.set(key, first);
+    for (let k = 0; k < size; k++) canon.push(first + k);
+    start += size;
+  }
+  return canon;
 }
 
 /** The code section (id 10): each defined function's body, or the attached
