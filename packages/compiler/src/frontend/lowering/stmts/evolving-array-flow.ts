@@ -145,6 +145,8 @@ function argumentFlow(L: Lowerer, call: ts.CallExpression | ts.NewExpression, e:
   const decl = sig ? L.checker.signatureDeclaration(sig) : undefined;
   if (decl === undefined || !isExactImplementation(decl)) return false;
   const idx = (call.arguments ?? []).findIndex((a) => a === e);
+  // (After a spread the position is not the parameter's.)
+  if ((call.arguments ?? []).slice(0, idx).some((a) => ts.isSpreadElement(a))) return false;
   const param = decl.parameters[idx];
   if (param === undefined || param.dotDotDotToken || param.type === undefined) return false;
   const pt = L.checker.getTypeAtLocation(param.type);

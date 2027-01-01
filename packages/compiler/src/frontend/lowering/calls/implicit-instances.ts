@@ -235,13 +235,16 @@ import { iterableParamSymbolsOf, iterableSlotBinding, refuseIterableFnValue } fr
   export function implicitCallInstance(L: Lowerer, call: ts.CallExpression, info: GenericFnInfo): GenericInstance {
     const shapes: ParamShape[] = [];
     const argTypes = new Map<ts.Symbol, ts.Type>();
+    // From the first spread on, an argument's index is not its parameter's:
+    // those parameters bind no type.
+    const spreadAt = call.arguments.findIndex((a) => ts.isSpreadElement(a));
     info.decl.parameters.forEach((param, i) => {
       const sym = info.implicitParams![i];
       if (!sym) {
         shapes.push(L.paramShape(param));
         return;
       }
-      const arg = call.arguments[i];
+      const arg = call.arguments[spreadAt >= 0 ? Math.min(i, spreadAt) : i];
       if (defaultedImplicit(param)) {
         // Only an argument whose own type maps to a record binds; an omitted
         // or possibly-undefined one keeps the declared shape (its default).
@@ -261,12 +264,13 @@ import { iterableParamSymbolsOf, iterableSlotBinding, refuseIterableFnValue } fr
             if (!(e instanceof PoisonError)) throw e;
           }
         }
-        if (arg === undefined) {
+        if (arg === undefined || ts.isSpreadElement(arg)) {
+          // An item of a spread: the dynamic slot holds it as it is.
           // Omitted: the default `{}` is a fresh object of the body's own —
           // the dynamic slot holds it, so the body may add keys to it as
           // Node does (`opts.seen = 1`).
           shapes.push({ type: DYN, mode: "omittable", bodyType: DYN });
-        } else if (!ts.isSpreadElement(arg) && (isDynNode(L, arg) || dynLocalArg(L, arg))) {
+        } else if (isDynNode(L, arg) || dynLocalArg(L, arg)) {
           // A dynamic argument (a JavaScript module's object literal on the
           // checked-dynamic tree — fast-string-truncated-width's own
           // NO_TRUNCATION): the slot holds that object itself.
