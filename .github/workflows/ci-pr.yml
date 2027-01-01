@@ -102,7 +102,7 @@ jobs:
   # also runs every wasm-install-part*.test.ts. Those check that each builder's
   # parts are installed on its prototype, so a PR that adds a part without
   # registering it breaks them without editing them (#452 reached develop so).
-  # Plus, on every PR, the diagnostics corpus (tests/harness/diagnostics.test.ts,
+  # Plus, whenever this job runs, the diagnostics corpus (tests/harness/diagnostics.test.ts,
   # about 20 s): every tests/diagnostics program must refuse with its
   # snapshotted named diagnostics, and almost any compiler change can move one
   # without touching the test file (#628 broke three rows on develop so).
