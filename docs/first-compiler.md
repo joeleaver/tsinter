@@ -246,3 +246,6 @@ crash, and keeps every other row as it was. The whole tables keep a full sweep
 (`pnpm narrowing gate`) on `develop`: weekly and after a merge that moves rows,
 run by the master session on nico until a scheduled workflow does it. Details:
 [tests/narrowing/README.md](../tests/narrowing/README.md).
+
+**Deleted notes.** Comments in the old code still name `docs/root-causes.md`, `docs/cloud-env-probe.md` and
+`docs/design/tier-floor-history.md`. Read them at commit `9c730055d`: `git show 9c730055d:<path>`.

@@ -38,9 +38,8 @@ Details and the check tiers: [docs/ci.md](./docs/ci.md). In short:
 
 - Every change is a reviewed PR into `develop`, merged when its `PR tier` check is green. Nobody pushes
   to `develop` or `main`.
-- A PR tests what it changes. No full suite, sweep or survey per PR.
-- Each push to `develop` runs the full suite (`Landing tier`). Red: the merge is reverted at once, by
-  PR.
+- The old compiler's tests run only when its own code changes, then on the PR and in full once merged
+  (`Landing tier`). Red: the merge is reverted at once, by PR.
 - `main` is fast-forwarded to a `develop` commit whose landing run passed.
 
 Bugs are GitHub issues on `joeleaver/tsinter` (always `gh -R joeleaver/tsinter`). They are public: no

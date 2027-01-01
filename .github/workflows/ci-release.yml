@@ -1,11 +1,12 @@
-# Tier 3 of 3: per release (AGENTS.md "How work lands" has the table).
+# Per release (docs/ci.md has the table).
 #
 # The other platforms: the Windows CLI smoke (`--backend wasm` builds a
 # module that runs; the native default refuses by name, N4 design D1). It
-# runs on every promotion (a push to main), nightly on the default branch,
-# and on demand; release.yml publishes only a main commit this workflow
-# passed on. A PR that edits this tier's own files runs it too, so a change
-# to it is exercised before it lands.
+# runs on every promotion (a push to main) that changes the old compiler, and
+# on demand; release.yml publishes only a main commit this workflow passed
+# on. A promotion without such a change gets no run, so nothing is published
+# from it. A PR that edits this tier's own files runs it too, so a change to
+# it is exercised before it lands.
 #
 # macOS is not a supported host until the wasm-native runner's host is ported
 # to darwin (GH #83, deferred), so this tier runs no macOS jobs. GH #83 lists
@@ -17,8 +18,23 @@ name: Release checks
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: "23 5 * * *"
+    # The same files as .github/scripts/old-compiler-changed.sh.
+    paths:
+      - packages/cli/**
+      - packages/compiler/**
+      - packages/runtime/**
+      - tests/**
+      - scripts/**
+      - tools/**
+      - .github/actions/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - tsconfig.base.json
+      - vitest.config.ts
+      - eslint.config.mjs
+      - .node-version
+      - "!**/*.md"
   workflow_dispatch:
   pull_request:
     paths:

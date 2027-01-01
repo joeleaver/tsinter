@@ -42,6 +42,23 @@ read it when you design a part, not every time).
    refused just because nobody thought of it. TypeScript's own list of syntax kinds and its conformance
    tests are the checklist. The code must name every kind, so that a missing one doesn't compile.
 
+## Tests
+
+The old compiler had 557 test files and a 50-minute run, and real programs still broke. So:
+
+1. **Test what comes out, not how.** A test is a TypeScript program whose output must equal Node's, or one
+   that must be refused under a named rule. Steps inside the compiler get no tests of their own.
+2. **Few programs, each covering a lot.** Extend one before adding one. Not one compile per case.
+3. **Node's answers are recorded,** and made again only when the program or Node's version changes.
+4. **Time limits:** 2 minutes per PR, 5 per landing. Over it, make it faster or take tests out; never
+   raise the limit without Joe.
+5. **Never pin a mistake.** No test expects an answer that differs from Node's, unless `SEMANTICS.md` or a
+   written refusal rule says so.
+6. **Big checks run once per finished part,** not per merge: TypeScript's conformance tests, test262, the
+   old corpus (`tests/corpus`), real games. The result goes in the PR.
+7. **A fixed bug gets no test by default.** First make it impossible; add a test only if it could come back
+   unnoticed and really hurt.
+
 ## Docs
 
 - This file and AGENTS.md together stay under 8 KB. Add a line, remove a line.

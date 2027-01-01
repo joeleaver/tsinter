@@ -1,8 +1,8 @@
 name: Release
 
-# A release ships only a main commit the release tier passed on (AGENTS.md
-# "How work lands"). Promotion pushes main; "Release checks"
-# (ci-release.yml) runs on that commit; this workflow starts when that run
+# A release ships only a main commit the release tier passed on
+# (docs/ci.md). Promotion pushes main; "Release checks" (ci-release.yml) runs
+# on that commit if it changes the old compiler, which a version bump does; this workflow starts when that run
 # completes and goes on only if it succeeded. Like every workflow_run
 # workflow, GitHub runs this file as it is on the default branch (develop),
 # with GITHUB_SHA at that branch's tip, so every job below checks out and

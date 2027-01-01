@@ -1,11 +1,10 @@
-# Tier 2 of 3: every landing (AGENTS.md "How work lands" has the table).
+# Every landing (docs/ci.md has the table).
 #
-# The full suite on Linux, the primary platform, the same `vitest run` that
-# nico's gate.sh runs as its f-full stage, on the same toolchain
-# (scripts/cloud-setup.sh). It runs on every push to `develop`, and on every
-# PR into `main` (the hotfix path, which skips develop). Its "Landing tier"
-# check is what main's branch protection requires: promotion can only
-# fast-forward main to a commit this workflow passed on.
+# The old compiler's full suite on Linux. It runs only when the old compiler
+# differs from `main`, whose tree has passed it, so a landing that leaves the
+# old compiler alone takes seconds. The "Landing tier" check is what main's
+# branch protection requires: promotion can only fast-forward main to a
+# commit this workflow passed on.
 #
 # This tier lives in its own workflow file on purpose: a job skipped by an
 # `if:` still reports a check run (conclusion "skipped"), and branch
@@ -50,8 +49,30 @@ env:
   CASE_SHARDED: "tests/harness/coverage.test.ts tests/harness/npm.test.ts tests/harness/server.test.ts tests/harness/wasm-differential.test.ts tests/harness/wasmnative-differential.test.ts"
 
 jobs:
+  # Compared with main, not with the previous push: while a red merge is still
+  # on develop, the next landing differs from main and runs the suite, and the
+  # revert that restores main's tree doesn't.
+  scope:
+    name: what changed since main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      old: ${{ steps.asked.outputs.old || steps.old.outputs.old }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: asked
+        if: github.event_name == 'workflow_dispatch'
+        run: echo "old=true" >> "$GITHUB_OUTPUT"
+      - id: old
+        if: github.event_name != 'workflow_dispatch'
+        run: |
+          git fetch --depth=1 origin refs/heads/main
+          .github/scripts/old-compiler-changed.sh FETCH_HEAD
+
   suite:
     name: full suite (linux, ${{ matrix.shard }}/3)
+    needs: [scope]
+    if: needs.scope.outputs.old == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -83,10 +104,17 @@ jobs:
     # "Landing tier" is what lets a commit onto main, so a run started by hand
     # on any other branch must not report it: that commit never landed.
     name: ${{ (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/develop') && 'Landing tier' || 'Full run' }}
-    needs: [suite]
+    needs: [scope, suite]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Full Linux suite green
+      # A skipped suite counts only when the scope job itself said that the old
+      # compiler is the same as on main.
+      - name: Full Linux suite green, or nothing to test
         run: |
-          test "${{ needs.suite.result }}" = success
+          test "${{ needs.scope.result }}" = success
+          case "${{ needs.scope.outputs.old }}" in
+            true) test "${{ needs.suite.result }}" = success ;;
+            false) test "${{ needs.suite.result }}" = skipped ;;
+            *) exit 1 ;;
+          esac
