@@ -1,10 +1,8 @@
-# Tier 1 of 3: every pull request (AGENTS.md "How work lands" has the table).
+# Every pull request (docs/ci.md has the table).
 #
-# Fast, because a PR merges into `develop` on this tier alone: lint, the type
-# check, the order-parity baseline keys, the wasm census, and the test files
-# the PR itself adds or changes. The full Linux suite runs once per landing
-# (ci-landing.yml); Windows runs per release (ci-release.yml). macOS is
-# unsupported until its port (GH #83).
+# Every PR gets the docs check, which takes seconds. The old compiler's checks (lint, the type check,
+# the order-parity baseline keys, the wasm census, the PR's own test files) run only when the PR
+# changes the old compiler: its fixes are paused, so that is rare.
 name: PR checks
 
 # Every PR, whatever its base: into develop (the normal path), into main (the
@@ -26,8 +24,25 @@ env:
   SCRIPTC_TEST_WORKERS: "4"
 
 jobs:
+  scope:
+    name: docs + what changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      old: ${{ steps.old.outputs.old }}
+    steps:
+      # HEAD is GitHub's merge of the PR into its base; HEAD^1 is that base.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: old
+        run: .github/scripts/old-compiler-changed.sh HEAD^1
+      - run: node .github/scripts/check-docs.mjs
+
   static:
     name: lint + tsc
+    needs: [scope]
+    if: needs.scope.outputs.old == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -51,6 +66,8 @@ jobs:
   # runs the same file without it.
   census:
     name: wasm census (slice ${{ matrix.shard }}/3)
+    needs: [scope]
+    if: needs.scope.outputs.old == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -75,12 +92,14 @@ jobs:
   # also runs every wasm-install-part*.test.ts. Those check that each builder's
   # parts are installed on its prototype, so a PR that adds a part without
   # registering it breaks them without editing them (#452 reached develop so).
-  # Plus, on every PR, the diagnostics corpus (tests/harness/diagnostics.test.ts,
+  # Plus, whenever this job runs, the diagnostics corpus (tests/harness/diagnostics.test.ts,
   # about 20 s): every tests/diagnostics program must refuse with its
   # snapshotted named diagnostics, and almost any compiler change can move one
   # without touching the test file (#628 broke three rows on develop so).
   changed:
     name: the PR's own test files + diagnostics corpus
+    needs: [scope]
+    if: needs.scope.outputs.old == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -104,7 +123,7 @@ jobs:
               exit 1
             fi
           fi
-          # Always run, whatever the PR changes (see the job's comment).
+          # Always run in this job (see the job's comment).
           echo tests/harness/diagnostics.test.ts > "$RUNNER_TEMP/always-tests.txt"
           if [ ! -f tests/harness/diagnostics.test.ts ]; then
             echo "tests/harness/diagnostics.test.ts is gone: update this job to name the diagnostics corpus test." >&2
@@ -119,22 +138,34 @@ jobs:
           else
             echo "No part-registry tests: the PR touches none of packages/compiler/src/backend/wasm/, the lowerer, partial-class/."
           fi
-          echo "Run on every PR: the diagnostics corpus, tests/harness/diagnostics.test.ts."
+          echo "Always run here: the diagnostics corpus, tests/harness/diagnostics.test.ts."
       - uses: ./.github/actions/linux-toolchain
         with:
           openssl: "true"
       - name: Run them
         run: xargs -a "$RUNNER_TEMP/changed-tests.txt" pnpm exec vitest run
 
-  # The one check a PR needs green to merge into develop.
+  # The one check develop requires. A skipped job counts only when the scope
+  # job itself said that the old compiler did not change.
+  #
+  # A PR on top of another PR's branch is compared with that branch, so it must
+  # not report "PR tier": nothing reruns when its base changes to develop, and
+  # the lower PR's changes would land untested. It gets "Stacked PR" instead;
+  # after the base changes, push to it or close and reopen it.
   pr:
-    name: PR tier
-    needs: [static, census, changed]
+    name: ${{ (github.base_ref == 'develop' || github.base_ref == 'main') && 'PR tier' || 'Stacked PR' }}
+    needs: [scope, static, census, changed]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Every PR check green
         run: |
-          test "${{ needs.static.result }}" = success
-          test "${{ needs.census.result }}" = success
-          test "${{ needs.changed.result }}" = success
+          test "${{ needs.scope.result }}" = success
+          case "${{ needs.scope.outputs.old }}" in
+            true) want=success ;;
+            false) want=skipped ;;
+            *) exit 1 ;;
+          esac
+          test "${{ needs.static.result }}" = "$want"
+          test "${{ needs.census.result }}" = "$want"
+          test "${{ needs.changed.result }}" = "$want"
