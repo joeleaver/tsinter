@@ -2,22 +2,19 @@
 
 **TypeScript, sintered into WebAssembly.**
 
-tsinter is a tiered TypeScript → WebAssembly compiler. Fully-typed code is
-compiled ahead-of-time to compact [WasmGC](https://github.com/WebAssembly/gc)
-modules with near-native performance; code the static tier cannot lower will
-fall back to an embedded interpreter tier so that *everything runs* and typing
-is a performance upgrade, not an entry requirement.
+tsinter compiles ordinary TypeScript to compact
+[WasmGC](https://github.com/WebAssembly/gc) modules. What it compiles behaves
+byte for byte like Node; what it can't compile it refuses with a named error.
 
 **The goal is a compiler that itself runs inside WebAssembly**: TypeScript in,
-wasm out, without leaving wasm. That is not built yet. Today the compiler runs
-on Node and starts TypeScript 7's type checker, a native program; lowering and
-the WasmGC backend are TypeScript and need no native tools. See
-[the roadmap](docs/roadmap.md#24-the-compiler-runs-inside-webassembly).
+wasm out, without leaving wasm. That is not built yet.
 
-> **Status: pre-alpha.** The WasmGC backend builds nearly all of the
-> differential test corpus and matches Node on it, but large real-world
-> projects don't build yet. What it cannot compile it refuses with a named
-> diagnostic.
+> **Status: pre-alpha, and being rebuilt.** The compiler in this repository
+> matches Node on nearly all of our test programs, but it is far too slow on
+> large programs, and no large real-world project runs yet. We are building a
+> new foundation: each step done once, strongly typed programs first. See the
+> [roadmap](docs/roadmap.md) and
+> [what we learned from the first compiler](docs/first-compiler.md).
 
 ## Why
 
@@ -37,7 +34,7 @@ tsinter's bet: **real tsc in front, a typed IR in the middle, WasmGC out the
 back** — and where the static tier must refuse a construct, it refuses with a
 named diagnostic instead of silently meaning something different.
 
-## Architecture
+## Architecture (the current compiler)
 
 ```
 TypeScript source

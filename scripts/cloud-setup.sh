@@ -5,7 +5,7 @@
 #   bash scripts/cloud-setup.sh            # Node + pnpm deps + build + clang 21
 #   source "${TSINTER_TOOLS:-/opt/tsinter-tools}/env.sh"   # then, in every shell
 #
-# What it installs, and why each source (see docs/cloud-env-probe.md):
+# What it installs, and why each source (see docs/cloud-env-probe.md at commit 9c730055d):
 #   - Node v24.18.1 (the oracle) from the nodejs.org tarball, checked against
 #     SHASUMS256.txt. The image's own node (v22) and /opt/node24 (v24.22.1) are
 #     the wrong versions, so PATH must put this one first.

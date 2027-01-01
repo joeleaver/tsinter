@@ -2,7 +2,7 @@
  *
  * A few rows exercise Node behaviour that exists only when the machine has
  * IPv6, or when `localhost` resolves to both 127.0.0.1 and ::1. A container
- * without IPv6 (docs/cloud-env-probe.md) changes Node's own answer for those
+ * without IPv6 (docs/cloud-env-probe.md at commit 9c730055d) changes Node's own answer for those
  * rows, so they cannot pass there however correct tsinter is. Such a row
  * skips with the reason below, and only when the probe shows the capability
  * is absent. A machine that has it runs the row and its assertions unchanged.

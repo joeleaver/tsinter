@@ -487,7 +487,7 @@ export const libcallEventsMaxListenersPart = {
     // An if/else-if CHAIN, every `openIf` here TRACKED (this.openIf/
     // this.close, not the raw Code methods) — emitUnwind()'s branch-to-
     // try-handler computes its relative depth off `this.fn.depth`, and
-    // 1648's own bug (docs/design/tier-floor-history.md, the rider's note) was exactly a
+    // 1648's own bug (docs/design/tier-floor-history.md at commit 9c730055d, the rider's note) was exactly a
     // raw open left untracked. Five opens, five closes, LIFO at the end.
     code.localGet(dynLocal);
     code.structGet(dynT, DYN_KIND);
