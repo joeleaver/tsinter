@@ -29,7 +29,8 @@ A *pass* walks the whole program and generates code. When a pass learned somethi
 place should have known, it started again: 7 to 8 passes for one result. If any place was then
 refused, the whole program was lowered again with other settings, because many choices were switches
 for the whole program instead of decisions at one place. Passes also got slower during a run, from
-13 to about 95 seconds; the cause wasn't known when this was written.
+13 to about 95 seconds. Nothing piled up: each later setting made every pass do more. Some passes
+generated about 2,690 functions again because one or two had changed.
 
 ### 2. A safety rule turned into a structure
 
@@ -94,7 +95,8 @@ describe contracts that stay. The notes remain as long as the old code cites the
 
 ## Appendix: working on the old compiler
 
-Fixes are paused. This is for reverts, and for work Joe has asked for.
+Fixes are paused. This is for reverts, and for work Joe has asked for. Don't add native programs or
+child processes to the `--backend wasm` path.
 
 ### Lanes and tests
 
@@ -106,8 +108,8 @@ pnpm vitest run <file>                           # one test file (the path befor
 
 **On Joe's machine (beastie), no tests run at all**, not even one file, and no
 compiled test programs: run them on a test host with
-`/home/joe/dev/tsinter-tools/heavy.sh <worktree> -- <command>`. Only editing,
-git, and one build, typecheck or lint at a time stay there. If no host is free,
+`/home/joe/dev/tsinter-tools/heavy.sh <worktree> -- <command>`. Only editing, git
+and one build at a time stay there; lint and typecheck go to a test host too. If no host is free,
 the run waits. `tests/harness/local-guard.mjs` refuses vitest there.
 
 While iterating, run only the test files for what you changed. What has to pass

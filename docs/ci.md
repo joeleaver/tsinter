@@ -123,3 +123,12 @@ So a red in a tier reproduces on nico with the matching stage or the failing
 file. Use nico for what CI doesn't give you quickly: iterating on your own
 rows, bisecting a red `develop`, and a PR's own measurement (above). The
 survey and real-app runs are in no tier and never run per PR.
+
+## Also
+
+- The narrowing tables get a full sweep (`pnpm narrowing gate`) on `develop` weekly and after a merge
+  that moves rows, run by the master session: see "The narrowing tables" in
+  [first-compiler.md](./first-compiler.md). While the old compiler doesn't change, there is nothing to
+  sweep.
+- `release.yml` publishes only from the upstream `vercel-labs/scriptc` repository; on this fork its
+  jobs are skipped.

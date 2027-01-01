@@ -20,13 +20,15 @@ Each one answers a mistake we made ([docs/first-compiler.md](./docs/first-compil
 read it when you design a part, not every time).
 
 1. **Nothing starts again.** No second try after a refusal, no switch for the whole program. A missing
-   fact belongs in an earlier step. A counter checks that every function is generated once.
-2. **Compile time is a feature.** A large program has a time limit, checked at every landing. Over the
-   limit is red, like a wrong answer.
+   fact belongs in an earlier step. The foundation must include a counter that
+   fails the build when a function is generated twice (not built yet).
+2. **Compile time is a feature.** The foundation must include a time limit for a large program,
+   checked at every landing (not built yet). Over the limit is red, like a wrong answer.
 3. **One table converts values.** No construct converts between representations on its own.
-4. **Second mistake with the same cause: stop.** No third patch. Write down the cause and change the
+4. **Second mistake with the same cause: stop patching it.** No third patch. Write down the cause and change the
    design, even if that holds up other work.
-5. **No special cases to get something through.** If a rule of ours forces one, take the rule to Joe.
+5. **No special cases.** No code that exists only so that one program, test or call site passes. If a
+   rule of ours forces one, stop and report it; the master takes the rule to Joe.
 6. **Real programs are the measure.** Playweft's library and a real game are compiled from as early as
    possible; small tests only guard what works.
 7. **Show the cost.** A PR that adds a step over the whole program says what it costs in time and

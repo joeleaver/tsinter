@@ -22,7 +22,8 @@ Source files stay under 700 lines; lint fails at 750. Split by responsibility.
 
 ## Where things live
 
-- `packages/compiler`: the old compiler (frontend, typed IR, WasmGC backend)
+- `packages/compiler`: the old compiler (frontend, typed IR, WasmGC backend). Before changing it, read
+  the appendix of [docs/first-compiler.md](./docs/first-compiler.md#appendix-working-on-the-old-compiler)
 - `packages/runtime`: the C that native builds link, and the headers
 - `packages/cli`: `tsinter build | run | coverage`
 - `tests/`: the corpus, diagnostics snapshots, the harness
