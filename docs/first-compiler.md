@@ -19,7 +19,7 @@ mistake kept turning up the next. On 2026-12-31 Joe stopped further fixes and ch
 | The ten most popular Node-runnable TypeScript projects that ran | 0 of 10 |
 | Merged pull requests, December 3 to 31 | 442, of which 22 reverts |
 | Open issues | 375 on December 17, 760 on December 31 |
-| One large real program | 70 minutes: lowered 15 times, 106 passes, the first 14 results thrown away |
+| One large real program | 70 minutes: lowered 15 times, at least 106 passes, the first 14 results thrown away |
 
 ## What went wrong
 
@@ -28,8 +28,8 @@ mistake kept turning up the next. On 2026-12-31 Joe stopped further fixes and ch
 A *pass* walks the whole program and generates code. When a pass learned something that an earlier
 place should have known, it started again: 7 to 8 passes for one result. If any place was then
 refused, the whole program was lowered again with other settings, because many choices were switches
-for the whole program instead of decisions at one place. Passes also got slower during a run, from
-13 to about 95 seconds. Nothing piled up: each later setting made every pass do more. Some passes
+for the whole program instead of decisions at one place. The later settings were also several times
+as expensive as the first ones. Nothing piled up over time; why they cost so much was never found. Some passes
 generated about 2,690 functions again because one or two had changed.
 
 ### 2. A safety rule turned into a structure
