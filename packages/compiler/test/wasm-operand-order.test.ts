@@ -157,7 +157,47 @@ w.setDefaultEncoding(stop());
 w.end("c", stop());`, STREAM), skips: ["stop()"] },
 ];
 
+const STRINGS: Row[] = [
+  row("S01 split keeps the separator before the limit changes it", `let sep = ",";
+const limit = (): number => { sep = "b"; return 2; };
+console.log("a,b".split(sep, limit()), sep);`),
+  row("S02 split keeps the receiver before looking up the separator", `const separators = [","];
+let s = "a,b";
+const pick = (): number => { s = "q"; return 0; };
+console.log(s.split(separators[pick()]!), s);`),
+  row("S03 at reads the receiver before its relative index", `let s = "abc";
+const index = (): number => { s = "xyz"; return -2; };
+console.log(s.at(index()), s);`),
+  row("S04 string indexing reads the receiver before the key", `let s = "abc";
+const index = (): number => { s = "xyz"; return 1; };
+console.log(s[index()], s);`),
+  row("S05 replace keeps the receiver and pattern before getting the function", `let s = "aba";
+let pattern = /a/;
+const replacer = () => { s = "zaz"; pattern = /z/; return (m: string) => "<" + m + ">"; };
+console.log(s.replace(pattern, replacer()), s);`),
+  row("S06 split reads its receiver before a limit changes it", `let s = "a,b";
+const limit = (): number => { s = "new"; return 1; };
+console.log(s.split(",", limit()), s);`),
+  row("S07 split keeps an absent separator after an effectful lookup", `let s = "a,b";
+const separators: string[] = [];
+const pick = (): number => { s = "new"; return 0; };
+console.log(s.split(separators[pick()]!), s);`),
+  row("S08 replace keeps the pattern even with a fixed receiver", `let pattern = /a/;
+const next = () => { pattern = /b/; return (m: string) => m.toUpperCase(); };
+console.log("aba".replace(pattern, next()));`),
+  row("S09 a position argument changes the search text", `let find = "bc";
+const pos = (): number => { find = "yz"; return 1; };
+console.log("abc".startsWith(find, pos()));`),
+  row("S10 a position argument changes the last search text", `let find = "bc";
+const pos = (): number => { find = "yz"; return 1; };
+console.log("abc".lastIndexOf(find, pos()));`),
+  row("S11 a length argument changes the starting offset", `let start = 1;
+const len = (): number => { start = 0; return 2; };
+console.log("abc".substr(start, len()));`),
+];
+
 defineRows("emit evaluates its receiver first", EMIT);
+defineRows("a string operation reads its operands in order", STRINGS);
 defineRows("an element write evaluates its receiver before its key", WRITES);
 defineRows("a base class's fields run before its parameters' defaults", CONSTRUCTORS);
 defineRows("fs.promises validates a mode after its operands", MODES);

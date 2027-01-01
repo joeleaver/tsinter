@@ -35,6 +35,7 @@ import { checkedDynKeyGet, inheritedKeyReadHelper } from "./keyed-reads.js";
 import { armKeyedRead } from "../dyn-arm-keyed.js";
 import { arrayUnionAt, arrayUnionGet, arrayUnionLength } from "./array-union.js";
 import { bindOnce } from "./operands.js";
+import { heldFirst } from "./operand-hold.js";
 import { lowerDynChainTail } from "./dyn-chain.js";
 import { chainTailClaimed, chainPending } from "./optional-chain.js";
 import { asDynOperand } from "./unary.js";
@@ -435,7 +436,16 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
           // names no element — `undefined`, charAt's "" is its own.
           const wholeLit = index.kind === "numLit" && Number.isInteger(index.value);
           const fromLength = isLengthConstant(index);
-          return bindOnce(L, rawRecv, locOf(expr), (r) => bindOnce(L, index, locOf(expr), (i) => { const recv = undefIndexRecv(L, r, index.kind === "numLit" || fromLength ? index : i, locOf(expr)); return ({ kind: "strIntrinsic", method: "charAt", receiver: recv, args: [i], undefOob: wholeLit ? "at" : "index", ...(fromLength && { wholeIndex: index }), type: STRING, loc: locOf(expr) }); }));
+          const loc = locOf(expr);
+          return heldFirst(L, rawRecv, [index], "%string", loc, (r) =>
+            bindOnce(L, index, loc, (i) => {
+              const recv = undefIndexRecv(L, r, index.kind === "numLit" || fromLength ? index : i, loc);
+              return {
+                kind: "strIntrinsic", method: "charAt", receiver: recv, args: [i],
+                undefOob: wholeLit ? "at" : "index", ...(fromLength && { wholeIndex: index }), type: STRING, loc,
+              };
+            }),
+          );
         }
         L.unsupported(
           "SC1090",
