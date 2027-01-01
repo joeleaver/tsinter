@@ -396,7 +396,8 @@ export const promiseAllPart = {
       c.i32Eq();
       c.ifResult(values.elemVal);
       // { status: "rejected", reason }
-      this.emitNewRuntimeRecord(c, recs.rShape, RR, ["status", "reason"]);
+      c.structNewDefault(recs.rStruct);
+      c.localSet(RR);
       c.localGet(RR);
       this.pushStrLitInto(c, "rejected");
       c.structSet(recs.rStruct, recs.rStatus);
@@ -408,7 +409,8 @@ export const promiseAllPart = {
       c.structNew(recs.rArm);
       c.else_();
       // { status: "fulfilled", value }
-      this.emitNewRuntimeRecord(c, recs.fShape, RF, ["status", "value"]);
+      c.structNewDefault(recs.fStruct);
+      c.localSet(RF);
       c.localGet(RF);
       this.pushStrLitInto(c, "fulfilled");
       c.structSet(recs.fStruct, recs.fStatus);
@@ -510,7 +512,6 @@ export const promiseAllPart = {
         key: `${elem.unionId}`,
         recs: {
           fTag, rTag, fArm, rArm, valueT,
-          fShape: fT.shapeId, rShape: rT.shapeId,
           fStruct: fInfo.struct, fStatus: fInfo.fieldIndex.get("status")!, fValue: fInfo.fieldIndex.get("value")!,
           rStruct: rInfo.struct, rStatus: rInfo.fieldIndex.get("status")!, rReason: rInfo.fieldIndex.get("reason")!,
         },

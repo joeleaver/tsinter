@@ -626,26 +626,6 @@ const later = async (): Promise<number> => { await null; o.n = 6; return 2; };
 const wait = async (): Promise<void> => { r.f(o, await later()); };
 void wait();`,
   },
-  // Whether the source lacks a key is asked when the late copy is made
-  // (GH #1421): once with the key gone by then, once with it added.
-  {
-    id: "late-copy-of-a-record-that-can-lack-a-key",
-    src: `type S = { n: number; s: string };
-type T = { n: number; s: string | number };
-const lack = JSON.parse('{"s":"x"}') as S;
-const o: S = { n: 1, s: "a" };
-class R {
-  has(p: T, k: number): void { console.log("n" in p, p.n, k); }
-  part(p: { b: T }, k: number): void { console.log("n" in p.b, p.b.n, k); }
-}
-const r = new R();
-const run = (g: () => void): number => { g(); return 1; };
-r.has(o, (o.n = 9));
-const b = { b: o };
-r.part(b, run(() => { b.b = lack; }));
-r.has(lack, 0);
-r.has(lack, (lack.n = 4));`,
-  },
   // Each copy could stop on what the later argument writes, and
   // the callee never looks: such a copy stays where it is.
   {

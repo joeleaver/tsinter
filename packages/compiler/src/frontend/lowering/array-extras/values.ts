@@ -15,7 +15,6 @@
  * (SEMANTICS.md S159), and stops by name if it does not fit. */
 import * as ts from "../../ts7/adapter.js";
 import { BOOL, DYN, F64, JSVAL, STRING, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
-import { markWritten } from "../../../ir/copied-keys.js";
 import { newFnCtx } from "../fn-ctx.js";
 import type { Lowerer } from "../lowerer.js";
 import { crossesAsOwnView, ownViewExit } from "../ambient-own-view.js";
@@ -139,7 +138,7 @@ function valuesHelper(
   const push = (key: IrExpr, value: IrExpr): IrStmt => {
     const pushed: IrExpr = pairT === null
       ? value
-      : { kind: "recordLit", fields: [{ name: "0", value: key }, { name: "1", value: markWritten(value) }], type: pairT, loc };
+      : { kind: "recordLit", fields: [{ name: "0", value: key }, { name: "1", value }], type: pairT, loc };
     return { kind: "exprStmt", expr: { kind: "arrIntrinsic", method: "push", receiver: outRef(), args: [pushed], type: F64, loc }, loc };
   };
   const idxStr = (i: IrExpr): IrExpr => ({ kind: "toString", operand: i, type: STRING, loc }) as IrExpr;

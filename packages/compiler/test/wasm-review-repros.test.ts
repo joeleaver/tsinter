@@ -236,7 +236,7 @@ const v = { ...w };
 console.log(Object.keys(v), "note" in v);`,
   },
   {
-    // both in one program (GH #1421); and unit U2 (SEMANTICS.md S128) — `u` does not fit its
+    // both in one program: unit U2 (SEMANTICS.md S128) — `u` does not fit its
     // cast exactly (a key is missing), so it is the parsed object itself, and
     // no typed slot has to tell the two undefineds apart: Node's output
     id: "a2-i-both-fence",
@@ -1011,7 +1011,7 @@ function ss() { "use strict"; n.y = 1; return "ok"; }
 try { console.log(ss()); } catch (e) { console.log(String(e)); }`,
   },
   {
-    // S119 (i): both a missing key and an explicit undefined
+    // S119 (i): both a missing key and an explicit undefined: the fence
     id: "r4-s15-both",
     ext: "ts",
     src: `type R = { a: number; note: string };

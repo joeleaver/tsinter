@@ -1,9 +1,10 @@
 /* Assembler part: unit U, the undefined of a typed slot (SEMANTICS.md
- * S119). Its f64 pattern read as NaN, holes, the undefined on the stack tested, pushed and printed,
+ * S119). Its f64 pattern read as NaN, the missing / explicit field
+ * flags, holes, the undefined on the stack tested, pushed and printed,
  * and dyn nullishness.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { IrExpr, IrType, SrcLoc } from "../../../../ir/nodes.js";
+import { type IrExpr, type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS, UNDEF_UNION_TAG } from "../../undef.js";
 import { Code } from "../../code.js";
@@ -15,11 +16,26 @@ import { foldNegation } from "../../../float-fold.js";
 import { isQuietNumber, isSureNumber, planSureNumbers, type SureNumbers } from "../../sure-numbers.js";
 import { emitNumberOfSlot, negatedNaNHelper } from "../../typed/required-args.js";
 import type { BytesElem } from "../../typedarrays.js";
+import type { PlainRecordInfo } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 /** An f64's sign bit. */
 const SIGN = BigInt.asIntN(64, 1n << 63n);
+
+/** A plain field whose key may be missing, of the record an expression reads
+ * it from or of the one in a local. */
+export type AskedField =
+  | { read: WExpr & { kind: "recordGet" } }
+  | { local: number; info: PlainRecordInfo; field: string; type: IrType };
+
+/** The field `undef.fieldAbsent` asks about: its argument is `isUndef` of the
+ * field's read (the frontend's plainFieldPresent). */
+export function askedField(arg: WExpr): AskedField {
+  const read = arg.kind === "isUndef" ? (arg.operand as WExpr) : null;
+  if (read?.kind !== "recordGet") throw new Error(`wasm emitter bug: undef.fieldAbsent asked of ${(read ?? arg).kind}, not of a record's field`);
+  return { read };
+}
 
 export const undefSlotUndefPart = {
   /* ── unit U: the undefined of a typed slot (SEMANTICS.md S119) ────────
@@ -131,6 +147,126 @@ export const undefSlotUndefPart = {
     if (source.kind === "bytesIntrinsic" && source.method === "toArray") return false;
     if (source.kind !== "arrayLit") return true;
     return !(source.elems as WExpr[]).every((x) => this.isSureValue(x));
+  },
+
+  /** Unit U (SEMANTICS.md S119 (i)): the two flags that keep a plain record
+   * field's undefined exact or loud: "missing" — a checked value lacked a
+   * required key; "explicit" — a may-be-undefined value was stored in a
+   * plain field and held undefined. */
+  undefFlag(which: "missing" | "explicit"): number {
+    const hit = this.undefFlags.get(which);
+    if (hit !== undefined) return hit;
+    const g = this.mb.addGlobal(I32, true, (w) => {
+      w.u8(0x41); // i32.const 0
+      w.sleb(0);
+    });
+    this.undefFlags.set(which, g);
+    return g;
+  },
+
+  /** GH #1001: are the marks on only for the ambient unions' crossing
+   * (IrModule.crossingOnly)? */
+  marksForCrossing(): boolean {
+    return this.undefMarksLive && asIrModule(this.mod).crossingOnly?.includes("undefMarksLive") === true;
+  },
+
+  /** An i32 global, set once a use of the crossing has read its global
+   * (jsOp getProp's `crossing`). The program without the crossing has
+   * stopped by then. */
+  crossingBegunGlobal(): number {
+    this.crossingBegunField ??= this.mb.addGlobal(I32, true, (w) => {
+      w.u8(0x41); // i32.const 0
+      w.sleb(0);
+    });
+    return this.crossingBegunField;
+  },
+
+  /** %w.undef.absent(isUndef) → is this plain field a missing key? With both
+   * flags set it cannot tell, and stops. Where the marks are on only for the
+   * crossing, the program without it has none and answers "present"
+   * everywhere, so this does too until the crossing has begun, whatever the
+   * flags say (GH #1042). It is the flags' only reader, called by
+   * emitFieldAbsent alone. */
+  fieldAbsentHelper(): number {
+    if (this.fieldAbsentFunc !== null) return this.fieldAbsentFunc;
+    const idx = this.mb.declareFunc(this.mb.funcType([I32], [I32]), "%w.undef.absent");
+    this.fieldAbsentFunc = idx;
+    const c = new Code();
+    c.localGet(0);
+    c.globalGet(this.undefFlag("missing"));
+    c.i32And();
+    if (this.marksForCrossing()) {
+      c.globalGet(this.crossingBegunGlobal());
+      c.i32And();
+    }
+    c.i32Eqz();
+    c.ifVoid();
+    c.i32Const(0);
+    c.return_();
+    c.end();
+    c.globalGet(this.undefFlag("explicit"));
+    c.ifVoid();
+    this.emitFenceFatal(c, (x) =>
+      this.pushStrLitInto(x, "telling a missing record key from a field holding an explicit undefined, in a program that has both, is not supported yet (SEMANTICS.md S119 (i))"));
+    c.end();
+    c.i32Const(1);
+    this.mb.setBody(idx, [], c.bytes());
+    return idx;
+  },
+
+  /** Is the key of the plain field missing? Leaves 0 or 1. Everything that
+   * asks does it here, in a module with the marks (undefMarksLive). */
+  emitFieldAbsent(this: Assembler, asked: AskedField, code: Code = this.fn.code): void {
+    let type: IrType;
+    if ("read" in asked) {
+      type = asked.read.type;
+      // (A string's undefined is its null value, as `isUndef` tests it.)
+      if (type.kind === "string") this.walkValue(asked.read);
+      else this.walkExpr(asked.read);
+    } else {
+      const { info, field } = asked;
+      type = asked.type;
+      code.localGet(asked.local);
+      code.structGet(info.struct, info.fieldIndex.get(field)!);
+    }
+    this.emitIsUndefOnStack(type, code);
+    code.call(this.fieldAbsentHelper());
+  },
+
+  /** The value of a plain record field is on the stack: note an explicit
+   * undefined (S119 (i)). Only in a module where a value can lack a key,
+   * and only for a value that may hold undefined. */
+  emitNoteExplicitUndef(value: WExpr, t: IrType, loc: SrcLoc | undefined): void {
+    if (!this.undefMarksLive) return;
+    if (t.kind === "union" || t.kind === "dyn" || t.kind === "jsval" || t.kind === "void" || t.kind === "caught" || isUnitType(t)) return;
+    const noUndef = (v: WExpr): boolean => {
+      switch (v.kind) {
+        case "numLit": case "strLit": case "boolLit": case "bin": case "unary": case "strConcat": case "toString":
+        case "toBool": case "strEq": case "strCmp": case "unionIsTag": case "isUndef": case "arrayLit": case "recordLit":
+        case "closure": case "new": case "regexLit": case "classRef":
+          return true;
+        // a copy carries keys, not values: a missing key stays missing
+        case "recordGet":
+          return v.spreadCopy === true;
+        case "ternary":
+          return noUndef(v.then as WExpr) && noUndef(v.else_ as WExpr);
+        default:
+          return false;
+      }
+    };
+    if (noUndef(value)) return;
+    const vt = this.mapType(t, loc);
+    if (vt === null) return;
+    const code = this.fn.code;
+    const x = this.acquireScratch(vt);
+    code.localTee(x);
+    this.emitIsUndefOnStack(t);
+    code.ifVoid();
+    code.i32Const(1);
+    code.globalSet(this.undefFlag("explicit"));
+    code.end();
+    code.localGet(x);
+    this.releaseScratch(vt, x);
   },
 
   /** Unit U (SEMANTICS.md S119): the module's "a hole was made" flag — an
@@ -299,6 +435,12 @@ declare module "../../emitter.js" {
     bindingIn: (typeof undefSlotUndefPart)["bindingIn"];
     isSureValue: (typeof undefSlotUndefPart)["isSureValue"];
     fromMayStoreSlotUndef: (typeof undefSlotUndefPart)["fromMayStoreSlotUndef"];
+    undefFlag: (typeof undefSlotUndefPart)["undefFlag"];
+    marksForCrossing: (typeof undefSlotUndefPart)["marksForCrossing"];
+    crossingBegunGlobal: (typeof undefSlotUndefPart)["crossingBegunGlobal"];
+    fieldAbsentHelper: (typeof undefSlotUndefPart)["fieldAbsentHelper"];
+    emitFieldAbsent: (typeof undefSlotUndefPart)["emitFieldAbsent"];
+    emitNoteExplicitUndef: (typeof undefSlotUndefPart)["emitNoteExplicitUndef"];
     holesMadeGlobal: (typeof undefSlotUndefPart)["holesMadeGlobal"];
     emitConcatOperandsNaNFenced: (typeof undefSlotUndefPart)["emitConcatOperandsNaNFenced"];
     emitStrUndefAsText: (typeof undefSlotUndefPart)["emitStrUndefAsText"];

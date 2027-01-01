@@ -20,7 +20,6 @@ import { settledDropNames, propNameText } from "./object-literal-keys.js";
 import { isLengthConstant } from "../tuple-length.js";
 import { inSlot } from "./slot-map.js";
 import { carriesTests } from "./carried-tests.js";
-import { markWritten } from "../../../ir/copied-keys.js";
 
 /** The field-by-field desugar's shared state: lowerObjectLiteralCore builds it
  * once, before its property loop, and each member lowerer reads it. `type` and
@@ -252,7 +251,7 @@ export function lowerPlainMember(
   }
   const at = fields.findIndex((x) => x.name === name);
   if (at >= 0) fields.splice(at, 1);
-  fields.push(...computedMember(L, cx, prop, name, markWritten(value)));
+  fields.push(...computedMember(L, cx, prop, name, value));
 }
 
 /** A generic function member's value, for a field that is a dynamic slot. */

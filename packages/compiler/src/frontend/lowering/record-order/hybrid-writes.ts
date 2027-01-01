@@ -51,8 +51,8 @@ import { testedNow } from "../exprs/carried-tests.js";
  *
  * Every keyed write (`recordKeySet`) and delete (`recordKeyDelete`) on a
  * hybrid that keeps an order is wrapped, over the finished function list:
- * BEFORE, a key naming a declared field takes that field's order note (the
- * dot write's), and an ordered record notes whether the key was
+ * BEFORE, a key naming an optional declared field takes that field's order
+ * note (the dot write's), and an ordered record notes whether the key was
  * already an added one; AFTER, a NEW non-index added key on an ordered
  * record appends its marker, and a deleted one drops its marker. Records on
  * the fast path pay one slot read. */
@@ -68,18 +68,14 @@ function kpreHelper(L: Lowerer, shape: IrRecordShape, overflowOnly: boolean, loc
       const body: IrStmt[] = [];
       if (!overflowOnly) {
         fields.forEach((f, i) => {
-          const ordered = not(isUndef(ordOf(o, shape.id, loc), loc), loc);
-          const never: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
-          // A required key is missing from an order after a `delete`, or where
-          // a checked dynamic value lacked it (orderNoteWrite's rule).
-          const required = f.optional !== true;
-          const fUndef = !required && testable(f.type) ? undefTest(getF(o, shape.id, f, loc), loc) : never;
+          if (f.optional !== true) return;
+          const fUndef: IrExpr = testable(f.type) ? undefTest(getF(o, shape.id, f, loc), loc) : { kind: "boolLit", value: false, type: BOOL, loc };
           const call: IrStmt = {
             kind: "exprStmt",
-            expr: { kind: "call", callee: writeHelper(L, shape, loc), args: [o, num(i, loc), required ? never : u, fUndef, num(isArrayIndexKey(f.name) ? 1 : 0, loc)], type: VOID, loc },
+            expr: { kind: "call", callee: writeHelper(L, shape, loc), args: [o, num(i, loc), u, fUndef, num(isArrayIndexKey(f.name) ? 1 : 0, loc)], type: VOID, loc },
             loc,
           };
-          const cond = required ? ordered : or(or(ordered, fUndef, loc), u, loc);
+          const cond = or(or(not(isUndef(ordOf(o, shape.id, loc), loc), loc), fUndef, loc), u, loc);
           body.push(ifThen({ kind: "strEq", negated: false, left: k, right: { kind: "strLit", value: f.name, type: STRING, loc }, type: BOOL, loc } as IrExpr,
             [ifThen(cond, [call], loc), ret(num(-2, loc), loc)], loc));
         });

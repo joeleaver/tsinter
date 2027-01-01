@@ -17,20 +17,9 @@
  * never read it: it stays where it is. So does a copy with nothing behind it
  * that could write, and one inside an argument (`f({ part: o }, g())`).
  *
- * A helper may ask which keys its argument lacks (key-copies.ts, GH #1421).
- * The question stands beside the read, in the helper, so it is asked when the
- * copy is made: a key a later argument adds or deletes is seen. It is total
- * like the read beside it, and so is what a marked literal is emitted as
- * (assembler/record/lacking-copies.ts): null and type tests that branch
- * (`br_on_null`, `ref.test`), casts and reads only of records so tested,
- * `struct.new`, and calls of the compiler's own helpers for marks
- * (`%w.lack.*`), made of the same and calling no code of the program. A copy
- * nothing takes stops on a missing key (`runtimeFence`): it is not total.
- *
- * Runs on the module the frontend made and S125 has judged, with its copies of
- * keys marked and its missing-value checks in, and before functions that
- * suspend are split: what is held is an ordinary local, so it is kept across
- * an `await`. */
+ * Runs on the module the frontend made and S125 has judged, with its
+ * missing-value checks in and before functions that suspend are split: what is
+ * held is an ordinary local, so it is kept across an `await`. */
 import { isCopyHelper } from "../../ir/copy-helpers.js";
 import { type IrExpr, type IrFunction, type IrLocal, type IrModule, type IrStmt } from "../../ir/nodes.js";
 
@@ -53,7 +42,7 @@ const INERT: ReadonlySet<string> = new Set<IrExpr["kind"]>([
  * them. */
 const TOTAL: ReadonlySet<string> = new Set<(IrExpr | IrStmt)["kind"]>([
   "numLit", "strLit", "boolLit", "unitLit", "slotUndef", "varRef", "unionWrap", "unionIsTag", "isUndef", "bin", "unary", "toBool", "logical",
-  "ternary", "recordLit", "seqExpr", "return", "varDecl", "exprStmt", "block", "for",
+  "ternary", "recordLit", "return", "varDecl", "exprStmt", "block", "for",
 ]);
 
 const childrenOf = (n: Node): unknown[] => Object.keys(n).filter((key) => key !== "type" && key !== "loc").map((key) => n[key]);
@@ -110,9 +99,6 @@ class Totals {
           return e.spreads === undefined && e.elems.every(node);
         case "call":
           return e.args.length === 1 && node(e.args[0]) && this.of(e.callee, false);
-        case "libCall":
-          // (Is the key missing? Of a read that is total itself.)
-          return e.fn === "undef.fieldAbsent" && e.args.every(node);
         case "assign":
           return !there.has(e.localId) && node(e.value);
         case "recordKeySet":
