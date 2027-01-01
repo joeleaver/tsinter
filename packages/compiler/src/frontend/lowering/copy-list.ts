@@ -53,15 +53,13 @@ export interface CopyNotes {
   readonly same: [IrType, IrType][];
   /** Types that meet an operation nobody knows, and why. */
   readonly met: { t: IrType; why: string }[];
-  /** Types of reads that may answer `undefined` where the type has none. */
-  readonly missing: IrType[];
   /** Copies already noted as a call of the helper in their hands. */
   readonly literals: Map<string, Set<string> | null>;
   readonly builds: Map<string, boolean>;
 }
 
 export const newCopyNotes = (): CopyNotes => ({
-  places: [], callers: new Map(), within: new Map(), same: [], met: [], missing: [], literals: new Map(), builds: new Map(),
+  places: [], callers: new Map(), within: new Map(), same: [], met: [], literals: new Map(), builds: new Map(),
 });
 
 /** Helpers that build an object where JavaScript builds one too, out of parts
@@ -283,10 +281,6 @@ export function noteCopyNode(cx: WidthCx, r: Node, site?: Site): void {
     const from = typeOf(r["value"] ?? r["tuple"]);
     const to = typeOf(r);
     if (from !== undefined && to !== undefined && tkey(from) !== tkey(to)) notes.same.push([from, to]);
-  }
-  if (kind === "arrayGet" || kind === "slotUndef" || kind === "recordKeyGet") {
-    const t = typeOf(r);
-    if (t !== undefined && holds(cx, t)) notes.missing.push(t);
   }
 }
 

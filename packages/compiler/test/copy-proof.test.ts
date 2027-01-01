@@ -43,6 +43,11 @@ const LISTS = `type A = { n: number; m: number }; type B = { n: number };
 class K { b: B[] = []; keep(b: B[]): void { this.b = b; } } const k = new K();
 const o: A[] = [{ n: 1, m: 2 }]; k.keep(o);`;
 
+/** What may answer a missing value, which a copy makes a record of (#1157). */
+const MAYBE = `type A = { n: number; m: number }; const there = (b: { n: number }): string => (b ? "there" : "missing");`;
+/** A copy that keeps every key: only who else holds the original counts. */
+const SAME_KEYS = `type P = { v: number }; type O = (P | undefined)[]; const ks: O[] = []; const keep = (b: O): void => { ks.push(b); };`;
+
 const NOT: Record<string, string> = {
   "written through the original": `${KEPT} o.n = 5; console.log(k.b.n);`,
   "written through the copy": `${KEPT} k.b.n = 5; console.log(o.n);`,
@@ -84,6 +89,18 @@ class K { b: B = { n: 0 }; keep(b: B): void { this.b = b; } } const k = new K();
   "a literal with a part that is held": `type A = { p: { n: number; m: number } }; type B = { p: { n: number } }; class K { b: B | null = null; keep(b: B): void { this.b = b; } } const k = new K();
 const p = { n: 1, m: 2 }; const a: A = { p }; k.keep(a); p.n = 5; console.log(k.b!.p.n);`,
   "a part that becomes dynamic": `const p = { n: 1 }; const a = { p, m: 1 }; const r: Record<string, unknown> = a; (r["p"] as { n: number }).n = 5; console.log(p.n);`,
+  "a missing original: pop": `${MAYBE} const l: A[] = []; const b: { n: number } = l.pop()!; console.log(b === undefined);`,
+  "a missing original: never assigned": `${MAYBE} let a!: A; const f = (): string => there(a); console.log(f());`,
+  "a missing original: a field before its line": `${MAYBE} class Z { a: A; constructor() { this.go(); this.a = { n: 1, m: 2 }; } go(): void { console.log(there(this.a)); } } new Z();`,
+  "a missing original: a part, through a binding": `${MAYBE} const l: A[] = []; const h = { p: l.pop()! };
+const f = (b: { p: { n: number } }): string => (b.p ? "there" : "missing"); console.log(f(h));`,
+  "kept elsewhere: a registry": `${SAME_KEYS} const reg: P[][] = []; const mk = (): P[] => { const s: P[] = [{ v: 1 }]; reg.push(s); return s; };
+keep(mk()); reg[0]!.push({ v: 2 }); console.log(ks[0]!.length);`,
+  "kept elsewhere: a cache": `${SAME_KEYS} let c: P[] | null = null; const mk = (): P[] => { if (c === null) c = [{ v: 1 }]; return c; };
+keep(mk()); mk().push({ v: 2 }); console.log(ks[0]!.length);`,
+  "copied twice: a loop": `${SAME_KEYS} const o: P[] = [{ v: 1 }]; for (let i = 0; i < 2; i++) keep(o); ks[0]!.push(undefined); console.log(ks[1]!.length);`,
+  "new only where it was left out": `${SAME_KEYS} const l: P[] = [{ v: 1 }]; function f(x?: P[]): void { if (!x) x = []; keep(x); }
+f(l); l.push({ v: 2 }); console.log(ks[0]!.length);`,
 };
 
 /** No copy at all: what reads or writes through an accessor is refused by name. */

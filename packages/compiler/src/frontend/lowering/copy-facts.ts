@@ -17,13 +17,14 @@
  *
  * MISSING ORIGINALS. A copy helper makes a record of a missing element
  * (`const b: B = xs[9]`, #1157) unless copiesOfMissing (width-copies.ts) is on,
- * which it is for no program that only prints. So fact C asks as well that no
- * read of the program could answer a missing value of the type, and says so in
- * words of its own (MAY_BE_MISSING). */
+ * which it is for no program that only prints. So both facts ask as well that
+ * the original, and each of its parts where parts are copied, is surely there
+ * (copy-present.ts), and say so in words of their own (MAY_BE_MISSING). */
 import type { IrExpr, IrStmt, IrType } from "../../ir/nodes.js";
 import { shapeHasReservedFields } from "../../ir/nodes.js";
 import { buildsObject, type CopyPlace, holds, operands, restSources } from "./copy-list.js";
-import { isComposite, isCopyHelper, isDynType, tkey } from "./width-copy-tables.js";
+import { originalIsThere } from "./copy-present.js";
+import { isCopyHelper, isDynType, tkey } from "./width-copy-tables.js";
 import { deepFresh, fresh, isWritten, printDiffer, soleCopyUse, sourceBinding, sourceIsSole } from "./width-copy-fresh.js";
 import type { WidthCx } from "./width-cx.js";
 import { partPairsOf } from "./width-reach.js";
@@ -44,7 +45,8 @@ export interface FactCx {
   readonly met: Map<string, string>;
   readonly copiedFrom: Set<string>;
   readonly copiedTo: Set<string>;
-  readonly missing: Set<string>;
+  /** By function: is what it answers surely there (copy-present.ts)? */
+  readonly answers: Map<string, boolean>;
   readonly pairs: Map<string, Pair[]>;
   readonly plain: Map<string, string | null>;
   readonly rests: readonly (ReadonlySet<string> | null)[];
@@ -112,7 +114,7 @@ export function newFactCx(cx: WidthCx): FactCx {
   for (const { t } of cx.mergeArgs) reachAll(cx, t, "it is merged into another record", met);
   for (const { from } of cx.recordRests) reachAll(cx, from, "the program takes a rest of it", met);
   for (const { lit } of cx.classRests) for (const e of operands(lit as unknown as Node)) reachAll(cx, e.type, "the program takes a rest of it", met);
-  const fx: FactCx = { cx, seen: new Map(), names: namesOf(cx), met, copiedFrom: new Set(), copiedTo: new Set(), missing: new Set(notes.missing.map(tkey)), pairs: new Map(), plain: new Map(), rests: restSources(cx) };
+  const fx: FactCx = { cx, seen: new Map(), names: namesOf(cx), met, copiedFrom: new Set(), copiedTo: new Set(), answers: new Map(), pairs: new Map(), plain: new Map(), rests: restSources(cx) };
   for (const p of notes.places) {
     if (p.from !== undefined) for (const t of allNames(fx, p.from)) fx.copiedFrom.add(tkey(t));
     if (p.to !== undefined) for (const t of allNames(fx, p.to)) fx.copiedTo.add(tkey(t));
@@ -191,6 +193,12 @@ function pairsIn(fx: FactCx, p: CopyPlace): Pair[] {
  * binding or a call can hold the original and write it. */
 const boundToOriginal = (cx: WidthCx, arg: IrExpr | undefined, t: IrType): boolean => arg?.kind !== "recordLit" && refsOf(cx, t).fns.length > 0;
 
+/** Could the original of `p`, or a part that is copied with it, be missing? */
+function maybeMissing(fx: FactCx, p: CopyPlace, pairs: readonly Pair[]): boolean {
+  const arg = p.site?.arg ?? (p.node["args"] as IrExpr[] | undefined)?.[0];
+  return !originalIsThere(fx.cx, fx.answers, arg, p.where, pairs.length > 1);
+}
+
 /** Fact A, for a call of a copy helper the collection knows. */
 export function onlyCopyHeld(fx: FactCx, p: CopyPlace): string | null {
   const { cx } = fx;
@@ -203,10 +211,12 @@ export function onlyCopyHeld(fx: FactCx, p: CopyPlace): string | null {
   if (s.spread === true && pairs.length === 1) return null;
   if (copiedBefore(cx, p)) return "the original may be a copy itself";
   if (!pairs.every((q) => keepsKeys(cx, q))) return "the copy loses keys or its class";
-  if (deepFresh(cx, s.arg)) return null;
-  if (pairs.length > 1) return "a part is copied that something else may hold";
-  if (!fresh(cx, s.arg) && !(sourceIsSole(cx, s) && soleCopyUse(cx, s))) return "something else may hold the original";
-  return boundToOriginal(cx, s.arg, p.from) ? "a function in it may hold the original" : null;
+  if (!deepFresh(cx, s.arg)) {
+    if (pairs.length > 1) return "a part is copied that something else may hold";
+    if (!fresh(cx, s.arg) && !(sourceIsSole(cx, s) && soleCopyUse(cx, s))) return "something else may hold the original";
+    if (boundToOriginal(cx, s.arg, p.from)) return "a function in it may hold the original";
+  }
+  return maybeMissing(fx, p, pairs) ? MAY_BE_MISSING : null;
 }
 
 /** Fact A, for a place that hands its value on as it is. */
@@ -286,6 +296,5 @@ export function unseenByType(fx: FactCx, p: CopyPlace): string | null {
     if (allNames(fx, to).some((t) => fx.copiedFrom.has(tkey(t)))) return "the copy may be copied on";
     if (allNames(fx, from).some((t) => fx.copiedTo.has(tkey(t)))) return "the original may be a copy itself";
   }
-  if (pairs.some(({ from }) => allNames(fx, from).some((t) => isComposite(t) && fx.missing.has(tkey(t))))) return MAY_BE_MISSING;
-  return null;
+  return maybeMissing(fx, p, pairs) ? MAY_BE_MISSING : null;
 }
