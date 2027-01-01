@@ -16,7 +16,7 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const dynFromPart = {
-  emitDynFromBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined): boolean {
+  emitDynFromBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined, ownKeys = false): boolean {
     const c = w.c;
     const dyn = this.dyn;
     if (this.undefSlots && t.kind !== "f64" && t.kind !== "dyn" && t.kind !== "jsval" && !isUnitType(t) && t.kind !== "void" && t.kind !== "caught") {
@@ -158,8 +158,11 @@ export const dynFromPart = {
           // (TypeScript's phantom `b?: undefined` members of a widened
           // literal) is no own key while it holds undefined, so it does not
           // cross; any other optional field crosses whatever it holds
-          // (SEMANTICS.md S091).
-          const absentWhenUndef = this.optionalUndefArmed(f) && f.type.kind === "union" && this.unionDef(f.type.unionId).arms.every((a) => isUnitType(a));
+          // (SEMANTICS.md S091), unless only the own keys are asked for: a
+          // record on the fast path stores no undefined under such a key
+          // (one that turned optional late may).
+          const absentWhenUndef = this.optionalUndefArmed(f) && f.type.kind === "union" &&
+            ((ownKeys && f.lateOptional !== true) || this.unionDef(f.type.unionId).arms.every((a) => isUnitType(a)));
           // S119 (i): a missing key is no own key on this side either.
           const plain = this.undefMarksLive && isPlainField(f.type);
           if (absentWhenUndef) {
@@ -261,7 +264,7 @@ export const dynFromPart = {
           return true;
         }
         const src = this.vecInfoFor(t, loc);
-        const inner = this.dynFromHelper(t.elem, loc);
+        const inner = this.dynFromHelper(t.elem, loc, ownKeys);
         if (src === null || inner === null) return false;
         const a = this.wlocal(w, dyn.arrRef());
         const i = this.wlocal(w, I32);
@@ -315,7 +318,7 @@ export const dynFromPart = {
             c.globalGet(dyn.nullGlobal());
           } else {
             const struct = this.unionArmStruct(t.unionId, i, loc);
-            const inner = this.dynFromHelper(arm, loc);
+            const inner = this.dynFromHelper(arm, loc, ownKeys);
             if (struct === null || inner === null) return false;
             c.localGet(0);
             c.refCast(struct);

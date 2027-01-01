@@ -211,7 +211,7 @@ export class ShapeRegistry {
     for (const f of fields) {
       if (f.optional !== true) continue;
       const mine = shape.fields.find((x) => x.name === f.name);
-      if (mine !== undefined && mine.optional !== true) mine.optional = true;
+      if (mine !== undefined && mine.optional !== true) mine.optional = mine.lateOptional = true;
     }
   }
 }

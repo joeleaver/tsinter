@@ -432,7 +432,7 @@ export const exprCaughtBoundaryPart = {
               this.bytesMarks.boxU8(code, () => this.walkExpr(e.value), { proven: "yes" });
               return;
             }
-            const h = this.dynFromHelper(vt, e.loc);
+            const h = this.dynFromHelper(vt, e.loc, e.ownKeys === true);
             if (h === null) {
               code.unreachable();
               return;

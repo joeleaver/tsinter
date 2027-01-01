@@ -147,15 +147,17 @@ export const dynWalkerKitPart = {
    * DEEP-COPIES composites: a dyn value never aliases static storage, so
    * a later mutation of the source cannot be observed through the dyn
    * tree. Never throws. Null (refusal recorded) when a part is out of
-   * tier — the refusal names the SHAPE, not just "dynFrom". */
-  dynFromHelper(t: IrType, loc: SrcLoc | undefined): number | null {
+   * tier — the refusal names the SHAPE, not just "dynFrom". `ownKeys`: the
+   * node's flag of that name, for `t` and the arms or elements it is made
+   * of, not for the fields inside. */
+  dynFromHelper(t: IrType, loc: SrcLoc | undefined, ownKeys = false): number | null {
     if (!this.qsDynFromDirect && this.qsNullProtoType(t)) {
       // A dynamic copy would gain Object.prototype (hasOwnProperty,
       // toString, instanceof Object), which Node's parse result lacks.
       this.refuse(`libCall:${this.nullProtoOrigin(t)}:null-proto-dyn`, loc);
       return null;
     }
-    const key = typeKey(t);
+    const key = `${ownKeys ? "own:" : ""}${typeKey(t)}`;
     const hit = this.dynFromFns.get(key);
     if (hit !== undefined) return hit;
     const val = this.mapType(t, loc);
@@ -163,7 +165,7 @@ export const dynWalkerKitPart = {
     const idx = this.mb.declareFunc(this.mb.funcType([val], [this.dyn.dynRef()]), `%w.dyn.from:${key}`);
     this.dynFromFns.set(key, idx);
     const w = this.newWalker(1);
-    if (!this.emitDynFromBody(w, t, loc)) return this.walkerDead(idx);
+    if (!this.emitDynFromBody(w, t, loc, ownKeys)) return this.walkerDead(idx);
     this.mb.setBody(idx, w.locals, w.c.bytes());
     return idx;
   },

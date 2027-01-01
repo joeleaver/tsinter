@@ -13,8 +13,9 @@ import type { RecordInfo, WalkerCtx } from "../state.js";
  * source's entry order, and on an index-signature shape a marker per
  * non-index added key. The order is stored only when it is not the fast
  * path's: keys out of declared order, an optional key holding undefined, an
- * added key before a declared one. False when the module has no number[]. */
-export function emitCheckedOrder(asm: Assembler, w: WalkerCtx, shape: IrRecordShape, info: RecordInfo & { order: number }, o: number, r: number, loc: SrcLoc | undefined): boolean {
+ * added key before a declared one (`undefinedOnly`: an optional key holding
+ * undefined alone). False when the module has no number[]. */
+export function emitCheckedOrder(asm: Assembler, w: WalkerCtx, shape: IrRecordShape, info: RecordInfo & { order: number }, o: number, r: number, loc: SrcLoc | undefined, undefinedOnly = false): boolean {
   const c = w.c;
   const dyn = asm.dyn;
   const objT = dyn.objT();
@@ -110,14 +111,16 @@ export function emitCheckedOrder(asm: Assembler, w: WalkerCtx, shape: IrRecordSh
       c.f64Eq();
       c.ifVoid();
       addField(j);
-      c.localGet(saw);
-      c.localGet(last);
-      c.i32Const(j);
-      c.i32GtS();
-      c.i32Or();
-      c.ifVoid();
-      setRe();
-      c.end();
+      if (!undefinedOnly) {
+        c.localGet(saw);
+        c.localGet(last);
+        c.i32Const(j);
+        c.i32GtS();
+        c.i32Or();
+        c.ifVoid();
+        setRe();
+        c.end();
+      }
       c.i32Const(j);
       c.localSet(last);
       c.end();

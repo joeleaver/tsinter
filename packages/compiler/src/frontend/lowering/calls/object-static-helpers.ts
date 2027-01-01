@@ -327,5 +327,23 @@ export function assignSourceDyn(L: Lowerer, src: IrExpr, node: ts.Node): IrExpr 
   if (L.engine && isTypedComposite(L, src.type)) {
     return { kind: "dynFromJsval", value: L.jsvalIn(src, node), type: DYN, loc: src.loc };
   }
-  return L.coerceToExpected(src, DYN);
+  return ownKeysOnly(L, L.coerceToExpected(src, DYN));
+}
+
+/** `copy`, the source of an Object.assign as a dynamic value, without the
+ * optional keys the source does not have (GH #1440): copied as undefined,
+ * they would overwrite the target's. Only for records that know a key stored
+ * as undefined from an absent one (record-order/shape.ts). */
+function ownKeysOnly(L: Lowerer, copy: IrExpr): IrExpr {
+  if (copy.kind !== "dynFrom") return copy;
+  const shapes: IrRecordShape[] = [];
+  const visit = (t: IrType): void => {
+    if (t.kind === "array") visit(t.elem);
+    else if (t.kind === "union") L.unions.get(t.unionId)?.arms.forEach(visit);
+    const shape = t.kind === "record" ? L.shapes.get(t.shapeId) : undefined;
+    if (shape?.tuple !== true && shape?.fields.some((f) => f.optional === true && f.type.kind === "union") === true) shapes.push(shape);
+  };
+  visit(copy.value.type);
+  if (shapes.length > 0 && shapes.every((s) => orderedShape(L, s.id) !== null)) copy.ownKeys = true;
+  return copy;
 }

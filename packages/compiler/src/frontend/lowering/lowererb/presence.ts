@@ -61,7 +61,7 @@ export const lwPresencePart = {
           const shape = this.shapes.get(t.shapeId);
           if (!shape) return;
           for (const f of shape.fields) {
-            if (f.type.kind === "union" && this.armTag(f.type.unionId, UNDEFINED_T) >= 0) f.optional = true;
+            if (f.type.kind === "union" && f.optional !== true && this.armTag(f.type.unionId, UNDEFINED_T) >= 0) f.optional = f.lateOptional = true;
             markType(f.type);
           }
           if (shape.indexValue) markType(shape.indexValue);
