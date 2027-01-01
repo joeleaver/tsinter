@@ -84,7 +84,8 @@
  *
  * A lift appended to LATER changes no program that built without it: no walk has
  * it on before every older lift asked for is on and builds nothing. A lift that
- * nothing asked for is never on.
+ * nothing asked for is never on. One that is on and that a lowering could not be
+ * given refuses the round, or the step in it (RefusalLifts.heeding).
  * TWO PRICES of one by one. A program that asks for an older lift, does not need it and is
  * refused with it on stays refused. And lifts are left out one at a time: where
  * the program builds without either of two only if both are out, both stay on.

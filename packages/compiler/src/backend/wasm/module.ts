@@ -38,7 +38,7 @@
 import { ByteWriter } from "./bytes.js";
 import { addOwnAllocatorType, currentOurMemoryIndex, isOwnAllocatorType, setOurMemoryIndex } from "./codeb/state.js";
 import { writeUleb5, type EngineImage } from "./engine.js";
-import { writeCodeSection, writeNameSection, writeTypeSection } from "./module-sections.js";
+import { canonicalTypes, writeCodeSection, writeNameSection, writeTypeSection } from "./module-sections.js";
 import type { AttachedEngine, EngineLink, FieldType, FuncDecl, TypeEntry } from "./module-types.js";
 import { storageKey, valTypeKey, writeValType, type StorageType, type ValType } from "./valtypes.js";
 export { F32, F64, I32, I64, type StorageType, type ValType } from "./valtypes.js";
@@ -58,6 +58,8 @@ export class ModuleBuilder {
   private readonly recStarts = new Map<number, number>();
   /** Closure structs (markClosureStruct), which only fnAdapterType opens. */
   private readonly closureStructs = new Set<number>();
+  /** canonicalTypes was asked: a type may no longer change. */
+  private typesCompared = false;
   /** The open span's first index, or null outside `beginRecGroup`. */
   private recSpanStart: number | null = null;
   /** Reserved-but-undefined types, index → key — emit()'s placeholder
@@ -239,10 +241,19 @@ export class ModuleBuilder {
   /** Lets a struct type already defined be extended: a vector's, by the
    * tuple types laid out over it (record/tuple-open.ts). */
   openStruct(index: number): void {
+    if (this.typesCompared) throw new Error(`openStruct(${index}) after the types were compared`);
     const entry = this.types[index];
     if (entry === undefined || entry.kind !== "struct") throw new Error(`openStruct(${index}): not a struct type`);
     if (entry.sub === undefined) this.types[index] = { ...entry, sub: { supers: [], final: false } };
     else if (entry.sub.final) this.types[index] = { ...entry, sub: { ...entry.sub, final: false } };
+  }
+
+  /** For each type so far the first one an engine takes for the same
+   * (module-sections.ts). Asked once every type that matters is declared. */
+  canonicalTypes(): number[] {
+    if (this.recSpanStart !== null) throw new Error("canonicalTypes with a rec group still open");
+    this.typesCompared = true;
+    return canonicalTypes(this.types, this.recStarts);
   }
 
   /** A keyed OPEN struct — non-final with no supertype, the root other

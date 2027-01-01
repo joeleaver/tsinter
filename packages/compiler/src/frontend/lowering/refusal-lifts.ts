@@ -56,7 +56,15 @@
  * other lift is lowered and refused as without it.
  *
  * Where a refusal in JavaScript stops only the statement that runs it, the
- * module builds, and so nothing is lifted there. */
+ * module builds, and so nothing is lifted there.
+ *
+ * A LIFT THAT DEPENDS ON THE WHOLE LOWERING (GH #1330) can turn out not to be
+ * due once the lowering is finished, and the refusal is made after all
+ * (`withhold`, `settled`). Such a refusal must not make the build keep another
+ * lowering: without the lift the program had none, so what the other one lacks
+ * (a generic function that Node has) would be new and silent. The round is
+ * refused, and so is the step after the last one in it (`heeding`). */
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { PhantomScan } from "../types/phantom-fields.js";
 
 import { locOf } from "../program.js";
@@ -138,6 +146,14 @@ export type Lift =
    * `.map` makes one (containers/hof.ts). Not asked for in a program that is
    * all JavaScript. */
   | "list of Sets or Maps"
+  /** `for (const c of [aSet, aMap]) c.clear();`, the elements' types differing
+   * (GH #1176, stmts/for-of-collections.ts). Not asked for in JavaScript. */
+  | "loop over Sets and Maps of different types"
+  /** `{ ...p }` into a record with an index signature, and `v === null` on a
+   * dynamic `v`, in a program with a copy that S125 judges (GH #1330,
+   * width-unseen.ts). Asked for after the judgement, which is of the finished
+   * lowering. */
+  | "merges and null tests beside a copy"
   /** A list under a tuple type, by a cast or a type guard, read, written or
    * measured (GH #1318, exprs/narrowing.ts listUnderTupleRecv). No round and no
    * walk has it: it is on for a whole build (the header). */
@@ -153,6 +169,8 @@ export class RefusalLifts {
   private readonly places = new Map<Lift, Map<string, SrcLoc>>();
   /** Those of `met` with a use that has no place. */
   private readonly nowhere = new Set<Lift>();
+  private readonly unlifted = new Set<ScrDiagnostic>();
+  private refusedWith: readonly ScrDiagnostic[] | null = null;
 
   /** A module of this lowering was refused for its phantom fields
    * (phantom-lift.ts). */
@@ -242,6 +260,33 @@ export class RefusalLifts {
   /** The lifts that are on and may have changed this lowering. */
   get used(): ReadonlySet<Lift> {
     return this.had;
+  }
+
+  /** A lift that is on was not given to one pass, which made `refusals`. */
+  withhold(refusals: readonly ScrDiagnostic[]): void {
+    for (const d of refusals) this.unlifted.add(d);
+  }
+
+  /** `lowered`, a lowering with all its passes behind it. Refused with a
+   * refusal of `withhold`, it refuses the round. (A pass refused so is no
+   * reason: the next may do without the copy, arm-rounds.ts.) */
+  settled<R extends { readonly module: unknown; readonly diagnostics: readonly ScrDiagnostic[] }>(lowered: R): R {
+    if (lowered.module === null && lowered.diagnostics.some((d) => this.unlifted.has(d))) this.refusedWith ??= lowered.diagnostics;
+    return lowered;
+  }
+
+  /** `lower`, all the lowerings of one round or of the step in it. Where one of
+   * them was refused with a refusal of `withhold`, `refuse` is given what they
+   * came to, to refuse it whatever was built. */
+  heeding<T>(lower: () => T, refuse: (made: T, refusals: readonly ScrDiagnostic[]) => T): T {
+    this.refusedWith = null;
+    const made = lower();
+    const refusals = this.withheld;
+    return refusals === null ? made : refuse(made, refusals);
+  }
+
+  private get withheld(): readonly ScrDiagnostic[] | null {
+    return this.refusedWith;
   }
 
   /** The lifts whose use was met and refused. */

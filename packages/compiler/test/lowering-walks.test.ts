@@ -21,7 +21,7 @@ const nameOf = (on: readonly Switch[]): string => on.map((s) => LETTER[s]).join(
 const codes = (r: LowerResult): string[] => r.diagnostics.map((d) => d.code);
 
 test("the later lifts: none moves", () => {
-  expect(LATER).toEqual([S, "type inside a NoInfer", K, P, I, "list of Sets or Maps"]);
+  expect(LATER).toEqual([S, "type inside a NoInfer", K, P, I, "list of Sets or Maps", "loop over Sets and Maps of different types", "merges and null tests beside a copy"]);
 });
 
 /** How a round ends: refused with these codes, or as said. "stops" is the early
