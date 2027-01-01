@@ -128,6 +128,11 @@ export class AssemblerHostState extends AssemblerCoreState {
   readonly listenerAdapterFns = new Map<string, number>();
   universalUnwrapFnField: number | null = null;
   fnUnderFnField: number | null = null;
+  /** The box functions (dynFnBox) whose bodies finishDynFnBoxes completes:
+   * what comes before and after the step that looks under the adapters.
+   * `orig` is the local for the function found there, and `readsOrig` says
+   * whether `tail` reads it. */
+  readonly dynFnBoxBodies: { idx: number; clos: number; orig: number; readsOrig: boolean; head: Uint8Array; tail: Uint8Array }[] = [];
   universalUnwrapFinalized = false;
   listenerUnwrapSigField: number | null = null;
   /* ── the island engine (phase 2 E0/E1; engine.ts, isl_core.c) ─────────
