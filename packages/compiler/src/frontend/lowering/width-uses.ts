@@ -3,7 +3,7 @@
  * reference-holding types of a value, and what each parent node makes of
  * its child — the binding uses, exposed parts, dynamic and ownership uses
  * the judgements read. */
-import { typeEquals, type IrExpr, type IrType } from "../../ir/nodes.js";
+import { typeEquals, type IrExpr, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { holdsDynamicSlot } from "./inspect/render-expr.js";
 import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER, spreadSources } from "./width-copy-tables.js";
 import type { Binding, TypeRefs, Use, WidthCx } from "./width-cx.js";
@@ -32,12 +32,12 @@ export function bkey(cx: WidthCx, fn: string, id: string): string {
   return (cx.globals.has(id) ? `g\0${id}` : `${fn}\0${id}`);
 }
 
-/** Notes a write under `key`, where it happens. */
-export function noteWrite(cx: WidthCx, key: string): void {
+/** Notes a write under `key`, where it happens, and to what. */
+export function noteWrite(cx: WidthCx, key: string, recv?: IrExpr): void {
   for (const k of [key, ...pairedWrites(cx.pairs, key)]) {
     let at = cx.written.get(k);
     if (!at) cx.written.set(k, (at = []));
-    at.push({ fn: cx.curFn, top: cx.curTop });
+    at.push({ fn: cx.curFn, top: cx.curTop, recv });
   }
 }
 
@@ -61,6 +61,7 @@ export function noteDynWrite(cx: WidthCx, recv: IrExpr | null, method?: string, 
   // GH #656: a match row's table helper writes only the `groups` object
   // it builds (regex/match-extras.ts).
   if (/^%regex\.mrow\./.test(cx.curFn)) return;
+  if (recv === null) cx.unfollowed.push({ what: "write", at: cx.noting, loc: cx.noting["loc"] as SrcLoc | undefined, unit: false });
   cx.dynWrites.push({ fn: cx.curFn, top: cx.curTop, recv, anc: cx.stack.map((e) => e[0]), ...(method !== undefined ? { method } : {}), ...(key !== undefined ? { key } : {}) });
 }
 

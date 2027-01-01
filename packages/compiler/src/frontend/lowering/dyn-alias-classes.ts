@@ -1,9 +1,23 @@
 /* Which dynamic values may be the same object (SEMANTICS.md S125 (c)): the
  * unification judgeDynSites reads to tell whose writes can reach a copy. */
-import type { IrExpr, IrFunction, IrType } from "../../ir/nodes.js";
+import type { IrExpr, IrFunction, IrType, SrcLoc } from "../../ir/nodes.js";
 import { DYN_FRESH_LIB, DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, isDynType, isPatternHelper, PASS_THROUGH, PURE_LIB, tkey } from "./width-copy-tables.js";
 import type { DynAliasClasses, WidthCx } from "./width-cx.js";
 import { bkey, rootOf } from "./width-uses.js";
+
+/** The nodes that take a typed value and let none of its dynamic parts go but
+ * through a field this walk follows, or hand the value on under its type. */
+const TYPED_CONSUMERS: ReadonlySet<string> = new Set([
+  "varDecl", "assign", "assignExpr", "exprStmt", "return", "call", "callValue", "virtualCall", "new", "closure", "seqExpr",
+  "recordLit", "recordGet", "recordSet", "recordKeyGet", "recordKeySet", "recordKeyDelete", "fieldGet", "fieldSet",
+  "unionWrap", "unionNarrow", "unionIsTag", "upcast", "downcast", "instanceOf", "present", "ternary", "logical", "nullish", "orDefault",
+  "isUndef", "toBool", "bin", "dynFrom", "dynCheck", "jsonStringify", "recordOrderSet", "copyOrigin",
+]);
+/** A node's kind, with the operation it names. */
+export const nameOf = (r: Record<string, unknown>): string => {
+  const op = [r["fn"], r["op"], r["method"], r["callee"], r["name"]].find((x) => typeof x === "string") as string | undefined;
+  return op === undefined ? (r["kind"] as string) : `${r["kind"] as string} ${op.replace(/^%fn.*/, "fn").replace(/^(%.*)\.\d+$/, "$1")}${op === r["op"] && typeof r["name"] === "string" ? ` ${r["name"]}` : ""}`;
+};
 
 /** Which dynamic values may be the same object: a unification
  * (Steensgaard-style, flow- and field-insensitive) over the program's
@@ -17,8 +31,12 @@ import { bkey, rootOf } from "./width-uses.js";
  * expression kind not modelled here — meets in one UNKNOWN class. A copy
  * is a fresh node of its own; a crossing never joins the two sides (that
  * is what a copy is), except through the dynamic fields of the typed
- * value, which are shared. */
-export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
+ * value, which are shared.
+ *
+ * `strict` (carried-verdict.ts, which only prints): what leaves a typed value
+ * by a way this walk does not model meets UNKNOWN too, not only what enters
+ * one. So a value outside UNKNOWN's class meets modelled operations alone. */
+export function dynAliasClasses(cx: WidthCx, strict = false): DynAliasClasses {
   // Function values flow like dynamic ones, so a call through a function
   // value reaches the functions that can flow to its callee.
   const tracked = (t: IrType | undefined): boolean => t !== undefined && (isDynType(t) || t.kind === "func");
@@ -36,10 +54,14 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
   };
   const members = new Map<string, string[]>();
   let changed = false;
+  /** `strict`: the joins that made the classes (a forest), and where. */
+  const joins = new Map<string, { to: string; why: string; loc: SrcLoc | undefined }[]>();
+  let here: { why: string; loc: SrcLoc | undefined } = { why: "", loc: undefined };
   const union = (a: string, b: string): void => {
     const ra = find(a);
     const rb = find(b);
     if (ra === rb) return;
+    if (strict) for (const [x, to] of [[a, b], [b, a]] as const) joins.set(x, [...(joins.get(x) ?? []), { to, ...here }]);
     parent.set(ra, rb);
     const ma = members.get(ra) ?? [ra];
     const mb = members.get(rb) ?? [rb];
@@ -88,7 +110,7 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
       for (const a of cx.L.unions.get(t.unionId)?.arms ?? []) dynFields(a, out, seen);
     } else if (t.kind === "array" || t.kind === "map" || t.kind === "set" || t.kind === "promise") {
       const inner = t.kind === "array" ? t.elem : t.kind === "map" ? t.value : t.kind === "set" ? t.elem : t.inner;
-      if (tracked(inner)) out.push(`c:${k}`);
+      if (tracked(inner)) out.push(strict ? UNKNOWN : `c:${k}`);
       else dynFields(inner, out, seen);
     }
     return out;
@@ -124,6 +146,7 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
     const memo = nodeOf.get(e);
     if (memo !== undefined) return memo;
     const r = e as unknown as Record<string, unknown>;
+    if (strict) here = { why: nameOf(r), loc: e.loc };
     let n: string;
     switch (e.kind) {
       case "varRef":
@@ -296,6 +319,7 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
       return;
     }
     const e = r as unknown as IrExpr;
+    if (strict) here = { why: nameOf(r), loc: (r["loc"] as SrcLoc | undefined) ?? here.loc };
     if (!children && r["type"] !== undefined && tracked(r["type"] as IrType)) {
       const n = node(e, fn);
       union(n, into ?? UNKNOWN);
@@ -306,6 +330,11 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
     // step): those fields meet UNKNOWN.
     if (!children && r["type"] !== undefined && r["loc"] !== undefined && !TYPED_PRODUCERS.has(k)) {
       for (const f of dynFieldsOf(r["type"] as IrType)) union(f, UNKNOWN);
+    }
+    if (strict && !TYPED_CONSUMERS.has(k)) {
+      for (const v of Object.values(r).flat() as (IrExpr | null)[]) {
+        if (v !== null && typeof v === "object" && typeof v.kind === "string" && v.type !== undefined && !tracked(v.type)) for (const f of dynFieldsOf(v.type)) union(f, UNKNOWN);
+      }
     }
     // A binding something other than a declaration or an assignment
     // fills (a loop variable, a catch binding, a pattern): its values are
@@ -519,6 +548,19 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
     }
   } while (changed);
   return {
+    classOf: (e, fn) => find(node(e, fn)),
+    unknown: () => find(UNKNOWN),
+    wayOut: (e, fn) => {
+      const from = node(e, fn);
+      const seen = new Map<string, string[]>([[from, []]]);
+      for (const x of seen.keys()) {
+        if (x === UNKNOWN) return seen.get(x)!;
+        for (const j of joins.get(x) ?? []) {
+          if (!seen.has(j.to)) seen.set(j.to, [...seen.get(x)!, `${j.why}${j.loc === undefined ? "" : ` @${j.loc.file}:${j.loc.start}`}`]);
+        }
+      }
+      return [];
+    },
     holders: (e, fn) => membersOf(node(e, fn)).filter((m) => !m.startsWith("\0f") && !m.startsWith("\0ret:")),
     callees: (e, fn) => {
       const n = node(e, fn);

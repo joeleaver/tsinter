@@ -109,6 +109,12 @@ export interface TypeRefs {
 
 /** Which dynamic values may be the same object (dynAliasClasses). */
 export interface DynAliasClasses {
+  /** The class of a dynamic expression, by name: equal for two that may be
+   * the same object, and `unknown` for what nothing here follows. */
+  classOf(e: IrExpr, fn: string): string;
+  unknown(): string;
+  /** The joins, in order, by which the value met `unknown` (`strict` only). */
+  wayOut(e: IrExpr, fn: string): string[];
   same: (a: IrExpr, fa: string, b: IrExpr, fb: string) => boolean;
   holders: (e: IrExpr, fn: string) => string[];
   callees: (e: IrExpr, fn: string) => string[] | null;
@@ -134,7 +140,7 @@ export interface WidthCx {
   readonly sites: Site[];
   /** `record:<shape>:<field>` / `record:<shape>:*`, `object:<root class>:<field>`,
    * and array type keys (the spine or its elements written in place). */
-  readonly written: Map<string, { fn: string; top: number }[]>;
+  readonly written: Map<string, { fn: string; top: number; recv?: IrExpr | undefined }[]>;
   readonly ctorWritten: Set<string>;
   readonly identity: Set<string>;
   readonly escaped: { t: IrType; w: boolean; view: boolean; spec: boolean }[];
@@ -183,6 +189,11 @@ export interface WidthCx {
   /** The dynamic operands of those comparisons (null: a comparison whose
    * operands are not followed — a Map/Set keyed by dynamic values). */
   readonly dynIdentityOps: ({ e: IrExpr; fn: string } | null)[];
+  /** The writes and comparisons whose operands are not followed (null above),
+   * each with its node and the node's operands. Only carried-verdict.ts asks. */
+  readonly unfollowed: { what: "write" | "comparison"; at: Record<string, unknown>; loc: SrcLoc | undefined; unit: boolean }[];
+  /** The node whose dynamic writes are being noted. */
+  noting: Record<string, unknown>;
   /** The functions handed to each function-value adapter (`%fn.adapt.N`). */
   readonly adapterArgs: Map<string, { e: IrExpr; fn: string }[]>;
   /** Can a dynamic call reach code this pass does not read? Without
@@ -295,7 +306,7 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     classPrefixes: [...L.classes.keys()].map((c) => `%${c}.`),
     globals: new Map(L.globalsList.map((g) => [g.id, g])),
     sites: [],
-    written: new Map<string, { fn: string; top: number }[]>(),
+    written: new Map(),
     ctorWritten: new Set<string>(),
     identity: typeKeys(),
     escaped: [],
@@ -315,6 +326,8 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     dynIdentity: false,
     islandEntered: typeKeys(),
     dynIdentityOps: [],
+    unfollowed: [],
+    noting: {},
     adapterArgs: new Map<string, { e: IrExpr; fn: string }[]>(),
     opaqueCalls: L.engine,
     dynUses: new Map<string, ("ro" | "other")[]>(),

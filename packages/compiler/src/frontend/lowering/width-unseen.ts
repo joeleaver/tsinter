@@ -247,6 +247,7 @@ export function noteUnseen(cx: WidthCx, r: Node): void {
 export function noteDynEquality(cx: WidthCx, args: readonly IrExpr[]): void {
   cx.dynIdentity = true;
   cx.dynIdentityOps.push(null);
+  cx.unfollowed.push({ what: "comparison", at: { kind: "jsOp", op: "===" }, loc: args[0]?.loc, unit: args.some(isUnitConstant) });
   for (const a of args) {
     const viewed = a.kind === "call" && /^%view\.\d+$/.test(a.callee) ? a.args[0] : a.kind === "jsMarshal" ? a.value : undefined;
     if (viewed !== undefined && isComposite(viewed.type)) {

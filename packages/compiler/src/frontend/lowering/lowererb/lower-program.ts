@@ -3,6 +3,7 @@
  * counts skipped declarations.
  *
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
+import { carryScan } from "../carried-scan.js";
 import { settleOtherKeys } from "../exprs/other-key.js";
 import { buildErrorViews } from "../class-error-views.js";
 import { markMessageSteps } from "../class-message-steps.js";
@@ -238,6 +239,8 @@ export const lwLowerProgramPart = {
     // write or a copy, and after S125, which judges the copies as they are
     // made.
     liveProcessEnv(this, functions);
+    // GH #1428: prints, and takes the notes off the literals.
+    if (this.carry !== null) carryScan(this, this.carry, functions);
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
     placeTests(functions);

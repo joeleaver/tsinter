@@ -245,7 +245,8 @@ export const lwProgramPart = {
     };
     const lowered = withGetterFields(this.typeCtx.dualMembers?.any === true ? isGetter : null, spellsGetter(this.moduleOrder.length > 0 ? this.moduleOrder : [this.entry]), () =>
       withCheckedNarrowings(this.classUnionChecks ? (id) => this.unions.get(id)?.arms : null, () => this.lowerProgram()));
-    const withProof = this.copyProof === null ? lowered : { ...lowered, copyProof: this.copyProof };
+    const scanned = this.carry === null ? lowered : { ...lowered, carryScan: this.carry.lines };
+    const withProof = this.copyProof === null ? scanned : { ...scanned, copyProof: this.copyProof };
     const r = this.lifted.size === 0 ? withProof : { ...withProof, lifted: this.lifted };
     // Assert mode's counts (the instance that marks); the overlay alone
     // reports its own (LowerResult.narrowingOverlay).

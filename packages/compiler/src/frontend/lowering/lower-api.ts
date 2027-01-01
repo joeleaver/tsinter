@@ -101,6 +101,8 @@ export interface LowerResult {
   /** With TSINTER_COPY_PROOF=1: the lines on the program's copies
    * (lowering/copy-proof.ts). */
   copyProof?: readonly string[];
+  /** With TSINTER_CARRY_SCAN=1: the lines of lowering/carried-scan.ts. */
+  carryScan?: readonly string[];
   /** --provenance-sources only: per-file statement attribution (the
    * coverage report aggregates it per provenance package). */
   statsByFile?: Map<string, { total: number; failed: number; island: number }>;

@@ -80,6 +80,7 @@
  * for the phantom fields, where they were asked for. */
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { emissionChoices } from "../backend/wasm/emitter.js";
+import { carryScanOn } from "../frontend/lowering/carried-copies.js";
 import { copyProofOn } from "../frontend/lowering/copy-proof.js";
 import type { LowerResult, TupleLists } from "../frontend/lowering/lower-api.js";
 import { hasFallback } from "../frontend/lowering/keep-default.js";
@@ -115,6 +116,8 @@ export interface AddedLowerings {
   readonly phantoms: PhantomBuild;
   /** What the build tells of its copies (frontend/lowering/copy-proof.ts). */
   copyProof?: readonly string[] | undefined;
+  /** LowerResult.carryScan, likewise. */
+  carryScan?: readonly string[] | undefined;
 }
 
 /** One build of the program, with what it may add. */
@@ -220,15 +223,16 @@ export const buildProgram = (build: (added: AddedLowerings) => Promise<CompileRe
 
 /** buildProgram, in steps. */
 export function* programSteps(build: Build, last = ROUNDS.length): Steps<CompileResult> {
-  if (!copyProofOn()) return yield* wholeBuilds(build, last);
-  // The proof of the copies is printed for the build that is the answer.
+  if (!copyProofOn() && !carryScanOn()) return yield* wholeBuilds(build, last);
+  // What they say of the copies is printed for the build that is the answer.
   const told = new WeakMap<CompileResult, readonly string[]>();
   const answer = yield* wholeBuilds(function* (added) {
     const result = yield* build(added);
-    if (added.copyProof !== undefined) told.set(result, added.copyProof);
+    const lines = [...(added.copyProof ?? []), ...(added.carryScan ?? [])];
+    if (lines.length > 0) told.set(result, lines);
     return result;
   }, last);
-  process.stderr.write(`${(told.get(answer) ?? ["[copies] none listed: the program was refused before its copies were judged"]).join("\n")}\n`);
+  process.stderr.write(`${(told.get(answer) ?? [...(copyProofOn() ? ["[copies] none listed: the program was refused before its copies were judged"] : []), ...(carryScanOn() ? ["[carry] nothing judged: the program was refused before"] : [])]).join("\n")}\n`);
   return answer;
 }
 
@@ -346,6 +350,7 @@ export const addedOptions = (a: AddedLowerings): { ambientUnions: boolean; keptD
 export function noteAdded(a: AddedLowerings, lowered: LowerResult, sourceTexts: () => Map<string, string>): void {
   a.unions.crossed = lowered.ambientUnions === true;
   a.copyProof = lowered.copyProof;
+  a.carryScan = lowered.carryScan;
   a.defaults.crossed = lowered.keptDefaults === true;
   if (lowered.asksPhantoms === true) a.phantoms.asked = true;
   if (lowered.module === null && stepWaits(a.rounds)) a.rounds.stepLeft = true;

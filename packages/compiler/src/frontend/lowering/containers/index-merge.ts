@@ -195,6 +195,7 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
       // (a missing source gives no keys)
       const copy: IrStmt[] = [];
       body.push(whenHeld(sRef, copy, loc));
+      L.carry?.anchors.set(`${name} ${sid}`, body[body.length - 1]!);
       // A FIXED-shape source: its own keys, in its own order (the shape's,
       // or the record's where the shape keeps one per record, keys its type
       // does not declare (GH #307) included), each keyed-writing through its

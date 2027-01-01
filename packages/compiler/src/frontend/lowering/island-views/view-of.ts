@@ -3,6 +3,7 @@
  * the shapes that have no view (accessor-bearing records, Node class
  * instances). */
 import type { Lowerer } from "../lowerer.js";
+import { noteMoved } from "../carried-copies.js";
 import { isJsSourceFileName } from "../../shared.js";
 import {
   DYN,
@@ -90,7 +91,9 @@ export function viewOf(L: Lowerer, value: IrExpr, loc: SrcLoc, frozen = false): 
       if (isLeftOut(L, f.value)) continue;
       members.push({ name: f.name, value: liftMember(L, f, loc) });
     }
-    return objLitInKeyOrder(L, members, e.spreadKeys ?? null, loc);
+    const made = objLitInKeyOrder(L, members, e.spreadKeys ?? null, loc);
+    if (L.carry !== null) noteMoved(e, made);
+    return made;
   }
   // A record with accessors — at the top or anywhere inside (a field, an
   // element, a union arm) — has no view. In a JavaScript source it crosses

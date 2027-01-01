@@ -3,6 +3,7 @@
 import { guardPatternKey, patternKeyText, patternRead } from "./pattern-key.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { noteRest } from "../carried-copies.js";
 import { classInstanceRestValue, noteRecordRest } from "../class-rest.js";
 import { isIndexTargetRecord } from "../index-targets.js";
 import { copyAddedKeys } from "../rest-keys.js";
@@ -446,7 +447,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
         copyAddedKeys(L, srcType, { kind: "record", shapeId: restShapeId });
         const slots = L.shapes.get(restShapeId)!.fields;
         const remaining = left.filter((f) => slots.some((s) => s.name === f.name));
-        const packed: IrExpr = orderNoteCopy(L, {
+        const rest: IrExpr = {
           kind: "recordLit",
           fields: [...remaining.map((f) => ({
             name: f.name,
@@ -454,7 +455,9 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
           })), ...absentFamilyFields(L, restShapeId, new Set(remaining.map((f) => f.name)), locOf(prop))],
           type: { kind: "record", shapeId: restShapeId },
           loc: locOf(prop),
-        }, restShapeId, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, srcType.shapeId, locOf(prop), consumed); // GH #132
+        };
+        if (L.carry !== null) noteRest(L, L.carry, rest, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, srcType.shapeId, consumed.size > 0);
+        const packed: IrExpr = orderNoteCopy(L, rest, restShapeId, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, srcType.shapeId, locOf(prop), consumed); // GH #132
         if (!ts.isIdentifier(restTo)) {
           // `({ a, ...box.rest } = src)` — the rest packs identically and
           // lands through the property/element write machinery.

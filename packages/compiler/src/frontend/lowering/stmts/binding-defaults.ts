@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { absentFamilyFields, copyFamilyKeys, testedRead } from "../record-families.js";
+import { noteRest } from "../carried-copies.js";
 import { noteRecordRest } from "../class-rest.js";
 import { copyAddedKeys, refuseAddedKeyRest } from "../rest-keys.js";
 import { orderNoteCopy } from "../record-order/copies.js";
@@ -402,6 +403,7 @@ import { patternBindingType, patternKeyNameOf } from "./destructure-common.js";
         type: packedT,
         loc,
       };
+      if (L.carry !== null) noteRest(L, L.carry, plain, srcRef(), srcType.shapeId, consumed.size > 0);
       const packed = added ? orderNoteCopy(L, plain, packedT.shapeId, srcRef(), srcType.shapeId, loc) : plain;
       const rest = L.coerceInto(el, packed, DYN);
       return noteRecordRest(L, rest, srcType);
@@ -440,5 +442,7 @@ import { patternBindingType, patternKeyNameOf } from "./destructure-common.js";
     });
     // GH #132: the rest object takes the source's remaining keys in the
     // source's own order.
-    return orderNoteCopy(L, { kind: "recordLit", fields: [...fields, ...absent], type: restT, loc }, restT.shapeId, srcRef(), srcType.shapeId, loc, taken);
+    const rest: IrExpr = { kind: "recordLit", fields: [...fields, ...absent], type: restT, loc };
+    if (L.carry !== null) noteRest(L, L.carry, rest, srcRef(), srcType.shapeId, taken.size > 0);
+    return orderNoteCopy(L, rest, restT.shapeId, srcRef(), srcType.shapeId, loc, taken);
   }

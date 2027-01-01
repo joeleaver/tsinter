@@ -512,7 +512,9 @@ import { inPlaceOf, withTest } from "./carried-tests.js";
     // shape does not own — Node answers true; decided here, at the fence.
     if (OBJECT_PROTO_NAMES.has(key)) return protoInFenceExpr(L, inGuard, loc);
     if (recv.kind === "varRef" || recv.kind === "recordGet" || recv.kind === "fieldGet" || pureRecvNode) {
-      return guardedIn({ kind: "boolLit", value: false, type: BOOL, loc });
+      const answer = guardedIn({ kind: "boolLit", value: false, type: BOOL, loc });
+      L.carry?.sites.set(answer, inGuard);
+      return answer;
     }
     L.unsupported("SC1090", expr, "statically-decided 'in' on computed receivers (bind the value to a variable first)");
   }

@@ -53,6 +53,7 @@ import { KeptDefaults } from "./keep-default.js";
 import { MissingTests } from "./missing-tests.js";
 import { type Lift, RefusalLifts } from "./refusal-lifts.js";
 import { MapFills } from "./containers/map-fills.js";
+import { type CarryNotes, newCarryNotes } from "./carried-copies.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -138,6 +139,8 @@ export class Lowerer extends LowererTypeState {
   copyProof: readonly string[] | null = null;
   /** The `map` results of a certain length (GH #1318). */
   readonly mapFills = new MapFills();
+  /** What carried-scan.ts reads, and its lines; null unless TSINTER_CARRY_SCAN=1. */
+  readonly carry: CarryNotes | null = newCarryNotes();
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;

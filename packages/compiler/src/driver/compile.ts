@@ -161,6 +161,7 @@ function* buildKeepingDefaults(entryPath: string, opts: ExecutableOptions, witho
  * part, and the result names the module. */
 function* buildExecutable(entryPath: string, opts: ExecutableOptions, lowered: LowerResult, sourceTexts: Map<string, string>, added: AddedLowerings, link = true): Steps<CompileResult> {
   added.copyProof = lowered.copyProof;
+  added.carryScan = lowered.carryScan;
   if (lowered.module === null) return { ok: false, diagnostics: lowered.diagnostics, sourceTexts };
   const validation = validateModule(lowered.module);
   if (validation.length > 0) return { ok: false, diagnostics: validation.map((v) => iceDiag(v.message, v.loc)), sourceTexts };
