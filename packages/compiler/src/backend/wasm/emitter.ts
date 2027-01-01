@@ -59,6 +59,7 @@ import { resetEmissionState } from "./codeb/state.js";
 import { ModuleBuilder } from "./module.js";
 import { lowerResumableFunctions, type Refuse } from "./statemachine.js";
 import { resolveGivenPromises } from "./given-promises.js";
+import { copyLate } from "./late-copies.js";
 import { addPresence } from "../shared/missing/add-presence.js";
 import { checkNoPresence, checkPresence } from "../shared/missing/check.js";
 import type { WModule } from "./smb/wir.js";
@@ -340,7 +341,9 @@ function newAssembler(given: IrModule, refuse: Refuse, guess: EmissionGuess): As
   const checked = mod.uncheckedMissing === true ? mod : addPresence(mod);
   if (mod.uncheckedMissing === true) checkNoPresence(mod);
   else checkPresence(checked);
-  const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(checked), isResumable), refuse);
+  // A copied argument is made after the later ones have run, while the calls
+  // are still as the program wrote them.
+  const resumed = lowerResumableFunctions(fillUnassignedUnions(resolveGivenPromises(copyLate(checked)), isResumable), refuse);
   const plain = new Set(mod.functions.filter((fn) => !isResumable(fn)).map((fn) => fn.name));
   const fillPlain = (m: WModule): WModule => fillUnassignedUnions(m, (fn) => plain.has(fn.name));
   const asm = new Assembler(fillPlain(inlineArrayCallbacks(resumed, fillPlain(resumed))), refuse, guess);
