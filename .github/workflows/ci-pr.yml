@@ -35,18 +35,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
-      # A PR on top of another PR's branch is compared with develop: once its
-      # base changes to develop, its checks stay as they are and nothing reruns.
       - id: old
-        env:
-          BASE: ${{ github.base_ref }}
-        run: |
-          base=HEAD^1
-          if [ "$BASE" != develop ] && [ "$BASE" != main ]; then
-            git fetch --depth=1 origin refs/heads/develop
-            base=FETCH_HEAD
-          fi
-          .github/scripts/old-compiler-changed.sh "$base"
+        run: .github/scripts/old-compiler-changed.sh HEAD^1
       - run: node .github/scripts/check-docs.mjs
 
   static:
@@ -157,8 +147,13 @@ jobs:
 
   # The one check develop requires. A skipped job counts only when the scope
   # job itself said that the old compiler did not change.
+  #
+  # A PR on top of another PR's branch is compared with that branch, so it must
+  # not report "PR tier": nothing reruns when its base changes to develop, and
+  # the lower PR's changes would land untested. It gets "Stacked PR" instead;
+  # after the base changes, push to it or close and reopen it.
   pr:
-    name: PR tier
+    name: ${{ (github.base_ref == 'develop' || github.base_ref == 'main') && 'PR tier' || 'Stacked PR' }}
     needs: [scope, static, census, changed]
     if: always()
     runs-on: ubuntu-latest

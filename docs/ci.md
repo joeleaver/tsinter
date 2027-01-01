@@ -14,6 +14,9 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
   `.github/scripts/old-compiler-changed.sh` holds the list of its files; docs
   don't count, and neither do the new compiler's folders. Every other PR needs
   only the docs check and lands within a minute or so.
+- **A PR on top of another PR's branch gets `Stacked PR`, not `PR tier`,** so it
+  can't merge into `develop` yet. Once its base is `develop`, push to it or
+  close and reopen it: then it is checked against `develop`.
 - **Every push to `develop` runs the landing tier.** It compares `develop` with
   `main`, whose tree has passed the old suite. No difference in the old
   compiler's files: green in seconds. A difference: the full suite, about 50
