@@ -46,6 +46,7 @@ import { planI32 } from "../i32.js";
 import { NO_I32 } from "./consts/env-flags.js";
 import { LIB_STAGE_BASE, wasmLibValTypes } from "./consts/library.js";
 import {
+  moduleCanLackKey,
   irHasReservedKeyLit,
   moduleHasIdentityKeys,
   zoneFreeDateLiteral,
@@ -102,7 +103,7 @@ import type { Assembler } from "../emitter.js";
 /** The fields initAssembler sets, in the order it first sets them. */
 export const ASSEMBLER_INIT_FIELDS = [
   "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "mayMiss", "classUnions", "idKeys",
-  "integrityLive", "extrasLive", "copyOriginLive", "engineLive", "lib", "libRandomFunc",
+  "integrityLive", "extrasLive", "copyOriginLive", "undefMarksLive", "engineLive", "lib", "libRandomFunc",
   "libWriteFunc", "writeFunc", "hevSignals", "hevWatch", "fhLive", "hevStdin", "hevModule",
   "nowFunc", "seedFunc", "wallClockFunc", "hostStrFunc", "hostNumFunc", "exitFunc", "killFunc",
   "chdirFunc", "umaskFunc", "fsCallFunc", "cpCallFunc", "cpEventModule", "netModule",
@@ -129,14 +130,11 @@ export type AssemblerInit = Omit<Assembler, (typeof ASSEMBLER_INIT_FIELDS)[numbe
 /** What one emission assumes of the finished module, null where it makes its
  * own guess: whether a dynamic value can be a byte array (dynb/bytes-dyn.ts),
  * whether byte arrays carry their class (codeb/bytes-marks.ts), and whether
- * class fields have the marks messages read (dyn/message-marks.ts).
- * `lacking`: the shapes an emission before it took to lack no key, and made
- * a record of that does (record/lacking.ts). */
+ * class fields have the marks messages read (dyn/message-marks.ts). */
 export interface EmissionGuess {
   bytesDyn: boolean | null;
   marks: boolean | null;
   messageMarks: boolean | null;
-  lacking: readonly string[];
 }
 
 /** Sets the fields in ASSEMBLER_INIT_FIELDS on a new Assembler (its
@@ -183,6 +181,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.extrasLive = asm.undefSlots ? extrasLiveOf(mod) : NO_EXTRAS_LIVE;
   asm.copyOriginLive = copyOriginLiveOf(mod);
   asm.messageMarks = new MessageMarks(guess.messageMarks ?? false);
+  asm.undefMarksLive = asm.undefSlots && moduleCanLackKey(mod as unknown as { functions: unknown });
   setFlatCrossing(asm.nodesLive ? { strType: asm.strType, flat: () => asm.ropes.flat(), flatCast: () => asm.ropes.flatCast() } : null);
   // Phase 2 E0/E1: a module that reaches the island engine carries it
   // (engine.ts), and the engine's code owns memory 0 — so the decision

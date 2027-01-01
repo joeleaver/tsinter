@@ -112,8 +112,9 @@ export type IrLibFnDateBytes =
   | "process.isTTY"
   /** Unit U (WasmGC lanes, SEMANTICS.md S119 (i)): is a plain record field
    * whose read holds undefined (the arg) a MISSING key rather than an
-   * explicit undefined? The record itself knows
-   * (backend/wasm/assembler/record/lacking.ts). */
+   * explicit undefined? False when no checked value lacked a key; true
+   * when one did and nothing wrote a may-be-undefined field; a named fence
+   * when both happened. */
   | "undef.fieldAbsent"
   /** process.stdin.destroy(): a deliberate no-op (no stream machinery
    * exists to tear down; documented in SEMANTICS.md). */

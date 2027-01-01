@@ -4,7 +4,6 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, isUnitType, SrcLoc } from "../../../ir/nodes.js";
 import { probeLower } from "./probes.js";
-import { markWritten } from "../../../ir/copied-keys.js";
 
 // A JavaScript CJS export-table literal in value position (the core's guard
 // names the case): a record of exactly the plain fields whose values lower,
@@ -28,7 +27,7 @@ export function lowerCjsExportTableLiteral(
     }
     if (!v || v.type.kind === "void" || v.type.kind === "caught" || v.type.kind === "jsval") continue;
     if (isUnitType(v.type)) continue;
-    fields.push({ name, value: markWritten(v) });
+    fields.push({ name, value: v });
   }
   // Canonical (sorted) field order — the shape registry's invariant;
   // the dropped reads are all pure, so reordering loses nothing.

@@ -157,12 +157,23 @@ export function chooseKeepingDefaults(
   // tuple-arms.ts refuseLostDefault refuses such a `??`.)
   if (chosen.module === null || chosen.refusedAs !== undefined) return chosen;
   const crossing = chosen.ambientUnions === true;
+  const { crossingOnly } = chosen.module;
   // No code but the `??`s may differ, in the lowering or in what the emitter
-  // makes of it.
+  // makes of it. (`[]`: no gate is the kept defaults' own.)
   const emitted = options.emittedAlike ?? ((): boolean => true);
-  const alike: LowerOptions = { ...options, emittedAsWhole: (a, b) => sameBesideDefaults(a, b) && emitted(a, b, options.libRoots !== undefined) };
+  const alike: LowerOptions = { ...options, emitterGrowth: (a, b) => (sameBesideDefaults(a, b) && emitted(a, b, options.libRoots !== undefined) ? [] : null) };
+  // `crossingOnly` tells the emitter where to keep to the program without the
+  // crossing. That is the crossing's, not the defaults': every lowering made
+  // here has that of `chosen`.
+  const withCrossingOnly = (r: LowerResult): LowerResult => {
+    if (r.module === null) return r;
+    const module = { ...r.module };
+    delete module.crossingOnly;
+    if (crossingOnly !== undefined) module.crossingOnly = crossingOnly;
+    return { ...r, module };
+  };
   const lowerWith = (keep: boolean, untested: boolean): LowerResult =>
-    lower({ ambientUnions: new AmbientUnions(crossing), tupleArms: new TupleArms(false), keptDefaults: new KeptDefaults(keep), missingTests: new MissingTests(!untested) });
+    withCrossingOnly(lower({ ambientUnions: new AmbientUnions(crossing), tupleArms: new TupleArms(false), keptDefaults: new KeptDefaults(keep), missingTests: new MissingTests(!untested) }));
   const kept = keptIfWhole(alike, chosen, {
     baseline: (untested) => lowerWith(false, untested),
     crossed: (untested, baseline) => {
@@ -172,7 +183,8 @@ export function chooseKeepingDefaults(
   });
   const losing: LowerResult = { ...chosen, lostDefaults: true };
   if (kept === null || kept.module === null) return losing;
-  const result: LowerResult = { ...kept, withoutKeptDefaults: losing, ...(crossing ? { ambientUnions: true } : {}) };
+  // (keptIfWhole set a crossingOnly of its own, the `[]` above.)
+  const result: LowerResult = { ...withCrossingOnly(kept), withoutKeptDefaults: losing, ...(crossing ? { ambientUnions: true } : {}) };
   // Should this one fail, the next is `chosen`, not the program without them.
   delete result.withoutGenericValues;
   return result;

@@ -2,7 +2,6 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, IrType, JSVAL, STRING, arrayOf, typeEquals } from "../../../ir/nodes.js";
-import { markWritten } from "../../../ir/copied-keys.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { neverTaintedJsType, jsMixedObjectUnion } from "../binding-types.js";
 import { lowerDynArrLit } from "../dyn-array-make.js";
@@ -179,7 +178,7 @@ import { genIterableOpenCall } from "../lower-iterables.js";
         const fields = expr.elements.map((el, i) => {
           const fieldType = byName.get(String(i));
           if (!fieldType) L.badType(el, L.typeOf(el));
-          return { name: String(i), value: markWritten(L.lowerExprExpecting(el, fieldType)) };
+          return { name: String(i), value: L.lowerExprExpecting(el, fieldType) };
         });
         return { kind: "recordLit", fields, type: mapped, loc };
       }

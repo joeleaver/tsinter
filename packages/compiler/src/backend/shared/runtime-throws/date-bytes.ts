@@ -35,7 +35,7 @@ export const DATE_BYTES_THROWS = {
   "fs.readFdSync": THROWS,
   "fs.readFdSyncBytes": THROWS,
   "process.isTTY": cannot("compares a number from the host with zero"),
-  "undef.fieldAbsent": cannot("reads the record's own mark of the field"),
+  "undef.fieldAbsent": cannot("reads the flag that says whether the field was written"),
   "process.stdinDestroy": cannot("emits no code at all"),
   // Non-TTY stdin: Node's stdin has no setRawMode member, so the call is the exact catchable
   // TypeError.

@@ -439,7 +439,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
           kind: "recordLit",
           fields: remaining.map((f) => ({
             name: f.name,
-            value: L.coerceInto(prop, { kind: "recordGet", obj: { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, shapeId: srcType.shapeId, field: f.name, spreadCopy: true, type: f.type, loc: locOf(prop) }, slots.find((s) => s.name === f.name)!.type),
+            value: L.coerceInto(prop, { kind: "recordGet", obj: { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, shapeId: srcType.shapeId, field: f.name, type: f.type, loc: locOf(prop) }, slots.find((s) => s.name === f.name)!.type),
           })),
           type: { kind: "record", shapeId: restShapeId },
           loc: locOf(prop),

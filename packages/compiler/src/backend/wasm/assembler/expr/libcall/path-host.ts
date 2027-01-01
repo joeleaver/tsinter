@@ -21,7 +21,7 @@ import type { PathHostMember } from "../../../path.js";
 import { Code } from "../../../code.js";
 import { F64 } from "../../../module.js";
 import type { WExpr } from "../../../smb/wir.js";
-import { askedField } from "../../record/lacking.js";
+import { askedField } from "../../undef/slot-undef.js";
 import type { Assembler } from "../../../emitter.js";
 import type { PartMethods } from "../../../../../partial-class/install-part.js";
 
@@ -222,6 +222,10 @@ export const libCallPathHostPart = {
           return;
         }
         if (e.fn === "undef.fieldAbsent") {
+          if (!this.undefMarksLive) {
+            code.i32Const(0); // no value can lack a key: the plain answer
+            return;
+          }
           this.emitFieldAbsent(askedField(e.args[0]!), code);
           return;
         }

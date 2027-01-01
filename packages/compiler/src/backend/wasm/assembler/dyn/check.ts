@@ -3,14 +3,12 @@
  * value, or throw the path-annotated TypeError.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrType, type SrcLoc, typeKey } from "../../../../ir/nodes.js";
-import { DK, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_SIG, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
+import { type IrType, type SrcLoc, isUnitType, typeKey } from "../../../../ir/nodes.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_SIG, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
 import { emitTypedExit } from "../../dyn-typed.js";
 import { emitCheckedOrder } from "./check-order.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { I32, type ValType } from "../../module.js";
-import { isPlainField } from "../../../../ir/copied-keys.js";
-import { RecordParts } from "../record/lacking.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -157,20 +155,9 @@ export const dynCheckPart = {
           const r = this.wlocal(w, val);
           dyn.objPayload(c, (x) => x.localGet(0));
           c.localSet(o);
-          // Where a key can be missing, the record is made with its marks
-          // (record/lacking.ts).
-          const parts = this.undefSlots && shape.fields.some((f) => isPlainField(f.type)) ? new RecordParts(this, c, info, shape, (l) => this.wlocal(w, l)) : null;
-          const put = (name: string, slot: number, push: () => void): void => {
-            if (parts !== null) return parts.put(name, push);
-            c.localGet(r);
-            push();
-            c.structSet(info.struct, slot);
-          };
-          if (parts === null) {
-            c.structNewDefault(info.struct);
-            c.localSet(r);
-          }
-          if (parts === null && info.overflow !== null) {
+          c.structNewDefault(info.struct);
+          c.localSet(r);
+          if (info.overflow !== null) {
             // Hybrid shape: a fresh empty overflow map at construction,
             // exactly like recordLit's contract — the field's declared
             // wasm type is nullable (structNewDefault needs every field
@@ -195,15 +182,15 @@ export const dynCheckPart = {
               // An `unknown` field: a present key passes through, a
               // missing one IS the undefined value (JS's missing-property
               // read), never a failure.
-              put(f.name, slot, () => {
-                c.localGet(m);
-                c.refIsNull();
-                c.ifResult(dyn.dynRef());
-                c.globalGet(dyn.undefinedGlobal());
-                c.else_();
-                c.localGet(m);
-                c.end();
-              });
+              c.localGet(r);
+              c.localGet(m);
+              c.refIsNull();
+              c.ifResult(dyn.dynRef());
+              c.globalGet(dyn.undefinedGlobal());
+              c.else_();
+              c.localGet(m);
+              c.end();
+              c.structSet(info.struct, slot);
               continue;
             }
             const inner = this.dynCheckHelper(f.type, loc);
@@ -228,14 +215,17 @@ export const dynCheckPart = {
             if (utag >= 0) {
               // Optional-flavored field: the ABSENT key builds the
               // undefined arm's interned immortal instance.
-              put(f.name, slot, () => c.globalGet(this.unions.undefGlobal()));
+              c.localGet(r);
+              c.globalGet(this.unions.undefGlobal());
+              c.structSet(info.struct, slot);
             } else if (this.undefSlots) {
               // Unit U (SEMANTICS.md S119): a missing required key reads
               // as the field's own undefined, as Node's does.
-              put(f.name, slot, () => this.emitSlotUndef(f.type, loc, c));
-              if (parts !== null && isPlainField(f.type)) {
-                parts.missing(f.name);
-              }
+              c.localGet(r);
+              this.emitSlotUndef(f.type, loc, c);
+              c.structSet(info.struct, slot);
+              c.i32Const(1);
+              c.globalSet(this.undefFlag("missing"));
             } else {
               // Missing and required: the failure names the FIELD's path
               // and a null `got`, which kindName renders "undefined" —
@@ -250,17 +240,24 @@ export const dynCheckPart = {
               );
             }
             c.else_();
-            put(f.name, slot, () => {
+            if (this.undefMarksLive && utag < 0 && !isUnitType(f.type)) {
+              // S119 (i): the key is present, holding undefined: explicit.
               c.localGet(m);
-              dyn.pushPathKey(c, (x) => x.localGet(1), (x) => this.pushStrLitInto(x, f.name));
-              c.call(inner);
-            });
+              c.structGet(dyn.dynT(), DYN_KIND);
+              c.i32Const(DK.UNDEF);
+              c.i32Eq();
+              c.ifVoid();
+              c.i32Const(1);
+              c.globalSet(this.undefFlag("explicit"));
+              c.end();
+            }
+            c.localGet(r);
+            c.localGet(m);
+            dyn.pushPathKey(c, (x) => x.localGet(1), (x) => this.pushStrLitInto(x, f.name));
+            c.call(inner);
+            c.structSet(info.struct, slot);
             this.emitWalkerPending(c, val);
             c.end();
-          }
-          if (parts !== null) {
-            parts.make();
-            c.localSet(r);
           }
           if (shape.indexValue !== undefined) {
             if (info.overflow === null) {
