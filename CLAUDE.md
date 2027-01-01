@@ -25,8 +25,8 @@ read it when you design a part, not every time).
 2. **Compile time is a feature.** The foundation must include a time limit for a large program,
    checked at every landing (not built yet). Over the limit is red, like a wrong answer.
 3. **One table converts values.** No construct converts between representations on its own.
-4. **Second mistake with the same cause: stop patching it.** No third patch. Write down the cause and change the
-   design, even if that holds up other work.
+4. **Second mistake with the same cause: stop patching it.** No third patch. Write
+   down the cause and change the design, even if that holds up other work.
 5. **No special cases.** No code that exists only so that one program, test or call site passes. If a
    rule of ours forces one, stop and report it; the master takes the rule to Joe.
 6. **Real programs are the measure.** Playweft's library and a real game are compiled from as early as
@@ -36,6 +36,9 @@ read it when you design a part, not every time).
 8. **Refusals follow the compiler's own clear rules.** It may refuse what the old one accepts, but only
    under a written rule about the language, decided from syntax and types at that place, and the error
    names the rule. "Generating it didn't work" is never a reason to refuse; that is a bug.
+9. **Port, don't invent.** For anything Node, V8, TypeScript or another project has solved, port that
+   code, or use a Rust port that exists if its license allows. Keep its structure, and name the source,
+   version and license in the file and in the notices. A design of our own needs a written reason.
 
 ## Docs
 
