@@ -33,6 +33,9 @@ read it when you design a part, not every time).
    possible; small tests only guard what works.
 7. **Show the cost.** A PR that adds a step over the whole program says what it costs in time and
    code, and what it replaces.
+8. **Refusals follow the compiler's own clear rules.** It may refuse what the old one accepts, but only
+   under a written rule about the language, decided from syntax and types at that place, and the error
+   names the rule. "Generating it didn't work" is never a reason to refuse; that is a bug.
 
 ## Docs
 
