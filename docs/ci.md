@@ -12,7 +12,7 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
 - **The old compiler's tests run only when the old compiler changes** (Joe,
   2026-12-31). Its fixes are paused, so that is rare.
   `.github/scripts/old-compiler-changed.sh` holds the list of its files; docs
-  don't count, and neither do the new compiler's folders. Every other PR gets
+  don't count, and neither do the new compiler's folders. Every other PR needs
   only the docs check and lands within a minute or so.
 - **Every push to `develop` runs the landing tier.** It compares `develop` with
   `main`, whose tree has passed the old suite. No difference in the old

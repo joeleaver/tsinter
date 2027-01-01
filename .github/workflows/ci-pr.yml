@@ -35,8 +35,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+      # A PR on top of another PR's branch is compared with develop: once its
+      # base changes to develop, its checks stay as they are and nothing reruns.
       - id: old
-        run: .github/scripts/old-compiler-changed.sh HEAD^1
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          base=HEAD^1
+          if [ "$BASE" != develop ] && [ "$BASE" != main ]; then
+            git fetch --depth=1 origin refs/heads/develop
+            base=FETCH_HEAD
+          fi
+          .github/scripts/old-compiler-changed.sh "$base"
       - run: node .github/scripts/check-docs.mjs
 
   static:
@@ -123,7 +133,7 @@ jobs:
               exit 1
             fi
           fi
-          # Always run, whatever the PR changes (see the job's comment).
+          # Always run in this job (see the job's comment).
           echo tests/harness/diagnostics.test.ts > "$RUNNER_TEMP/always-tests.txt"
           if [ ! -f tests/harness/diagnostics.test.ts ]; then
             echo "tests/harness/diagnostics.test.ts is gone: update this job to name the diagnostics corpus test." >&2
@@ -138,14 +148,13 @@ jobs:
           else
             echo "No part-registry tests: the PR touches none of packages/compiler/src/backend/wasm/, the lowerer, partial-class/."
           fi
-          echo "Run on every PR: the diagnostics corpus, tests/harness/diagnostics.test.ts."
+          echo "Always run here: the diagnostics corpus, tests/harness/diagnostics.test.ts."
       - uses: ./.github/actions/linux-toolchain
         with:
           openssl: "true"
       - name: Run them
         run: xargs -a "$RUNNER_TEMP/changed-tests.txt" pnpm exec vitest run
 
-  # The one check a PR needs green to merge into develop.
   # The one check develop requires. A skipped job counts only when the scope
   # job itself said that the old compiler did not change.
   pr:
